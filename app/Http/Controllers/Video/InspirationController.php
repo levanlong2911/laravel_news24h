@@ -2,15 +2,31 @@
 
 namespace App\Http\Controllers\Video;
 
+use App\Services\Video\Inspiration\InspirationService;
+use App\Services\Video\ProjectOwnershipService;
 use Illuminate\Http\Request;
 
-final class InspirationController extends VideoController
+/** Phase 1 (Inspiration) of a project: run and reset. Depends only on its own service and on who owns the project. */
+final class InspirationController extends OwnedProjectController
 {
+    public function __construct(
+        ProjectOwnershipService $ownership,
+        private readonly InspirationService $inspiration,
+    ) {
+        parent::__construct($ownership);
+    }
+
     public function run(Request $request, string $id)
     {
+        // Quyền trên dự án được kiểm trước khi đọc input hay tạo lượt nào.
         $this->ownedProject($id);
         $data = $request->validate(['operation_id' => ['required', 'uuid']], ['operation_id.*' => 'Thiếu mã thao tác — tải lại trang.']);
-        [$stage, $reason] = $this->videoProjectService->runInspiration($id, (string) $data['operation_id'], $this->requester());
+
+        [$stage, $reason] = $this->inspiration->run(
+            projectId: $id,
+            operationId: (string) $data['operation_id'],
+            requester: $this->requester(),
+        );
 
         if ($stage === null) {
             return back()->with('error', $reason);
@@ -31,7 +47,7 @@ final class InspirationController extends VideoController
     {
         $this->ownedProject($id);
 
-        [$done, $reason] = $this->videoProjectService->resetInspiration($id);
+        [$done, $reason] = $this->inspiration->reset($id);
 
         return $done
             ? back()->with('success', $reason === 'pending' ? self::CANCELLED : 'Đã reset — bấm Gọi Haiku để chạy lại.')

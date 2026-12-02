@@ -2,16 +2,12 @@
 
 namespace App\Services;
 
-use App\Enums\AnchorStage;
 use App\Enums\DesignImageStatus;
-use App\Enums\ImageModel;
 use App\Enums\ImageQuality;
 use App\Enums\ImageSize;
-use App\Enums\ImageVariations;
 use App\Enums\PlanningStageName;
 use App\Enums\VideoPlanningStageStatus;
 use App\Models\Admin;
-use App\Models\AiPhase;
 use App\Models\VideoArtifact;
 use App\Models\VideoDesignImage;
 use App\Models\VideoFinal;
@@ -20,7 +16,6 @@ use App\Models\VideoProject;
 use App\Models\VideoRender;
 use App\Models\VideoRenderScene;
 use App\Models\VideoSession;
-use App\Repositories\Interfaces\AiPhaseRepositoryInterface;
 use App\Repositories\Interfaces\CategoryRepositoryInterface;
 use App\Repositories\Interfaces\VideoArtifactRepositoryInterface;
 use App\Repositories\Interfaces\VideoDesignImageRepositoryInterface;
@@ -36,8 +31,6 @@ use App\Services\Video\DesignImageStore;
 use App\Services\Video\FinalCompositionReconciler;
 use App\Services\Video\PlanningStageStore;
 use App\Services\Video\ProductionSelectionService;
-use App\Services\Video\QueuedStageService;
-use App\Services\Video\StageQueue;
 use App\Services\Video\ReferencePromptWriter;
 use App\Services\Video\ScreenplayApprovalService;
 use App\Services\Video\ScreenplayExpansionService;
@@ -45,11 +38,6 @@ use App\Services\Video\ScreenplaySubjectService;
 use App\Services\Video\VesselDesignService;
 use App\Services\Video\VisualIdentityStore;
 use App\Video\Screenplay\VesselDesign;
-use App\Video\Article\RawArticle;
-use App\Video\Concept\Handoff\CompiledAnchorPrompt;
-use App\Video\Concept\Orchestration\CanonicalConceptInputBuilder;
-use \App\Video\Prompt\GeometryPromptAuthor;
-use App\Video\Concept\Viewpoint;
 use App\Video\Environment\EnvironmentPlatePrompt;
 use App\Video\FinalComposition\CompositionExecutor;
 use App\Video\FinalComposition\CompositionReceipt;
@@ -57,14 +45,6 @@ use App\Video\FinalComposition\CompositionResult;
 use App\Video\FinalComposition\CompositionRun;
 use App\Video\FinalComposition\Deadline;
 use App\Video\Media\MediaModelRegistry;
-use App\Video\Inspiration\ClaudeInspirationAnalyst;
-use App\Video\Inspiration\InspirationResult;
-use App\Video\Inspiration\PhaseOneEvidence;
-use App\Video\Inspiration\SourceCheck;
-use App\Video\Llm\JsonAnswer;
-use App\Video\Moto\MotoContract;
-use App\Video\Superyacht\Spec\PhaseResolver;
-use App\Video\Superyacht\Spec\ResolvedPhase;
 use App\Video\Reference\ReferenceEnvironment;
 use App\Video\Reference\ReferenceView;
 use App\Video\Render\Video\FilmSegmentPrompt;
@@ -79,7 +59,6 @@ use App\Video\Scene\SceneProfile;
 use App\Video\Scene\Services\ShotSelectionReconciler;
 use App\Video\Scene\StoryboardPlanCheck;
 use App\Video\Screenplay\DesignLocationBuilder;
-use App\Video\Screenplay\FilmBrief;
 use App\Video\Screenplay\LocationProfile;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -92,7 +71,7 @@ use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 
-class VideoProjectService implements QueuedStageService
+class VideoProjectService
 {
     private const LOCKED_CAMERA = 'The camera stays exactly where the supplied frame was taken from: '
         .'same position, same lens, same framing, for the whole shot.';
@@ -233,12 +212,6 @@ class VideoProjectService implements QueuedStageService
 
     private DesignImageDirectRenderer $designImageDirectRenderer;
 
-    private VisualIdentityStore $identityStore;
-
-    private CanonicalConceptInputBuilder $canonicalConceptInputBuilder;
-
-    private GeometryPromptAuthor $geometryPromptAuthor;
-
     private ScreenplayApprovalService $screenplayApprovalService;
 
     private ProductionSelectionService $productionSelectionService;
@@ -246,10 +219,6 @@ class VideoProjectService implements QueuedStageService
     private ScreenplayExpansionService $screenplayExpansion;
 
     private VideoPlanningStageRepositoryInterface $stages;
-
-    private PhaseResolver $resolver;
-
-    private AiPhaseRepositoryInterface $phases;
 
     private VideoRenderSceneRepositoryInterface $scenes;
 
@@ -269,15 +238,10 @@ class VideoProjectService implements QueuedStageService
         PlanningStageStore $stageStore,
         DesignImageStore $designImageStore,
         DesignImageDirectRenderer $designImageDirectRenderer,
-        VisualIdentityStore $identityStore,
-        CanonicalConceptInputBuilder $canonicalConceptInputBuilder,
-        GeometryPromptAuthor $geometryPromptAuthor,
         ScreenplayApprovalService $screenplayApprovalService,
         ProductionSelectionService $productionSelectionService,
         ScreenplayExpansionService $screenplayExpansion,
         VideoPlanningStageRepositoryInterface $stages,
-        PhaseResolver $resolver,
-        AiPhaseRepositoryInterface $phases,
         VideoRenderSceneRepositoryInterface $scenes,
         VideoDesignImageRepositoryInterface $images,
         VideoArtifactRepositoryInterface $artifacts,
@@ -290,15 +254,10 @@ class VideoProjectService implements QueuedStageService
         $this->stageStore = $stageStore;
         $this->designImageStore = $designImageStore;
         $this->designImageDirectRenderer = $designImageDirectRenderer;
-        $this->identityStore = $identityStore;
-        $this->canonicalConceptInputBuilder = $canonicalConceptInputBuilder;
-        $this->geometryPromptAuthor = $geometryPromptAuthor;
         $this->screenplayApprovalService = $screenplayApprovalService;
         $this->productionSelectionService = $productionSelectionService;
         $this->screenplayExpansion = $screenplayExpansion;
         $this->stages = $stages;
-        $this->resolver = $resolver;
-        $this->phases = $phases;
         $this->scenes = $scenes;
         $this->images = $images;
         $this->artifacts = $artifacts;
@@ -338,338 +297,6 @@ class VideoProjectService implements QueuedStageService
     public function getdataByprojectId(string $id): ?VideoProject
     {
         return $this->videoProjectRepository->getById($id);
-    }
-
-    /**
-     * @param  ?array{id: string, name: string}  $requester  who sent the run
-     * @return array{0: ?VideoPlanningStage, 1: string} reason queued when a worker runs it later
-     */
-    public function runInspiration(string $projectId, string $operationId, ?array $requester = null): array
-    {
-        return (new StageQueue($this->stageStore, $this->stages))->submit(
-            'inspiration',
-            $projectId,
-            PlanningStageName::INSPIRATION,
-            fn (): array => $this->inspirationPrepared($projectId),
-            fn (VideoPlanningStage $done, array $run): bool => SourceCheck::answerUnusable($this->sourceCheckOf(
-                (string) ($done->output_json['raw_text'] ?? ''),
-                (string) $run['payload'],
-                (string) ($done->input_json['execution'] ?? ''),
-                self::inspirationManifest($done),
-            )),
-            $operationId,
-            $requester,
-            $this->inspirationPerform(),
-            'phân tích',
-            'inspiration phase-1',
-            null,
-            'Không lấy được prompt Phase 1 hoặc bài viết — chưa gọi Haiku: ',
-        );
-    }
-
-    /** @return array{0: ?VideoPlanningStage, 1: string} what the queued Phase 1 run became when a worker took it */
-    public function execute(string $stageId, string $token): array
-    {
-        $projectId = VideoPlanningStage::query()->whereKey($stageId)->value('project_id');
-
-        if (! is_string($projectId)) {
-            return [null, 'Lượt phân tích không còn — bỏ qua.'];
-        }
-
-        return (new StageQueue($this->stageStore, $this->stages))->execute(
-            $stageId,
-            $token,
-            fn (): array => $this->inspirationPrepared($projectId),
-            $this->inspirationPerform(),
-            'phân tích',
-            'inspiration phase-1',
-            notCalled: 'Không lấy được prompt Phase 1 hoặc bài viết — chưa gọi Haiku: ',
-        );
-    }
-
-    /** @return array{prompt: AiPhase, system: string, payload: string, prompt_version: string, settings: array<string, mixed>, input: array<string, mixed>, metadata: array<string, mixed>} */
-    private function inspirationPrepared(string $projectId): array
-    {
-        $project = $this->videoProjectRepository->getById($projectId) ?? throw new RuntimeException('Không tìm thấy dự án.');
-        [$prompt, $articleBlock, $input, $system, $manifest] = $this->inspirationRun($project);
-
-        return [
-            'prompt' => $prompt,
-            'system' => $system,
-            'payload' => $articleBlock,
-            'prompt_version' => ClaudeInspirationAnalyst::instructionVersion($prompt),
-            'settings' => $this->canonicalConceptInputBuilder->inspirationSettings() + ['timeout_seconds' => ClaudeInspirationAnalyst::TIMEOUT_SECONDS, 'attempts' => ClaudeInspirationAnalyst::MAX_ATTEMPTS],
-            'input' => $input,
-            'metadata' => ['manifest' => $manifest],
-        ];
-    }
-
-    /** @return \Closure(VideoPlanningStage, string, array<string, mixed>, ?\Closure(\Throwable): ?array): array{0: ?VideoPlanningStage, 1: string} */
-    private function inspirationPerform(): \Closure
-    {
-        return function (VideoPlanningStage $stage, string $token, array $run, ?\Closure $rateLimited): array {
-            $stageId = (string) $stage->id;
-            $result = null;
-
-            try {
-                $result = $this->canonicalConceptInputBuilder->buildInspiration($run['prompt'], $run['payload'], fn (array $state): bool => $this->stageStore->recordStream($stageId, $token, $state), $run['system']);
-
-                if (trim($result->rawResponse) === '') {
-                    return $this->failInspirationStage($stageId, $token, 'Haiku trả về phản hồi rỗng', $result->rawResponse, $result->usage);
-                }
-
-                $output = $this->inspirationOutput($run['input'], $result->rawResponse, $run['payload'], $run['metadata']['manifest']);
-
-                if (! $this->stageStore->finishSucceeded($stageId, $token, $result->rawResponse, $output, $result->usage)) {
-                    return $this->inspirationClaimLost((string) $stage->project_id, $run['input'], $stageId, $token, $result, $output);
-                }
-
-                return [VideoPlanningStage::query()->withoutSnapshot()->find($stageId), 'ok'];
-            } catch (\Throwable $e) {
-                $queued = $result === null && $rateLimited !== null ? $rateLimited($e) : null;
-
-                if ($queued !== null) {
-                    return $queued;
-                }
-
-                Log::error('inspiration phase-1: the run failed', ['stage_id' => $stageId, 'exception' => $e]);
-                $billed = $e instanceof \App\Video\Llm\LlmUnavailable ? $e->billed : null;
-
-                return $this->failInspirationStage(
-                    $stageId,
-                    $token,
-                    StageQueue::failure($e),
-                    $result?->rawResponse ?? $billed?->text ?? '',
-                    $result?->usage ?? ($billed === null ? [] : ClaudeInspirationAnalyst::usageOf($billed, (string) $run['prompt_version'])),
-                );
-            }
-        };
-    }
-
-    /**
-     * @param  ?VideoProject  $loaded  that project when the caller already read it with its article and category, so it is not read again
-     * @return array<string, mixed>
-     */
-    public function latestInspiration(string $projectId, ?VideoProject $loaded = null): array
-    {
-        $project = $loaded !== null && (string) $loaded->id === $projectId ? $loaded : $this->videoProjectRepository->getById($projectId);
-
-        if ($project === null) {
-            return $this->emptyInspiration('Khong tim thay du an');
-        }
-
-        if ($project->article === null) {
-            return $this->emptyInspiration('Du an nay khong gan voi bai viet nao');
-        }
-
-        $prompt = null;
-        $articleBlock = null;
-        $input = [];
-        $runError = null;
-
-        try {
-            $articleBlock = $this->inspirationArticle($project);
-            [$prompt, , $input] = $this->inspirationRun($project, $articleBlock);
-        } catch (\Throwable $e) {
-            $this->quietLog('inspiration phase-1: prompt or article unavailable', $e, ['project_id' => $project->id]);
-            $runError = 'Không lấy được prompt Phase 1 cho chủ đề này — chưa thể chạy lượt mới: '.$e->getMessage();
-        }
-
-        [$latest, $matchesInput] = $this->stageStore->latestStageForProject(
-            $project->id,
-            PlanningStageName::INSPIRATION,
-            $input,
-            skipOrphans: true,
-        );
-        $label = static fn (int $revision, string $workflow): string => 'Prompt '.ClaudeInspirationAnalyst::PHASE_CODE.' revision '.$revision.' ('.$workflow.')';
-        $next = $prompt === null ? null : $label((int) $prompt->revision, (string) $input['workflow']);
-
-        if ($latest === null) {
-            return ['can_run' => $runError === null, 'prompt' => $next, 'run_error' => $runError] + $this->emptyInspiration();
-        }
-
-        $succeeded = $latest->status === VideoPlanningStageStatus::SUCCEEDED->value;
-        $claimed = $latest->status === VideoPlanningStageStatus::RUNNING->value;
-        $stored = $succeeded && is_array($latest->output_json) ? $latest->output_json : [];
-        $phaseOne = ClaudeInspirationAnalyst::isPhaseOneRun($latest);
-        $runInput = is_array($latest->input_json) ? $latest->input_json : [];
-        $pinnedBundle = null;
-        $pinnedProblem = $phaseOne && $succeeded ? $this->pinnedInspirationProblem($latest, $articleBlock, $prompt, $pinnedBundle) : null;
-        $sourceCurrent = $phaseOne && $succeeded && $pinnedProblem === null;
-        $sourceCheck = match (true) {
-            $sourceCurrent => $this->sourceCheckOf((string) ($stored['raw_text'] ?? ''), (string) $articleBlock, (string) ($runInput['execution'] ?? ''), self::inspirationManifest($latest), $pinnedBundle),
-            $phaseOne && is_array($stored['source'] ?? null) => $stored['source'],
-            default => null,
-        };
-        $sourcePassed = $sourceCurrent && ($sourceCheck['verdict'] ?? null) === SourceCheck::RUN;
-        $newerPrompt = match (true) {
-            ! $sourceCurrent || $prompt === null || $matchesInput => null,
-            (int) ($runInput['phase_revision'] ?? 0) !== (int) $prompt->revision || ($runInput['execution'] ?? null) !== ($input['execution'] ?? null) => $next,
-            default => $next.' — thông số chạy (model, effort) đã đổi',
-        };
-        [$parsed, $parseError] = $phaseOne && $succeeded ? JsonAnswer::parse((string) ($stored['raw_text'] ?? '')) : [null, null];
-        $answer = $phaseOne && $succeeded ? JsonAnswer::object((string) ($stored['raw_text'] ?? '')) : null;
-        $evidence = in_array(PhaseOneEvidence::format($answer), [PhaseOneEvidence::FORMAT_V2, MotoContract::EVIDENCE_FORMAT], true);
-        $pretty = static fn (mixed $value): string => (string) json_encode($value, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-
-        return [
-            'stage_id' => (string) $latest->id,
-            'analysed' => $succeeded,
-            'status' => $latest->status,
-            'running' => $claimed && $latest->lease_expires_at?->isFuture() === true,
-            'pending' => $latest->status === VideoPlanningStageStatus::PENDING->value,
-            'stuck' => $claimed && $latest->lease_expires_at?->isFuture() !== true,
-            'error' => $latest->error_message,
-            'stream' => PlanningStageStore::streamOf($latest),
-            'task' => PlanningStageStore::taskOf($latest),
-            'can_run' => $runError === null && (! $matchesInput || $latest->status === VideoPlanningStageStatus::FAILED->value || ($sourceCurrent && SourceCheck::answerUnusable($sourceCheck))),
-            'operation_id' => (string) Str::uuid(),
-            'prompt' => $next,
-            'run_error' => $runError,
-            'source' => $phaseOne ? $label((int) ($runInput['phase_revision'] ?? 0), (string) ($runInput['workflow'] ?? '')) : null,
-            'format' => $succeeded ? ($phaseOne ? 'phase1' : 'legacy') : null,
-            'json' => ! $succeeded ? null : ($phaseOne ? ($parseError === null ? $pretty($parsed) : null) : $pretty($stored)),
-            'json_error' => $parseError,
-            'source_check' => $sourceCheck,
-            'source_current' => $sourceCurrent,
-            'source_passed' => $sourcePassed,
-            'pinned_problem' => $pinnedProblem,
-            'newer_prompt' => $newerPrompt,
-            'self_check' => $evidence && is_array($answer['self_check'] ?? null) ? $answer['self_check'] : null,
-            'issues' => $evidence && is_array($answer['issues'] ?? null) ? $answer['issues'] : null,
-            'phase_one' => $phaseOne,
-        ];
-    }
-
-    /**
-     * Mot luot Phase 1 con la nguon dung duoc khi prompt no da dung con nguyen hash, bai viet chua doi
-     * va (v2) hop dong no da ghim con khop DB. Prompt hay thong so moi hon khong lam no het hieu luc.
-     *
-     * @param  ?AiPhase  $read  a Phase 1 revision this request already read; it stands for the pinned one only when it is that very row
-     * @param  ?ResolvedPhase  $replayed  receives the pinned contract once it replayed, so the check that follows reads its schemas from it
-     * @return ?string why the stage can no longer serve as the source; null when it can
-     */
-    private function pinnedInspirationProblem(VideoPlanningStage $stage, ?string $articleBlock, ?AiPhase $read = null, ?ResolvedPhase &$replayed = null): ?string
-    {
-        $input = is_array($stage->input_json) ? $stage->input_json : [];
-        $phase = $read !== null && (string) $read->id === ($input['phase_id'] ?? null) ? $read : $this->phases->findPhase($input['phase_id'] ?? null);
-
-        if ($phase === null) {
-            return 'Prompt Phase 1 mà lượt này đã dùng không còn trong DB.';
-        }
-
-        if ($phase->status !== AiPhase::PUBLISHED || ! hash_equals((string) ($input['prompt_sha256'] ?? ''), (string) $phase->content_sha256)
-            || ! hash_equals((string) $phase->content_sha256, hash('sha256', (string) $phase->prompt_content))) {
-            return "Prompt Phase 1 revision {$phase->revision} không còn khớp hash mà lượt này đã ghim.";
-        }
-
-        if ($articleBlock === null) {
-            return 'Không đọc được bài viết hiện tại để đối chiếu lượt Phase 1.';
-        }
-
-        if (! hash_equals((string) ($input['article_sha256'] ?? ''), hash('sha256', $articleBlock))) {
-            return 'Bài viết đã đổi so với lúc chạy lượt Phase 1 này.';
-        }
-
-        if (in_array($input['execution'] ?? null, [ClaudeInspirationAnalyst::EXECUTION_V2, MotoContract::EVIDENCE_EXECUTION], true)) {
-            try {
-                $replayed = $this->resolver->fromManifest(self::inspirationManifest($stage) ?? throw new RuntimeException('lượt này không lưu manifest hợp đồng'));
-            } catch (\Throwable $e) {
-                return 'Hợp đồng mà lượt Phase 1 này đã ghim không còn khớp DB: '.$e->getMessage();
-            }
-        }
-
-        return null;
-    }
-
-    /** @return ?array<string, mixed> */
-    private static function inspirationManifest(VideoPlanningStage $stage): ?array
-    {
-        $manifest = PlanningStageStore::metadataOf(is_array($stage->input_json) ? $stage->input_json : null)['manifest'] ?? null;
-
-        return is_array($manifest) ? $manifest : null;
-    }
-
-    /**
-     * @param  array<string, mixed>  $input
-     * @param  array<string, mixed>  $output
-     * @return array{0: null, 1: string}
-     */
-    private function inspirationClaimLost(
-        string $projectId,
-        array $input,
-        string $stageId,
-        string $lostToken,
-        InspirationResult $result,
-        array $output,
-    ): array {
-        $orphaned = false;
-
-        try {
-            $orphaned = $this->stageStore->recordOrphanAttempt(
-                $projectId,
-                PlanningStageName::INSPIRATION,
-                $input,
-                [],
-                $stageId,
-                $lostToken,
-                'claim_lost',
-                $result->usage,
-                $result->rawResponse,
-                $output,
-            );
-        } catch (\Throwable $e) {
-            $this->quietLog('canonical-inspiration: recordOrphanAttempt threw', $e, ['stage_id' => $stageId]);
-        }
-
-        Log::warning('canonical-inspiration: claim lost after a paid call', [
-            'project_id' => $projectId,
-            'stage_id' => $stageId,
-            'orphan_recorded' => $orphaned,
-        ]);
-
-        return [null, 'Lượt phân tích bị giành mất khi lưu — kết quả đã trả tiền không được dùng. Tải lại trang rồi bấm lại nếu cần.'];
-    }
-
-    /**
-     * @param  array<string, mixed>  $usage
-     * @return array{0: null, 1: string}
-     */
-    private function failInspirationStage(
-        string $stageId,
-        string $claimToken,
-        string $reason,
-        string $rawResponse = '',
-        array $usage = [],
-    ): array {
-        $this->stageStore->finishFailed(
-            $stageId,
-            $claimToken,
-            $reason,
-            $usage !== [] ? $usage : [
-                'model' => ClaudeInspirationAnalyst::MODEL,
-                'instruction_version' => ClaudeInspirationAnalyst::EXECUTION,
-            ],
-            $rawResponse,
-        );
-
-        return [null, $reason];
-    }
-
-    /** @return array{0: bool, 1: string} */
-    public function resetInspiration(string $projectId): array
-    {
-        $project = $this->videoProjectRepository->getById($projectId);
-
-        if ($project === null) {
-            return [false, 'Khong tim thay du an'];
-        }
-
-        if ($project->article === null) {
-            return [false, 'Du an nay khong gan voi bai viet nao'];
-        }
-
-        return $this->stageStore->resetLatest($project->id, PlanningStageName::INSPIRATION, 'Chua co luot phan tich nao');
     }
 
     /**
@@ -724,180 +351,6 @@ class VideoProjectService implements QueuedStageService
         }
 
         return $this->designImageDirectRenderer->renderNow($imageId);
-    }
-
-    /**
-     * Nut Generate KHONG bien dich lai. Prompt da nam trong preview tu luot
-     * Compile; form chi gui hash de chung minh nguoi dung dang nhin dung ban do.
-     * Hash lech nghia la preview da bi dung lai o cho khac -> tu choi, khong tieu tien.
-     *
-     * @return array{0: ?VideoDesignImage, 1: string} [$image, $reason]
-     *                                                reason: rendered|failed|timed_out|already_exists|
-     *                                                anchor_prompt_missing|anchor_prompt_stale|anchor_prompt_size_unsupported|project_not_found
-     */
-    public function renderAnchorFromPreview(
-        string $projectId,
-        string $creator,
-        string $promptHash,
-        ImageSize $size,
-        ImageModel $model,
-        ImageQuality $quality,
-        ImageVariations $variations,
-        ?string $characterId = null,
-    ): array {
-        $preview = $this->anchorPromptPreview($projectId, $characterId);
-
-        if ($preview === null) {
-            return [null, 'anchor_prompt_missing'];
-        }
-
-        $designFirst = VesselDesign::isDesignFirst(VideoProject::query()->find($projectId));
-        $designed = $characterId !== null && $designFirst;
-        $prompt = $designed
-            ? (app(CharacterAnchorPromptService::class)->previewPrompts($projectId, $preview)[$size->value] ?? null)
-            : $preview['prompt'];
-
-        if ($prompt === null) {
-            return [null, 'anchor_prompt_size_unsupported'];
-        }
-
-        if (! hash_equals($designed ? hash('sha256', $prompt) : $preview['prompt_sha256'], $promptHash)) {
-            return [null, 'anchor_prompt_stale'];
-        }
-
-        $subjectKey = null;
-        $screenplayStageId = null;
-        $source = [];
-
-        if ($designed) {
-            [$designStage, $designReason] = app(CharacterAnchorPromptService::class)->designPromptCheck(
-                $projectId, ['prompt' => $prompt, 'prompt_sha256' => $promptHash, 'prompt_size' => $preview['size']] + $preview, $size,
-            );
-
-            if ($designStage === null) {
-                return [null, $designReason];
-            }
-
-            $subjectKey = VesselDesign::subjectKey((string) $designStage->id);
-            app(VesselDesignService::class)->ensureIdentity($designStage);
-            $source = [
-                'design_stage_id' => (string) $designStage->id,
-                'design_content_hash' => VesselDesign::contentHash((array) $designStage->output_json),
-                'anchor_prompt_stage_id' => (string) $preview['anchor_prompt_stage_id'],
-                'prompt_sha256' => $promptHash,
-                'prompt_size' => $preview['size'],
-            ];
-        } elseif ($characterId !== null) {
-            $screenplayStage = app(CharacterAnchorPromptService::class)->screenplayStage($projectId);
-            $screenplayStageId = $screenplayStage?->id;
-            $previewStage = $preview['screenplay_stage_id'] ?? null;
-
-            if ($screenplayStage === null
-                || (is_string($previewStage) && $previewStage !== (string) $screenplayStageId)) {
-                return [null, 'anchor_prompt_other_screenplay'];
-            }
-
-            $subjects = app(ScreenplaySubjectService::class);
-            $subjectKey = $subjects->subjectKeyFor($screenplayStage, $characterId);
-
-            if ($subjectKey === null) {
-                return [null, 'character_not_main'];
-            }
-
-            $subjects->ensureIdentity($screenplayStage, $characterId);
-            $source = ['screenplay_stage_id' => (string) $screenplayStageId];
-        }
-
-        // Bon enum nay da qua `tryFrom` trong `anchorPromptPreview()`, nen `from()`
-        // o day khong the nem.
-        [$image, $reason] = $this->createAnchorImage(
-            $projectId,
-            $creator,
-            $prompt,
-            AnchorStage::from($preview['stage']),
-            Viewpoint::from($preview['viewpoint']),
-            $size,
-            $model,
-            $quality,
-            $variations,
-            [
-                'identity_id' => $preview['identity_id'] ?? null,
-                'identity_hash' => $preview['identity_hash'] ?? null,
-                'identity_version' => $preview['identity_version'] ?? null,
-                'lineage' => $designed ? ['prompt_hash' => $promptHash] + $preview['lineage'] : $preview['lineage'],
-                'negative_prompt' => $preview['negative_prompt'] ?? null,
-                'native_controls' => [
-                    'size' => $size->value,
-                    'width' => $size->width(),
-                    'height' => $size->height(),
-                ],
-            ] + ($characterId === null ? [] : [
-                'character_id' => $preview['character_id'] ?? $characterId,
-                'character_name' => $preview['character_name'] ?? $characterId,
-                'character_kind' => $preview['character_kind'] ?? null,
-                'subject_key' => $subjectKey,
-            ] + $source),
-        );
-
-        return $image === null ? [null, $reason] : $this->designImageDirectRenderer->renderNow($image->id);
-    }
-
-    /**
-     * Duong dan toi `DesignImageStore::approve()` — kiem quyen so huu va moi
-     * quy tac nam trong do.
-     *
-     * @return array{0: bool, 1: string}
-     */
-    public function approveAnchor(string $projectId, string $artifactId, ?string $adminId): array
-    {
-        $image = VideoDesignImage::query()
-            ->where('project_id', $projectId)
-            ->where('image_type', DesignImageStore::ANCHOR_TYPE)
-            ->whereKey(VideoArtifact::query()->whereKey($artifactId)->value('design_image_id'))
-            ->first();
-        $spec = is_array($image?->prompt_spec_json) ? $image->prompt_spec_json : [];
-
-        if ($image !== null && is_string($spec['design_stage_id'] ?? null)) {
-            return app(VesselDesignService::class)->approveAnchor(
-                $projectId,
-                $image,
-                $artifactId,
-                $adminId,
-                fn (): array => $this->designImageStore->approve(
-                    $projectId, $artifactId, $adminId, null, DesignImageStore::ANCHOR_TYPE,
-                ),
-            );
-        }
-
-        if (is_string($spec['character_id'] ?? null)) {
-            $project = VideoProject::query()->find($projectId);
-            $screenplayStage = $project === null ? null : $this->selectedProductionScreenplay($project);
-            $specStage = $spec['screenplay_stage_id'] ?? null;
-
-            if ($screenplayStage === null
-                || (is_string($specStage) && $specStage !== '' && $specStage !== (string) $screenplayStage->id)) {
-                return [false, 'anchor_prompt_other_screenplay'];
-            }
-
-            $subjects = app(ScreenplaySubjectService::class);
-            $subjectKey = $subjects->subjectKeyFor($screenplayStage, $spec['character_id']);
-
-            if ($subjectKey === null) {
-                return [false, 'character_not_main'];
-            }
-
-            if (! is_string($spec['subject_key'] ?? null)) {
-                $subjects->ensureIdentity($screenplayStage, $spec['character_id']);
-                $image->forceFill(['prompt_spec_json' => $spec + [
-                    'subject_key' => $subjectKey,
-                    'screenplay_stage_id' => (string) $screenplayStage->id,
-                ]])->save();
-            }
-        }
-
-        return $this->designImageStore->approve(
-            $projectId, $artifactId, $adminId, null, DesignImageStore::ANCHOR_TYPE,
-        );
     }
 
     /**
@@ -4311,136 +3764,6 @@ class VideoProjectService implements QueuedStageService
         return $profile->environmentKeys() === [] ? null : $profile;
     }
 
-    /**
-     * @return array{0: ?VideoDesignImage, 1: string} [$image, $reason]
-     *                                                reason: created|already_exists|project_not_found
-     */
-    public function createAnchorImage(
-        string $projectId,
-        string $creator,
-        string $prompt,
-        AnchorStage $stage,
-        Viewpoint $viewpoint,
-        ImageSize $size,
-        ImageModel $model,
-        ImageQuality $quality,
-        ImageVariations $variations,
-        array $identity = [],
-    ): array {
-        return $this->designImageStore->createCandidate($projectId, $creator, $identity + [
-            'prompt' => $prompt,
-            'operation' => 'generate',
-            'model' => $model->value,
-            'quality' => $quality->value,
-            'size' => $size->value,
-            'variations' => $variations->value,
-            'stage' => $stage->value,
-            'viewpoint' => $viewpoint->value,
-        ]);
-    }
-
-    /** @return array{0: ?CompiledAnchorPrompt, 1: string, 2: ?array<string, mixed>} */
-    public function compiledAnchorPrompt(
-        string $projectId
-    ): array {
-        $project = $this->videoProjectRepository->getById($projectId);
-
-        if ($project === null) {
-            return [null, 'project_not_found', null];
-        }
-        $result = $this->skillAnchorPrompt($project->id);
-        return $result;
-    }
-
-    /**
-     * @return array{0: ?CompiledAnchorPrompt, 1: string, 2: ?array<string, mixed>}
-     */
-    private function skillAnchorPrompt(
-        string $projectId
-    ): array {
-        $stage = AnchorStage::FABRICATION_GEOMETRY_ANCHOR;
-        $size = ImageSize::LANDSCAPE;
-        $model = CharacterAnchorPromptService::anchorModel();
-
-        [$latestInspiration] = $this->stageStore->latestStageForProject($projectId, PlanningStageName::INSPIRATION, [], skipOrphans: true);
-
-        if (ClaudeInspirationAnalyst::isPhaseOneRun($latestInspiration)) {
-            return [null, 'inspiration_phase1_not_supported', null];
-        }
-
-        $brief = $this->stageStore->latestOutputForProject(
-            $projectId,
-            PlanningStageName::INSPIRATION,
-        );
-
-        if (! is_array($brief) || $brief === []) {
-            return [null, 'no_inspiration_brief', null];
-        }
-
-
-        $input = [
-            'brief_hash' => hash('sha256', json_encode($brief, JSON_UNESCAPED_UNICODE)),
-            'skill_hash' => $this->geometryPromptAuthor->skillHash(),
-        ];
-        [$claimed, $token, $reason] = $this->stageStore->claimProjectStage(
-            $projectId,
-            PlanningStageName::ANCHOR_PROMPT,
-            $input,
-        );
-
-        if ($reason === 'already_succeeded') {
-            $compiled = $this->geometryPromptAuthor->rehydrate(
-                $claimed->output_json ?? [], $stage, $size, $model,
-            );
-
-            return $compiled === null
-                ? [null, 'anchor_prompt_missing', null]
-                : [$compiled, 'cached', []];
-        }
-
-        if ($token === null) {
-            return [null, 'Dang co mot luot dung prompt chay cho du an nay', null];
-        }
-
-        try {
-            $result = $this->geometryPromptAuthor->author($brief, $stage, $size, $model);
-        } catch (\Throwable $e) {
-            $this->stageStore->finishFailed($claimed->id, $token, $e->getMessage());
-
-            Log::error('skill-anchor-prompt: author failed', [
-                'project_id' => $projectId,
-                'exception' => $e,
-            ]);
-
-            return [null, $e->getMessage(), null];
-        }
-
-        $recorded = $this->stageStore->finishSucceeded(
-            $claimed->id,
-            $token,
-            $result->compiled->prompt,
-            $result->toStorage(),
-            [
-                'model' => (string) config('canonical_concept.provider'),
-                'provider_model' => $result->authorModel,
-                'instruction_version' => $result->compiled->promptVersion,
-                'tokens_in' => $result->inputTokens,
-                'tokens_out' => $result->outputTokens,
-                'cost_usd' => 0,
-            ],
-        );
-
-        if (! $recorded) {
-            Log::warning('skill-anchor-prompt: claim lost, paid result not recorded', [
-                'project_id' => $projectId,
-                'stage_id' => $claimed->id,
-                'provider_model' => $result->authorModel,
-            ]);
-        }
-
-        return [$result->compiled, 'ok', []];
-    }
-
     private function selectedProductionScreenplay(VideoProject $project): ?VideoPlanningStage
     {
         return $this->productionSelectionService->selectedScreenplay($project);
@@ -4534,304 +3857,6 @@ class VideoProjectService implements QueuedStageService
             : $this->designImageStore->approvedAnchorFor($projectId, $subjectKey);
     }
 
-
-    /** @return array{prompt:string,prompt_sha256:string,stage:string,viewpoint:string,size:string,compiled_at:string,identity_id:?string,identity_hash:?string,identity_version:?int}|null */
-    public function anchorPromptPreview(string $projectId, ?string $characterId = null): ?array
-    {
-        $project = $this->videoProjectRepository->getById($projectId);
-        $preview = $characterId === null
-            ? ($project?->metadata_json['anchor_prompt_preview'] ?? null)
-            : ($project?->metadata_json['anchor_prompt_previews'][$characterId] ?? null);
-
-        if (! is_array($preview)) {
-            return null;
-        }
-
-        $size = $preview['size'] ?? $preview['resolution'] ?? null;
-        $preview['size'] = $size;
-
-        foreach (['prompt', 'prompt_sha256', 'stage', 'viewpoint', 'size', 'compiled_at'] as $key) {
-            if (! is_string($preview[$key] ?? null) || trim($preview[$key]) === '') {
-                return null;
-            }
-        }
-
-        if (AnchorStage::tryFrom($preview['stage']) === null
-            || Viewpoint::tryFrom($preview['viewpoint']) === null
-            || ImageSize::tryFrom($preview['size']) === null
-            || ImageModel::tryFrom((string) ($preview['lineage']['model'] ?? '')) === null) {
-            return null;
-        }
-
-        return $preview;
-    }
-
-    public function storeAnchorPromptPreview(
-        string $projectId,
-        AnchorStage $stage,
-        Viewpoint $viewpoint,
-        ImageSize $size,
-        CompiledAnchorPrompt $compiled,
-        array $concept,
-        ?array $character = null,
-    ): bool {
-        $project = $this->videoProjectRepository->getById($projectId);
-
-        if ($project === null) {
-            return false;
-        }
-
-        $metadata = $project->metadata_json ?? [];
-
-        if ($character !== null) {
-            $metadata['anchor_prompt_previews'][(string) $character['id']] = [
-                'prompt' => $compiled->prompt,
-                'prompt_sha256' => $compiled->promptHash,
-                'negative_prompt' => $compiled->negativePrompt,
-                'native_controls' => $compiled->nativeControls,
-                'lineage' => $compiled->lineage(),
-                'identity_id' => null,
-                'identity_hash' => null,
-                'identity_version' => null,
-                'character_id' => (string) $character['id'],
-                'character_name' => (string) ($character['name'] ?? $character['id']),
-                'character_kind' => (string) ($character['kind'] ?? ''),
-                'screenplay_stage_id' => isset($character['screenplay_stage_id'])
-                    ? (string) $character['screenplay_stage_id']
-                    : null,
-                'design_stage_id' => isset($character['design_stage_id']) ? (string) $character['design_stage_id'] : null,
-                'design_content_hash' => isset($character['design_content_hash'])
-                    ? (string) $character['design_content_hash']
-                    : null,
-                'anchor_prompt_stage_id' => isset($character['anchor_prompt_stage_id'])
-                    ? (string) $character['anchor_prompt_stage_id']
-                    : null,
-                'source_hash' => isset($character['source_hash']) ? (string) $character['source_hash'] : null,
-                'skill_hash' => isset($character['skill_hash']) ? (string) $character['skill_hash'] : null,
-                'stage' => $stage->value,
-                'viewpoint' => $viewpoint->value,
-                'size' => $size->value,
-                'compiled_at' => now()->toIso8601String(),
-            ];
-
-            $project->metadata_json = $metadata;
-
-            return $project->save();
-        }
-
-        $identity = $this->identityStore->freezeFromConcept($project->id, $concept);
-
-        $metadata['anchor_prompt_preview'] = [
-            'prompt' => $compiled->prompt,
-            'prompt_sha256' => $compiled->promptHash,
-            'negative_prompt' => $compiled->negativePrompt,
-            'native_controls' => $compiled->nativeControls,
-            'lineage' => $compiled->lineage(),
-            'identity_id' => $identity?->id,
-            'identity_hash' => $identity?->identity_hash,
-            'identity_version' => $identity?->version,
-            'stage' => $stage->value,
-            'viewpoint' => $viewpoint->value,
-            'size' => $size->value,
-            'compiled_at' => now()->toIso8601String(),
-        ];
-
-        $project->metadata_json = $metadata;
-
-        return $project->save();
-    }
-
-    /** @return array{0: bool, 1: string} */
-    public function resetConcept(string $projectId): array
-    {
-        [$latest] = $this->stageStore->latestStageForProject(
-            $projectId,
-            PlanningStageName::ANCHOR_PROMPT,
-            [],
-        );
-
-        if ($latest === null) {
-            return [false, 'Chua co luot viet prompt nao'];
-        }
-
-        return $this->stageStore->resetRun($projectId, (string) $latest->id, 'Lượt này không còn — không có gì để reset.');
-    }
-
-    private function rawArticleFromModel(\App\Models\Article $article): RawArticle
-    {
-        return new RawArticle(
-            id: (string) $article->id,
-            title: (string) $article->title,
-            html: (string) $article->content,
-            metadata: array_filter([
-                'source_url' => $article->source_url,
-                'source_title' => $article->source_title,
-                'source_name' => $article->source_name,
-                'published_at' => $article->published_at?->toIso8601String(),
-            ], static fn (mixed $value): bool => is_scalar($value) && trim((string) $value) !== ''),
-        );
-    }
-
-    /** @return array<string, mixed> */
-    private function emptyInspiration(?string $reason = null): array
-    {
-        return [
-            'stage_id' => null,
-            'analysed' => false,
-            'status' => null,
-            'running' => false,
-            'pending' => false,
-            'stuck' => false,
-            'error' => $reason,
-            'stream' => null,
-            'task' => null,
-            'can_run' => true,
-            'operation_id' => (string) Str::uuid(),
-            'prompt' => null,
-            'run_error' => null,
-            'source' => null,
-            'format' => null,
-            'json' => null,
-            'json_error' => null,
-            'source_check' => null,
-            'source_current' => false,
-            'source_passed' => false,
-            'pinned_problem' => null,
-            'newer_prompt' => null,
-            'self_check' => null,
-            'issues' => null,
-            'phase_one' => false,
-        ];
-    }
-
-    private function inspirationArticle(VideoProject $project): string
-    {
-        $article = $project->article ?? throw new RuntimeException('Dự án này không gắn với bài viết nào.');
-
-        return $this->canonicalConceptInputBuilder->articleBlock($this->rawArticleFromModel($article));
-    }
-
-    /**
-     * Mot luot Phase 1 moi: system prompt va JSON Schema tu bundle DB cua spec.inspiration, ghim manifest.
-     *
-     * @return array{0: AiPhase, 1: string, 2: array<string, mixed>, 3: string, 4: array<string, mixed>} [$prompt, $articleBlock, $input, $system, $manifest]
-     */
-    private function inspirationRun(VideoProject $project, ?string $articleBlock = null): array
-    {
-        $category = $project->article?->category
-            ?? throw new RuntimeException('The article of this project has no category.');
-        $workflow = config('video.superyacht.contracts.categories')[$category->slug] ?? null;
-
-        if (! is_string($workflow) || $workflow === '') {
-            throw new RuntimeException("Category {$category->slug} has no configured workflow.");
-        }
-
-        $articleBlock ??= $this->inspirationArticle($project);
-        $bundle = $this->resolver->forProject($project, ClaudeInspirationAnalyst::ACTION);
-
-        $moto = MotoContract::is($workflow);
-
-        if (! $bundle->ready()) {
-            throw new RuntimeException('Hợp đồng '.ClaudeInspirationAnalyst::ACTION.' chưa sẵn sàng: '.implode('; ', $bundle->mismatches()).' — phát hành gói '.($moto ? 'moto-phase-1-inspiration-v1' : 'phase-1-inspiration-v3').' cho chủ đề này trước, không gọi model.');
-        }
-
-        $manifest = $bundle->manifest();
-        $prompt = $bundle->phase();
-        $markers = $moto
-            ? [MotoContract::EVIDENCE_FORMAT, 'Input format: `'.MotoContract::ARTICLE_INPUT.'`']
-            : [PhaseOneEvidence::FORMAT_V2, 'Input format: `'.PhaseOneEvidence::INPUT_FORMAT.'`'];
-
-        foreach ($markers as $marker) {
-            if (! str_contains((string) $prompt->prompt_content, $marker)) {
-                throw new RuntimeException("Prompt phase-1 revision {$prompt->revision} không khai {$marker} mà code đang dùng — phát hành revision tương thích trước, không gọi model.");
-            }
-        }
-
-        $schemas = array_map(
-            static fn (array $schema): string => '## '.ClaudeInspirationAnalyst::SCHEMA_HEADING." — {$schema['label']}\n\n```json\n".trim($schema['content'])."\n```",
-            $bundle->outputSchemas(),
-        );
-
-        return [$prompt, $articleBlock, [
-            'execution' => $moto ? MotoContract::EVIDENCE_EXECUTION : ClaudeInspirationAnalyst::EXECUTION_V2,
-            'article_id' => (string) $project->article->id,
-            'category_id' => (string) $category->id,
-            'workflow' => $workflow,
-            'bundle_hash' => $bundle->bundleHash(),
-            'phase_id' => (string) $prompt->id,
-            'phase_revision' => (int) $prompt->revision,
-            'prompt_sha256' => (string) $prompt->content_sha256,
-            'article_sha256' => hash('sha256', $articleBlock),
-        ] + $this->canonicalConceptInputBuilder->inspirationSettings(), implode("\n\n", [...array_column($bundle->parts(), 'content'), ...$schemas]), $manifest];
-    }
-
-    /**
-     * @param  array<string, mixed>  $input
-     * @param  array<string, mixed>  $manifest  the contract the run pinned
-     * @return array<string, mixed>
-     */
-    private function inspirationOutput(array $input, string $rawText, string $articleBlock, array $manifest): array
-    {
-        [$json, $error] = JsonAnswer::parse($rawText);
-
-        return [
-            'execution' => (string) $input['execution'],
-            'format' => PhaseOneEvidence::format(JsonAnswer::object($rawText)),
-            'checked' => false,
-            'prompt' => array_intersect_key($input, array_flip(['phase_id', 'phase_revision', 'prompt_sha256', 'workflow', 'category_id', 'bundle_hash'])),
-            'raw_text' => $rawText,
-            'parsed_json' => $json,
-            'json_parse_error' => $error,
-            'source' => $this->sourceCheckOf($rawText, $articleBlock, (string) $input['execution'], $manifest),
-        ];
-    }
-
-    /**
-     * Danh gia nguon theo hop dong ma luot da ghim (execution), khong theo format cau tra loi tu khai:
-     * luot v1 kiem nhu cu; luot v2 chi nhan cau tra loi v2 va kiem truoc JSON Schema da ghim.
-     *
-     * @param  ?array<string, mixed>  $manifest  the contract the run pinned; only a v2 run needs it
-     * @param  ?ResolvedPhase  $bundle  that contract when this request already replayed it from the manifest; its schemas are read from it and the manifest is not replayed again
-     * @return array<string, mixed>
-     */
-    private function sourceCheckOf(string $rawText, string $articleBlock, string $execution, ?array $manifest = null, ?ResolvedPhase $bundle = null): array
-    {
-        $answer = JsonAnswer::object($rawText);
-        $contract = match ($execution) {
-            ClaudeInspirationAnalyst::EXECUTION_V2 => PhaseOneEvidence::FORMAT_V2,
-            MotoContract::EVIDENCE_EXECUTION => MotoContract::EVIDENCE_FORMAT,
-            default => null,
-        };
-
-        if ($contract === null) {
-            return SourceCheck::evaluate($answer, $articleBlock, null, SourceCheck::FORMAT);
-        }
-
-        $moto = $execution === MotoContract::EVIDENCE_EXECUTION;
-        $schemas = [];
-        $fault = null;
-
-        try {
-            [$decoded] = JsonAnswer::parse($rawText);
-            $schemas = ($bundle ?? $this->resolver->fromManifest($manifest ?? throw new RuntimeException('lượt này không lưu manifest hợp đồng')))->outputSchemas();
-            // A moto evidence answer is held to its JSON structure only, like every moto AI answer.
-            $errors = $moto ? MotoContract::structureErrors($decoded, $schemas) : PhaseOneEvidence::schemaErrors($decoded, $schemas);
-        } catch (\Throwable $e) {
-            $fault = $moto ? MotoContract::structureFault($e, $schemas) : null;
-            $errors = ['không kiểm được JSON Schema đã ghim: '.$e->getMessage()];
-        }
-
-        if (! $moto) {
-            return SourceCheck::evaluate($answer, $articleBlock, $errors, $contract);
-        }
-
-        // A fault of the check itself leaves the answer unscored with that cause; it is never a verdict on the answer.
-        $check = $fault === null
-            ? SourceCheck::evaluate($answer, $articleBlock, $errors, $contract)
-            : ['error' => $fault, 'config_fault' => true] + SourceCheck::evaluate(null, $articleBlock, null, $contract);
-
-        return $check + ['technical_schema' => MotoContract::TECHNICAL_SCHEMA_VERSION];
-    }
 
     /** @return array{0: ?int, 1: string} [$shotCount, $reason] */
     public function generateStoryboard(string $projectId, ?string $actorId, bool $force = false, string $mode = self::STORYBOARD_MODE): array
@@ -6323,30 +5348,6 @@ class VideoProjectService implements QueuedStageService
             'status' => $status,
             'error' => $status === VideoPlanningStageStatus::FAILED->value ? (string) $latest->error_message : null,
             'at' => $latest->updated_at?->format('d/m H:i'),
-        ];
-    }
-
-    /**
-     * @return array{revision: int, shots: int, approved: bool, selected_revision: int, old_rules: bool, run: ?array<string, mixed>, scenes: int,
-     *               model: string, effort: string, max_tokens: int, timeout_minutes: int}
-     */
-    public function storyboardPanel(string $projectId): array
-    {
-        $revision = (int) VideoRenderScene::query()->where('project_id', $projectId)->max('revision');
-        $approval = $this->storyboardApproval($projectId, $revision);
-
-        return [
-            'revision' => $revision,
-            'shots' => $revision === 0 ? 0 : VideoRenderScene::query()->where('project_id', $projectId)->where('revision', $revision)->count(),
-            'approved' => $approval['approved'],
-            'selected_revision' => $approval['selected_revision'],
-            'old_rules' => $approval['old_rules'],
-            'run' => $this->storyboardRun($projectId),
-            'scenes' => count($this->storyboardScenes($projectId)['scenes']),
-            'model' => app(ScenePlanAuthor::class)->model(),
-            'effort' => (string) config('video.scene_plan.effort'),
-            'max_tokens' => (int) config('video.scene_plan.max_tokens'),
-            'timeout_minutes' => intdiv((int) config('video.scene_plan.client.timeout_seconds'), 60),
         ];
     }
 
@@ -9863,11 +8864,5 @@ class VideoProjectService implements QueuedStageService
     private function digest(array $value): string
     {
         return hash('sha256', json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
-    }
-
-    /** @return ?VideoProject the project with only its id and owner read, for the check of who may work on it; null when no project has that id */
-    public function ownershipOf(string $projectId): ?VideoProject
-    {
-        return $this->videoProjectRepository->findOwnership($projectId);
     }
 }

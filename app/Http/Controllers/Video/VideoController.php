@@ -4,73 +4,32 @@ namespace App\Http\Controllers\Video;
 
 use App\Enums\VideoPlanningStageStatus;
 use App\Form\AdminCustomValidator;
-use App\Http\Controllers\Controller;
 use App\Http\Middleware\RefuseV63Project;
 use App\Http\Middleware\RefuseWithoutShotPlan;
-use App\Models\Admin;
 use App\Models\VideoPlanningStage;
-use App\Models\VideoProject;
+use App\Services\Video\ProjectOwnershipService;
 use App\Services\Video\ShotSourceService;
 use App\Services\VideoProjectService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Gate;
 use Symfony\Component\HttpFoundation\Response;
 
-abstract class VideoController extends Controller
+/**
+ * The base of the screens that still read VideoProjectService. Who may act on a project, the requester and the answer to
+ * a queued run come from OwnedProjectController, which a phase controller extends on its own.
+ */
+abstract class VideoController extends OwnedProjectController
 {
-    protected const CANCELLED = 'Đã huỷ lượt đang chờ trong hàng đợi — job sẽ bỏ qua lượt này, không gọi model.';
-
     protected const SHOT_PLAN_APPROVED = 'Đã duyệt kế hoạch shot thành công — kế hoạch đạt kiểm nên được duyệt tự động.';
 
     protected VideoProjectService $videoProjectService;
 
     protected AdminCustomValidator $form;
 
-    public function __construct(VideoProjectService $videoProjectService, AdminCustomValidator $form)
+    public function __construct(VideoProjectService $videoProjectService, AdminCustomValidator $form, ProjectOwnershipService $ownership)
     {
+        parent::__construct($ownership);
         $this->videoProjectService = $videoProjectService;
         $this->form = $form;
-    }
-
-    /** @return void 404 when the project does not exist, 403 when the signed-in admin may not work on it; only its id and owner are read */
-    protected function ownedProject(string $id): void
-    {
-        $project = $this->videoProjectService->ownershipOf($id);
-
-        abort_if($project === null, 404);
-
-        $this->authorizeProject($project);
-    }
-
-    protected function authorizeProject(VideoProject $project): void
-    {
-        $actor = $this->actor();
-
-        if ($actor === null || Gate::forUser($actor)->denies('update', $project)) {
-            abort(403);
-        }
-    }
-
-    protected function actor(): ?Admin
-    {
-        $user = auth()->user();
-
-        return $user instanceof Admin ? $user : null;
-    }
-
-    protected function actorId(): ?string
-    {
-        $actor = auth()->id();
-
-        return $actor === null ? null : (string) $actor;
-    }
-
-    /** @return ?array{id: string, name: string} */
-    protected function requester(): ?array
-    {
-        $user = auth()->user();
-
-        return $user === null ? null : ['id' => (string) $user->getAuthIdentifier(), 'name' => (string) ($user->name ?? '')];
     }
 
     /** @return array<string, string> */
@@ -82,14 +41,6 @@ abstract class VideoController extends Controller
             'menu' => 'menu-open',
             'active' => 'active',
         ];
-    }
-
-    /** @return \Illuminate\Http\JsonResponse|\Illuminate\Http\RedirectResponse a run taken into the queue: 202 for a script, the page with a notice for a form */
-    protected function queued(Request $request, string $id, VideoPlanningStage $stage, string $label, string $page)
-    {
-        return $request->expectsJson()
-            ? response()->json(['status' => (string) $stage->status, 'stage_id' => (string) $stage->id, 'status_url' => route('video-projects.stage-status', [$id, $stage->id])], 202)
-            : redirect()->to($page)->with('success', "Đã đưa lượt {$label} vào hàng đợi — chạy nền trên server; đóng trang vẫn chạy tiếp, trang tự cập nhật khi xong.");
     }
 
     /** @return bool whether the page script of the Reference screen sent the form (vpAjaxPage) and takes only the panel the action changed, with its notice, instead of the whole page again */

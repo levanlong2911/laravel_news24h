@@ -2,8 +2,9 @@
 
 namespace App\Jobs\Video;
 
-use App\Services\Video\DesignDnaService;
+use App\Services\Video\DesignDna\DesignDnaService;
 use App\Services\Video\ClipPromptWriterService;
+use App\Services\Video\Inspiration\InspirationService;
 use App\Services\Video\KeyframePromptWriterService;
 use App\Services\Video\LocationWriterService;
 use App\Services\Video\ModelSheetService;
@@ -15,7 +16,6 @@ use App\Services\Video\ScriptWriterService;
 use App\Services\Video\ShotWriterService;
 use App\Services\Video\Social\SocialContentService;
 use App\Services\Video\YachtDesignService;
-use App\Services\VideoProjectService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -31,8 +31,8 @@ class RunPlanningStageJob implements ShouldQueue
 
     /** @var array<string, class-string<QueuedStageService>> the planning steps a worker may run, each with the service that runs it */
     public const STEPS = [
-        'inspiration' => VideoProjectService::class,
-        'dna' => DesignDnaService::class,
+        InspirationService::STEP => InspirationService::class,
+        DesignDnaService::STEP => DesignDnaService::class,
         'design' => YachtDesignService::class,
         'qa' => ModelSheetService::class,
         'locations' => LocationWriterService::class,

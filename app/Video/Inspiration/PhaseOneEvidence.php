@@ -22,14 +22,9 @@ use Opis\JsonSchema\Validator;
  */
 final class PhaseOneEvidence
 {
-    public const FORMAT_V1 = 'phase1-evidence-v1';
-
     public const FORMAT_V2 = 'phase1-evidence-v2';
 
     public const INPUT_FORMAT = 'phase1-article-v1';
-
-    /** @var list<string> the self-checks of a v2 answer, in their fixed order */
-    public const CHECKS = ['subject', 'evidence', 'completeness', 'no_inference', 'no_duplicates', 'measurements', 'captions', 'contract'];
 
     /** @var array<string, string> list => its text field */
     private const LISTS = ['exterior' => 'feature', 'interior' => 'feature', 'technology' => 'feature'];

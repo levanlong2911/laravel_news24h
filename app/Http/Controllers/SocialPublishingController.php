@@ -13,8 +13,8 @@ use App\Services\Video\Social\SocialMetricsService;
 use App\Services\Video\Social\SocialPackageService;
 use App\Services\Video\Social\SocialPublicationService;
 use App\Services\Video\Social\SocialScreenService;
+use App\Services\Video\ProjectOwnershipService;
 use App\Services\Video\Social\SocialSourceService;
-use App\Services\VideoProjectService;
 use App\Video\Social\SocialAbilities;
 use App\Video\Social\SocialRedaction;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -419,7 +419,7 @@ class SocialPublishingController extends Controller
     {
         abort_unless(SocialSourceService::enabled(), 404);
         // Only the id and the owner are read: the policy decides on admin_id alone.
-        $project = app(VideoProjectService::class)->ownershipOf($id);
+        $project = app(ProjectOwnershipService::class)->find($id);
         abort_if($project === null, 404);
         $actor = auth()->user();
         abort_if(! $actor instanceof Admin || Gate::forUser($actor)->denies('update', $project), 403);

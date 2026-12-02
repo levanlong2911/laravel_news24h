@@ -25,6 +25,13 @@ class VideoPlanningStageRepository extends BaseRepository implements VideoPlanni
         return $this->model->newQuery()->withoutSnapshot()->find($stageId);
     }
 
+    public function findProjectIdOfStage(string $stageId): ?string
+    {
+        $projectId = $this->model->newQuery()->whereKey($stageId)->value('project_id');
+
+        return is_string($projectId) ? $projectId : null;
+    }
+
     public function findStageOrFail(string $stageId): VideoPlanningStage
     {
         return $this->model->newQuery()->withoutSnapshot()->findOrFail($stageId);
@@ -302,6 +309,11 @@ class VideoPlanningStageRepository extends BaseRepository implements VideoPlanni
             ->where('project_id', $projectId)
             ->where('stage', $stage->value)
             ->max('planning_revision');
+    }
+
+    public function existsStageOfKind(string $projectId, PlanningStageName $stage): bool
+    {
+        return $this->model->newQuery()->where('project_id', $projectId)->where('stage', $stage->value)->exists();
     }
 
     public function existsFailedStageWithInputHash(string $projectId, PlanningStageName $stage, string $inputHash): bool

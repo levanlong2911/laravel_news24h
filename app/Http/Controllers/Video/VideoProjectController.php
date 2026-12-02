@@ -2,7 +2,8 @@
 
 namespace App\Http\Controllers\Video;
 
-use App\Services\Video\DesignDnaService;
+use App\Services\Video\DesignDna\DesignDnaService;
+use App\Services\Video\Inspiration\InspirationService;
 use App\Services\Video\ModelSheetService;
 use App\Services\Video\ScriptWriterService;
 use App\Services\Video\YachtDesignService;
@@ -57,7 +58,7 @@ final class VideoProjectController extends VideoController
             'menu' => 'menu-open',
             'active' => 'active',
             'project' => $project,
-            'brief' => $brief = $this->videoProjectService->latestInspiration($project->id),
+            'brief' => $brief = app(InspirationService::class)->panel($project->id),
             'dna' => $dna = app(DesignDnaService::class)->panel($project->id, $brief),
             'yacht' => $yacht = $designFirst ? app(YachtDesignService::class)->panel($project->id, $dna) : null,
             'modelSheet' => $designFirst && $brief['phase_one'] ? app(ModelSheetService::class)->panel($project->id, (string) auth()->user()?->name, $yacht) : null,

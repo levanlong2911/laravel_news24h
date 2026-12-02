@@ -13,6 +13,7 @@ use App\Models\VideoProject;
 use App\Repositories\Interfaces\AiPhaseRepositoryInterface;
 use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
 use App\Repositories\Interfaces\VideoProjectRepositoryInterface;
+use App\Services\Video\DesignDna\DesignDnaService;
 use App\Video\Inspiration\PhaseOneEvidence;
 use App\Video\Llm\JsonAnswer;
 use App\Video\Llm\LlmClient;

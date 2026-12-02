@@ -16,6 +16,12 @@ interface VideoPlanningStageRepositoryInterface extends RepositoryInterface
 
     /**
      * @param  string  $stageId
+     * @return ?string the project of the stage, read alone: null when the stage is not there
+     */
+    public function findProjectIdOfStage(string $stageId): ?string;
+
+    /**
+     * @param  string  $stageId
      * @return VideoPlanningStage the stage without request_snapshot, of any project
      *
      * @throws \Illuminate\Database\Eloquent\ModelNotFoundException
@@ -289,6 +295,9 @@ interface VideoPlanningStageRepositoryInterface extends RepositoryInterface
      * @return bool whether a failed stage of the project and step has this input hash
      */
     public function existsFailedStageWithInputHash(string $projectId, PlanningStageName $stage, string $inputHash): bool;
+
+    /** @return bool whether the project has any run of the step, whatever its status */
+    public function existsStageOfKind(string $projectId, PlanningStageName $stage): bool;
 
     /**
      * @param  array<string, mixed>  $attributes  fillable attributes, cast by the model

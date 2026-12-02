@@ -160,14 +160,20 @@ final class MotoPipelineRelease
 
     /**
      * @param  string  $release  what chosen() gave for this project
-     * @return void the release is stored with a project that pinned none, and a project that pinned one is not written
+     * @return ?array<string, mixed> the whole metadata of a project that pinned no release, with that release kept; null for a project that pinned one, which is not written. Writes nothing: the caller stores it
      */
-    public static function keep(VideoProject $project, string $release): void
+    public static function withRelease(VideoProject $project, string $release): ?array
     {
         $pinned = $project->metadata_json[self::KEY] ?? null;
 
-        if (! is_string($pinned) || $pinned === '') {
-            $project->forceFill(['metadata_json' => [...(array) $project->metadata_json, self::KEY => $release]])->save();
+        return ! is_string($pinned) || $pinned === '' ? [...(array) $project->metadata_json, self::KEY => $release] : null;
+    }
+
+    /** the release is stored with a project that pinned none; called by pin() from the repository that creates a project */
+    private static function keep(VideoProject $project, string $release): void
+    {
+        if (($metadata = self::withRelease($project, $release)) !== null) {
+            $project->forceFill(['metadata_json' => $metadata])->save();
         }
     }
 

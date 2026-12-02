@@ -7,7 +7,7 @@ use App\Enums\VideoPlanningStageStatus;
 use App\Models\VideoPlanningStage;
 use App\Models\VideoProject;
 use App\Services\Video\DesignApprovalLock;
-use App\Services\Video\DesignDnaService;
+use App\Services\Video\DesignDna\DesignDnaService;
 use App\Video\Moto\MotoContract;
 use App\Video\Moto\MotoPipelineRelease;
 use App\Video\Superyacht\Spec\PhaseResolver;

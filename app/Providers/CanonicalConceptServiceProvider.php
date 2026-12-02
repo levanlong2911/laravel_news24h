@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Services\Admin\ClaudeWriterService;
-use App\Services\Video\DesignDnaService;
+use App\Services\Video\DesignDna\DesignDnaService;
 use App\Services\Video\ClipPromptWriterService;
 use App\Services\Video\KeyframePromptWriterService;
 use App\Services\Video\LocationWriterService;
