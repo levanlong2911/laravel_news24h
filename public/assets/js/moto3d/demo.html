@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moto 3D engine demo</title>
+<script type="importmap">
+{ "imports": { "three": "/assets/vendor/three/three.module.js", "three/addons/": "/assets/vendor/three/addons/" } }
+</script>
+<style>
+body { margin: 0; font: 13px/1.4 system-ui, sans-serif; background: #15181c; color: #e6e6e6; }
+.demo { display: flex; gap: 12px; padding: 12px; height: calc(100vh - 24px); box-sizing: border-box; }
+.demo-view { flex: 1 1 auto; min-width: 0; height: 100%; }
+.demo-side { flex: 0 0 300px; overflow: auto; }
+.demo-side button, .demo-side select { margin: 2px; }
+.demo-side label { display: inline-block; margin: 2px 6px 2px 0; }
+.demo-parts { max-height: 38vh; overflow: auto; border: 1px solid #333; padding: 4px; }
+pre { white-space: pre-wrap; font-size: 11px; background: #0e1013; padding: 6px; max-height: 26vh; overflow: auto; }
+img.capture { max-height: 100%; max-width: 100%; display: block; margin: 0 auto; }
+</style>
+</head>
+<body>
+<div class="demo">
+  <div class="demo-view" id="view"></div>
+  <div class="demo-side" id="side">
+    <div>
+      <select id="fixture">
+        <option value="assembly">Shot: lắp bình xăng (SC01_SH01)</option>
+        <option value="ride">Shot: chạy xe (SC02_SH01)</option>
+        <option value="model">Mô hình (không có shot)</option>
+        <option value="lights">Shot: chạy xe, đèn đổi trạng thái</option>
+        <option value="shortpath">Shot: đường đi ngắn hơn quãng chạy (xem được, chưa xuất được)</option>
+        <option value="invalid">Shot: kế hoạch sai hợp đồng (bị từ chối)</option>
+      </select>
+    </div>
+    <div>
+      <button id="play">Phát</button><button id="pause">Dừng</button>
+      <button id="prev">&laquo; khung</button><button id="next">khung &raquo;</button>
+    </div>
+    <div><input id="scrub" type="range" min="0" max="3000" step="1" value="0" style="width:100%"></div>
+    <div id="time">0 ms</div>
+    <div>
+      <button data-view="shot">Camera shot</button><button data-view="orbit">Xoay tự do</button>
+      <button data-view="front">Trước</button><button data-view="left">Trái</button><button data-view="right">Phải</button>
+      <button data-view="rear">Sau</button><button data-view="top">Trên</button><button data-view="three_quarter">3/4</button>
+    </div>
+    <div>
+      <label><input type="checkbox" data-overlay="camera_path"> đường camera</label>
+      <label><input type="checkbox" data-overlay="trajectories"> quỹ đạo</label>
+      <label><input type="checkbox" data-overlay="contacts"> điểm chạm</label>
+      <label><input type="checkbox" data-overlay="safe_area"> vùng an toàn</label>
+    </div>
+    <div class="demo-parts" id="parts"></div>
+    <pre id="info"></pre>
+  </div>
+</div>
+<script type="module">
+import { buildDemoModel, buildDemoAssemblyPlan, buildDemoRidePlan } from './demo-fixture.js';
+import { Moto3DPreview } from './preview-player.js';
+import { installCapture } from './capture.js';
+
+const params = new URLSearchParams(location.search);
+const view = document.getElementById('view');
+const info = document.getElementById('info');
+const time = document.getElementById('time');
+const scrub = document.getElementById('scrub');
+const fixtureSelect = document.getElementById('fixture');
+
+/**
+ * @param {string} url
+ * @return {Promise<object>}
+ */
+async function fetchJson(url) {
+    const response = await fetch(url, { credentials: 'same-origin' });
+    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+    return response.json();
+}
+
+/**
+ * @param {string} name
+ * @return {Promise<{model:object, plan:object|null}>}
+ */
+async function loadInputs(name) {
+    const model = params.get('model') ? await fetchJson(params.get('model')) : buildDemoModel();
+    if (params.get('plan')) return { model, plan: await fetchJson(params.get('plan')) };
+    if (name === 'model') return { model, plan: null };
+    if (name === 'invalid') return { model, plan: invalidPlan() };
+    if (name === 'shortpath') return { model, plan: shortPathPlan() };
+    if (name === 'lights') return { model, plan: lightsPlan() };
+    return { model, plan: name === 'ride' ? buildDemoRidePlan() : buildDemoAssemblyPlan() };
+}
+
+/**
+ * @return {object} the assembly plan with an engine track keyed by the string "on": refused by the contract
+ */
+function invalidPlan() {
+    const plan = buildDemoAssemblyPlan();
+    plan.tracks.push({ target: 'vehicle', property: 'engine', interpolation: 'step', keys: [{ t_ms: 0, value: 'on' }] });
+    plan.tracks.push({ target: 'part:P40', property: 'position', interpolation: 'linear', keys: [{ t_ms: 0, value: [0, 0, 0] }] });
+    return plan;
+}
+
+/**
+ * @return {object} the ride on a path of 1 m at 2 m/s: valid, played, not exportable
+ */
+function shortPathPlan() {
+    const plan = buildDemoRidePlan();
+    plan.vehicle_motion = { path: [[0, 0, 0], [0, 0, 1]], speed_keys: [{ t_ms: 0, mps: 2 }, { t_ms: 3000, mps: 2 }], lean_keys: [], steer_keys: [] };
+    plan.composition.required = [];
+    plan.camera.start = { ...plan.camera.start, position: [2.4325, 0.965, 2.4], look_at: [0.0325, 0.565, 0] };
+    return plan;
+}
+
+/**
+ * @return {object} the demo model with its front wheel P03 left without a rig: no entry in vehicle.wheels, no spin joint
+ */
+function unriggedModel() {
+    const model = buildDemoModel();
+    model.vehicle.wheels = model.vehicle.wheels.filter((wheel) => wheel.part_id !== 'P03');
+    model.parts.find((part) => part.part_id === 'P03').joints = [];
+    return model;
+}
+
+/**
+ * @param {boolean} away whether the pan opens looking away from the look camera.start declares
+ * @return {object} the assembly declared on azimuth 90 of its look point, with a pan from 0 ms
+ */
+function pannedPlan(away) {
+    const plan = buildDemoAssemblyPlan();
+    const from = away ? [0.55 + 6.4, 1.6, 0.1] : [0.55, 1.6, 0.1];
+    plan.camera.start = { position: [0.55 + 3.2, 1.6, 0.1], look_at: [0.55, 1.6, 0.1], focal_mm: 24, focus_m: null, aperture: null };
+    plan.camera.functions = [{ kind: 'pan', start_ms: 0, end_ms: 3000, params: { look_from: from, look_to: [from[0], 1.6, -0.9] }, segment_id: 'SEG01' }];
+    return plan;
+}
+
+/**
+ * @return {object} the ride with the headlight switched off at 1000 ms and the tail light on from 2000 ms
+ */
+function lightsPlan() {
+    const plan = buildDemoRidePlan();
+    plan.tracks.push({ target: 'part:P06', property: 'light', interpolation: 'step', keys: [{ t_ms: 1000, value: false }] });
+    plan.tracks.push({ target: 'part:P26', property: 'light', interpolation: 'step', keys: [{ t_ms: 2000, value: true }] });
+    return plan;
+}
+
+/**
+ * @param {number} ms
+ * @return {object} the assembly with the tank being made at the first frame and its variant turned finished at ms
+ */
+function finishedAtPlan(ms) {
+    const plan = buildDemoAssemblyPlan();
+    plan.initial_state.parts.find((entry) => entry.part_id === 'P17').variant = 'being_made';
+    plan.tracks.push({ target: 'part:P17', property: 'variant', interpolation: 'step', keys: [{ t_ms: ms, value: 'finished' }] });
+    return plan;
+}
+
+/**
+ * @param {object} model
+ * @param {object} generator
+ * @return {object} the model with the generator of P12 replaced
+ */
+function withGenerator(model, generator) {
+    const copy = structuredClone(model);
+    copy.parts.find((part) => part.part_id === 'P12').generator = generator;
+    return copy;
+}
+
+/**
+ * Loads a model no mesh can be built from, in both modes, and tries everything an export or a preview would do with it.
+ * @param {object} api window.Moto3DCapture
+ * @param {object} broken the model
+ * @param {object} plan
+ * @return {Promise<object>}
+ */
+async function refusedModel(api, broken, plan) {
+    const preset = { width: 1080, height: 1920, fps: 24 };
+    const rejected = (promise) => promise.then(() => 'done', (error) => `rejected: ${error.message.slice(0, 48)}`);
+    const shot = await api.load({ model: broken, plan, mode: 'shot', preset });
+    const shotCheck = api.checkPlan();
+    const frame = await rejected(api.renderFrame(0));
+    const alone = await api.load({ model: broken, plan: null, mode: 'model', preset });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const preview = Moto3DPreview.mount(host, { model: broken, plan, mode: 'shot' });
+    const answer = {
+        shot: { valid: shot.valid, codes: shot.problems.map((item) => `${item.document} ${item.code} ${item.path}`), check: [shotCheck.valid, shotCheck.errors.length], frame },
+        model: { valid: alone.valid, codes: alone.problems.map((item) => item.code), check: api.checkPlan().valid, build_errors: alone.build_errors.length },
+        view: await rejected(api.renderView('front')),
+        glb: await rejected(Promise.resolve().then(() => api.exportGlb())),
+        canvas: document.querySelectorAll('canvas').length,
+        preview: { valid: preview.valid, codes: preview.getProblems().map((item) => item.code), listed: host.querySelectorAll('li[data-code]').length },
+        message: shot.problems[0].message,
+    };
+    preview.destroy();
+    host.remove();
+    return answer;
+}
+
+let player = null;
+
+/**
+ * @param {string} name
+ * @return {Promise<void>}
+ */
+async function mount(name) {
+    if (player) player.destroy();
+    const { model, plan } = await loadInputs(name);
+    player = Moto3DPreview.mount(view, {
+        model,
+        plan,
+        mode: plan ? 'shot' : 'model',
+        onState: (event) => {
+            time.textContent = `${event.t_ms.toFixed(1)} ms · khung ${event.frame + 1}/${event.frame_count} · ${event.view}${event.playing ? ' · đang phát' : ''}`;
+            scrub.max = String(event.duration_ms || 0);
+            if (!event.playing) scrub.value = String(event.t_ms);
+            window.lastPreviewState = event.state;
+        },
+        onSelect: (part) => { info.textContent = part ? JSON.stringify(part, null, 1) : ''; },
+        onProblems: (problems, verdict) => {
+            window.previewProblems = { valid: verdict.valid, problems };
+            if (problems.length) info.textContent = problems.map((item) => `${item.path || ''} ${item.message} [${item.code}]`).join('\n');
+        },
+    });
+    window.preview = player;
+    const list = document.getElementById('parts');
+    list.innerHTML = '';
+    if (!player.valid) {
+        document.title = `preview refused ${player.getProblems().length}`;
+        return;
+    }
+    for (const part of player.listParts()) {
+        const row = document.createElement('div');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.checked = true;
+        box.addEventListener('change', () => player.setPartVisible(part.part_id, box.checked));
+        const link = document.createElement('a');
+        link.href = '#';
+        link.textContent = ` ${part.part_id} · ${part.name}`;
+        link.style.color = '#9ecbff';
+        link.addEventListener('click', (event) => { event.preventDefault(); info.textContent = JSON.stringify(player.selectPart(part.part_id), null, 1); });
+        row.append(box, link);
+        list.appendChild(row);
+    }
+    for (const input of document.querySelectorAll('[data-overlay]')) if (input.checked) player.setOverlay(input.dataset.overlay, true);
+    if (params.get('view')) player.setView(params.get('view'));
+    if (params.get('t')) player.seek(Number(params.get('t')));
+    for (const name of (params.get('overlays') || '').split(',').filter(Boolean)) player.setOverlay(name, true);
+    document.title = `preview ok ${player.getProblems().length}`;
+}
+
+/**
+ * ?capture=<assembly|ride|model>&frame=<n>|&view=<name>: render through window.Moto3DCapture and show the PNG.
+ * @return {Promise<void>}
+ */
+async function captureMode() {
+    document.getElementById('side').style.display = 'none';
+    const api = installCapture(document.body);
+    const { model, plan } = await loadInputs(params.get('capture'));
+    const loaded = await api.load({ model, plan, mode: plan ? 'shot' : 'model', preset: { width: 1080, height: 1920, fps: 24 } });
+    api.session.canvas.style.display = 'none';
+    const url = params.get('view') ? await api.renderView(params.get('view')) : await api.renderFrame(Number(params.get('frame') || 0));
+    const image = new Image();
+    image.className = 'capture';
+    image.src = url;
+    view.appendChild(image);
+    document.title = `capture ok ${loaded.frame_count} frames ${url.length} bytes`;
+    window.captureResult = { loaded, length: url.length };
+}
+
+/**
+ * ?selftest=1: drives window.Moto3DCapture the way the exporter does and prints the results as JSON in #info.
+ * @return {Promise<void>}
+ */
+async function selfTest() {
+    const api = installCapture(document.body);
+    const result = {};
+    const { model, plan } = await loadInputs('assembly');
+    const started = performance.now();
+    result.load = await api.load({ model, plan, mode: 'shot', preset: { width: 1080, height: 1920, fps: 24 } });
+    result.load_ms = Math.round(performance.now() - started);
+    const checkStarted = performance.now();
+    const check = api.checkPlan();
+    result.check = { valid: check.valid, errors: check.errors, issues: check.issues.length, ms: Math.round(performance.now() - checkStarted) };
+    result.frame_count = api.frameCount();
+    const first = await api.renderFrame(0);
+    result.frame0 = { prefix: first.slice(0, 22), length: first.length };
+    const image = await new Promise((resolve) => { const img = new Image(); img.onload = () => resolve(img); img.src = first; });
+    result.frame0_size = [image.naturalWidth, image.naturalHeight];
+    const t0 = performance.now();
+    const last = await api.renderFrame(result.frame_count - 1);
+    result.frame_last_ms = Math.round(performance.now() - t0);
+    result.frame_last_length = last.length;
+    result.frame_72 = await api.renderFrame(result.frame_count).then(() => 'rendered', (error) => `rejected: ${error.message}`);
+    result.state_3000 = { t_ms: api.stateAt(3000).t_ms, parent: api.stateAt(3000).parts.P17.parent };
+    const end = api.endState(3000);
+    result.end_state = {
+        t_ms: end.t_ms,
+        last_frame: [end.last_frame.frame, end.last_frame.t_ms, end.last_frame.state.t_ms],
+        last_frame_shows_end: JSON.stringify(end.last_frame.discrete) === JSON.stringify(end.discrete),
+        tank_on_last_frame: end.last_frame.discrete.parts.P17,
+    };
+    result.same_frame_twice = (await api.renderFrame(36)) === (await api.renderFrame(36));
+    const front = await api.renderView('front');
+    result.view_front_length = front.length;
+    const glb = await api.exportGlb();
+    result.glb = { length: glb.length, magic: atob(glb.slice(0, 8)).slice(0, 4) };
+    const modelOnly = await api.load({ model, plan: null, mode: 'model' });
+    result.model_mode = { frame_count: modelOnly.frame_count, valid: modelOnly.valid, check: api.checkPlan().valid, view: (await api.renderView('three_quarter')).length };
+    const preset = { width: 1080, height: 1920, fps: 24 };
+    const refused = await api.load({ model, plan: invalidPlan(), mode: 'shot', preset });
+    result.invalid_plan = {
+        valid: refused.valid,
+        frame_count: refused.frame_count,
+        codes: refused.problems.map((item) => `${item.code} ${item.path}`),
+        check: { valid: api.checkPlan().valid, errors: api.checkPlan().errors.length },
+        render: await api.renderFrame(0).then(() => 'rendered', (error) => `rejected: ${error.message}`),
+        state: await Promise.resolve().then(() => api.stateAt(0)).then(() => 'answered', (error) => `rejected: ${error.message.slice(0, 40)}`),
+        canvas: document.querySelectorAll('canvas').length,
+    };
+    result.flat_box = await refusedModel(api, withGenerator(model, { type: 'box', params: { size: [0, 0.05, 0.05] } }), plan);
+    result.unbuildable_mesh = await refusedModel(api, withGenerator(model, { type: 'extrude', params: { shape: [[0, 0], [0.1, 0], [0, 0]], depth_m: 0.02, plane: 'xy', bevel_m: 0 } }), plan);
+    const stale = await api.load({ model, plan, mode: 'shot', preset, catalog_sha256: `sha256:${'1'.repeat(64)}` });
+    result.catalog_changed = { valid: stale.valid, codes: stale.problems.map((item) => item.code) };
+    const short = await api.load({ model, plan: shortPathPlan(), mode: 'shot', preset });
+    result.short_path = {
+        valid: short.valid,
+        check: api.checkPlan().errors.map((item) => `${item.code}: ${item.message}`),
+        distance_3000: api.stateAt(3000).vehicle.distance_m,
+        wheel_600_3000: [api.stateAt(600).wheels.P03.angle_deg, api.stateAt(3000).wheels.P03.angle_deg],
+        frame_renders: (await api.renderFrame(71)).length > 1000,
+    };
+    const unseen = await api.load({ model, plan: finishedAtPlan(3000), mode: 'shot', preset });
+    result.finished_at_3000 = {
+        valid: unseen.valid,
+        codes: unseen.problems.map((item) => `${item.code} ${item.path}`),
+        render: await api.renderFrame(71).then(() => 'rendered', (error) => `rejected: ${error.message.slice(0, 60)}`),
+    };
+    const seen = await api.load({ model, plan: finishedAtPlan(2958), mode: 'shot', preset });
+    result.finished_at_2958 = {
+        valid: seen.valid,
+        errors: api.checkPlan().errors.length,
+        frame_count: api.frameCount(),
+        variant_frame_70_71: [api.stateAt(70000 / 24).parts.P17.variant, api.lastFrame().discrete.parts.P17.variant],
+        frames_70_71_differ: (await api.renderFrame(70)) !== (await api.renderFrame(71)),
+    };
+    const lit = await api.load({ model, plan: lightsPlan(), mode: 'shot', preset });
+    const lamp = () => api.session.stage.model.parts.get('P06').getObjectByProperty('isMesh', true).material.emissiveIntensity;
+    const before = await api.renderFrame(12);
+    const litBefore = lamp();
+    const after = await api.renderFrame(36);
+    result.lights = {
+        valid: lit.valid,
+        state: [api.stateAt(500).operating.lights, api.stateAt(1500).operating.lights, api.stateAt(2500).operating.lights],
+        emissive_frame_12_36: [litBefore, lamp()],
+        frames_differ: before !== after,
+        frame_36_again_same: after === await api.renderFrame(36),
+    };
+    await api.load({ model, plan: buildDemoRidePlan(), mode: 'shot', preset });
+    result.lights.same_frame_lamp_on_differs = (await api.renderFrame(36)) !== after;
+    result.ride_check = api.checkPlan().errors.map((item) => `${item.code} ${item.path}`);
+    const slid = await api.load({ model: unriggedModel(), plan: buildDemoRidePlan(), mode: 'shot', preset });
+    result.unrigged_wheel = {
+        valid: slid.valid,
+        check: api.checkPlan().errors.map((item) => `${item.code} ${item.path}`),
+        message: (api.checkPlan().errors[0] || {}).message,
+        wheels_with_an_angle: Object.keys(api.stateAt(3000).wheels),
+        frame_renders: (await api.renderFrame(71)).length > 1000,
+    };
+    const azimuth = (camera) => Math.round((Math.atan2(camera.position[0] - camera.look_at[0], camera.position[2] - camera.look_at[2]) * 180) / Math.PI + 360) % 360;
+    const opening = async (away) => {
+        const loaded = await api.load({ model, plan: pannedPlan(away), mode: 'shot', preset });
+        return { valid: loaded.valid, declared_azimuth: azimuth(pannedPlan(away).camera.start), frame0_azimuth: azimuth(api.stateAt(0).camera), check: api.checkPlan().errors.map((item) => `${item.code} ${item.path}`) };
+    };
+    result.frame0_camera = { declared_look: await opening(false), other_way: await opening(true) };
+    info.textContent = JSON.stringify(result);
+    document.title = 'selftest done';
+}
+
+if (params.get('selftest')) {
+    document.getElementById('side').style.display = 'block';
+    selfTest().catch((error) => { info.textContent = `ERROR ${error.stack}`; document.title = 'selftest error'; });
+} else if (params.get('capture')) {
+    captureMode().catch((error) => { document.title = `capture error ${error.message}`; info.textContent = error.stack; });
+} else {
+    fixtureSelect.value = params.get('fixture') || 'assembly';
+    fixtureSelect.addEventListener('change', () => mount(fixtureSelect.value));
+    document.getElementById('play').addEventListener('click', () => player.play());
+    document.getElementById('pause').addEventListener('click', () => player.pause());
+    document.getElementById('prev').addEventListener('click', () => player.step(-1));
+    document.getElementById('next').addEventListener('click', () => player.step(1));
+    scrub.addEventListener('input', () => player.seek(Number(scrub.value)));
+    for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => player.setView(button.dataset.view));
+    for (const input of document.querySelectorAll('[data-overlay]')) input.addEventListener('change', () => player.setOverlay(input.dataset.overlay, input.checked));
+    mount(fixtureSelect.value).catch((error) => { info.textContent = error.stack; document.title = `error ${error.message}`; });
+}
+</script>
+</body>
+</html>

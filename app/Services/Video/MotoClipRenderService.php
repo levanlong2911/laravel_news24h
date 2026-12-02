@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Video;
 
+use App\Jobs\Video\SubmitClipRenderJob;
 use App\Models\VideoArtifact;
 use App\Models\VideoProject;
 use App\Models\VideoRender;
@@ -17,7 +18,9 @@ use App\Repositories\Interfaces\VideoSessionEventRepositoryInterface;
 use App\Repositories\Interfaces\VideoShotRepositoryInterface;
 use App\Video\Media\FfmpegRunner;
 use App\Video\Media\GeminiOmniVideoClient;
+use App\Video\Media\Mp4Probe;
 use App\Video\Media\VideoModelRegistry;
+use App\Video\Moto\MotionReferenceStale;
 use App\Video\Moto\MotoClipPlanBuilder;
 use App\Video\Moto\MotoClipPrompt;
 use App\Video\Moto\MotoContract;
@@ -84,6 +87,8 @@ final class MotoClipRenderService
         private readonly VideoShotRepositoryInterface $shots,
         private readonly VideoSessionEventRepositoryInterface $events,
         private readonly VideoProviderSubmissionReceiptRepositoryInterface $receipts,
+        private readonly MotoClipVideo3DService $video3d,
+        private readonly Mp4Probe $probe,
     ) {}
 
     /**
@@ -93,7 +98,7 @@ final class MotoClipRenderService
      * @param  ?string  $requesterId  who asked, which names the queue lane of a dynamic crop where the video queue is on
      * @return array{0: VideoRender, 1: bool, 2: string} the attempt with how its submit went: the same operation sent again returns its own attempt and is never sent twice. For a clip of an execution plan that second call neither submits nor runs anything, whatever the attempt is doing: it answers [the attempt as it stands, true, REPLAYED], and the caller reads the state from the row. A dynamic crop is never submitted to a provider: where the video queue is on its job is queued with the row (queued), else this request makes the file itself after the row is committed (succeeded or the failure code)
      *
-     * @throws RuntimeException when the clip cannot be sent; nothing was charged
+     * @throws RuntimeException when the clip cannot be sent; nothing was charged. A clip edited from a 3D motion reference whose sources changed since its 3D model or plan was made is refused with what changed, and those 3D records stay marked as needing an update after the dispatch is rolled back
      */
     public function render(string $projectId, string $shotId, array $controls, int $expectedIntent, string $operationId, string $expectedHash, ?int $expectedSettings = null, ?string $requesterId = null): array
     {
@@ -101,7 +106,30 @@ final class MotoClipRenderService
             throw new RuntimeException('Mã thao tác render không hợp lệ — tải lại trang.');
         }
 
-        [$render, $replayed] = DB::transaction(fn (): array => $this->dispatch($projectId, $shotId, $controls, $expectedIntent, $operationId, $expectedHash, $expectedSettings, $requesterId), attempts: 3);
+        $queued = VideoQueues::enabled();
+
+        if ($queued && ($problem = VideoQueues::problem(SubmitClipRenderJob::seconds())) !== null) {
+            throw new RuntimeException('Chưa nhận lượt render: '.$problem.' Chưa có gì được gửi.');
+        }
+
+        try {
+            [$render, $replayed] = DB::transaction(function () use ($projectId, $shotId, $controls, $expectedIntent, $operationId, $expectedHash, $expectedSettings, $requesterId, $queued): array {
+                [$render, $replayed] = $this->dispatch($projectId, $shotId, $controls, $expectedIntent, $operationId, $expectedHash, $expectedSettings, $requesterId);
+
+                if ($queued && ! $replayed && $render->provider !== MotoClipPlanBuilder::LOCAL) {
+                    SubmitClipRenderJob::dispatch((string) $render->id)
+                        ->onConnection(VideoQueues::CONNECTION)
+                        ->onQueue(VideoQueues::name(VideoQueues::API, $requesterId))
+                        ->beforeCommit();
+                }
+
+                return [$render, $replayed];
+            }, attempts: 3);
+        } catch (MotionReferenceStale $e) {
+            $this->video3d->markStale($e->records);
+
+            throw new RuntimeException($e->getMessage().' Chưa có gì được gửi.', 0, $e);
+        }
 
         if ($replayed && self::executionRow($render)) {
             return [$render, true, self::REPLAYED];
@@ -115,6 +143,12 @@ final class MotoClipRenderService
             };
 
             return [$this->renders->refreshRender($render), $ok, $reason];
+        }
+
+        if ($queued) {
+            $render = $this->renders->refreshRender($render);
+
+            return [$render, ! in_array($render->execution_status, [RenderStatus::FAILED, RenderStatus::CANCELLED], true), $render->execution_status === RenderStatus::QUEUED ? 'queued' : $render->execution_status->value];
         }
 
         [$ok, $reason] = $this->execution->submit((string) $render->id);
@@ -301,8 +335,10 @@ final class MotoClipRenderService
             throw new RuntimeException('Không chạy được ffmpeg để giải mã kiểm file clip khi nhận về — chưa gửi, để khỏi trả tiền cho một file không xác minh được. Đặt VIDEO_FFMPEG_BIN rồi thử lại.');
         }
 
-        $references = $clip['input_mode'] === MotoClipPlanBuilder::REFERENCES;
+        $video3d = $clip['input_mode'] === MotoClipPlanBuilder::VIDEO_3D;
+        $references = $clip['input_mode'] === MotoClipPlanBuilder::REFERENCES || $video3d;
         $input = $references ? ['task' => $clip['render']['task']] + $this->references($projectId, $clip) : null;
+        $video = $video3d ? $this->sourceVideo($projectId, $shotId, $clip) : null;
 
         if ($references) {
             $source = collect($input['references'])->first(static fn (array $reference): bool => $reference['artifact']->render_id !== null)['artifact'] ?? $input['references'][0]['artifact'];
@@ -319,7 +355,52 @@ final class MotoClipRenderService
             'resolution' => $controls['resolution'],
             'aspect_ratio' => $controls['aspect_ratio'],
             'duration_seconds' => $controls['duration_seconds'],
-        ], (int) $shot->intent_version, $operationId, self::executionRequest($projectId, $operationId, $preview['plan'], $clip, $entry, (string) $stage->id, $preview['audio'], $promptInput), $input, $references ? null : ['task' => $clip['render']['task']]);
+        ], (int) $shot->intent_version, $operationId, self::executionRequest($projectId, $operationId, $preview['plan'], $clip, $entry, (string) $stage->id, $preview['audio'], $promptInput), $input, $references ? null : ['task' => $clip['render']['task']], $video);
+    }
+
+    /**
+     * @param  array<string, mixed>  $clip  a clip of input video_3d of the execution plan, not blocked
+     * @return array{render_id: string, source_kind: string, disk: string, path: string, sha256: string, bytes: int, mime: string, duration_ms: int, width: int, height: int, fps: ?int} the source video the edit request freezes: the very file the clip pinned, read again and hashed, still the approved motion reference of the shot, and measured by ffprobe to pass the source_video checks of the media policy the clip pinned (MotoClipPlanBuilder::sourceVideoProblem())
+     *
+     * @throws RuntimeException when the reference is no longer approved or valid, its file changed or is gone, or the file ffprobe measures does not pass those checks; nothing was sent
+     * @throws MotionReferenceStale when the approved sources of its 3D model or 3D plan, read again now (the strict read of MotoClipVideo3DService::stillHolds()), are no longer the ones those records pinned
+     */
+    private function sourceVideo(string $projectId, string $shotId, array $clip): array
+    {
+        $pin = is_array($clip['source_video'] ?? null) ? $clip['source_video'] : throw new RuntimeException("Shot {$shotId} chưa chọn Video tham chiếu chuyển động đã duyệt — chưa có gì được gửi.");
+        if (! $this->video3d->stillHolds($projectId, $shotId, $pin, true)) {
+            throw new RuntimeException("Video tham chiếu chuyển động của shot {$shotId} không còn là bản đã duyệt, hoặc nguồn 3D của nó đã đổi — tải lại trang, chưa có gì được gửi.");
+        }
+
+        $file = $this->video3d->pinnedBytes($pin);
+        $probed = $this->probe->inspect($file['local_path']);
+
+        if (! $probed['ok']) {
+            throw new RuntimeException("Không đọc được Video tham chiếu chuyển động của shot {$shotId}: ".$probed['error'].' — chưa có gì được gửi.');
+        }
+
+        $rate = (string) ($probed['video']['r_frame_rate'] ?? '');
+        $fps = preg_match('#^([0-9]+)/([1-9][0-9]*)$#', $rate, $parts) === 1 && (int) $parts[1] % (int) $parts[2] === 0 ? intdiv((int) $parts[1], (int) $parts[2]) : null;
+        $measured = ['duration_ms' => (int) $probed['duration_ms'], 'width' => (int) $probed['width'], 'height' => (int) $probed['height'], 'fps' => $fps, 'mime' => (string) $pin['artifact']['mime']];
+        $problem = MotoClipPlanBuilder::sourceVideoProblem((array) $clip['media_policy'], $measured);
+
+        if ($problem !== null) {
+            throw new RuntimeException("Shot {$shotId}: Video tham chiếu chuyển động {$problem} — chưa có gì được gửi.");
+        }
+
+        return [
+            'render_id' => (string) $pin['render_id'],
+            'source_kind' => MotoContract::SOURCE_KIND_MOTION_REFERENCE,
+            'disk' => (string) $pin['artifact']['disk'],
+            'path' => (string) $pin['artifact']['path'],
+            'sha256' => (string) $pin['artifact']['sha256'],
+            'bytes' => strlen($file['bytes']),
+            'mime' => (string) $pin['artifact']['mime'],
+            'duration_ms' => $measured['duration_ms'],
+            'width' => $measured['width'],
+            'height' => $measured['height'],
+            'fps' => $fps,
+        ];
     }
 
     /**
@@ -424,12 +505,14 @@ final class MotoClipRenderService
             return $subject.': ảnh gửi đi không theo đúng thứ tự đã ghim — tải lại trang, chưa có gì được gửi.';
         }
 
-        if ($clip['input_mode'] === MotoClipPlanBuilder::REFERENCES) {
+        if (in_array($clip['input_mode'], [MotoClipPlanBuilder::REFERENCES, MotoClipPlanBuilder::VIDEO_3D], true)) {
             $wrong = array_values(array_filter($images, static fn (array $image): bool => ($image['send_as'] ?? null) !== 'reference' || ($image['kind'] ?? null) === 'keyframe'));
+            $video3d = $clip['input_mode'] === MotoClipPlanBuilder::VIDEO_3D;
 
             return match (true) {
                 $images === [] => $subject.' chưa có ảnh tham chiếu nào để gửi.',
                 $clip['keyframe'] !== null || $wrong !== [] => $subject.': clip từ ảnh tham chiếu chỉ gửi ảnh tham chiếu — không gửi keyframe như một ảnh tham chiếu.',
+                $video3d && (($clip['source_video']['send_as'] ?? null) !== 'source_video' || ($clip['render']['mode'] ?? null) !== MotoClipPlanBuilder::VIDEO_EDIT) => $subject.': clip sửa từ Video tham chiếu chuyển động gửi đúng một video nguồn trước các ảnh nhận diện — tải lại trang, chưa có gì được gửi.',
                 default => null,
             };
         }
@@ -452,7 +535,7 @@ final class MotoClipRenderService
      * @param  ?array<string, mixed>  $entry  the registry entry of the model, null for the local processor
      * @param  array{policy: string, prefix: string, closing: list<string>}  $audio  the sound policy of the prompt
      * @param  ?string  $promptInput  the input format the run of the approved prompt pinned (ClipPromptWriterService::current() gives it as input_format); null for a clip with no prompt
-     * @return array<string, mixed> what the request of a clip of an execution plan freezes beside the prompt and the sent images, so its hash covers every pin: the contract, the hash of the execution policy, the settings revision, the way of moving and the input, the render (transport, task, model, adapter, processor, frame, resolution, length of file), the part kept, the keyframe set (image, decision, master, delivery, crop), the images with their roles and hashes, the crop path, the audio rule, the approved prompt, the capability of the model and the file checks; it says a finished render only becomes a candidate (ShotIntentService::SELECTION_REVIEW). The writer it records for the prompt is the check that read the run that wrote it (MotoClipPrompt::checkVersionFor() of that run's input), never the one the plan writes new runs to: a prompt approved under an earlier revision keeps the name of its own check
+     * @return array<string, mixed> what the request of a clip of an execution plan freezes beside the prompt and the sent images, so its hash covers every pin: the contract, the hash of the execution policy, the settings revision, the way of moving and the input, the render (transport, task, model, adapter, processor, frame, resolution, length of file), the part kept, the keyframe set (image, decision, master, delivery, crop), the images with their roles and hashes, the crop path, the audio rule, the approved prompt, the capability of the model and the file checks, and for a clip of input video_3d the source video it edits (source_video: the motion reference render, the 3D plan and model it was exported from, its file and hash); it says a finished render only becomes a candidate (ShotIntentService::SELECTION_REVIEW). The writer it records for the prompt is the check that read the run that wrote it (MotoClipPrompt::checkVersionFor() of that run's input), never the one the plan writes new runs to: a prompt approved under an earlier revision keeps the name of its own check
      *
      * @throws RuntimeException when the clip has a prompt and the input its run was written from is not given
      */
@@ -497,7 +580,7 @@ final class MotoClipRenderService
                     'controls' => $entry['controls'] ?? null,
                 ],
                 'audio' => $audio,
-            ],
+            ] + (is_array($clip['source_video'] ?? null) ? ['source_video' => $clip['source_video']] : []),
             'media_policy' => $clip['media_policy'],
         ];
     }

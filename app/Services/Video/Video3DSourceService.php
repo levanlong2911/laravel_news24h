@@ -1,0 +1,671 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Video;
+
+use App\Models\Video3DModel;
+use App\Repositories\Interfaces\Video3DModelRepositoryInterface;
+use App\Repositories\Interfaces\VideoDesignImageRepositoryInterface;
+use App\Video\Moto3D\Moto3DCoordinates;
+use App\Video\Superyacht\Support\CanonicalJson;
+use RuntimeException;
+
+/**
+ * The approved sources of the 3D module, read only through the approved chains: the design behind the approved model
+ * sheet, the approved model sheet, the approved Parts Detail images, the approved scene and shot plans, the approved
+ * environment and the approved character references. Nothing is "the latest run": every source is pinned by id and hash
+ * and the list hashes to a source fingerprint. Each missing source is named in Vietnamese, as a person fixes it.
+ * Not final: a test gives the two AI tasks their sources through it without building the whole chain of approvals.
+ */
+class Video3DSourceService
+{
+    /** @var string the version of the source list a model fingerprint is computed over */
+    public const MODEL_SOURCES = 'moto-3d-model-sources-v1';
+
+    /** @var string the version of the source list a shot plan fingerprint is computed over (v2: the approved script pinned by stage id and content hash when the shot shows a person) */
+    public const SHOT_SOURCES = 'moto-3d-shot-sources-v2';
+
+    /** @var string the chains readChain() reads for the sources of a shot: the approved shot plan, the approved scene plan, the approved set, the approved character references, the 3D model in use, and the code of a design image (followed by its id) */
+    public const CHAIN_SHOTS = 'shots';
+
+    public const CHAIN_SCENES = 'scenes';
+
+    public const CHAIN_SET = 'set';
+
+    public const CHAIN_CHARACTERS = 'characters';
+
+    public const CHAIN_MODEL = 'model';
+
+    public const CHAIN_IMAGE_CODE = 'image_code:';
+
+    /** @var string the chain of the approved design the 3D model in use is built from: its parts and connections (read only for an execution) */
+    public const CHAIN_DESIGN = 'design';
+
+    /** @var string the chain of the approved script: its token and the characters of its document (read only for a shot that shows a person) */
+    public const CHAIN_SCRIPT = 'script';
+
+    /** @var string the version of what forExecution() adds to the sources of a shot for the execution draft */
+    public const EXECUTION_INPUTS = 'moto-3d-execution-inputs-v1';
+
+    public function __construct(
+        private readonly ModelSheetService $sheets,
+        private readonly PartsDetailService $partsDetail,
+        private readonly SceneSourceService $scenes,
+        private readonly ShotSourceService $shots,
+        private readonly LocationSourceService $locations,
+        private readonly MotoCharacterReferenceService $characters,
+        private readonly VideoDesignImageRepositoryInterface $images,
+        private readonly Video3DModelRepositoryInterface $models,
+        private readonly ScriptSourceService $scripts,
+    ) {}
+
+    /**
+     * @return array{ready: bool, missing: list<string>, gaps: list<string>, design: ?array{stage_id: string, canonical_hash: string, data: array<string, mixed>}, model_sheet: ?array{set_id: string, review_stage_id: string, image_id: string, artifact_id: string, sha256: string, code: string}, parts_detail: list<array{image_id: string, artifact_id: string, sha256: string, code: string, parts: list<string>}>, sources: list<array{kind: string, id: string, sha256: string}>, images: list<array{position: int, kind: string, artifact_id: string, sha256: string, image_code: string, parts: list<string>}>, source_fingerprint: ?string} the sources a 3D model is built from; ready only when every one of them is approved and whole
+     */
+    public function forModel(string $projectId): array
+    {
+        return ModelSheetService::readOnce(function () use ($projectId): array {
+            $missing = [];
+            $gaps = [];
+            $design = null;
+            $sheet = null;
+
+            try {
+                [$stage, $canonicalHash] = $this->sheets->approvedSource($projectId);
+                $data = (array) ($stage->output_json['design']['data'] ?? []);
+
+                if (array_filter((array) ($data['parts'] ?? []), 'is_array') === []) {
+                    $missing[] = 'Thiết kế đã duyệt không có part nào — không dựng được mô hình 3D.';
+                } else {
+                    $design = ['stage_id' => (string) $stage->id, 'canonical_hash' => (string) $canonicalHash, 'data' => $data];
+                }
+            } catch (RuntimeException $e) {
+                $missing[] = 'Chưa có thiết kế đã duyệt: '.$e->getMessage();
+            }
+
+            foreach ((array) ($design['data']['parts'] ?? []) as $part) {
+                if (is_array($part) && ($part['present'] ?? true) !== false && ! is_array($part['extent'] ?? null)) {
+                    $missing[] = 'Part '.($part['id'] ?? '?').' chưa có vị trí (extent) trong thiết kế đã duyệt.';
+                }
+            }
+
+            if ($design !== null) {
+                try {
+                    Moto3DCoordinates::xAnchorFromParts(array_values(array_filter((array) $design['data']['parts'], 'is_array')));
+                } catch (\InvalidArgumentException) {
+                    $missing[] = 'Không part nào có mặt trong cấu hình mặc định có extent — không đặt được gốc toạ độ.';
+                }
+            }
+
+            try {
+                $approved = $this->sheets->approvedSheet($projectId);
+                $sheet = [
+                    'set_id' => (string) $approved['set_id'],
+                    'review_stage_id' => (string) $approved['review_stage_id'],
+                    'image_id' => (string) $approved['master_image_id'],
+                    'artifact_id' => (string) $approved['master_artifact_id'],
+                    'sha256' => (string) $approved['master_artifact_sha256'],
+                    'code' => (string) $this->images->findImageCode($approved['master_image_id']),
+                ];
+
+                if ($design !== null && $approved['design_stage_id'] !== $design['stage_id']) {
+                    $missing[] = 'Model Sheet đã duyệt thuộc bản thiết kế khác bản đang dùng — duyệt lại model sheet.';
+                }
+            } catch (RuntimeException $e) {
+                $missing[] = 'Chưa có Model Sheet đã duyệt: '.$e->getMessage();
+            }
+
+            [$details, $detailProblem] = $this->partsDetailMasters($projectId);
+
+            if ($detailProblem !== null) {
+                $missing[] = $detailProblem;
+            }
+
+            $sources = [];
+            $images = [];
+
+            if ($design !== null) {
+                $sources[] = ['kind' => 'design', 'id' => $design['stage_id'], 'sha256' => $design['canonical_hash']];
+            }
+
+            if ($sheet !== null) {
+                $sources[] = ['kind' => 'model_sheet', 'id' => $sheet['artifact_id'], 'sha256' => $sheet['sha256']];
+                $images[] = ['position' => 1, 'kind' => 'model_sheet', 'artifact_id' => $sheet['artifact_id'], 'sha256' => $sheet['sha256'], 'image_code' => $sheet['code'], 'parts' => []];
+            }
+
+            foreach ($details as $detail) {
+                $sources[] = ['kind' => 'parts_detail', 'id' => $detail['artifact_id'], 'sha256' => $detail['sha256']];
+                $images[] = ['position' => count($images) + 1, 'kind' => 'parts_detail', 'artifact_id' => $detail['artifact_id'], 'sha256' => $detail['sha256'], 'image_code' => $detail['code'], 'parts' => $detail['parts']];
+            }
+
+            $ready = $missing === [];
+
+            return [
+                'ready' => $ready,
+                'missing' => array_values(array_unique($missing)),
+                'gaps' => $gaps,
+                'design' => $design,
+                'model_sheet' => $sheet,
+                'parts_detail' => $details,
+                'sources' => $sources,
+                'images' => $images,
+                'source_fingerprint' => $ready ? CanonicalJson::hash(['version' => self::MODEL_SOURCES, 'sources' => $sources]) : null,
+            ];
+        });
+    }
+
+    /**
+     * @return array{ready: bool, missing: list<string>, gaps: list<string>, shot: ?array<string, mixed>, shot_token: ?array<string, mixed>, scene: ?array<string, mixed>, scene_token: ?array<string, mixed>, location: ?array<string, mixed>, location_id: ?string, environment_fingerprint: ?string, plate: ?array{background: string, image_id: string, artifact_id: string, sha256: string, code: string}, characters: list<array{id: string, artifact_id: string, sha256: string, code: string}>, script: ?array{stage_id: string, content_hash: string}, script_characters: ?list<array{id: string, role_ids: list<string>, description: ?string, pointer: string}>, model: ?array{id: string, sha256: string, status: string, lock_version: int, manifest: array<string, mixed>}, sources: ?array<string, mixed>, images: list<array{position: int, kind: string, artifact_id: string, sha256: string, image_code: string, parts: list<string>}>, source_fingerprint: ?string} the sources a 3D plan of one approved shot is built from; ready only when every one of them is approved and whole and the 3D model in use is approved and still current. script is the pin of the approved script (in the fingerprint) and script_characters the characters of its document that are people of the shot, each with the pointer of its description (Moto3DCharacterBody reads them); script null and script_characters [] for a shot without a person, both null when the script could not be read (a gap)
+     */
+    public function forShot(string $projectId, string $shotId): array
+    {
+        return ModelSheetService::readOnce(function () use ($projectId, $shotId): array {
+            return ModelSheetService::sourceOnce(self::class.':shot', $projectId.':'.$shotId, function () use ($projectId, $shotId): array {
+                $read = &ModelSheetService::readBag(self::class.':read:'.$projectId);
+
+                return $this->shotSources($projectId, $shotId, $read);
+            });
+        });
+    }
+
+    /**
+     * The sources of several shots of one project in one read: the approved shot plan, the approved scene plan, the approved set, the approved character references and the 3D model in use are each read once (readChain()), and every shot is derived from them in memory by the code forShot() runs for one shot. The strict check of a whole timeline reads its shots here, where one forShot() per shot would read every chain again for every shot. Like forShot() it is one run of reads that writes nothing (ModelSheetService::readOnce()): the approved design and model sheet every chain holds itself to are read once in it.
+     *
+     * @param  list<string>  $shotIds  shots of the approved shot plan, SCnn_SHnn
+     * @return array<string, array<string, mixed>> by shot id, what forShot() answers for that shot: the same value, with the same source_fingerprint
+     */
+    public function forShots(string $projectId, array $shotIds): array
+    {
+        return ModelSheetService::readOnce(function () use ($projectId, $shotIds): array {
+            $read = &ModelSheetService::readBag(self::class.':read:'.$projectId);
+            $found = [];
+
+            foreach (array_values(array_unique($shotIds)) as $shotId) {
+                $found[$shotId] = $this->shotSources($projectId, $shotId, $read);
+            }
+
+            return $found;
+        });
+    }
+
+    /**
+     * The sources of one shot as forShot() answers them — the same value with the same source_fingerprint — and what the execution draft of the shot is built from beside them, in the same run of reads (the approved shot plan is read once for both). Nothing it adds enters the fingerprint: the work, the people and the environment are of the approved shot plan and set the fingerprint already holds, the design is the one the 3D model in use is built from (its fingerprint holds the model, whose sources hold the design), and the neighbouring shots are of the same approved shot plan.
+     *
+     * @return array<string, mixed> forShot(), plus execution_inputs: ?array{version: string, shot_id: string, source_fingerprint: string, work_items: list<array<string, mixed>>, people: list<array<string, mixed>>, held_parts: array<string, mixed>, location: ?array<string, mixed>, environment: array{location: ?array<string, mixed>, shot: mixed, fingerprint: ?string, plate: ?array<string, mixed>}, design: array{stage_id: string, canonical_hash: string, parts: list<array<string, mixed>>, connections: list<array<string, mixed>>}, timeline: list<array<string, mixed>>} — the sources Moto3DExecutionDraft::build() reads, timeline the shots of the approved shot plan in their order (null while the sources are not ready or the design cannot be read), and execution_missing: list<string> why there are none
+     */
+    public function forExecution(string $projectId, string $shotId): array
+    {
+        return ModelSheetService::readOnce(function () use ($projectId, $shotId): array {
+            $read = [];
+            $sources = $this->shotSources($projectId, $shotId, $read);
+            [$inputs, $missing] = $this->executionInputs($projectId, $sources, $read);
+
+            return $sources + ['execution_inputs' => $inputs, 'execution_missing' => $missing];
+        });
+    }
+
+    /**
+     * forExecution() of several shots of one project in one run of reads, as forShots() reads forShot(): each approved chain, the design included, is read once.
+     *
+     * @param  list<string>  $shotIds  shots of the approved shot plan, SCnn_SHnn
+     * @return array<string, array<string, mixed>> by shot id, what forExecution() answers for that shot
+     */
+    public function forExecutions(string $projectId, array $shotIds): array
+    {
+        return ModelSheetService::readOnce(function () use ($projectId, $shotIds): array {
+            $read = [];
+            $found = [];
+
+            foreach (array_values(array_unique($shotIds)) as $shotId) {
+                $sources = $this->shotSources($projectId, $shotId, $read);
+                [$inputs, $missing] = $this->executionInputs($projectId, $sources, $read);
+                $found[$shotId] = $sources + ['execution_inputs' => $inputs, 'execution_missing' => $missing];
+            }
+
+            return $found;
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $sources  shotSources() of the shot
+     * @param  array<string, array{value?: mixed, error?: RuntimeException}>  $read  shotSources()
+     * @return array{0: ?array<string, mixed>, 1: list<string>} forExecution() execution_inputs, and why there are none
+     */
+    private function executionInputs(string $projectId, array $sources, array &$read): array
+    {
+        if (! $sources['ready'] || ! is_array($sources['shot']) || ! is_array($sources['model'])) {
+            return [null, array_values((array) $sources['missing'])];
+        }
+
+        $shot = (array) $sources['shot'];
+
+        try {
+            $approved = $this->chain($projectId, self::CHAIN_SHOTS, $read);
+            $design = (array) $this->chain($projectId, self::CHAIN_DESIGN, $read);
+        } catch (RuntimeException $e) {
+            return [null, ['Chưa đọc được thiết kế đã duyệt cho kế hoạch thực thi: '.$e->getMessage()]];
+        }
+
+        $built = collect((array) ($sources['model']['manifest']['sources'] ?? []))->first(static fn (mixed $source): bool => is_array($source) && ($source['kind'] ?? null) === 'design');
+
+        if (! is_array($built) || ($built['id'] ?? null) !== ($design['stage_id'] ?? null) || ($built['sha256'] ?? null) !== ($design['canonical_hash'] ?? null)) {
+            return [null, ['Thiết kế đã duyệt hiện hành không phải bản Mô hình Moto 3D đang dùng được dựng từ — tạo lại và duyệt mô hình ở màn Tham chiếu 3D.']];
+        }
+
+        return [[
+            'version' => self::EXECUTION_INPUTS,
+            'shot_id' => (string) $shot['id'],
+            'source_fingerprint' => (string) $sources['source_fingerprint'],
+            'work_items' => array_values(array_filter((array) ($shot['work_items'] ?? []), 'is_array')),
+            'people' => array_values(array_filter((array) ($shot['people'] ?? []), 'is_array')),
+            'held_parts' => (array) ($shot['held_parts'] ?? []),
+            'location' => $sources['location'],
+            'environment' => ['location' => $sources['location'], 'shot' => $shot['environment'] ?? null, 'fingerprint' => $sources['environment_fingerprint'], 'plate' => $sources['plate']],
+            'design' => $design,
+            'timeline' => array_values(array_filter((array) ($approved['plan']['shots'] ?? []), 'is_array')),
+        ], []];
+    }
+
+    /**
+     * @param  array<string, array{value?: mixed, error?: RuntimeException}>  $read  what this run already read of the approved chains of the project, by chain: filled here, shared by every shot of the run
+     * @return array<string, mixed> forShot()
+     */
+    private function shotSources(string $projectId, string $shotId, array &$read): array
+    {
+        $missing = [];
+        $gaps = [];
+        $shot = null;
+        $shotToken = null;
+
+        try {
+            $approved = $this->chain($projectId, self::CHAIN_SHOTS, $read);
+            $shotToken = (array) $approved['token'];
+            $shot = collect((array) ($approved['plan']['shots'] ?? []))->firstWhere('id', $shotId);
+
+            if (! is_array($shot)) {
+                $missing[] = "Shot {$shotId} không có trong kế hoạch shot đã duyệt.";
+                $shot = null;
+            }
+        } catch (RuntimeException $e) {
+            $missing[] = 'Chưa có kế hoạch shot đã duyệt: '.$e->getMessage();
+        }
+
+        [$scene, $sceneToken, $sceneProblem] = $this->scene($projectId, $shot, $read);
+
+        if ($sceneProblem !== null) {
+            $missing[] = $sceneProblem;
+        }
+
+        [$location, $environment, $plate, $locationProblems, $locationGaps] = $this->environment($projectId, $shot, $read);
+        $missing = [...$missing, ...$locationProblems];
+        $gaps = [...$gaps, ...$locationGaps];
+        [$people, $peopleGaps] = $this->people($projectId, $shot, $read);
+        $gaps = [...$gaps, ...$peopleGaps];
+        [$script, $scriptCharacters, $scriptGaps] = $this->script($projectId, $shot, $read);
+        $gaps = [...$gaps, ...$scriptGaps];
+        [$model, $modelProblem] = $this->chain($projectId, self::CHAIN_MODEL, $read);
+
+        if ($modelProblem !== null) {
+            $missing[] = $modelProblem;
+        }
+
+        $locationId = is_array($location) ? (string) $location['id'] : null;
+        $sources = $shotToken === null ? null : [
+            'shot_token' => $shotToken,
+            'scene_token' => $sceneToken,
+            'environment_fingerprint' => $environment,
+            'location_id' => $locationId,
+            'characters' => array_map(static fn (array $row): array => ['id' => $row['id'], 'artifact_id' => $row['artifact_id'], 'sha256' => $row['sha256']], $people),
+        ];
+        $images = $plate === null ? [] : [['position' => 1, 'kind' => 'plate', 'artifact_id' => $plate['artifact_id'], 'sha256' => $plate['sha256'], 'image_code' => $plate['code'], 'parts' => []]];
+        $ready = $missing === [];
+
+        return [
+            'ready' => $ready,
+            'missing' => array_values(array_unique($missing)),
+            'gaps' => $gaps,
+            'shot' => $shot,
+            'shot_token' => $shotToken,
+            'scene' => $scene,
+            'scene_token' => $sceneToken,
+            'location' => $location,
+            'location_id' => $locationId,
+            'environment_fingerprint' => $environment,
+            'plate' => $plate,
+            'characters' => $people,
+            'script' => $script,
+            'script_characters' => $scriptCharacters,
+            'model' => $model,
+            'sources' => $sources,
+            'images' => $images,
+            'source_fingerprint' => $ready ? CanonicalJson::hash([
+                'version' => self::SHOT_SOURCES,
+                'shot_id' => $shotId,
+                'sources' => $sources,
+                'plate' => $plate === null ? null : ['artifact_id' => $plate['artifact_id'], 'sha256' => $plate['sha256']],
+                'script' => $script,
+                'model' => ['id' => $model['id'], 'sha256' => $model['sha256']],
+            ]) : null,
+        ];
+    }
+
+    /**
+     * @return array{0: ?array{id: string, sha256: string, status: string, lock_version: int, manifest: array<string, mixed>}, 1: ?string} the 3D model in use when it is approved and its sources still hold, else why there is none
+     */
+    public function modelInUse(string $projectId): array
+    {
+        if (($offline = Video3DTaskSupport::offline()) !== null) {
+            return [null, $offline];
+        }
+
+        $record = $this->models->selectedOfProject($projectId);
+
+        if ($record === null) {
+            return [null, 'Chưa có Mô hình Moto 3D đã duyệt — tạo và duyệt ở khối "Mô hình Moto 3D" của màn Tham chiếu 3D trước.'];
+        }
+
+        if ($record->status !== Video3DModel::STATUS_APPROVED || ! is_array($record->manifest_json)) {
+            return [null, 'Mô hình Moto 3D đang dùng (revision '.$record->revision.') cần cập nhật vì nguồn đã đổi — tạo lại và duyệt ở màn Tham chiếu 3D.'];
+        }
+
+        $current = $this->forModel($projectId);
+
+        if (! $current['ready'] || ! hash_equals((string) $current['source_fingerprint'], (string) $record->source_fingerprint)) {
+            return [null, 'Nguồn của Mô hình Moto 3D đang dùng (revision '.$record->revision.') đã đổi — tạo lại và duyệt mô hình ở màn Tham chiếu 3D.'];
+        }
+
+        return [['id' => (string) $record->id, 'sha256' => (string) $record->model_sha256, 'status' => (string) $record->status, 'lock_version' => (int) $record->lock_version, 'manifest' => (array) $record->manifest_json], null];
+    }
+
+    /**
+     * @return array{0: list<array{image_id: string, artifact_id: string, sha256: string, code: string, parts: list<string>}>, 1: ?string} every approved Parts Detail image with the parts its approved crops answer now, or why there is none
+     */
+    private function partsDetailMasters(string $projectId): array
+    {
+        try {
+            $preview = $this->partsDetail->preview($projectId);
+            $state = $this->partsDetail->state($projectId, $preview);
+        } catch (RuntimeException $e) {
+            return [[], 'Chưa có Parts Detail đã duyệt: '.$e->getMessage()];
+        }
+
+        $references = array_column((array) $preview['plan']['references'], null, 'id');
+        $parts = [];
+
+        foreach ($references as $id => $reference) {
+            $image = $state[$id]['crop']['master_image_id'] ?? null;
+
+            if (($state[$id]['status'] ?? null) === 'approved' && is_string($image) && is_string($reference['part'] ?? null)) {
+                $parts[$image][] = (string) $reference['part'];
+            }
+        }
+
+        $masters = [];
+
+        foreach ($this->images->findApprovedWithSelectedArtifact($projectId, PartsDetailService::MASTER) as $image) {
+            $artifact = $image->artifact;
+
+            if ($artifact === null || ! isset($parts[(string) $image->id])) {
+                continue;
+            }
+
+            $masters[] = ['image_id' => (string) $image->id, 'artifact_id' => (string) $artifact->id, 'sha256' => (string) $artifact->sha256, 'code' => (string) $image->image_code, 'parts' => array_values(array_unique($parts[(string) $image->id]))];
+        }
+
+        usort($masters, static fn (array $a, array $b): int => strcmp($a['image_id'], $b['image_id']));
+
+        return $masters === []
+            ? [[], 'Chưa có ảnh Parts Detail nào đã duyệt — duyệt ảnh Parts Detail ở màn Reference trước.']
+            : [$masters, null];
+    }
+
+    /**
+     * @param  ?array<string, mixed>  $shot
+     * @param  array<string, array{value?: mixed, error?: RuntimeException}>  $read  shotSources()
+     * @return array{0: ?array<string, mixed>, 1: ?array<string, mixed>, 2: ?string} the scene of the shot in the approved scene plan, the token of that plan, or why there is none
+     */
+    private function scene(string $projectId, ?array $shot, array &$read): array
+    {
+        try {
+            $approved = $this->chain($projectId, self::CHAIN_SCENES, $read);
+        } catch (RuntimeException $e) {
+            return [null, null, 'Chưa có bản chia scene đã duyệt: '.$e->getMessage()];
+        }
+
+        if ($shot === null) {
+            return [null, (array) $approved['token'], null];
+        }
+
+        $sceneId = (string) ($shot['scene'] ?? '');
+        $scene = collect((array) ($approved['plan']['scenes'] ?? []))->firstWhere('id', $sceneId);
+
+        return is_array($scene)
+            ? [$scene, (array) $approved['token'], null]
+            : [null, (array) $approved['token'], 'Scene '.($sceneId === '' ? '—' : $sceneId).' của shot '.$shot['id'].' không có trong bản chia scene đã duyệt.'];
+    }
+
+    /**
+     * @param  ?array<string, mixed>  $shot
+     * @param  array<string, array{value?: mixed, error?: RuntimeException}>  $read  shotSources()
+     * @return array{0: ?array<string, mixed>, 1: ?string, 2: ?array{background: string, image_id: string, artifact_id: string, sha256: string, code: string}, 3: list<string>, 4: list<string>} the approved location of the shot, the fingerprint of the approved set, the approved plate of the shot, what blocks and what is only missing detail
+     */
+    private function environment(string $projectId, ?array $shot, array &$read): array
+    {
+        if ($shot === null) {
+            return [null, null, null, [], []];
+        }
+
+        $places = array_values(array_filter((array) ($shot['places'] ?? []), 'is_string'));
+
+        try {
+            $set = $this->chain($projectId, self::CHAIN_SET, $read);
+        } catch (RuntimeException $e) {
+            return [null, null, null, ['Bộ bối cảnh (Environment) chưa duyệt đủ: '.$e->getMessage()], []];
+        }
+
+        $fingerprint = (string) ($set['token']['source_fingerprint'] ?? '');
+        $location = null;
+        $problems = [];
+        $gaps = [];
+
+        if ($places === []) {
+            $gaps[] = "Shot {$shot['id']} không gắn địa điểm nào — bối cảnh 3D chỉ có sàn giả định.";
+        } else {
+            $location = collect((array) $set['locations'])->firstWhere('id', $places[0]);
+
+            if (! is_array($location)) {
+                $problems[] = "Không có môi trường cho địa điểm {$places[0]} trong bộ bối cảnh đã duyệt.";
+                $location = null;
+            }
+        }
+
+        $background = $shot['environment']['background'] ?? null;
+        $plate = null;
+
+        if (is_string($background)) {
+            $row = collect((array) $set['manifest'])->firstWhere('background', $background);
+
+            if (is_array($row) && is_string($row['artifact_id'] ?? null) && is_string($row['sha256'] ?? null)) {
+                $plate = ['background' => $background, 'image_id' => (string) ($row['image_id'] ?? ''), 'artifact_id' => (string) $row['artifact_id'], 'sha256' => (string) $row['sha256'], 'code' => (string) $this->chain($projectId, self::CHAIN_IMAGE_CODE.($row['image_id'] ?? ''), $read)];
+            } else {
+                $gaps[] = "Ảnh nền {$background} của shot {$shot['id']} chưa có ảnh đã duyệt — bố cục chỉ theo số liệu địa điểm.";
+            }
+        }
+
+        return [$location, $fingerprint === '' ? null : $fingerprint, $plate, $problems, $gaps];
+    }
+
+    /**
+     * @param  ?array<string, mixed>  $shot
+     * @param  array<string, array{value?: mixed, error?: RuntimeException}>  $read  shotSources()
+     * @return array{0: list<array{id: string, artifact_id: string, sha256: string, code: string}>, 1: list<string>} the approved character reference master of every person of the shot, and the people that have none
+     */
+    private function people(string $projectId, ?array $shot, array &$read): array
+    {
+        if ($shot === null) {
+            return [[], []];
+        }
+
+        $ids = self::personIds($shot);
+
+        if ($ids === []) {
+            return [[], []];
+        }
+
+        try {
+            ['cells' => $cells, 'held' => $held] = $this->chain($projectId, self::CHAIN_CHARACTERS, $read);
+        } catch (RuntimeException $e) {
+            return [[], ['Chưa đọc được ảnh tham chiếu nhân vật đã duyệt: '.$e->getMessage()]];
+        }
+
+        $masters = [];
+
+        foreach ($held as $cellId => $entry) {
+            $character = $cells[$cellId]['character'] ?? null;
+
+            if (is_string($character) && isset($ids[$character]) && ! isset($masters[$character])) {
+                $masters[$character] = ['id' => $character, 'artifact_id' => (string) $entry['master_artifact_id'], 'sha256' => (string) $entry['master_sha256'], 'code' => (string) $entry['master_code']];
+            }
+        }
+
+        $gaps = [];
+
+        foreach (array_keys($ids) as $character) {
+            if (! isset($masters[$character])) {
+                $gaps[] = "Nhân vật {$character} chưa có ảnh tham chiếu đã duyệt — người nộm 3D dựng theo số đo chung.";
+            }
+        }
+
+        ksort($masters);
+
+        return [array_values($masters), $gaps];
+    }
+
+    /**
+     * @param  array<string, mixed>  $shot
+     * @return array<string, true> every person the shot shows or an action step names, by id, in that order
+     */
+    private static function personIds(array $shot): array
+    {
+        $ids = [];
+
+        foreach ((array) ($shot['people'] ?? []) as $person) {
+            if (is_array($person) && is_string($person['character'] ?? null)) {
+                $ids[$person['character']] = true;
+            }
+        }
+
+        foreach ((array) ($shot['action_timeline'] ?? []) as $step) {
+            foreach ((array) ($step['actor_ids'] ?? []) as $actor) {
+                if (is_string($actor) && preg_match('/^CH[0-9]{2}$/', $actor) === 1) {
+                    $ids[$actor] = true;
+                }
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * @param  ?array<string, mixed>  $shot
+     * @param  array<string, array{value?: mixed, error?: RuntimeException}>  $read  shotSources()
+     * @return array{0: ?array{stage_id: string, content_hash: string}, 1: ?list<array{id: string, role_ids: list<string>, description: ?string, pointer: string}>, 2: list<string>} the pin of the approved script and its characters that are people of the shot (each with the pointer of its description), or nothing for a shot without a person; both null with the gap when the script cannot be read
+     */
+    private function script(string $projectId, ?array $shot, array &$read): array
+    {
+        $ids = $shot === null ? [] : self::personIds($shot);
+
+        if ($ids === []) {
+            return [null, [], []];
+        }
+
+        try {
+            $script = $this->chain($projectId, self::CHAIN_SCRIPT, $read);
+        } catch (RuntimeException $e) {
+            return [null, null, ['Chưa đọc được kịch bản đã duyệt cho thân và chiều cao nhân vật: '.$e->getMessage().' — người 3D dựng theo thân và chiều cao mặc định.']];
+        }
+
+        $characters = [];
+
+        foreach (array_values((array) ($script['characters'] ?? [])) as $index => $character) {
+            if (is_array($character) && is_string($character['id'] ?? null) && isset($ids[$character['id']])) {
+                $characters[] = ['id' => $character['id'], 'role_ids' => array_values(array_filter((array) ($character['role_ids'] ?? []), 'is_string')), 'description' => is_string($character['description'] ?? null) ? $character['description'] : null, 'pointer' => '/data/characters/'.$index.'/description'];
+            }
+        }
+
+        return [['stage_id' => (string) $script['token']['stage_id'], 'content_hash' => (string) $script['token']['content_hash']], $characters, []];
+    }
+
+    /**
+     * @param  string  $name  a chain of readChain()
+     * @param  array<string, array{value?: mixed, error?: RuntimeException}>  $read  what this run already read, by chain: a chain is read the first time a shot asks for it and never again in the run
+     * @return mixed what the chain answers
+     *
+     * @throws RuntimeException the one the chain threw when it was read, again for every shot that asks for it
+     */
+    private function chain(string $projectId, string $name, array &$read): mixed
+    {
+        if (! isset($read[$name])) {
+            try {
+                $read[$name] = ['value' => $this->readChain($projectId, $name)];
+            } catch (RuntimeException $e) {
+                $read[$name] = ['error' => $e];
+            }
+        }
+
+        if (isset($read[$name]['error'])) {
+            throw $read[$name]['error'];
+        }
+
+        return $read[$name]['value'];
+    }
+
+    /**
+     * One read of an approved chain of the project, as the sources of a shot are derived from it. Protected so a test counts the reads and gives the chains of a fixture; nothing else overrides it.
+     *
+     * @param  string  $name  CHAIN_SHOTS (the approved shot plan), CHAIN_SCENES (the approved scene plan), CHAIN_SET (the approved set), CHAIN_CHARACTERS (the cells of the character reference plan by id and the approved master of each), CHAIN_SCRIPT (the token of the approved script and the characters of its document), CHAIN_MODEL (modelInUse()), CHAIN_DESIGN (the approved design behind the approved model sheet: stage_id, canonical_hash, parts, connections), or CHAIN_IMAGE_CODE followed by the id of a design image (its code)
+     * @return mixed what the chain answers
+     *
+     * @throws RuntimeException when the chain is not approved or whole
+     */
+    protected function readChain(string $projectId, string $name): mixed
+    {
+        if (str_starts_with($name, self::CHAIN_IMAGE_CODE)) {
+            $imageId = substr($name, strlen(self::CHAIN_IMAGE_CODE));
+
+            return $this->images->findImageCode($imageId === '' ? null : $imageId);
+        }
+
+        if ($name === self::CHAIN_DESIGN) {
+            [$stage, $canonicalHash] = $this->sheets->approvedSource($projectId);
+            $data = (array) ($stage->output_json['design']['data'] ?? []);
+
+            return [
+                'stage_id' => (string) $stage->id,
+                'canonical_hash' => (string) $canonicalHash,
+                'parts' => array_values(array_filter((array) ($data['parts'] ?? []), 'is_array')),
+                'connections' => array_values(array_filter((array) ($data['connections'] ?? []), 'is_array')),
+            ];
+        }
+
+        if ($name === self::CHAIN_CHARACTERS) {
+            $source = $this->characters->source($projectId);
+
+            return ['cells' => array_column((array) $source['plan']['cells'], null, 'id'), 'held' => $this->characters->approvedMasterCells($projectId, $source['plan'])];
+        }
+
+        if ($name === self::CHAIN_SCRIPT) {
+            $source = $this->scripts->approvedSource($projectId);
+
+            return ['token' => (array) $source['token'], 'characters' => array_values(array_filter((array) ($source['document']['data']['characters'] ?? []), 'is_array'))];
+        }
+
+        return match ($name) {
+            self::CHAIN_SHOTS => $this->shots->approvedSource($projectId),
+            self::CHAIN_SCENES => $this->scenes->approvedSource($projectId),
+            self::CHAIN_SET => $this->locations->approvedSource($projectId),
+            self::CHAIN_MODEL => $this->modelInUse($projectId),
+        };
+    }
+}

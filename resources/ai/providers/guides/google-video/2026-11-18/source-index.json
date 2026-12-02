@@ -1,0 +1,322 @@
+{
+  "format": "google-video-source-review-v1",
+  "status": "draft-reference-only",
+  "reviewed_at": "2026-11-18",
+  "runtime_loaded": false,
+  "archive_status": "Authored summaries and source links only; full-page bulk download was not performed after permission was declined.",
+  "review_method": "Read the linked documentation and request examples in the browser; classify by model, API platform and task. No sample command was executed.",
+  "source_last_updated_policy": "Use the page date only when reverified for that source; reviewed_at is not a provider publication date.",
+  "current_application": {
+    "provider": "Gemini Developer API",
+    "model": "gemini-omni-1.2-flash",
+    "endpoint": "https://generativelanguage.googleapis.com/v1beta/interactions",
+    "reference_limit_in_config": 6,
+    "request_image_encoding": "base64 data with mime_type",
+    "existing_contract_file": "resources/ai/providers/omni_video_contract_2026_11_10.json"
+  },
+  "sources": [
+    {
+      "id": "G01",
+      "title": "Overview",
+      "url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/overview",
+      "models": [
+        "omni",
+        "veo"
+      ],
+      "platform": "cloud",
+      "targets": [
+        "developer-reference"
+      ],
+      "review_note": "Catalogue of video tasks; select the model and API surface before applying limits.",
+      "reviewed_at": "2026-11-18",
+      "scope": "circled-topic",
+      "review_status": "reviewed-guidance-and-request-examples",
+      "full_source_archived": false
+    },
+    {
+      "id": "G02",
+      "title": "Text to video",
+      "url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-text",
+      "models": [
+        "omni",
+        "veo"
+      ],
+      "platform": "cloud",
+      "targets": [
+        "phase-10-if-text-mode",
+        "transport-reference"
+      ],
+      "review_note": "Text-only generation. Omni Interactions and Veo long-running prediction examples have different payloads.",
+      "reviewed_at": "2026-11-18",
+      "scope": "circled-topic",
+      "review_status": "reviewed-guidance-and-request-examples",
+      "full_source_archived": false
+    },
+    {
+      "id": "G03",
+      "title": "First frame image to video",
+      "url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-an-image",
+      "models": [
+        "omni",
+        "veo"
+      ],
+      "platform": "cloud",
+      "targets": [
+        "phase-9-if-enabled",
+        "phase-10-if-first-frame-mode"
+      ],
+      "review_note": "An input image anchors the opening frame. This is not a collection of identity reference sheets.",
+      "reviewed_at": "2026-11-18",
+      "scope": "circled-topic",
+      "review_status": "reviewed-guidance-and-request-examples",
+      "full_source_archived": false
+    },
+    {
+      "id": "G04",
+      "title": "First and last frames to video",
+      "url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-first-and-last-frames",
+      "models": [
+        "omni",
+        "veo"
+      ],
+      "platform": "cloud",
+      "targets": [
+        "phase-9-if-enabled",
+        "phase-10-if-interpolation-mode"
+      ],
+      "review_note": "Two boundary frames constrain interpolation. Cloud Omni documents a 3–10 second duration for this task.",
+      "reviewed_at": "2026-11-18",
+      "scope": "circled-topic",
+      "review_status": "reviewed-guidance-and-request-examples",
+      "full_source_archived": false
+    },
+    {
+      "id": "G05",
+      "title": "Generate videos from references",
+      "url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-references",
+      "models": [
+        "omni",
+        "veo"
+      ],
+      "platform": "cloud",
+      "targets": [
+        "phase-8-assets",
+        "phase-10-reference-mode",
+        "transport-reference"
+      ],
+      "review_note": "Omni accepts reference media; Veo uses a separate asset-reference request. Do not interchange their schemas or limits.",
+      "reviewed_at": "2026-11-18",
+      "scope": "circled-topic",
+      "review_status": "reviewed-guidance-and-request-examples",
+      "full_source_archived": false
+    },
+    {
+      "id": "G06",
+      "title": "Extend videos",
+      "url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/extend-videos",
+      "models": [
+        "omni",
+        "veo"
+      ],
+      "platform": "cloud",
+      "targets": [
+        "optional-post-render"
+      ],
+      "review_note": "Append continuation to a source clip. Cloud Omni and Veo have different length and reference constraints.",
+      "reviewed_at": "2026-11-18",
+      "scope": "circled-topic",
+      "review_status": "reviewed-guidance-and-request-examples",
+      "full_source_archived": false
+    },
+    {
+      "id": "G07",
+      "title": "Edit videos",
+      "url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/edit-videos",
+      "models": [
+        "omni"
+      ],
+      "platform": "cloud",
+      "targets": [
+        "optional-post-render"
+      ],
+      "review_note": "Modify a supplied video. Cloud Omni documents matching input/output duration and up to two optional reference images.",
+      "reviewed_at": "2026-11-18",
+      "scope": "circled-topic",
+      "review_status": "reviewed-guidance-and-request-examples",
+      "full_source_archived": false
+    },
+    {
+      "id": "G08",
+      "title": "Upscale videos",
+      "url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/upscale-videos",
+      "models": [
+        "omni-1.2"
+      ],
+      "platform": "cloud",
+      "targets": [
+        "optional-pre-phase-11"
+      ],
+      "review_note": "Standalone upscale task: 360p to 720p/1080p; 720p to 1080p/4k. Do not infer arbitrary upscale paths.",
+      "reviewed_at": "2026-11-18",
+      "scope": "circled-topic",
+      "review_status": "reviewed-guidance-and-request-examples",
+      "full_source_archived": false
+    },
+    {
+      "id": "G09",
+      "title": "Prompt guide",
+      "url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/video-gen-prompt-guide",
+      "models": [
+        "omni",
+        "veo"
+      ],
+      "platform": "cloud",
+      "targets": [
+        "phase-7",
+        "phase-10"
+      ],
+      "review_note": "Vocabulary for subject, action, setting, camera, optics, lighting and sound. Examples are illustrative, not project requirements.",
+      "reviewed_at": "2026-11-18",
+      "scope": "circled-topic",
+      "review_status": "reviewed-guidance-and-request-examples",
+      "full_source_archived": false
+    },
+    {
+      "id": "G10",
+      "title": "Video best practices",
+      "url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/best-practice",
+      "models": [
+        "omni",
+        "veo"
+      ],
+      "platform": "cloud",
+      "targets": [
+        "phase-7",
+        "phase-10"
+      ],
+      "review_note": "Clear focused prompts. The motion-only recommendation belongs to the image-to-video section, not every reference-based workflow.",
+      "reviewed_at": "2026-11-18",
+      "scope": "circled-topic",
+      "review_status": "reviewed-guidance-and-request-examples",
+      "full_source_archived": false
+    },
+    {
+      "id": "G11",
+      "title": "Responsible AI for Veo",
+      "url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/responsible-ai-and-usage-guidelines",
+      "models": [
+        "veo"
+      ],
+      "platform": "cloud",
+      "targets": [
+        "provider-operations-reference"
+      ],
+      "review_note": "Veo usage and provider-filter guidance; do not convert this into a new Laravel editorial scoring gate.",
+      "reviewed_at": "2026-11-18",
+      "scope": "circled-topic",
+      "review_status": "reviewed-guidance-and-request-examples",
+      "full_source_archived": false
+    },
+    {
+      "id": "G12",
+      "title": "Cloud Omni 1.2 model card",
+      "url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/omni-1-2-flash",
+      "models": [
+        "omni-1.2"
+      ],
+      "platform": "cloud",
+      "targets": [
+        "capability-cross-check"
+      ],
+      "review_note": "Cloud model card lists up to ten images. Its platform scope differs from Gemini Developer API documentation.",
+      "reviewed_at": "2026-11-18",
+      "scope": "supporting-cross-check",
+      "review_status": "reviewed-guidance-and-request-examples",
+      "full_source_archived": false
+    },
+    {
+      "id": "D01",
+      "title": "Gemini Developer API Omni guide",
+      "url": "https://aistudio.google.com/docs/omni",
+      "models": [
+        "omni-1.2"
+      ],
+      "platform": "gemini-developer-api",
+      "targets": [
+        "phase-10",
+        "current-transport-authority"
+      ],
+      "review_note": "Documents six reference images; negatives belong in ordinary prompt text. No system-instruction or separate negative-prompt support for Omni.",
+      "reviewed_at": "2026-11-18",
+      "scope": "supporting-cross-check",
+      "review_status": "reviewed-guidance-and-request-examples",
+      "full_source_archived": false
+    },
+    {
+      "id": "D02",
+      "title": "Gemini Interactions API reference",
+      "url": "https://aistudio.google.com/api-reference/interactions-api",
+      "models": [
+        "gemini-api-models"
+      ],
+      "platform": "gemini-developer-api",
+      "targets": [
+        "current-transport-authority"
+      ],
+      "review_note": "Defines typed media and video task enums, including reference_to_video. Model-specific support still requires the Omni guide.",
+      "reviewed_at": "2026-11-18",
+      "scope": "supporting-cross-check",
+      "review_status": "reviewed-guidance-and-request-examples",
+      "full_source_archived": false
+    }
+  ],
+  "scope_conflicts": [
+    {
+      "id": "C01",
+      "sources": [
+        "G12",
+        "D01"
+      ],
+      "issue": "Cloud image count and Developer API image count differ.",
+      "decision": "Keep current Developer API limit of six; do not import the Cloud limit."
+    },
+    {
+      "id": "C02",
+      "sources": [
+        "G05",
+        "D01"
+      ],
+      "issue": "Cloud URI delivery requires gcs_uri; Developer API uses Google-hosted file delivery.",
+      "decision": "Keep API adapters separate; do not add Cloud-only output arguments to the existing client."
+    },
+    {
+      "id": "C03",
+      "sources": [
+        "G09",
+        "D01"
+      ],
+      "issue": "Generic negative-prompt advice differs from Omni-specific prompt guidance.",
+      "decision": "For Omni use ordinary prompt text, not a negative_prompt request field."
+    },
+    {
+      "id": "C04",
+      "sources": [
+        "G03",
+        "G10",
+        "G05"
+      ],
+      "issue": "Motion-only first-frame guidance cannot define a scene assembled from multiple reference sheets.",
+      "decision": "Reference-mode prompts still specify image roles, composition, opening state and motion."
+    },
+    {
+      "id": "C05",
+      "sources": [
+        "G06",
+        "G07",
+        "D01"
+      ],
+      "issue": "Editing and extension constraints vary by platform and task.",
+      "decision": "Archive for future task-specific work; do not enable these operations as part of this proposal."
+    }
+  ]
+}

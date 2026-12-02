@@ -1,0 +1,359 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://superyacht.local/schemas/Moto3DModel",
+  "title": "Moto 3D — parametric model of the approved motorcycle (moto-3d-model-v1), schema 1.0.0",
+  "description": "One structured, rigged model of the approved motorcycle: one entry per Part ID of the approved design with its own generator, rest transform, design extent, material, anchors, joints, state variants and the provenance of every value. Code builds the mesh from these numbers; no field holds code. Units: metres for positions and sizes in vehicle space (+Y up, +Z front, +X rider's left, origin on the ground under x_anchor_mm), degrees for angles, millimetres only in extent_mm and x_anchor_mm, which are copied from the design. Generator geometry is written in the frame of its part: the origin is transform.position, axes are those of vehicle space. Anchors, joints, wheel axles and the steering axis are written in vehicle space. rotation_deg is always Euler [x, y, z] in degrees, intrinsic order XYZ. Every transform of this document is a rest pose: where a part stands on the finished vehicle in its default configuration; what moves it in a shot (its parent, its tracks, its joints) is written in the shot plan. A reference names something of this document: a part by its part_id, a joint as part_id.joint_id or by its id inside its part, a variant by its state_id. SOURCE values are copied from the design by code, DERIVED values are computed by code with the formula named in provenance, AI values carry the basis they were proposed from. validation is written by the server only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "schema_version", "project_id", "revision", "sources", "source_fingerprint", "coordinate", "vehicle", "parts"],
+  "properties": {
+    "format": { "const": "moto-3d-model-v1" },
+    "schema_version": { "const": "1.0.0" },
+    "project_id": { "$ref": "#/$defs/text" },
+    "revision": { "type": "integer", "minimum": 1 },
+    "sources": {
+      "description": "Every approved source the model is built from, pinned by id and hash: the design run, the master image of the model sheet, each Parts Detail image and any character reference image actually read.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/source" }
+    },
+    "source_fingerprint": { "$ref": "#/$defs/fingerprint" },
+    "coordinate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["units", "up", "forward", "left", "source", "x_anchor_mm"],
+      "properties": {
+        "units": { "const": "m" },
+        "up": { "const": "+Y" },
+        "forward": { "const": "+Z" },
+        "left": { "const": "+X" },
+        "source": { "const": "design-mm-v1" },
+        "x_anchor_mm": { "description": "(min x_from + max x_to) / 2 over the extents of the parts present in the default configuration, in design millimetres.", "type": "number" }
+      }
+    },
+    "vehicle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["wheels", "steering", "ground_y"],
+      "properties": {
+        "wheels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["part_id", "axle", "rolling_radius_m", "spin_joint"],
+            "properties": {
+              "part_id": { "$ref": "#/$defs/part_id" },
+              "axle": { "$ref": "#/$defs/vec3" },
+              "rolling_radius_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 2 },
+              "spin_joint": { "$ref": "#/$defs/local_id" },
+              "followers": { "description": "Parts that turn with the wheel about its axle, such as its brake disc.", "type": "array", "items": { "$ref": "#/$defs/part_id" } }
+            }
+          }
+        },
+        "steering": {
+          "description": "The parts that turn together about the steering axis, in vehicle space; null for a vehicle without a steering group.",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["part_ids", "axis_point", "axis_dir", "joint"],
+              "properties": {
+                "part_ids": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/part_id" } },
+                "axis_point": { "$ref": "#/$defs/vec3" },
+                "axis_dir": { "$ref": "#/$defs/vec3" },
+                "joint": { "description": "part_id.joint_id of the steer joint.", "type": "string", "pattern": "^P[0-9]{2,3}\\.[a-z][a-z0-9_]*$" }
+              }
+            },
+            { "type": "null" }
+          ]
+        },
+        "ground_y": { "const": 0 }
+      }
+    },
+    "parts": {
+      "description": "One entry per part of the approved design, in design order, absent parts included with present false.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/part" }
+    },
+    "issues": {
+      "description": "Real conflicts between sources or real gaps, each with the paths it concerns and its basis. Empty when there are none.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/issue" }
+    },
+    "validation": {
+      "description": "Written by the server only.",
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S", "maxLength": 2000 },
+    "local_id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+    "part_id": { "type": "string", "pattern": "^P[0-9]{2,3}$" },
+    "fingerprint": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "vec2": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } },
+    "vec3": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+    "size3": { "description": "Three sizes in metres, each above 0: code builds no mesh from a size of 0.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "exclusiveMinimum": 0 } },
+    "radius_height": { "description": "[radius, height] of a point of a lathe profile: the radius is 0 on the axis and never below it.", "type": "array", "minItems": 2, "maxItems": 2, "prefixItems": [{ "type": "number", "minimum": 0 }, { "type": "number" }] },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "sha256"],
+      "properties": {
+        "kind": { "enum": ["design", "model_sheet", "parts_detail", "character_reference"] },
+        "id": { "$ref": "#/$defs/text" },
+        "sha256": { "type": "string", "pattern": "^(sha256:)?[0-9a-f]{64}$" }
+      }
+    },
+    "extent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x_from", "x_to", "y_min", "y_max", "z_min", "z_max"],
+      "properties": {
+        "x_from": { "type": "number" },
+        "x_to": { "type": "number" },
+        "y_min": { "type": "number" },
+        "y_max": { "type": "number" },
+        "z_min": { "type": "number" },
+        "z_max": { "type": "number" }
+      }
+    },
+    "transform": {
+      "description": "position in metres, rotation_deg as Euler [x, y, z] in degrees (intrinsic XYZ), scale per axis, none of them 0. On a part: its rest pose in vehicle space. On a child of an assembly: its pose in the frame of the part.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["position", "rotation_deg", "scale"],
+      "properties": {
+        "position": { "$ref": "#/$defs/vec3" },
+        "rotation_deg": { "$ref": "#/$defs/vec3" },
+        "scale": { "$ref": "#/$defs/vec3" }
+      }
+    },
+    "material": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["color", "roughness", "metalness", "label"],
+      "properties": {
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "roughness": { "type": "number", "minimum": 0, "maximum": 1 },
+        "metalness": { "type": "number", "minimum": 0, "maximum": 1 },
+        "label": { "$ref": "#/$defs/text" }
+      }
+    },
+    "anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "position", "normal"],
+      "properties": {
+        "id": { "$ref": "#/$defs/local_id" },
+        "kind": { "enum": ["mount", "grip", "tool", "contact", "seat", "peg", "axle"] },
+        "position": { "$ref": "#/$defs/vec3" },
+        "normal": { "description": "The direction the anchor faces, in vehicle space; null when it has none.", "oneOf": [{ "$ref": "#/$defs/vec3" }, { "type": "null" }] }
+      }
+    },
+    "joint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "pivot", "axis", "min", "max", "unit", "role"],
+      "properties": {
+        "id": { "$ref": "#/$defs/local_id" },
+        "kind": { "enum": ["revolute", "prismatic"] },
+        "pivot": { "$ref": "#/$defs/vec3" },
+        "axis": { "$ref": "#/$defs/vec3" },
+        "min": { "description": "The lower limit in unit; null only for a wheel spin, which has none.", "type": ["number", "null"] },
+        "max": { "description": "The upper limit in unit; null only for a wheel spin, which has none.", "type": ["number", "null"] },
+        "unit": { "enum": ["deg", "m"] },
+        "role": { "enum": ["wheel_spin", "steer", "fork_travel", "shock_travel", "kickstand", "other"] }
+      }
+    },
+    "generator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "params"],
+      "properties": {
+        "type": { "enum": ["tube", "lathe", "extrude", "loft", "wheel", "assembly", "box"] },
+        "params": { "type": "object" }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "const": "tube" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/tube" } } } },
+        { "if": { "properties": { "type": { "const": "lathe" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/lathe" } } } },
+        { "if": { "properties": { "type": { "const": "extrude" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/extrude" } } } },
+        { "if": { "properties": { "type": { "const": "loft" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/loft" } } } },
+        { "if": { "properties": { "type": { "const": "wheel" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/wheel" } } } },
+        { "if": { "properties": { "type": { "const": "assembly" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/assembly" } } } },
+        { "if": { "properties": { "type": { "const": "box" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/box" } } } }
+      ]
+    },
+    "generator_or_null": { "oneOf": [{ "$ref": "#/$defs/generator" }, { "type": "null" }] },
+    "tube": {
+      "description": "A tube along a centripetal Catmull-Rom curve through the points.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "radius_m", "closed"],
+      "properties": {
+        "path": { "type": "array", "minItems": 2, "maxItems": 64, "items": { "$ref": "#/$defs/vec3" } },
+        "radius_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.5 },
+        "radial_segments": { "type": "integer", "minimum": 3, "maximum": 64 },
+        "closed": { "type": "boolean" }
+      }
+    },
+    "lathe": {
+      "description": "A profile of [radius, height] points turned about an axis through the part origin: axis y turns the radius in the XZ plane with the height along Y; axis x in the YZ plane with the height along X; axis z in the XY plane with the height along Z.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile", "axis", "segments"],
+      "properties": {
+        "profile": { "type": "array", "minItems": 2, "maxItems": 128, "items": { "$ref": "#/$defs/radius_height" } },
+        "axis": { "enum": ["x", "y", "z"] },
+        "segments": { "type": "integer", "minimum": 3, "maximum": 128 }
+      }
+    },
+    "extrude": {
+      "description": "A closed outline of [u, v] points extruded by depth_m, centred on the part origin: plane xy reads [u, v] as [x, y] and extrudes along Z from -depth_m/2 to depth_m/2; plane yz reads [y, z] and extrudes along X; plane xz reads [x, z] and extrudes along Y.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shape", "depth_m", "plane", "bevel_m"],
+      "properties": {
+        "shape": { "type": "array", "minItems": 3, "maxItems": 128, "items": { "$ref": "#/$defs/vec2" } },
+        "holes": { "type": "array", "items": { "type": "array", "minItems": 3, "maxItems": 64, "items": { "$ref": "#/$defs/vec2" } } },
+        "depth_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 3 },
+        "plane": { "enum": ["xy", "yz", "xz"] },
+        "bevel_m": { "type": "number", "minimum": 0, "maximum": 0.1 }
+      }
+    },
+    "loft": {
+      "description": "A surface through closed cross-sections placed along an axis; every section has the same number of points. Axis x: at is the X of the section and [u, v] is [y, z]; axis y: at is Y and [u, v] is [x, z]; axis z: at is Z and [u, v] is [x, y].",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["axis", "sections", "cap_ends"],
+      "properties": {
+        "axis": { "enum": ["x", "y", "z"] },
+        "sections": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 48,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["at", "points"],
+            "properties": {
+              "at": { "type": "number" },
+              "points": { "type": "array", "minItems": 3, "maxItems": 64, "items": { "$ref": "#/$defs/vec2" } }
+            }
+          }
+        },
+        "cap_ends": { "type": "boolean" }
+      }
+    },
+    "wheel": {
+      "description": "A wheel about the X axis of the part frame, centred on the part origin: tyre, rim, spokes, hub and an optional disc. Its outer radius is rim_radius_m + tyre_section_m.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rim_radius_m", "tyre_section_m", "width_m", "spokes", "hub_radius_m", "disc"],
+      "properties": {
+        "rim_radius_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 1.5 },
+        "tyre_section_m": { "type": "number", "minimum": 0, "maximum": 0.5 },
+        "width_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.6 },
+        "spokes": { "type": "integer", "minimum": 0, "maximum": 96 },
+        "hub_radius_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.5 },
+        "disc": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["radius_m", "thickness_m"],
+              "properties": {
+                "radius_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.6 },
+                "thickness_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 0.05 }
+              }
+            },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "assembly": {
+      "description": "Several generators, each with its transform in the frame of the part.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["children"],
+      "properties": {
+        "children": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 48,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["generator", "transform"],
+            "properties": {
+              "generator": { "$ref": "#/$defs/generator" },
+              "transform": { "$ref": "#/$defs/transform" }
+            }
+          }
+        }
+      }
+    },
+    "box": {
+      "description": "A box centred on the part origin, for minor parts only: size is its sides along X, Y and Z, each above 0.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["size"],
+      "properties": {
+        "size": { "$ref": "#/$defs/size3" }
+      }
+    },
+    "variant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state_id", "generator", "material", "visible"],
+      "properties": {
+        "state_id": { "enum": ["blank", "being_made", "finished"] },
+        "generator": { "description": "The geometry of the part in this state; null for the geometry of the part itself.", "$ref": "#/$defs/generator_or_null" },
+        "material": { "description": "The material of the part in this state; null for the material of the part itself.", "oneOf": [{ "$ref": "#/$defs/material" }, { "type": "null" }] },
+        "visible": { "type": "boolean" }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "kind", "basis"],
+      "properties": {
+        "path": { "description": "The field of the part the entry is about, relative to the part, such as generator, material, joints.stand or anchors.grip_left.", "type": "string", "pattern": "^[a-z_]+(\\.[A-Za-z0-9_]+)*$" },
+        "kind": { "enum": ["source", "derived", "ai"] },
+        "basis": { "$ref": "#/$defs/text" }
+      }
+    },
+    "issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "paths", "basis"],
+      "properties": {
+        "kind": { "enum": ["conflict", "gap"] },
+        "paths": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
+        "basis": { "$ref": "#/$defs/text" }
+      }
+    },
+    "part": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["part_id", "present", "kind", "name", "design_parent", "generator", "transform", "extent_mm", "material", "anchors", "joints", "variants", "provenance"],
+      "properties": {
+        "part_id": { "$ref": "#/$defs/part_id" },
+        "present": { "type": "boolean" },
+        "kind": { "$ref": "#/$defs/text" },
+        "name": { "$ref": "#/$defs/text" },
+        "design_parent": { "description": "The part the design mounts this one on; null for a part mounted on none. It describes the design only and is never proof that the part is attached in a shot.", "oneOf": [{ "$ref": "#/$defs/part_id" }, { "type": "null" }] },
+        "generator": { "description": "null only for a part that is absent (present false).", "$ref": "#/$defs/generator_or_null" },
+        "transform": { "$ref": "#/$defs/transform" },
+        "extent_mm": { "description": "The extent of the part in design millimetres, copied from the design; null when the design gives none (an absent part).", "oneOf": [{ "$ref": "#/$defs/extent" }, { "type": "null" }] },
+        "material": { "$ref": "#/$defs/material" },
+        "anchors": { "description": "The points of the part, in vehicle space. A point of the design keeps every coordinate the design gives; a coordinate the design does not give is the only one proposed.", "type": "array", "items": { "$ref": "#/$defs/anchor" } },
+        "joints": { "type": "array", "items": { "$ref": "#/$defs/joint" } },
+        "variants": { "type": "array", "items": { "$ref": "#/$defs/variant" } },
+        "provenance": { "description": "Where each value of the part comes from. Every anchor and every joint that is not a source or a formula result of code has an entry of kind ai or derived whose path names it: anchors.<id>, joints.<id>.", "type": "array", "items": { "$ref": "#/$defs/provenance" } }
+      }
+    }
+  }
+}

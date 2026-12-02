@@ -38,7 +38,7 @@ interface VideoRenderRepositoryInterface extends RepositoryInterface
     /**
      * @param  string  $projectId
      * @param  string  $renderId
-     * @return VideoRender the render when it is a video of a moto clip shot whose session belongs to the project
+     * @return VideoRender the render when it is a video of a moto clip shot whose session belongs to the project, never a 3D motion reference
      *
      * @throws \Illuminate\Database\Eloquent\ModelNotFoundException
      */
@@ -47,7 +47,7 @@ interface VideoRenderRepositoryInterface extends RepositoryInterface
     /**
      * @param  string  $projectId
      * @param  string  $renderId
-     * @return VideoRender the render when it is a video whose shot session or own session belongs to the project
+     * @return VideoRender the render when it is a video whose shot session or own session belongs to the project, never a 3D motion reference
      *
      * @throws \Illuminate\Database\Eloquent\ModelNotFoundException
      */
@@ -56,14 +56,14 @@ interface VideoRenderRepositoryInterface extends RepositoryInterface
     /**
      * @param  string  $projectId
      * @param  array<int, string>|Collection<int, string>  $renderIds
-     * @return Collection<int, VideoRender> the videos of moto clip shots of the project with these ids, each with id and shot_code of its shot eager loaded
+     * @return Collection<int, VideoRender> the videos of moto clip shots of the project with these ids, each with id and shot_code of its shot eager loaded; a 3D motion reference is left out
      */
     public function findMotoClipTasks(string $projectId, array|Collection $renderIds): Collection;
 
     /**
      * @param  ?string  $renderId  null still runs the lookup (id is null)
      * @param  string  $shotId
-     * @return ?VideoRender the render when it belongs to the shot, whatever its purpose
+     * @return ?VideoRender the render when it belongs to the shot, of any purpose but a 3D motion reference (findMotionReferenceOfShot())
      */
     public function findRenderOfShot(?string $renderId, string $shotId): ?VideoRender;
 
@@ -105,9 +105,10 @@ interface VideoRenderRepositoryInterface extends RepositoryInterface
     /**
      * @param  DateTimeImmutable  $now
      * @param  int  $limit
-     * @return Collection<int, mixed> the ids of the claimed, preparing, submitting or submitted renders whose lease ran out, in no given order
+     * @param  list<string>  $renderIds  only these renders; empty for every render
+     * @return Collection<int, mixed> the ids of the claimed, preparing, submitting or submitted renders whose lease ran out, in no given order; a 3D motion reference is left out (findStaleMotionReferenceIds())
      */
-    public function findExpiredLeaseIds(DateTimeImmutable $now, int $limit): Collection;
+    public function findExpiredLeaseIds(DateTimeImmutable $now, int $limit, array $renderIds = []): Collection;
 
     /**
      * @param  DateTimeImmutable  $now
@@ -124,7 +125,7 @@ interface VideoRenderRepositoryInterface extends RepositoryInterface
 
     /**
      * @param  string  $shotId
-     * @return int the highest attempt number of the renders of the shot, 0 when it has none
+     * @return int the highest attempt number of the renders of the shot of every purpose (they share the unique shot_id + attempt_no), 0 when it has none
      */
     public function maxAttemptNoForShot(string $shotId): int;
 
@@ -145,14 +146,14 @@ interface VideoRenderRepositoryInterface extends RepositoryInterface
 
     /**
      * @param  DateTimeImmutable  $now
-     * @return ?VideoRender the oldest claimable render an external worker may take (not of the local processor), locked FOR UPDATE; call inside the caller's transaction
+     * @return ?VideoRender the oldest claimable render an external worker may take (not of the local processor, never a 3D motion reference), locked FOR UPDATE; call inside the caller's transaction
      */
     public function lockNextClaimableForExternalWorker(DateTimeImmutable $now): ?VideoRender;
 
     /**
      * @param  string  $renderId
      * @param  DateTimeImmutable  $now
-     * @return ?VideoRender the render when it is claimable, locked FOR UPDATE; call inside the caller's transaction
+     * @return ?VideoRender the render when it is claimable (never a 3D motion reference), locked FOR UPDATE; call inside the caller's transaction
      */
     public function lockClaimableById(string $renderId, DateTimeImmutable $now): ?VideoRender;
 
@@ -231,4 +232,55 @@ interface VideoRenderRepositoryInterface extends RepositoryInterface
      * @throws \Illuminate\Database\Eloquent\ModelNotFoundException naming the id it looked for
      */
     public function findReplayedRenderOrFail(?string $renderId): VideoRender;
+
+    /**
+     * @param  ?string  $renderId  null still runs the lookup (id is null)
+     * @return ?VideoRender the render when it is a 3D motion reference video, of any shot
+     */
+    public function findMotionReference(?string $renderId): ?VideoRender;
+
+    /**
+     * @param  ?string  $renderId
+     * @param  string  $shotId  the video_shots id
+     * @return ?VideoRender the render when it is a 3D motion reference video of the shot
+     */
+    public function findMotionReferenceOfShot(?string $renderId, string $shotId): ?VideoRender;
+
+    /**
+     * @param  string  $shotId  the video_shots id
+     * @return Collection<int, VideoRender> the 3D motion reference videos of the shot, every status, newest first
+     */
+    public function findMotionReferencesOfShot(string $shotId): Collection;
+
+    /**
+     * @param  array<int, string>|Collection<int, string>  $shotIds  an empty list still runs the query
+     * @return Collection<int, VideoRender> the 3D motion reference videos of these shots, every status, newest first
+     */
+    public function findMotionReferencesOfShots(array|Collection $shotIds): Collection;
+
+    /**
+     * @param  string  $shotId  the video_shots id
+     * @return ?VideoRender the newest 3D motion reference video of the shot, of any status
+     */
+    public function latestMotionReferenceOfShot(string $shotId): ?VideoRender;
+
+    /**
+     * @param  string  $renderId
+     * @return ?VideoRender the render when it is a 3D motion reference video, locked FOR UPDATE; call inside the caller's transaction
+     */
+    public function lockMotionReference(string $renderId): ?VideoRender;
+
+    /**
+     * @param  string  $shotId  the video_shots id
+     * @return Collection<int, VideoRender> the 3D motion reference videos of the shot that have not ended (not succeeded, failed or cancelled), locked FOR UPDATE; call inside the caller's transaction
+     */
+    public function lockOpenMotionReferencesOfShot(string $shotId): Collection;
+
+    /**
+     * @param  DateTimeImmutable  $now
+     * @param  DateTimeImmutable  $queuedBefore  a row without a lease made before this never started
+     * @param  int  $limit
+     * @return Collection<int, mixed> the ids of the 3D motion reference videos that have not ended and whose lease ran out, or that never took a lease and were made before $queuedBefore, oldest first
+     */
+    public function findStaleMotionReferenceIds(DateTimeImmutable $now, DateTimeImmutable $queuedBefore, int $limit): Collection;
 }

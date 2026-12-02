@@ -1,0 +1,99 @@
+{
+    "format": "moto-3d-theme-v1",
+    "theme_id": "mechanisms_room_toolbox",
+    "version": "1.0.0",
+    "title_vi": "Cơ chế dùng chung — phòng kho: mở nắp hộp đồ nghề, kéo ngăn hộp",
+    "description": "Proof scene of the shared joint mechanisms in the same closed room as mechanisms_room_cabinet: one person lifts the hinged lid (swing_joint) and pulls out the drawer (slide_joint) of a toolbox lying on a work table on the west side; the floor cabinet stands closed against the east wall. Every value is data: the toolbox and the cabinet are props of the prop catalogue placed by the theme, the bindings name the behaviors with their objects and every parameter, the start of the person is a continuity state. The model is a Moto3DModel@1.0.0 with no part present: the scene has no vehicle.",
+    "project_id": "b6000000-0000-4000-8000-000000000002",
+    "model": {
+        "id": "b6000000-0000-4000-8000-0000000000a2",
+        "status": "approved",
+        "manifest": {
+            "format": "moto-3d-model-v1",
+            "schema_version": "1.0.0",
+            "project_id": "b6000000-0000-4000-8000-000000000002",
+            "revision": 1,
+            "sources": [{"kind": "design", "id": "b6000000-0000-4000-8000-0000000000d2", "sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000"}],
+            "source_fingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "coordinate": {"units": "m", "up": "+Y", "forward": "+Z", "left": "+X", "source": "design-mm-v1", "x_anchor_mm": 0},
+            "vehicle": {"wheels": [], "steering": null, "ground_y": 0},
+            "parts": [
+                {"part_id": "P01", "present": false, "kind": "none", "name": "No vehicle in this theme", "design_parent": null, "generator": null, "transform": {"position": [0, 0, 0], "rotation_deg": [0, 0, 0], "scale": [1, 1, 1]}, "extent_mm": null, "material": {"color": "#808080", "roughness": 1, "metalness": 0, "label": "absent"}, "anchors": [], "joints": [], "variants": [], "provenance": [{"path": "present", "kind": "source", "basis": "theme mechanisms_room_toolbox: the scene has no vehicle"}]}
+            ],
+            "issues": []
+        }
+    },
+    "characters": [
+        {"id": "CH01", "name": "Người trong phòng kho", "start": {"position": [0.95, 0, -4.5], "heading_deg": 180, "pose": "stand", "basis": "theme mechanisms_room_toolbox start: CH01 stands just north of the work table facing north"}}
+    ],
+    "location": {
+        "id": "LOC01",
+        "name": "Store room",
+        "kind": "other",
+        "function": "A closed room where one person opens a toolbox.",
+        "setting": "interior",
+        "provenance": {"kind": "fictional_set", "source": null},
+        "space": "One rectangular room: a camera strip along the south wall, a work table on the west side with a toolbox on it.",
+        "dimensions": {"length_m": {"value": 3.8, "basis": "theme"}, "width_m": {"value": 6, "basis": "theme"}, "height_m": {"value": 2.8, "basis": "theme"}},
+        "coordinate_system": {"origin": "south-west floor corner", "x_axis": "east along the 3.8 m side", "y_axis": "north along the 6 m side"},
+        "zones": [
+            {"id": "Z02", "name": "Table side", "kind": "work", "purpose": "Where the toolbox is opened.", "position": "East of the work table.", "footprint": {"x_m": 1.1, "y_m": 2.8, "size_x_m": 1.0, "size_y_m": 1.6, "basis": "theme"}, "subject_axis": null},
+            {"id": "Z03", "name": "Camera strip", "kind": "camera", "purpose": "Where the camera stands, looking north along the room.", "position": "Along the south wall.", "footprint": {"x_m": 0.2, "y_m": 0.2, "size_x_m": 3.4, "size_y_m": 1.2, "basis": "theme"}, "subject_axis": null},
+            {"id": "Z04", "name": "Walk floor", "kind": "route", "purpose": "The open floor people cross.", "position": "The middle of the room.", "footprint": {"x_m": 1.1, "y_m": 2.2, "size_x_m": 2.0, "size_y_m": 3.0, "basis": "theme"}, "subject_axis": null}
+        ],
+        "access_routes": [],
+        "camera_access": "A camera stands in the south strip (Z03) and looks north along the room.",
+        "set_design": {
+            "architecture": [
+                {"id": "AR01", "kind": "floor", "name": "Room floor", "description": "Flat floor.", "position": "Whole floor.", "material": "concrete", "colour": "light grey", "finish": "sealed", "wear": "used", "cleanliness": "clean", "surface": null, "landmark": false}
+            ],
+            "objects": [
+                {"id": "OB01", "kind": "table", "name": "Work table", "purpose": "Where the toolbox stands.", "role": "furniture", "support_kind": null, "fixed": true, "zone": "Z02", "position": "West side of the room, north half.", "footprint": {"x_m": 0.3, "y_m": 3.0, "size_x_m": 0.8, "size_y_m": 1.2, "basis": "theme"}, "facing": "east", "height_m": {"value": 0.75, "basis": "theme"}, "material": "wood", "identity": "Plain work table.", "present": true, "condition": null}
+            ]
+        }
+    },
+    "shot": {
+        "id": "SC01_SH01",
+        "scene": "SC01",
+        "render_duration_ms": 5400,
+        "used_start_ms": 0,
+        "used_duration_ms": 5400,
+        "mode": "reference_to_video",
+        "purpose": "Prove the shared hinge and slide mechanisms on a toolbox: its lid lifted and its drawer pulled out by hand, both left open.",
+        "reveal": null,
+        "parts": [],
+        "configurations": {"start": [], "end": []},
+        "people": [{"character": "CH01", "framing": "full_body", "face_visibility": "partial", "view": "profile"}],
+        "camera": {"target": "person", "target_part": null, "scale": "wide", "lens_mm": 24, "height_m": 1.5, "distance_m": 4.0, "azimuth_deg": 0, "elevation_deg": 8, "continuous": true, "path": [], "start_pose": "South strip of the room, looking north.", "end_pose": "Same place.", "move": "static", "move_value": null, "move_unit": null},
+        "composition": {"primary_focus": "CH01 and the toolbox.", "foreground": null, "background": "North wall.", "spatial_relationship": "The toolbox lies on the work table on the west side; CH01 works it from its east side, seen in profile.", "depth_and_framing": "The toolbox and CH01 are in the frame the whole shot."},
+        "first_frame": "CH01 stands north-east of the work table; the toolbox is closed.",
+        "operating_start": {"vehicle_motion": "not_applicable", "engine": null, "configurations": [], "lights": [], "support_refs": []},
+        "action_timeline": [
+            {"id": "STEP01", "start_ms": 0, "end_ms": 2600, "event_ids": ["EV01"], "actor_ids": ["CH01"], "action": "CH01 walks to the work table and lifts the toolbox lid.", "result": "The toolbox lid stands open."},
+            {"id": "STEP02", "start_ms": 2600, "end_ms": 5400, "event_ids": ["EV02"], "actor_ids": ["CH01"], "action": "CH01 pulls the toolbox drawer out.", "result": "The toolbox drawer stands out."}
+        ],
+        "event_progress": [
+            {"event_id": "EV01", "phase": "whole", "step_ids": ["STEP01"]},
+            {"event_id": "EV02", "phase": "whole", "step_ids": ["STEP02"]}
+        ],
+        "end_frame": "CH01 stands at the work table; the toolbox lid and drawer stand open.",
+        "operating_end": {"vehicle_motion": "not_applicable", "engine": null, "configurations": [], "lights": [], "support_refs": []},
+        "continuity": {"changes": ["The toolbox lid and drawer are open."], "carries": []},
+        "environment": {"mode": "background", "background": null, "request": null},
+        "transition_in": {"kind": "cut", "from": null},
+        "continuity_start": null,
+        "continuity_end": null,
+        "work_items": [],
+        "held_parts": [],
+        "absent_parts": [],
+        "limits": []
+    },
+    "resources": [
+        {"id": "tool:toolbox", "prop_id": "toolbox", "parent_at_start": "object:OB01", "position": [0.22, 0.75, 0], "rotation_deg": [0, 90, 0], "scale": 1, "evidence": [{"source": "location", "pointer": "/location/set_design/objects/0/purpose", "value": "Where the toolbox stands."}], "assumption": "The toolbox of the prop catalogue lies on the work table near its east edge, its front facing east."}
+    ],
+    "interaction_points": [],
+    "bindings": [
+        {"binding_id": "STEP01.CH01", "behavior_id": "swing_joint", "phase": "lift_lid", "objects": {"target": "tool:toolbox"}, "parameters": {"to_deg": 80, "hand": "hand_r", "stand_distance_m": 0.25}, "open": [], "evidence": [{"source": "shot", "pointer": "/shot/action_timeline/0/action", "value": "CH01 walks to the work table and lifts the toolbox lid."}]},
+        {"binding_id": "STEP02.CH01", "behavior_id": "slide_joint", "phase": "pull_drawer", "objects": {"target": "tool:toolbox"}, "parameters": {"to_m": 0.17, "hand": "hand_r", "stand_distance_m": 0.25}, "open": [], "evidence": [{"source": "shot", "pointer": "/shot/action_timeline/1/action", "value": "CH01 pulls the toolbox drawer out."}]}
+    ]
+}

@@ -1,0 +1,169 @@
+{
+  "format": "google-video-guidance-draft-v1",
+  "version": "2026-11-18-review-1",
+  "status": "proposal-not-published",
+  "runtime_loaded": false,
+  "source_index": "source-index.json",
+  "meaning": "Original integration recommendations for this repository. These are not training data, a replacement API specification, or active runtime instructions.",
+  "selection": {
+    "current_profile": {
+      "provider": "gemini-developer-api",
+      "model": "gemini-omni-1.2-flash",
+      "mode": "reference_to_video"
+    },
+    "active_targets_if_implemented": [
+      7,
+      10
+    ],
+    "optional_upstream_targets": [
+      4,
+      5,
+      6
+    ],
+    "deferred_targets": [
+      8,
+      9,
+      11
+    ]
+  },
+  "rules": [
+    {
+      "id": "R01",
+      "kind": "project-integration",
+      "sources": [
+        "G05",
+        "D02"
+      ],
+      "phase": 10,
+      "mode": "reference_to_video",
+      "instruction": "Describe each actually attached image by its ordered natural-language label and visual role. A master identity sheet is not the opening frame. Do not expose internal record IDs in the render prompt."
+    },
+    {
+      "id": "R02",
+      "kind": "project-integration",
+      "sources": [
+        "G05"
+      ],
+      "phase": 10,
+      "mode": "reference_to_video",
+      "instruction": "Use finished-vehicle references for identity only where the approved shot needs it. Draw the vehicle or part at its approved build state, material, scale and completion level; do not import finished surfaces or installed parts into unfinished work."
+    },
+    {
+      "id": "R03",
+      "kind": "project-integration",
+      "sources": [
+        "G09"
+      ],
+      "phase": 7,
+      "mode": "all",
+      "instruction": "Use existing camera, composition and action timeline fields to specify a coherent view and path. Express subject motion relative to the frame, leaving important interactions readable."
+    },
+    {
+      "id": "R04",
+      "kind": "project-integration",
+      "sources": [
+        "G10"
+      ],
+      "phase": 7,
+      "mode": "all",
+      "instruction": "Keep a coherent filmed action within each three-second shot while preserving the approved event-coverage policy and shot budget. Do not silently omit events to simplify a prompt; surface an infeasible source plan for human revision."
+    },
+    {
+      "id": "R05",
+      "kind": "project-integration",
+      "sources": [
+        "D01"
+      ],
+      "phase": 10,
+      "mode": "reference_to_video",
+      "instruction": "Maintain one continuous take and the approved timing. Carry the existing sound policy and its required closing sentences. Use readable descriptions of people and parts instead of their internal IDs."
+    },
+    {
+      "id": "R06",
+      "kind": "project-integration",
+      "sources": [
+        "G09"
+      ],
+      "phase": 10,
+      "mode": "all",
+      "instruction": "Translate the approved shot into visible camera movement, framing and action; do not substitute a zoom for a dolly or redesign the approved shot merely to use a vocabulary example."
+    },
+    {
+      "id": "R07",
+      "kind": "project-integration",
+      "sources": [
+        "G10"
+      ],
+      "phase": 10,
+      "mode": "all",
+      "instruction": "Resolve contradictory source facts through the existing reviewer-facing conflict mechanism. Do not silently choose between unfinished and finished material states or invent initial props to bridge a missing action."
+    },
+    {
+      "id": "R08",
+      "kind": "deferred-guidance",
+      "sources": [
+        "G03",
+        "G10"
+      ],
+      "phase": 10,
+      "mode": "image_to_video",
+      "instruction": "If this mode is separately enabled, rely on the actual first frame for appearance and composition; focus the prompt on permitted motion and subsequent change. Do not inject this profile into current reference-only prompts."
+    },
+    {
+      "id": "R09",
+      "kind": "deferred-guidance",
+      "sources": [
+        "G04"
+      ],
+      "phase": 9,
+      "mode": "first-and-last-frame",
+      "instruction": "If interpolation is enabled later, prepare compatible approved boundary frames and a transition feasible within that task's duration limit."
+    },
+    {
+      "id": "R10",
+      "kind": "deferred-guidance",
+      "sources": [
+        "G06",
+        "G07"
+      ],
+      "phase": 10,
+      "mode": "post-render-edit-or-extend",
+      "instruction": "Implement optional edit or continuation as separate user-triggered operations with their own source clip, payload contract and approval. Do not treat either as a retry of reference-to-video."
+    },
+    {
+      "id": "R11",
+      "kind": "deferred-guidance",
+      "sources": [
+        "G08"
+      ],
+      "phase": 11,
+      "mode": "upscale",
+      "instruction": "Consider approved-clip upscaling before film assembly only as a separately requested operation. Recheck output properties and keep original clips."
+    },
+    {
+      "id": "R12",
+      "kind": "operations-boundary",
+      "sources": [
+        "G11"
+      ],
+      "phase": null,
+      "mode": "provider-error-handling",
+      "instruction": "Record actual provider refusal and failure details in the existing operations flow. Do not add Laravel judgments about aesthetics, narrative quality or whether a character may show a face."
+    }
+  ],
+  "project_policy": {
+    "max_shots": 20,
+    "shot_duration_ms": 3000,
+    "event_coverage": "Preserve the approved contract; no new omission policy.",
+    "prompt_language": "English",
+    "faces_allowed": true,
+    "logos_and_brand_marks_on_product": false,
+    "existing_franchise_characters": false
+  },
+  "implementation_preference": "Compile a small reviewed excerpt into each new immutable AiPhase prompt revision using the existing seeder. Do not add a dynamic documentation loader, vector database or per-request web fetch.",
+  "suggested_instruction_budget": {
+    "phase_7_extra_tokens": 350,
+    "phase_10_extra_tokens": 800,
+    "budget_type": "Initial engineering targets, measured before publishing; not provider token limits."
+  }
+}

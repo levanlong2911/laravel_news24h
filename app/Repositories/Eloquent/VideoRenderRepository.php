@@ -45,6 +45,7 @@ class VideoRenderRepository extends BaseRepository implements VideoRenderReposit
         return $this->model->newQuery()
             ->whereKey($renderId)
             ->where('render_kind', 'video')
+            ->where('execution_purpose', '<>', SceneClipDispatchService::PURPOSE_MOTION_REFERENCE)
             ->whereHas('shot', static fn ($shot) => $shot->where('shot_type', MotoClipRenderService::SHOT_TYPE)->whereHas('session', static fn ($session) => $session->where('project_id', $projectId)))
             ->firstOrFail();
     }
@@ -54,6 +55,7 @@ class VideoRenderRepository extends BaseRepository implements VideoRenderReposit
         return $this->model->newQuery()
             ->whereKey($renderId)
             ->where('render_kind', 'video')
+            ->where('execution_purpose', '<>', SceneClipDispatchService::PURPOSE_MOTION_REFERENCE)
             ->where(fn ($query) => $query
                 ->whereHas('shot.session', fn ($scope) => $scope->where('project_id', $projectId))
                 ->orWhereHas('session', fn ($scope) => $scope->where('project_id', $projectId)))
@@ -63,13 +65,16 @@ class VideoRenderRepository extends BaseRepository implements VideoRenderReposit
     public function findMotoClipTasks(string $projectId, array|Collection $renderIds): Collection
     {
         return $this->model->newQuery()->whereIn('id', $renderIds)->where('render_kind', 'video')
+            ->where('execution_purpose', '<>', SceneClipDispatchService::PURPOSE_MOTION_REFERENCE)
             ->whereHas('shot', static fn ($shot) => $shot->where('shot_type', MotoClipRenderService::SHOT_TYPE)->whereHas('session', static fn ($session) => $session->where('project_id', $projectId)))
             ->with('shot:id,shot_code')->get();
     }
 
     public function findRenderOfShot(?string $renderId, string $shotId): ?VideoRender
     {
-        return $this->model->newQuery()->whereKey($renderId)->where('shot_id', $shotId)->first();
+        return $this->model->newQuery()->whereKey($renderId)->where('shot_id', $shotId)
+            ->where('execution_purpose', '<>', SceneClipDispatchService::PURPOSE_MOTION_REFERENCE)
+            ->first();
     }
 
     public function findProductionRenderOfShot(?string $renderId, string $shotId): ?VideoRender
@@ -114,9 +119,11 @@ class VideoRenderRepository extends BaseRepository implements VideoRenderReposit
             ->get(['id', 'execution_status', 'idempotency_key']);
     }
 
-    public function findExpiredLeaseIds(DateTimeImmutable $now, int $limit): Collection
+    public function findExpiredLeaseIds(DateTimeImmutable $now, int $limit, array $renderIds = []): Collection
     {
         return $this->model->newQuery()
+            ->when($renderIds !== [], static fn ($query) => $query->whereIn('id', $renderIds))
+            ->where('execution_purpose', '<>', SceneClipDispatchService::PURPOSE_MOTION_REFERENCE)
             ->whereNotNull('lease_expires_at')
             ->where('lease_expires_at', '<', $now)
             ->whereIn('execution_status', [
@@ -290,7 +297,8 @@ class VideoRenderRepository extends BaseRepository implements VideoRenderReposit
             })
             ->whereNotNull('request_hash')
             ->whereNotNull('render_request_json')
-            ->where('attempt_count', '<', DB::raw('max_attempts'));
+            ->where('attempt_count', '<', DB::raw('max_attempts'))
+            ->where('execution_purpose', '<>', SceneClipDispatchService::PURPOSE_MOTION_REFERENCE);
     }
 
     /**
@@ -312,5 +320,75 @@ class VideoRenderRepository extends BaseRepository implements VideoRenderReposit
     public function findReplayedRenderOrFail(?string $renderId): VideoRender
     {
         return $this->model->newQuery()->findOrFail($renderId);
+    }
+
+    public function findMotionReference(?string $renderId): ?VideoRender
+    {
+        return $this->motionReferences()->whereKey($renderId)->first();
+    }
+
+    public function findMotionReferenceOfShot(?string $renderId, string $shotId): ?VideoRender
+    {
+        return $this->motionReferences()->whereKey($renderId)->where('shot_id', $shotId)->first();
+    }
+
+    public function findMotionReferencesOfShot(string $shotId): Collection
+    {
+        return $this->motionReferences()->where('shot_id', $shotId)->orderByDesc('created_at')->orderByDesc('attempt_no')->get();
+    }
+
+    public function findMotionReferencesOfShots(array|Collection $shotIds): Collection
+    {
+        return $this->motionReferences()->whereIn('shot_id', $shotIds)->orderByDesc('created_at')->orderByDesc('attempt_no')->get();
+    }
+
+    public function latestMotionReferenceOfShot(string $shotId): ?VideoRender
+    {
+        return $this->motionReferences()->where('shot_id', $shotId)->orderByDesc('created_at')->orderByDesc('attempt_no')->first();
+    }
+
+    public function lockMotionReference(string $renderId): ?VideoRender
+    {
+        return $this->motionReferences()->whereKey($renderId)->lockForUpdate()->first();
+    }
+
+    public function lockOpenMotionReferencesOfShot(string $shotId): Collection
+    {
+        return $this->motionReferences()
+            ->where('shot_id', $shotId)
+            ->whereNotIn('execution_status', self::terminalStatuses())
+            ->lockForUpdate()
+            ->get();
+    }
+
+    public function findStaleMotionReferenceIds(DateTimeImmutable $now, DateTimeImmutable $queuedBefore, int $limit): Collection
+    {
+        return $this->motionReferences()
+            ->whereNotIn('execution_status', self::terminalStatuses())
+            ->where(static fn ($stale) => $stale
+                ->where(static fn ($leased) => $leased->whereNotNull('lease_expires_at')->where('lease_expires_at', '<', $now))
+                ->orWhere(static fn ($unstarted) => $unstarted->whereNull('lease_expires_at')->where('created_at', '<', $queuedBefore)))
+            ->orderBy('created_at')
+            ->limit($limit)
+            ->pluck('id');
+    }
+
+    /**
+     * @return Builder the 3D motion reference videos, of any shot: never film clips, never claimed, polled or recovered by the provider paths
+     */
+    private function motionReferences(): Builder
+    {
+        return $this->model->newQuery()->where('execution_purpose', SceneClipDispatchService::PURPOSE_MOTION_REFERENCE);
+    }
+
+    /**
+     * @return list<string> the values of the statuses a render ends in
+     */
+    private static function terminalStatuses(): array
+    {
+        return array_values(array_map(
+            static fn (RenderStatus $status): string => $status->value,
+            array_filter(RenderStatus::cases(), static fn (RenderStatus $status): bool => $status->isTerminal()),
+        ));
     }
 }

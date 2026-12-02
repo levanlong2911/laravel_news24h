@@ -14,6 +14,23 @@ final class GeminiOmniVideoClient
 {
     public const PAYLOAD_VERSION = 'omni-reference-v1';
 
+    /** @var string the body of an Omni video edit: the source video first (a Files API uri, or its bytes inline), then the images, then the prompt; the output follows the length of the source, so no duration is asked for */
+    public const EDIT_PAYLOAD_VERSION = 'omni-edit-video-v1';
+
+    /** @var string the source video of an edit goes up through the Files API (resumable upload) and is sent by its uri once it is ACTIVE */
+    public const VIDEO_FILES_API = 'files_api';
+
+    /** @var string the source video of an edit is sent as base64 in the body */
+    public const VIDEO_INLINE = 'inline';
+
+    /** @var string the state of an uploaded file the model can read */
+    public const FILE_ACTIVE = 'ACTIVE';
+
+    /** @var string the state of an uploaded file the provider could not process */
+    public const FILE_FAILED = 'FAILED';
+
+    private const FILE_NAME = '#^files/[A-Za-z0-9_-]+$#';
+
     private const FILE_PATTERN = '#/files/([A-Za-z0-9_-]+)#';
 
     private const OUTPUT_STEP = 'model_output';
@@ -71,6 +88,236 @@ final class GeminiOmniVideoClient
     public static function extendPayload(array $entry, string $previousInteractionId, array $images, string $prompt, array $output): array
     {
         return ['previous_interaction_id' => $previousInteractionId] + self::request($entry, $images, $prompt, $output, self::EXTEND_TASK);
+    }
+
+    /**
+     * @param  array<string, mixed>  $entry  the registry entry, or model and controls as a request froze them
+     * @param  array{mime: string, uri?: string, base64?: string}  $video  the source video: the uri of an ACTIVE Files API file, or its bytes as base64
+     * @param  list<array{mime: string, base64: string}>  $images  the identity images, in their order
+     * @param  array{aspect_ratio: string, resolution: string}  $output
+     * @param  ?string  $task  the task to send; null sends no generation_config, so the prompt alone asks for the edit
+     * @return array<string, mixed> the body of an Omni video edit (EDIT_PAYLOAD_VERSION): the video, the images, the prompt, the frame and resolution, uri delivery; no duration, since an edit keeps the length of its source
+     */
+    public static function editPayload(array $entry, array $video, array $images, string $prompt, array $output, ?string $task = null): array
+    {
+        return [
+            'model' => (string) $entry['model'],
+            'input' => [
+                isset($video['uri'])
+                    ? ['type' => 'video', 'uri' => (string) $video['uri'], 'mime_type' => (string) $video['mime']]
+                    : ['type' => 'video', 'data' => (string) ($video['base64'] ?? ''), 'mime_type' => (string) $video['mime']],
+                ...array_map(static fn (array $image): array => [
+                    'type' => 'image',
+                    'data' => $image['base64'],
+                    'mime_type' => $image['mime'],
+                ], $images),
+                ['type' => 'text', 'text' => $prompt],
+            ],
+            'response_format' => [
+                'type' => 'video',
+                'aspect_ratio' => $output['aspect_ratio'],
+                'resolution' => $output['resolution'],
+                'delivery' => 'uri',
+            ],
+            ...($task === null ? [] : ['generation_config' => ['video_config' => ['task' => $task]]]),
+            'background' => false,
+            'store' => true,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $spec  the frozen request of an Omni edit render (provider_payload_version EDIT_PAYLOAD_VERSION)
+     * @param  array{mime: string, uri?: string, base64?: string}  $video  the source video as it is sent now
+     * @param  list<array{mime: string, base64: string}>  $images  the images it froze, in their order
+     * @return array<string, mixed> the body the render sends: the source video, the images in the frozen order, the prompt word for word, the frame and resolution it froze, and its task only when it froze one
+     */
+    public static function specEditPayload(array $spec, array $video, array $images): array
+    {
+        return self::editPayload(['model' => (string) $spec['model']], $video, $images, (string) $spec['compiled_prompt']['prompt'], [
+            'aspect_ratio' => (string) $spec['aspect_ratio'],
+            'resolution' => (string) $spec['resolution'],
+        ], is_string($spec['task'] ?? null) ? $spec['task'] : null);
+    }
+
+    /**
+     * @param  array<string, mixed>  $entry  api_version of the request
+     * @param  string  $bytes  the bytes of the video
+     * @param  string  $displayName  the name the file is shown with at the provider
+     * @return array{ok: bool, name: ?string, uri: ?string, state: ?string, expires_at: ?string, response: array<string, mixed>, failure: ?RenderFailureClass, error: ?string} the file the Files API made of the video by a resumable upload (start, then upload and finalize in one request): its name files/{id}, its uri, its state and when it expires; nothing is charged for an upload
+     */
+    public function uploadVideo(array $entry, string $bytes, string $mime, string $displayName): array
+    {
+        if (trim($this->apiKey) === '') {
+            return $this->fileFail(RenderFailureClass::AUTHENTICATION, 'GEMINI_API_KEY chua cau hinh.', []);
+        }
+
+        if ($bytes === '') {
+            return $this->fileFail(RenderFailureClass::ARTIFACT_INTEGRITY, 'video nguon rong.', []);
+        }
+
+        try {
+            $start = $this->http
+                ->withHeaders([
+                    'x-goog-api-key' => $this->apiKey,
+                    'X-Goog-Upload-Protocol' => 'resumable',
+                    'X-Goog-Upload-Command' => 'start',
+                    'X-Goog-Upload-Header-Content-Length' => (string) strlen($bytes),
+                    'X-Goog-Upload-Header-Content-Type' => $mime,
+                ])
+                ->asJson()
+                ->timeout($this->pollTimeoutSeconds)
+                ->post(sprintf('%s/upload/%s/files', rtrim($this->baseUrl, '/'), $entry['api_version']), ['file' => ['display_name' => $displayName]]);
+        } catch (ConnectionException $e) {
+            return $this->fileFail(RenderFailureClass::TRANSIENT_NETWORK, 'khong mo duoc phien upload: '.Str::limit($e->getMessage(), 200), []);
+        }
+
+        if ($start->failed()) {
+            return $this->fileFail($this->classify($start), sprintf('Files API start %d: %s', $start->status(), Str::limit((string) ($start->json('error.message') ?? $start->body()), 300)), self::scrub((array) $start->json()));
+        }
+
+        $url = (string) ($start->header('X-Goog-Upload-URL') ?: $start->header('x-goog-upload-url'));
+
+        if ($url === '' || ! $this->trusted($url)) {
+            return $this->fileFail(RenderFailureClass::INVALID_REQUEST, 'Files API khong tra dia chi upload hop le.', []);
+        }
+
+        try {
+            $finish = $this->http
+                ->withHeaders([
+                    'x-goog-api-key' => $this->apiKey,
+                    'X-Goog-Upload-Offset' => '0',
+                    'X-Goog-Upload-Command' => 'upload, finalize',
+                ])
+                ->withBody($bytes, $mime)
+                ->timeout($this->timeoutSeconds)
+                ->post($url);
+        } catch (ConnectionException $e) {
+            return $this->fileFail(RenderFailureClass::TRANSIENT_NETWORK, 'dut khi upload video: '.Str::limit($e->getMessage(), 200), []);
+        }
+
+        $body = self::scrub((array) $finish->json());
+
+        if ($finish->failed()) {
+            return $this->fileFail($this->classify($finish), sprintf('Files API upload %d: %s', $finish->status(), Str::limit((string) ($finish->json('error.message') ?? $finish->body()), 300)), $body);
+        }
+
+        return $this->fileOf((array) ($body['file'] ?? []), $body);
+    }
+
+    /**
+     * @param  array<string, mixed>  $entry  api_version of the request
+     * @param  string  $name  files/{id}
+     * @return array{ok: bool, name: ?string, uri: ?string, state: ?string, expires_at: ?string, response: array<string, mixed>, failure: ?RenderFailureClass, error: ?string} the file as the Files API holds it now; a file the provider no longer holds answers file_expired
+     */
+    public function fileState(array $entry, string $name): array
+    {
+        if (preg_match(self::FILE_NAME, $name) !== 1) {
+            return $this->fileFail(RenderFailureClass::INVALID_REQUEST, 'ten file khong phai files/{id}: '.$name, []);
+        }
+
+        try {
+            $response = $this->http
+                ->withHeaders(['x-goog-api-key' => $this->apiKey])
+                ->timeout($this->pollTimeoutSeconds)
+                ->get(sprintf('%s/%s/%s', rtrim($this->baseUrl, '/'), $entry['api_version'], $name));
+        } catch (ConnectionException $e) {
+            return $this->fileFail(RenderFailureClass::TRANSIENT_NETWORK, 'khong hoi duoc trang thai file: '.Str::limit($e->getMessage(), 200), []);
+        }
+
+        $body = self::scrub((array) $response->json());
+
+        if ($response->status() === 404) {
+            return ['code' => 'file_expired'] + $this->fileFail(RenderFailureClass::INVALID_REQUEST, 'file '.$name.' khong con o Files API (het han hoac da xoa).', $body);
+        }
+
+        if ($response->failed()) {
+            return $this->fileFail($this->classify($response), sprintf('Files API %d: %s', $response->status(), Str::limit((string) ($response->json('error.message') ?? $response->body()), 300)), $body);
+        }
+
+        return $this->fileOf($body, $body);
+    }
+
+    /**
+     * @param  array<string, mixed>  $entry  api_version of the request
+     * @param  string  $name  files/{id} of an uploaded video
+     * @param  int  $timeoutSeconds  how long the file may stay PROCESSING
+     * @param  int  $intervalMs  the wait between two reads of its state
+     * @param  int  $marginSeconds  how long the file must still live once ACTIVE, so it does not expire before the model reads it
+     * @param  ?\Closure(int): void  $sleep  how to wait the given milliseconds; usleep when null
+     * @return array{ok: bool, name: ?string, uri: ?string, state: ?string, expires_at: ?string, response: array<string, mixed>, failure: ?RenderFailureClass, error: ?string, code: ?string} the file once ACTIVE with a uri that lives past the margin; else why not: file_failed (the provider could not process it), file_expired (gone or expiring within the margin), file_timeout (still processing at the deadline), or the failure of the read
+     */
+    public function waitForActive(array $entry, string $name, int $timeoutSeconds, int $intervalMs, int $marginSeconds = 600, ?\Closure $sleep = null): array
+    {
+        $sleep ??= static function (int $ms): void {
+            usleep(max(0, $ms) * 1000);
+        };
+        $deadline = microtime(true) + max(0, $timeoutSeconds);
+
+        while (true) {
+            $file = $this->fileState($entry, $name);
+
+            if (! $file['ok']) {
+                return $file + ['code' => $file['code'] ?? 'file_state_failed'];
+            }
+
+            if ($file['state'] === self::FILE_FAILED) {
+                return ['code' => 'file_failed'] + $this->fileFail(RenderFailureClass::INVALID_REQUEST, 'Files API khong xu ly duoc video (FAILED): '.Str::limit((string) json_encode($file['response']['error'] ?? null), 300), $file['response']);
+            }
+
+            if ($file['state'] === self::FILE_ACTIVE) {
+                $expires = is_string($file['expires_at']) ? strtotime($file['expires_at']) : false;
+
+                if ($file['uri'] === null || ! $this->trusted($file['uri'])) {
+                    return ['code' => 'file_uri_invalid'] + $this->fileFail(RenderFailureClass::INVALID_REQUEST, 'file ACTIVE nhung uri khong hop le.', $file['response']);
+                }
+
+                if ($expires !== false && $expires <= time() + $marginSeconds) {
+                    return ['code' => 'file_expired'] + $this->fileFail(RenderFailureClass::INVALID_REQUEST, 'file '.$name.' het han luc '.$file['expires_at'].' — truoc khi model kip doc.', $file['response']);
+                }
+
+                return $file + ['code' => null];
+            }
+
+            if (microtime(true) >= $deadline) {
+                return ['code' => 'file_timeout'] + $this->fileFail(RenderFailureClass::TRANSIENT_NETWORK, sprintf('file %s van %s sau %d giay.', $name, (string) ($file['state'] ?? '?'), $timeoutSeconds), $file['response']);
+            }
+
+            $sleep($intervalMs);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $file  the file object of a Files API answer
+     * @param  array<string, mixed>  $response  the whole answer, scrubbed
+     * @return array{ok: bool, name: ?string, uri: ?string, state: ?string, expires_at: ?string, response: array<string, mixed>, failure: ?RenderFailureClass, error: ?string}
+     */
+    private function fileOf(array $file, array $response): array
+    {
+        $name = is_string($file['name'] ?? null) ? $file['name'] : null;
+
+        if ($name === null || preg_match(self::FILE_NAME, $name) !== 1) {
+            return $this->fileFail(RenderFailureClass::INVALID_REQUEST, 'Files API khong tra ten file hop le.', $response);
+        }
+
+        return [
+            'ok' => true,
+            'name' => $name,
+            'uri' => is_string($file['uri'] ?? null) ? $file['uri'] : null,
+            'state' => is_string($file['state'] ?? null) ? $file['state'] : null,
+            'expires_at' => is_string($file['expirationTime'] ?? null) ? $file['expirationTime'] : null,
+            'response' => $response,
+            'failure' => null,
+            'error' => null,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $response
+     * @return array{ok: bool, name: ?string, uri: ?string, state: ?string, expires_at: ?string, response: array<string, mixed>, failure: ?RenderFailureClass, error: ?string}
+     */
+    private function fileFail(RenderFailureClass $class, string $message, array $response): array
+    {
+        return ['ok' => false, 'name' => null, 'uri' => null, 'state' => null, 'expires_at' => null, 'response' => $response, 'failure' => $class, 'error' => $message];
     }
 
     /**

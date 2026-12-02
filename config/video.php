@@ -3,6 +3,9 @@
 // Thu muc dung chung cho moi bang chung va bang gia cua provider anh.
 $providerEvidenceDir = resource_path('ai/providers');
 
+// The 3D module and its Phase 10 contract share one switch; an explicit false still disables them.
+$moto3dEnabled = (bool) env('VIDEO_3D_ENABLED', true);
+
 $designContracts = [
     'vessel_design_v4' => [
         'prompt_dir' => resource_path('ai/screenplay/design'),
@@ -665,6 +668,19 @@ return [
         'output_sizes' => [
             '9:16' => ['720p' => [720, 1280], '1080p' => [1080, 1920]],
             '16:9' => ['720p' => [1280, 720], '1080p' => [1920, 1080]],
+        ],
+        'files' => [
+            'active_timeout_seconds' => (int) env('VIDEO_OMNI_FILE_ACTIVE_TIMEOUT', 300),
+            'poll_interval_ms' => (int) env('VIDEO_OMNI_FILE_POLL_MS', 2000),
+            'expiry_margin_seconds' => (int) env('VIDEO_OMNI_FILE_EXPIRY_MARGIN', 600),
+            'inline_video_max_bytes' => (int) env('VIDEO_OMNI_INLINE_VIDEO_MAX_BYTES', 0),
+        ],
+        'edit' => [
+            'max_source_ms' => 15000,
+            'source_duration_tolerance_ms' => (int) env('VIDEO_OMNI_EDIT_SOURCE_TOLERANCE_MS', 50),
+            'source_sizes' => ['9:16' => [1080, 1920], '16:9' => [1920, 1080]],
+            'source_fps' => 24,
+            'source_mime' => 'video/mp4',
         ],
         'canary_path' => 'omni-canary',
         'evidence_prefix' => 'omni_video_canary_',
@@ -2493,7 +2509,7 @@ return [
                                 'phase-6' => ['input_format' => 'moto-scenes-input-v8', 'revisions' => [['id' => '64b44bf3-55d3-4e5e-b981-bb871d7c4133', 'sha256' => '9923d9208cb0cd35df2e5af2f3467b58884de1a18aab49721ca4dad44e90b421']]],
                                 'phase-7' => ['input_format' => 'moto-shots-input-v14', 'revisions' => [['id' => '1ba3290f-6b0a-4ccd-b42c-e9d0313c0097', 'sha256' => '700fb7b136a21cdc78c80e03a6729c647da9b2b0af322da7cededf8f18418651']]],
                                 'phase-9' => ['input_format' => \App\Video\Moto\MotoContract::KEYFRAME_PROMPT_INPUT_V6, 'revisions' => [['id' => '45bce594-6272-45b5-a029-e3a8ca9b3f6a', 'sha256' => '0c86abd7be9b5e0e729a38c13f450f05ea06f3cc0da8fc42fc78c88b992d255f']]],
-                                'phase-10' => ['input_format' => \App\Video\Moto\MotoContract::CLIP_PROMPT_INPUT_V12, 'revisions' => [['id' => '11c1281c-da19-41ca-be10-76a0d35c5a9f', 'sha256' => '2f97d5e96ec0d886bca12b685b82a716c9e08c0a377cd3090f650f6771bcf2cd']]],
+                                'phase-10' => ['input_format' => \App\Video\Moto\MotoContract::CLIP_PROMPT_INPUT_V12, 'revisions' => [['id' => '11c1281c-da19-41ca-be10-76a0d35c5a9f', 'sha256' => '2f97d5e96ec0d886bca12b685b82a716c9e08c0a377cd3090f650f6771bcf2cd'], ['id' => '9d094a52-251f-471b-8197-b971ac8e81c9', 'sha256' => '748327aa01fc3080023651a3ee43216630a6b9e24a02b931593178ad564f3faf'], ...($moto3dEnabled ? [['id' => '614b92f3-f57a-47f9-bcad-97987da85a3f', 'sha256' => '573bdbabd4e4ef37eeb84241538398afcdecd6ed995fd8747efef70b769e09f9']] : [])]],
                             ],
                             'actions' => [
                                 'spec.clips' => [
@@ -2506,7 +2522,7 @@ return [
                                         'draft' => ['clip_plan'],
                                     ],
                                     'outputs' => [
-                                        'clip_plan' => ['namespace' => 'moto', 'schema' => 'MotoClipPlan', 'version' => '3.0.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 10 plan (format moto-clip-plan-v3, policy moto-clip-execution-v1): for every approved shot how its clip is moved (AI video or dynamic crop), what it opens from (its approved keyframe set or reference images), the model or processor, the length of the file and the part the film keeps, the images as sent with their role, the crop path, the audio and media policies and why it cannot be sent; compiled by PHP; release moto-cinematic-3s-v9'],
+                                        'clip_plan' => ['namespace' => 'moto', 'schema' => 'MotoClipPlan', 'version' => $moto3dEnabled ? '3.1.0' : '3.0.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 10 plan (format moto-clip-plan-v3, policy moto-clip-execution-v1, schema 3.1.0 from phase-10 revision 25 once VIDEO_3D_ENABLED is on, 3.0.0 before): for every approved shot how its clip is moved (AI video or dynamic crop), what it opens from (its approved keyframe set, reference images, or the approved 3D motion reference video edited with identity images — input video_3d, its source_video pinned), the model or processor, the length of the file and the part the film keeps, the images as sent with their role, the crop path, the audio and media policies (with the checks of the source video) and why it cannot be sent; compiled by PHP; release moto-cinematic-3s-v9'],
                                         'clip_prompt' => ['namespace' => 'moto', 'schema' => 'MotoClipPrompt', 'version' => '1.0.1', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 10 Output (format moto-clip-prompt-v1): for one shot, the one English video prompt the model wrote from the approved shot, its scene, events and timeline, and the images the clip is sent — its approved keyframe as first frame or the reference images a person chose — with the source ids it relies on and what the sources do not give or where they disagree; release moto-cinematic-3s-v9'],
                                     ],
                                 ],
@@ -2520,7 +2536,7 @@ return [
                                         'draft' => ['clip_prompt'],
                                     ],
                                     'outputs' => [
-                                        'clip_plan' => ['namespace' => 'moto', 'schema' => 'MotoClipPlan', 'version' => '3.0.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 10 plan (format moto-clip-plan-v3, policy moto-clip-execution-v1): for every approved shot how its clip is moved (AI video or dynamic crop), what it opens from (its approved keyframe set or reference images), the model or processor, the length of the file and the part the film keeps, the images as sent with their role, the crop path, the audio and media policies and why it cannot be sent; compiled by PHP; release moto-cinematic-3s-v9'],
+                                        'clip_plan' => ['namespace' => 'moto', 'schema' => 'MotoClipPlan', 'version' => $moto3dEnabled ? '3.1.0' : '3.0.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 10 plan (format moto-clip-plan-v3, policy moto-clip-execution-v1, schema 3.1.0 from phase-10 revision 25 once VIDEO_3D_ENABLED is on, 3.0.0 before): for every approved shot how its clip is moved (AI video or dynamic crop), what it opens from (its approved keyframe set, reference images, or the approved 3D motion reference video edited with identity images — input video_3d, its source_video pinned), the model or processor, the length of the file and the part the film keeps, the images as sent with their role, the crop path, the audio and media policies (with the checks of the source video) and why it cannot be sent; compiled by PHP; release moto-cinematic-3s-v9'],
                                         'clip_prompt' => ['namespace' => 'moto', 'schema' => 'MotoClipPrompt', 'version' => '1.0.1', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 10 Output (format moto-clip-prompt-v1): for one shot, the one English video prompt the model wrote from the approved shot, its scene, events and timeline, and the images the clip is sent — its approved keyframe as first frame or the reference images a person chose — with the source ids it relies on and what the sources do not give or where they disagree; release moto-cinematic-3s-v9'],
                                     ],
                                 ],
@@ -2577,6 +2593,10 @@ return [
                                                 ['model' => 'gemini:gemini-omni-1.2-flash', 'send' => 'references', 'task' => \App\Video\Moto\MotoContract::REFERENCE_TO_VIDEO, 'resolutions' => ['720p', '1080p'], 'max_images' => 6, 'evidence' => ['omni_video_canary_2026_11_10_100134_v5l9vt.json', 'omni_video_contract_2026_11_10.json']],
                                                 ['model' => 'gemini:veo-3.1-lite-generate-preview', 'unavailable' => 'Veo không nhận bộ ảnh tham chiếu như Omni; đường gửi ảnh tham chiếu chỉ đi qua interactions.'],
                                             ],
+                                            ...($moto3dEnabled ? [\App\Video\Moto\MotoContract::INPUT_VIDEO_3D => [
+                                                ['model' => 'gemini:gemini-omni-1.2-flash', 'send' => 'source_video', 'task' => null, 'resolutions' => ['720p', '1080p'], 'max_images' => 6, 'evidence' => ['omni_video_edit_contract_2026_11_28.json', 'omni_video_contract_2026_11_10.json']],
+                                                ['model' => 'gemini:veo-3.1-lite-generate-preview', 'unavailable' => 'Veo không sửa video đã tải lên; Video tham chiếu chuyển động chỉ gửi qua interactions (Omni).'],
+                                            ]] : []),
                                         ],
                                         \App\Video\Moto\MotoContract::MOTION_DYNAMIC_CROP => [
                                             'keyframe' => [
@@ -2966,5 +2986,63 @@ return [
 
         // Sai so khi kiem moc thoi gian nam tren cut grid (giay).
         'cut_grid_tolerance' => 0.001,
+    ],
+
+    'moto3d' => [
+        'enabled' => $moto3dEnabled,
+        'chrome_bin' => env('VIDEO_3D_CHROME_BIN', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'),
+        'chrome_flags' => array_values(array_filter(array_map('trim', explode(',', (string) env('VIDEO_3D_CHROME_FLAGS', '--ignore-gpu-blocklist,--enable-unsafe-swiftshader'))))),
+        'node_bin' => env('VIDEO_3D_NODE_BIN', 'node'),
+        'php_bin' => env('VIDEO_3D_PHP_BIN'),
+        'capture_base_url' => env('VIDEO_3D_CAPTURE_BASE_URL', env('APP_URL', 'http://127.0.0.1')),
+        'disk' => 'video_artifacts',
+        'work_dir' => 'projects',
+        'preset' => [
+            'id' => 'moto3d-9x16-1080p24-v1',
+            'width' => 1080,
+            'height' => 1920,
+            'fps' => 24,
+            'codec' => 'h264',
+            'encoder' => 'libx264',
+            'encoder_preset' => 'medium',
+            'profile' => 'high',
+            'pix_fmt' => 'yuv420p',
+            'crf' => 18,
+            'colorspace' => 'bt709',
+            'range' => 'tv',
+            'sar' => '1:1',
+            'duration_tolerance_ms' => 21,
+        ],
+        'timeouts' => [
+            'load_seconds' => (int) env('VIDEO_3D_LOAD_TIMEOUT', 120),
+            'frame_seconds' => (int) env('VIDEO_3D_FRAME_TIMEOUT', 60),
+            'total_seconds' => (int) env('VIDEO_3D_TOTAL_TIMEOUT', 2400),
+            'encode_seconds' => (int) env('VIDEO_3D_ENCODE_TIMEOUT', 600),
+            'model_seconds' => (int) env('VIDEO_3D_MODEL_TIMEOUT', 300),
+            'start_seconds' => (int) env('VIDEO_3D_START_TIMEOUT', 90),
+            'queue_wait_seconds' => (int) env('VIDEO_3D_QUEUE_WAIT', 3600),
+        ],
+        'heartbeat_seconds' => 5,
+        'lease_seconds' => 120,
+        'stale_after_seconds' => 60,
+        'progress_every_ms' => 1000,
+        'max_concurrent_per_project' => (int) env('VIDEO_3D_MAX_CONCURRENT', 2),
+        'max_duration_ms' => 30000,
+        'standard_views' => ['front' => 'front', 'side_left' => 'left', 'side_right' => 'right', 'rear' => 'rear', 'top' => 'top', 'three_quarter' => 'three_quarter'],
+        'character_default_body' => 'character.neutral_male',
+        'batch' => [
+            'retries' => (int) env('VIDEO_3D_BATCH_RETRIES', 2),
+            'lease_seconds' => (int) env('VIDEO_3D_BATCH_LEASE', 120),
+            'poll_seconds' => (int) env('VIDEO_3D_BATCH_POLL', 5),
+            'plan_seconds' => (int) env('VIDEO_3D_BATCH_PLAN_SECONDS', 1020),
+        ],
+        'planner' => [
+            'budget' => [
+                'max_candidates' => (int) env('VIDEO_3D_PLANNER_MAX_CANDIDATES', 20000),
+                'max_compiles' => (int) env('VIDEO_3D_PLANNER_MAX_COMPILES', 16),
+                'runtime_checks' => (int) env('VIDEO_3D_PLANNER_RUNTIME_CHECKS', 3),
+                'keep' => (int) env('VIDEO_3D_PLANNER_KEEP', 6),
+            ],
+        ],
     ],
 ];

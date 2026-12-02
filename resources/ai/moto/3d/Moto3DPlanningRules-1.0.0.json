@@ -1,0 +1,706 @@
+{
+    "format": "moto-3d-planning-rules-v1",
+    "version": "1.0.0",
+    "description": "The rules the code planner (Moto3DShotPlanner) recognises the behavior of every (step, actor) of an approved shot with, assigns its roles and the parameters it decides, and hands the rest to the layout solver. Structured data first (the work of the step's events, the operating state, the supports, the configurations, the set), the `action` text of the step second: the only prose the planner reads. A rule names no project, shot, event, character or part id. A clause that two behaviors read on the same words is ambiguous; actions on separate words map only to a composite behavior that covers the others; a clause no rule reads is outside the library.",
+    "text": {
+        "actor_id": "\\bCH[0-9]{2,3}\\b",
+        "split": "\\s*(?:;|,?\\s+while\\s+|,?\\s+whilst\\s+|\\.\\s+)\\s*",
+        "replace": {
+            "-": " ",
+            "’": "'"
+        },
+        "stopwords": ["the", "and", "with", "into", "onto", "from", "toward", "towards", "then", "each", "side", "its", "his", "her", "their", "one", "two", "all", "off", "for", "while", "turn", "both", "over", "along", "around", "across", "through", "beside", "near", "out", "back", "forth", "last", "first", "steady", "slowly", "slightly"],
+        "plural_suffix": "s",
+        "min_token_length": 3
+    },
+    "recognition": [
+        {
+            "id": "draw_mark",
+            "behavior_id": "draw_stroke",
+            "when": {"actor": "person"},
+            "text": {"anchor": "\\b(draws|sketches|traces|signs|initials|inks)\\b", "all": ["\\b(pencil|pen|marker|stroke|line|signature|sketch|profile|signs|initials)\\b"], "none": ["\\b(cloth|rag|thread|needle)\\b"]},
+            "covers": [],
+            "examples": {
+                "pass": ["CH01 draws one steady stroke along tank, seat and tail while the camera pushes in at the pace of the pencil.", "CH05 lowers the pen and signs the sheet.", "CH02 sketches the tank line with a pencil."],
+                "fail": ["CH04 draws the cloth along the strip from filler dial toward the tail.", "CH04 pulls waxed thread through the last arc seam.", "CH05 studies the screen."]
+            }
+        },
+        {
+            "id": "screen_touch",
+            "behavior_id": "screen_gesture",
+            "when": {"actor": "person", "set_kinds": ["screen"]},
+            "text": {"anchor": "\\b(taps|drags|swipes|pinches|turns|rotates|spins|scrolls|touches)\\b", "all": ["\\b(screen|monitor|display|model|marker|cursor)\\b"], "none": ["\\b(bars|handlebar|handlebars|steering|grip|wrench|key)\\b"]},
+            "covers": [],
+            "examples": {
+                "pass": ["CH01 taps the screen and turns the model, circling the centres in turn.", "CH03 drags the marker between rear tyre and swingarm.", "CH02 rotates the model on the monitor."],
+                "fail": ["CH05 turns the bars slightly left.", "CH03 feeds the tool across the hub plate."]
+            }
+        },
+        {
+            "id": "walk",
+            "behavior_id": "walk_to",
+            "when": {"actor": "person"},
+            "text": {"anchor": "\\b(steps|walks|crosses|goes|moves|heads|strides|comes|returns)\\b", "all": ["\\b(to|toward|towards|beside|into|east|west|north|south|over|across|back|up)\\b"], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH01 steps east and stops beside CH03 facing the monitor.", "CH04 walks to the upholstery table.", "CH02 crosses to the bench."],
+                "fail": ["CH05 studies the screen showing the model rider.", "CH03 tightens the bar clamp bolt with the hex key."]
+            }
+        },
+        {
+            "id": "look",
+            "behavior_id": "observe",
+            "when": {"actor": "person"},
+            "text": {"anchor": "\\b(studies|watches|looks|gazes|observes|inspects|checks|reads|examines|eyes|views)\\b", "all": [], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH05 studies the screen showing the model rider.", "CH02 watches the lift table."],
+                "fail": ["CH05 lowers the pen and signs the sheet."]
+            }
+        },
+        {
+            "id": "slide_flat",
+            "behavior_id": "slide_object",
+            "when": {"actor": "person"},
+            "text": {"anchor": "\\b(slides|pushes|shoves|nudges|passes)\\b", "all": ["\\b(folder|file|dossier|sheet|paper|papers|document|documents)\\b"], "none": ["\\b(stand|wheel|wheels|rollers|roller)\\b"]},
+            "covers": [],
+            "examples": {
+                "pass": ["CH01 slides the folder across the table.", "CH03 pushes the paper toward CH02."],
+                "fail": ["CH03 slides the paddock stand west toward the door route.", "CH02 pulls the sheet back and forth through the wheel."]
+            }
+        },
+        {
+            "id": "take",
+            "behavior_id": "receive_object",
+            "when": {"actor": "person"},
+            "text": {"anchor": "\\b(takes|receives|accepts|catches|collects|grabs|gathers|picks up)\\b", "all": [], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH02 takes the folder and the drawings.", "CH01 receives the sheet."],
+                "fail": ["CH01 slides the folder across the table."]
+            }
+        },
+        {
+            "id": "wheel_sheet",
+            "behavior_id": "roll_sheet",
+            "when": {"actor": "person", "work": "fits"},
+            "text": {"anchor": "\\b(pulls|feeds|runs|passes|rolls|wheels|works|draws|shapes)\\b", "all": ["\\b(sheet|panel|blank|skin)\\b", "\\b(wheel|rollers|roller)\\b"], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH02 pulls the sheet back and forth through the wheel.", "CH03 works the panel between the rollers."],
+                "fail": ["CH01 slides the folder across the table.", "CH02 pulls the tube around the former."]
+            }
+        },
+        {
+            "id": "lathe_rings",
+            "behavior_id": "machine_groove",
+            "when": {"actor": "person", "work": "fits"},
+            "text": {"anchor": "\\b(feeds|cuts|turns|grooves|machines|faces|runs)\\b", "all": ["\\b(tool|cutter|lathe|rings|grooves|plate|disc|hub)\\b"], "none": ["\\b(sheet|tube|pipe|screen|monitor|model|bars|handlebar|cloth|rag)\\b"]},
+            "covers": [],
+            "examples": {
+                "pass": ["CH03 feeds the tool across the hub plate, then the cover disc.", "CH02 cuts rings into the plate."],
+                "fail": ["CH02 pulls the sheet back and forth through the wheel.", "CH05 turns the bars slightly left."]
+            }
+        },
+        {
+            "id": "bend",
+            "behavior_id": "bend_tube",
+            "when": {"actor": "person", "work": "fits"},
+            "text": {"anchor": "\\b(bends|pulls|forms|wraps|curves|draws)\\b", "all": ["\\b(tube|pipe|rod)\\b"], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH02 pulls the tube around the former.", "CH03 bends the pipe on the die."],
+                "fail": ["CH02 pulls the sheet back and forth through the wheel."]
+            }
+        },
+        {
+            "id": "lift_between_supports",
+            "behavior_id": "lift_transfer",
+            "when": {"actor": "person", "support_change": "transfer"},
+            "text": {"anchor": "\\b(lifts|hoists|raises|transfers)\\b", "all": [], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH03 lifts the chassis off the jig and lowers it onto the lift table.", "CH02 hoists the frame onto the stand."],
+                "fail": ["CH04 carries the seat to the tail and lowers it into the recess."]
+            }
+        },
+        {
+            "id": "fasten",
+            "behavior_id": "fasten",
+            "when": {"actor": "person"},
+            "text": {"anchor": "\\b(tightens|torques|drives|bolts|screws|fastens|clicks|clamps|secures|cinches)\\b", "all": ["\\b(bolt|bolts|nut|nuts|screw|screws|wrench|key|driver|clamp|fastener)\\b"], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH03 tightens the bar clamp bolt with the hex key.", "CH04 drives the seat bolts home.", "CH03 clicks the wrench on the nut and marks it with the paint pen."],
+                "fail": ["CH05 rolls the right grip and rides off, upright, heels forward.", "CH03 seats the headlight housing."]
+            }
+        },
+        {
+            "id": "fit",
+            "behavior_id": "fit_part",
+            "when": {"actor": "person", "work": "fits"},
+            "text": {"anchor": "\\b(seats|fits|clips|presses|installs|sets|slots|snaps|pushes|mounts|hangs)\\b", "all": [], "none": ["\\b(switch|button|pedal|starter)\\b"]},
+            "covers": [],
+            "examples": {
+                "pass": ["CH03 seats the headlight housing and clips a signal bullet on each side.", "CH02 presses the ring lamp and the two turn light housings into the tail face."],
+                "fail": ["CH05 presses the start button with a thumb.", "CH04 drives the seat bolts home."]
+            }
+        },
+        {
+            "id": "wipe",
+            "behavior_id": "wipe_surface",
+            "when": {"actor": "person"},
+            "text": {"anchor": "\\b(wipes|polishes|buffs|rubs|runs|draws|works|sweeps)\\b", "all": ["\\b(cloth|rag|polish|polishing|buffing|wipe)\\b"], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH04 runs the cloth around the outer ring.", "CH04 draws the cloth along the strip from filler dial toward the tail.", "CH02 polishes the cover with a rag."],
+                "fail": ["CH01 draws one steady stroke along tank, seat and tail."]
+            }
+        },
+        {
+            "id": "sew",
+            "behavior_id": "sew_stitch",
+            "when": {"actor": "person"},
+            "text": {"anchor": "\\b(sews|stitches|pulls|threads|draws|passes)\\b", "all": ["\\b(thread|stitch|stitches|seam|seams|needle)\\b"], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH04 pulls waxed thread through the last arc seam.", "CH02 stitches the seat edge."],
+                "fail": ["CH02 pulls the tube around the former."]
+            }
+        },
+        {
+            "id": "plug",
+            "behavior_id": "plug_connector",
+            "when": {"actor": "person"},
+            "text": {"anchor": "\\b(plugs|connects|inserts|hooks up)\\b", "all": ["\\b(harness|connector|plug|lead|cable|socket|module)\\b"], "none": []},
+            "covers": ["walk_to"],
+            "examples": {
+                "pass": ["CH03 crosses to the tail pan and plugs the harness into the module.", "CH02 connects the test lead to the socket."],
+                "fail": ["CH04 walks to the upholstery table."]
+            }
+        },
+        {
+            "id": "carry",
+            "behavior_id": "carry_place",
+            "when": {"actor": "person"},
+            "text": {"anchor": "\\b(carries|brings|ferries)\\b", "all": ["\\b(lowers|places|sets|puts|lays|drops|into|onto)\\b"], "none": []},
+            "covers": ["walk_to", "fit_part"],
+            "examples": {
+                "pass": ["CH04 carries the seat to the tail and lowers it into the recess.", "CH02 brings the tank and sets it onto the frame."],
+                "fail": ["CH03 lifts the chassis off the jig and lowers it onto the lift table."]
+            }
+        },
+        {
+            "id": "switch",
+            "behavior_id": "press_switch",
+            "when": {"actor": "person"},
+            "text": {"anchor": "\\b(presses|pushes|throws|flips|hits|thumbs|switches|flicks|toggles)\\b", "all": ["\\b(switch|button|starter|ignition|toggle)\\b"], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH03 at the test bench throws the switch while CH04 stands clear.", "CH05 presses the start button with a thumb."],
+                "fail": ["CH02 presses the ring lamp and the two turn light housings into the tail face.", "CH05 presses the brake pedal and puts both boots flat as the bike halts."]
+            }
+        },
+        {
+            "id": "mount",
+            "behavior_id": "mount_vehicle",
+            "when": {"actor": "person"},
+            "text": {"anchor": "\\b(mounts|straddles|climbs on|gets on|sits on|swings a leg over)\\b", "all": ["\\b(seat|bike|motorcycle|saddle|machine)\\b"], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH05 mounts the seat, hands on grips, boots flat, heels forward on the pegs.", "CH01 climbs on the bike."],
+                "fail": ["CH05 swings off and steps clear to the far side."]
+            }
+        },
+        {
+            "id": "hold_bike",
+            "behavior_id": "hold_upright",
+            "when": {"actor": "person", "support_by_actor": true},
+            "text": {"anchor": "\\b(holds|steadies|keeps|balances)\\b", "all": ["\\b(upright|bars|bike|motorcycle|steady)\\b"], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH05 holds the bars upright while CH03 slides the paddock stand west toward the door route.", "CH02 steadies the bike."],
+                "fail": ["CH02 takes the folder and the drawings."]
+            }
+        },
+        {
+            "id": "stand_away",
+            "behavior_id": "pull_stand",
+            "when": {"actor": "person", "support_change": "removed"},
+            "text": {"anchor": "\\b(slides|pulls|drags|rolls|wheels|moves|draws)\\b", "all": ["\\bstand\\b"], "none": ["\\bside stand\\b"]},
+            "covers": [],
+            "examples": {
+                "pass": ["CH03 slides the paddock stand west toward the door route.", "CH02 pulls the stand away."],
+                "fail": ["CH05 folds the side stand down with the left foot and lets the bike lean onto it."]
+            }
+        },
+        {
+            "id": "gear_up",
+            "behavior_id": "don_gear",
+            "when": {"actor": "person"},
+            "text": {"anchor": "\\b(pulls on|puts on|dons|straps on|slips on|tugs on)\\b", "all": ["\\b(helmet|gloves|glove)\\b"], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH05 pulls on helmet and gloves, then rests hands on the grips.", "CH01 puts on the helmet."],
+                "fail": ["CH04 pulls waxed thread through the last arc seam."]
+            }
+        },
+        {
+            "id": "ride_away",
+            "behavior_id": "ride_off",
+            "when": {"actor": "person", "rider": true, "vehicle_motion": {"start": ["stationary"], "end": ["moving"]}},
+            "text": {"anchor": "\\b(rides off|rides away|pulls away|moves off|sets off|drives off|rolls away|accelerates away)\\b", "all": [], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH05 rolls the right grip and rides off, upright, heels forward.", "CH02 pulls away down the road."],
+                "fail": ["CH05 rolls into the parking place, slowing."]
+            }
+        },
+        {
+            "id": "ride_in",
+            "behavior_id": "ride_in_stop",
+            "when": {"actor": "person", "rider": true, "vehicle_motion": {"start": ["moving"], "end": ["stationary"]}},
+            "text": {"anchor": "\\b(rolls into|rolls in|rides in|rides into|slows|slowing|brakes|halts|stops|pulls up|pulls in|comes to a stop)\\b", "all": [], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH05 rolls into the parking place, slowing.", "CH05 presses the brake pedal and puts both boots flat as the bike halts."],
+                "fail": ["CH05 rolls the right grip and rides off, upright, heels forward."]
+            }
+        },
+        {
+            "id": "side_stand",
+            "behavior_id": "deploy_sidestand",
+            "when": {"actor": "person", "configuration_change": "kickstand"},
+            "text": {"anchor": "\\b(folds|kicks|flicks|drops|deploys|puts down|lowers|swings down)\\b", "all": ["\\b(side stand|kickstand|stand)\\b"], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH05 folds the side stand down with the left foot and lets the bike lean onto it.", "CH02 kicks the stand down."],
+                "fail": ["CH03 slides the paddock stand west toward the door route."]
+            }
+        },
+        {
+            "id": "steer",
+            "behavior_id": "turn_bars",
+            "when": {"actor": "person", "configuration_change": "steer"},
+            "text": {"anchor": "\\b(turns|steers|swings|twists|angles)\\b", "all": ["\\b(bars|handlebar|handlebars|steering|front wheel|fork)\\b"], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH05 turns the bars slightly left.", "CH01 steers the front wheel right."],
+                "fail": ["CH01 taps the screen and turns the model, circling the centres in turn."]
+            }
+        },
+        {
+            "id": "step_off",
+            "behavior_id": "dismount_walk",
+            "when": {"actor": "person", "rider": true},
+            "text": {"anchor": "\\b(swings off|steps off|gets off|dismounts|climbs off|hops off)\\b", "all": [], "none": []},
+            "covers": ["walk_to"],
+            "examples": {
+                "pass": ["CH05 swings off and steps clear to the far side.", "CH02 dismounts and walks away."],
+                "fail": ["CH05 mounts the seat, hands on grips, boots flat, heels forward on the pegs."]
+            }
+        },
+        {
+            "id": "vehicle_still",
+            "behavior_id": "vehicle_hold",
+            "when": {"actor": "vehicle", "vehicle_motion": {"start": ["stationary"], "end": ["stationary"]}},
+            "text": {"anchor": "\\b(stays|holds|sits|stands|rests|waits|remains|idles|idling|parked)\\b", "all": [], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["The camera rises and drifts back while the bike stays still, idling.", "The motorcycle stands on its side stand."],
+                "fail": ["The camera rises and drifts back."]
+            }
+        },
+        {
+            "id": "hinge",
+            "behavior_id": "swing_joint",
+            "when": {"actor": "person"},
+            "text": {"anchor": "\\b(opens|swings|lifts|raises|closes|shuts)\\b", "all": ["\\b(door|lid|cabinet|cupboard|locker|toolbox|tool box|tool chest)\\b"], "none": ["\\bdrawer\\b", "\\bdoor (route|strip|apron)\\b"]},
+            "covers": ["walk_to"],
+            "examples": {
+                "pass": ["CH01 walks to the cabinet and swings its door open.", "CH02 lifts the toolbox lid.", "CH03 shuts the cabinet door."],
+                "fail": ["CH05 swings off the seat and steps clear of the motorcycle.", "CH03 lifts the pen from the signed sheet.", "CH01 pulls the cabinet drawer out."]
+            }
+        },
+        {
+            "id": "drawer",
+            "behavior_id": "slide_joint",
+            "when": {"actor": "person"},
+            "text": {"anchor": "\\b(pulls|slides|draws|opens|pushes|closes|shuts)\\b", "all": ["\\bdrawer\\b"], "none": []},
+            "covers": ["walk_to"],
+            "examples": {
+                "pass": ["CH01 pulls the cabinet drawer out.", "CH02 slides the toolbox drawer shut."],
+                "fail": ["CH02 slides the folder across the table.", "CH03 slides the paddock stand away."]
+            }
+        },
+        {
+            "id": "sit_on_seat",
+            "behavior_id": "sit_down",
+            "when": {"actor": "person"},
+            "text": {"anchor": "\\bsits\\b", "all": ["\\b(chair|stool)\\b"], "none": []},
+            "covers": ["walk_to"],
+            "examples": {
+                "pass": ["CH01 sits down on the chair.", "CH02 walks to the stool and sits on it."],
+                "fail": ["CH01 sits on the motorcycle."]
+            }
+        },
+        {
+            "id": "stand_from_seat",
+            "behavior_id": "stand_up",
+            "when": {"actor": "person"},
+            "text": {"anchor": "\\bstands\\b", "all": ["\\bup\\b", "\\b(chair|stool)\\b"], "none": []},
+            "covers": [],
+            "examples": {
+                "pass": ["CH01 stands up from the stool."],
+                "fail": ["CH01 stands beside the stool."]
+            }
+        }
+    ],
+    "cases": [
+        {"action": "CH04 pushes the folder into the tail.", "actor": "CH04", "situation": {"actor": "person", "work": [{"operation": "install", "part_kind": "seat", "start_status": "awaiting_install", "end_status": "installed"}]}, "expect": "planner.ambiguous_binding", "basis": "slide_object and fit_part both read the verb pushes"},
+        {"action": "CH02 slides the folder across the table and signs the sheet.", "actor": "CH02", "situation": {"actor": "person"}, "expect": "planner.unsupported_action", "basis": "two actions on separate words, no behavior covers both"},
+        {"action": "CH01 juggles three spanners.", "actor": "CH01", "situation": {"actor": "person"}, "expect": "planner.unsupported_action", "basis": "no rule reads the clause"},
+        {"action": "CH03 crosses to the tail pan and plugs the harness into the module.", "actor": "CH03", "situation": {"actor": "person"}, "expect": "plug_connector", "basis": "walk_to and plug_connector on separate words; plug_connector covers the walk"},
+        {"action": "CH05 holds the bars upright while CH03 slides the paddock stand west toward the door route.", "actor": "CH03", "situation": {"actor": "person", "support_change": "removed"}, "expect": "pull_stand", "basis": "CH03 reads only its own clause"},
+        {"action": "CH05 holds the bars upright while CH03 slides the paddock stand west toward the door route.", "actor": "CH05", "situation": {"actor": "person", "support_by_actor": true, "support_change": "removed"}, "expect": "hold_upright", "basis": "CH05 reads only its own clause"},
+        {"action": "CH05 turns the bars slightly left.", "actor": "CH05", "situation": {"actor": "person"}, "expect": "planner.unsupported_action", "basis": "no steering configuration changes in the sources, so turn_bars does not apply"},
+        {"action": "CH03 seats the headlight housing.", "actor": "CH03", "situation": {"actor": "person"}, "expect": "planner.unsupported_action", "basis": "fit_part needs a work item of the step's event that the library fits"}
+    ],
+    "behaviors": {
+        "draw_stroke": {
+            "roles": {
+                "surface": [{"from": "prop", "props": {"paper_sheet": ["sheet", "paper", "form", "page"]}, "start": "support"}, {"from": "set_object", "kinds": ["table", "bench"], "prefer": ["named", "presentation", "condition"]}],
+                "tool": [{"from": "prop", "props": {"paint_pen": ["paint pen"], "pencil": ["pencil"], "pen": ["pen"]}, "start": "hand"}]
+            },
+            "parameters": {"mark": {"from": "text", "choices": [{"pattern": "\\b(signs|signature|initials)\\b", "value": "signature"}], "default": "stroke"}, "path": {"from": "draw_path", "seed": true}, "hand": {"from": "held_hand", "role": "tool", "seed": true}},
+            "open": ["path", "hand", "width_m", "color", "lift_m", "normal", "stand_azimuth_deg", "stand_distance_m"]
+        },
+        "screen_gesture": {
+            "roles": {"screen": [{"from": "set_object", "kinds": ["screen"], "prefer": ["destination", "named", "shot", "condition"]}]},
+            "parameters": {
+                "gesture": {"from": "text", "choices": [{"pattern": "\\b(drags|measures|marks)\\b", "value": "drag_measure"}, {"pattern": "\\b(turns|rotates|spins)\\b", "value": "rotate_model"}], "default": "tap"},
+                "yaw_from_deg": {"from": "screen_yaw", "end": "from"},
+                "yaw_to_deg": {"from": "screen_yaw", "end": "to"},
+                "show_centres": {"from": "screen_centres", "pattern": "\\b(centres|centre|centers|center)\\b"},
+                "touch_at": {"from": "screen_touch", "seed": true},
+                "trace": {"from": "screen_trace", "seed": true},
+                "measure_from": {"from": "screen_measure", "end": "from", "seed": true},
+                "measure_to": {"from": "screen_measure", "end": "to", "seed": true}
+            },
+            "open": ["touch_at", "trace", "measure_from", "measure_to", "hand", "stand_azimuth_deg", "stand_distance_m"]
+        },
+        "walk_to": {
+            "roles": {"destination": [{"from": "set_object", "kinds": [], "prefer": ["named"], "named_only": true}, {"from": "character_named"}]},
+            "parameters": {"face": {"from": "text", "choices": [{"pattern": "\\bfacing\\b", "value": "target"}], "default": null}},
+            "open": ["stand_azimuth_deg", "stand_distance_m", "max_speed_mps"]
+        },
+        "observe": {
+            "roles": {"target": [{"from": "set_object", "kinds": [], "prefer": ["named"], "named_only": true}, {"from": "character_named"}, {"from": "vehicle_named", "words": ["bike", "motorcycle", "chassis"]}]},
+            "parameters": {},
+            "open": ["look_offset", "stand_azimuth_deg", "stand_distance_m"]
+        },
+        "slide_object": {
+            "roles": {
+                "object": [{"from": "prop", "props": {"document_folder": ["folder", "file", "dossier"], "paper_sheet": ["sheet", "paper", "papers", "document", "documents"]}, "start": "support:support"}],
+                "support": [{"from": "set_object", "kinds": ["table", "bench"], "prefer": ["named", "condition"]}]
+            },
+            "parameters": {"to": {"from": "slide_to", "seed": true}},
+            "open": ["to", "hand", "max_speed_mps", "stand_azimuth_deg", "stand_distance_m"]
+        },
+        "receive_object": {
+            "roles": {
+                "object": [{"from": "earlier_resource", "props": {"document_folder": ["folder", "file", "dossier"], "paper_sheet": ["sheet", "paper", "papers", "document", "documents"]}}, {"from": "prop", "props": {"document_folder": ["folder", "file", "dossier"], "paper_sheet": ["sheet", "paper", "papers", "document", "documents"]}, "start": "support:from"}],
+                "from": [{"from": "earlier_support", "of": "object"}, {"from": "set_object", "kinds": ["table", "bench"], "prefer": ["named", "condition"], "named_only": true}, {"from": "character_named"}]
+            },
+            "parameters": {},
+            "open": ["hands", "hand", "hold_at", "stand_azimuth_deg", "stand_distance_m"]
+        },
+        "roll_sheet": {
+            "roles": {
+                "sheet": [{"from": "prop", "props": {"sheet_metal_blank": []}, "start": "support:machine"}],
+                "rollers": [{"from": "prop", "props": {"roller_set": []}, "start": "support:machine"}],
+                "machine": [{"from": "set_object", "kinds": ["machine"], "prefer": ["named", "props", "condition"]}]
+            },
+            "parameters": {"passes": {"from": "text", "choices": [{"pattern": "\\bback and forth\\b", "value": 2}], "default": null}},
+            "open": ["travel_m", "radius_m", "axis", "direction", "feed_max_speed_mps", "stand_azimuth_deg", "stand_distance_m"]
+        },
+        "machine_groove": {
+            "roles": {
+                "machine": [{"from": "set_object", "kinds": ["machine"], "prefer": ["named", "props", "condition"]}],
+                "tool": [{"from": "prop", "props": {"lathe_tool": []}, "start": "support:machine"}],
+                "target_1": [{"from": "work_part", "index": 0}],
+                "target_2": [{"from": "work_part", "index": 1, "optional": true}]
+            },
+            "parameters": {"face_normal_1": {"from": "groove_normal", "target": "target_1", "seed": true}, "face_normal_2": {"from": "groove_normal", "target": "target_2", "seed": true}},
+            "open": ["rings_1", "rings_2", "radius_from_1_m", "radius_to_1_m", "radius_from_2_m", "radius_to_2_m", "face_normal_1", "face_normal_2", "depth_m", "hand", "feed_max_speed_mps", "stand_azimuth_deg", "stand_distance_m"]
+        },
+        "bend_tube": {
+            "roles": {
+                "tube": [{"from": "prop", "props": {"tube_stock": []}, "start": "support:former"}],
+                "die": [{"from": "prop", "props": {"bending_die": []}, "start": "support:former"}],
+                "former": [{"from": "set_object", "kinds": ["machine"], "prefer": ["named", "props", "condition"]}]
+            },
+            "parameters": {},
+            "open": ["angle_deg", "radius_m", "bend_start_m", "plane_normal", "stand_azimuth_deg", "stand_distance_m"]
+        },
+        "lift_transfer": {
+            "roles": {
+                "load": [{"from": "vehicle_named", "words": ["chassis", "frame", "motorcycle", "bike"]}, {"from": "work_part", "index": 0}],
+                "from": [{"from": "support", "when": "start_not_end"}],
+                "to": [{"from": "support", "when": "end_not_start_or_end"}],
+                "grip_1": [{"from": "frame_point", "index": 0}],
+                "grip_2": [{"from": "frame_point", "index": 1}]
+            },
+            "parameters": {},
+            "open": ["lift_m", "to_at", "max_carry_speed_mps", "stand_azimuth_deg", "stand_distance_m"]
+        },
+        "fasten": {
+            "roles": {
+                "target": [{"from": "work_connection", "frame": "vehicle"}, {"from": "camera_part_connection", "kinds": ["bolted_joint", "clamp"]}],
+                "tool": [{"from": "prop", "props": {"hex_key": ["hex key", "allen key"], "torque_wrench": ["torque wrench", "wrench", "torque"], "bolt_driver": ["bolt driver", "driver", "screwdriver", "drives"]}, "start": "hand"}],
+                "marker": [{"from": "prop", "props": {"paint_pen": ["paint pen", "marks", "marker"]}, "start": "hand", "optional": true}],
+                "mark_surface": [{"from": "joint_child_part", "of": "target", "with_role": "marker", "optional": true}],
+                "fastener": [{"from": "prop", "props": {"hex_nut": ["nut"]}, "start": "vehicle", "optional": true}]
+            },
+            "parameters": {
+                "turns": {"from": "text", "choices": [{"pattern": "\\bhome\\b", "value": 2}], "default": 1},
+                "hand": {"from": "held_hand", "role": "tool", "seed": true},
+                "mark_hand": {"from": "held_hand", "role": "marker", "seed": true},
+                "axis": {"from": "joint_axis", "of": "target", "wheel_kinds": ["front_wheel", "rear_wheel"], "wheel": [1, 0, 0], "other": [0, 1, 0]}
+            },
+            "open": ["mark_length_m", "hand", "mark_hand", "stand_azimuth_deg", "stand_distance_m"]
+        },
+        "fit_part": {
+            "roles": {
+                "part": [{"from": "work_part", "index": 0}],
+                "mount": [{"from": "work_connection", "frame": "vehicle", "of": "part"}],
+                "part_2": [{"from": "work_part", "index": 1, "optional": true}],
+                "mount_2": [{"from": "work_connection", "frame": "vehicle", "of": "part_2", "optional": true}]
+            },
+            "parameters": {},
+            "open": ["hand", "hand_2", "approach_offset_m", "max_carry_speed_mps", "stand_azimuth_deg", "stand_distance_m"]
+        },
+        "wipe_surface": {
+            "roles": {
+                "surface": [{"from": "work_part", "index": 0}, {"from": "set_object", "kinds": [], "prefer": ["named"], "named_only": true}],
+                "tool": [{"from": "prop", "props": {"buffing_cloth": []}, "start": "hand"}]
+            },
+            "parameters": {"path": {"from": "wipe_path", "seed": true}, "normal": {"from": "wipe_normal", "seed": true}, "hand": {"from": "held_hand", "role": "tool", "seed": true}},
+            "open": ["path", "passes", "normal", "width_m", "hand", "max_speed_mps", "stand_azimuth_deg", "stand_distance_m"]
+        },
+        "sew_stitch": {
+            "roles": {
+                "target": [{"from": "work_part", "index": 0}],
+                "tool": [{"from": "prop", "props": {"needle_thread": []}, "start": "hand"}],
+                "support": [{"from": "earlier_destination", "kinds": ["table", "bench"], "optional": true}]
+            },
+            "parameters": {"path": {"from": "seam_path", "seed": true}, "hand": {"from": "held_hand", "role": "tool", "seed": true}},
+            "open": ["path", "spacing_m", "pulls", "normal", "pull_length_m", "width_m", "color", "hand", "stand_azimuth_deg", "stand_distance_m"]
+        },
+        "plug_connector": {
+            "roles": {
+                "connector": [{"from": "prop", "props": {"harness_connector": ["harness", "connector", "plug"], "test_lead": ["test lead", "lead"]}, "start": "part:socket"}],
+                "socket": [{"from": "work_connection", "frame": "part"}]
+            },
+            "parameters": {},
+            "open": ["insert_m", "insert_axis", "hand", "max_speed_mps", "stand_azimuth_deg", "stand_distance_m"]
+        },
+        "carry_place": {
+            "roles": {
+                "part": [{"from": "work_part", "index": 0}],
+                "mount": [{"from": "work_connection", "frame": "vehicle", "of": "part"}]
+            },
+            "parameters": {"attach": {"from": "continues", "continues": "rest", "default": null}},
+            "open": ["hands", "hand", "lower_m", "max_carry_speed_mps", "stand_azimuth_deg", "stand_distance_m"]
+        },
+        "press_switch": {
+            "roles": {
+                "switch": [{"from": "set_object", "kinds": [], "prefer": ["named"], "named_only": true}, {"from": "part_kind", "kinds": ["hand_controls"], "words": ["start", "starter", "button", "ignition"]}],
+                "panel": [{"from": "prop", "props": {"switch_panel": []}, "start": "support:switch", "when_kind": {"switch": "object"}}],
+                "rest": [{"from": "rider_point", "kind": "grip", "side": "right", "when_kind": {"switch": "part"}}],
+                "engine": [{"from": "vehicle_if", "engine": "turned_on", "optional": true}],
+                "light_1": [{"from": "light", "which": "turned_on", "index": 0, "optional": true}],
+                "light_2": [{"from": "light", "which": "turned_on", "index": 1, "optional": true}],
+                "light_3": [{"from": "light", "which": "turned_on", "index": 2, "optional": true}],
+                "light_4": [{"from": "light", "which": "turned_on", "index": 3, "optional": true}],
+                "light_5": [{"from": "light", "which": "turned_on", "index": 4, "optional": true}],
+                "light_6": [{"from": "light", "which": "turned_on", "index": 5, "optional": true}]
+            },
+            "parameters": {
+                "engine": {"from": "engine_end", "with_role": "engine"},
+                "lights_on": {"from": "lights_end"},
+                "finger": {"from": "text", "choices": [{"pattern": "\\bthumb\\b", "value": "thumb"}], "default": null},
+                "seated": {"from": "seated"}
+            },
+            "open": ["hand", "press_m", "stand_azimuth_deg", "stand_distance_m"]
+        },
+        "mount_vehicle": {
+            "roles": {
+                "seat": [{"from": "rider_point", "kind": "seat"}],
+                "grip_l": [{"from": "rider_point", "kind": "grip", "side": "left"}],
+                "grip_r": [{"from": "rider_point", "kind": "grip", "side": "right"}],
+                "peg_l": [{"from": "rider_point", "kind": "foot_rest", "side": "left", "optional": true}],
+                "peg_r": [{"from": "rider_point", "kind": "foot_rest", "side": "right", "optional": true}]
+            },
+            "parameters": {},
+            "open": ["side", "stand_distance_m", "max_speed_mps"]
+        },
+        "hold_upright": {
+            "roles": {
+                "seat": [{"from": "rider_point", "kind": "seat"}],
+                "grip_l": [{"from": "rider_point", "kind": "grip", "side": "left"}],
+                "grip_r": [{"from": "rider_point", "kind": "grip", "side": "right"}],
+                "peg_l": [{"from": "rider_point", "kind": "foot_rest", "side": "left", "optional": true}],
+                "peg_r": [{"from": "rider_point", "kind": "foot_rest", "side": "right", "optional": true}]
+            },
+            "parameters": {},
+            "open": ["feet", "foot_spread_m", "foot_forward_m"]
+        },
+        "pull_stand": {
+            "roles": {
+                "stand": [{"from": "support", "when": "start_not_end"}],
+                "load": [{"from": "vehicle"}]
+            },
+            "parameters": {},
+            "open": ["to", "hands", "handle", "stand_distance_m", "max_speed_mps"]
+        },
+        "don_gear": {
+            "roles": {
+                "helmet": [{"from": "gear", "slot": "head", "start": "hand"}],
+                "glove_l": [{"from": "gear", "slot": "hand_l", "start": "hand", "optional": true}],
+                "glove_r": [{"from": "gear", "slot": "hand_r", "start": "hand", "optional": true}],
+                "grip_l": [{"from": "rider_point", "kind": "grip", "side": "left"}],
+                "grip_r": [{"from": "rider_point", "kind": "grip", "side": "right"}]
+            },
+            "parameters": {},
+            "open": []
+        },
+        "ride_off": {
+            "roles": {
+                "grip_l": [{"from": "rider_point", "kind": "grip", "side": "left"}],
+                "grip_r": [{"from": "rider_point", "kind": "grip", "side": "right"}]
+            },
+            "parameters": {},
+            "open": ["accel_mps2"]
+        },
+        "ride_in_stop": {
+            "roles": {
+                "seat": [{"from": "rider_point", "kind": "seat"}],
+                "grip_l": [{"from": "rider_point", "kind": "grip", "side": "left"}],
+                "grip_r": [{"from": "rider_point", "kind": "grip", "side": "right"}],
+                "peg_l": [{"from": "rider_point", "kind": "foot_rest", "side": "left", "optional": true}],
+                "peg_r": [{"from": "rider_point", "kind": "foot_rest", "side": "right", "optional": true}],
+                "worn_head": [{"from": "worn", "slot": "head", "optional": true}],
+                "worn_glove_l": [{"from": "worn", "slot": "hand_l", "optional": true}],
+                "worn_glove_r": [{"from": "worn", "slot": "hand_r", "optional": true}]
+            },
+            "parameters": {
+                "portion": {"from": "portion"},
+                "speed_from_mps": {"from": "speed", "end": "from"},
+                "speed_to_mps": {"from": "speed", "end": "to"}
+            },
+            "open": ["stop_at", "foot_spread_m"]
+        },
+        "deploy_sidestand": {
+            "roles": {
+                "stand": [{"from": "joint_part", "role": "kickstand"}],
+                "pivot": [{"from": "part_connection", "of": "stand", "frame": "vehicle"}],
+                "grip_l": [{"from": "rider_point", "kind": "grip", "side": "left", "optional": true}],
+                "grip_r": [{"from": "rider_point", "kind": "grip", "side": "right", "optional": true}],
+                "worn_head": [{"from": "worn", "slot": "head", "optional": true}],
+                "worn_glove_l": [{"from": "worn", "slot": "hand_l", "optional": true}],
+                "worn_glove_r": [{"from": "worn", "slot": "hand_r", "optional": true}]
+            },
+            "parameters": {
+                "joint": {"from": "joint_id", "of": "stand", "role": "kickstand"},
+                "to_deg": {"from": "joint_limit", "of": "stand", "role": "kickstand"},
+                "foot": {"from": "text", "choices": [{"pattern": "\\bleft foot\\b", "value": "foot_l"}, {"pattern": "\\bright foot\\b", "value": "foot_r"}], "default": null}
+            },
+            "open": ["lean_deg", "foot_spread_m"]
+        },
+        "turn_bars": {
+            "roles": {
+                "steering": [{"from": "joint_part", "role": "steer"}],
+                "grip_l": [{"from": "rider_point", "kind": "grip", "side": "left"}],
+                "grip_r": [{"from": "rider_point", "kind": "grip", "side": "right"}],
+                "worn_head": [{"from": "worn", "slot": "head", "optional": true}],
+                "worn_glove_l": [{"from": "worn", "slot": "hand_l", "optional": true}],
+                "worn_glove_r": [{"from": "worn", "slot": "hand_r", "optional": true}]
+            },
+            "parameters": {
+                "joint": {"from": "joint_id", "of": "steering", "role": "steer"},
+                "to_deg": {"from": "steer_angle", "of": "steering", "role": "steer"}
+            },
+            "open": []
+        },
+        "dismount_walk": {
+            "roles": {
+                "seat": [{"from": "rider_point", "kind": "seat"}],
+                "worn_head": [{"from": "worn", "slot": "head", "optional": true}],
+                "worn_glove_l": [{"from": "worn", "slot": "hand_l", "optional": true}],
+                "worn_glove_r": [{"from": "worn", "slot": "hand_r", "optional": true}]
+            },
+            "parameters": {"side": {"from": "camera_side", "far": "\\bfar side\\b", "near": "\\bnear side\\b", "seed": true}, "step_away_m": {"from": "text", "choices": [{"pattern": "\\b(steps|stands) clear\\b", "value": 0.5}], "default": null, "seed": true}},
+            "open": ["side", "step_away_m", "walk_azimuth_deg", "max_speed_mps"]
+        },
+        "vehicle_hold": {
+            "roles": {
+                "engine": [{"from": "vehicle_if", "engine": "on_end", "optional": true}],
+                "light_1": [{"from": "light", "which": "on_end", "index": 0, "optional": true}],
+                "light_2": [{"from": "light", "which": "on_end", "index": 1, "optional": true}],
+                "light_3": [{"from": "light", "which": "on_end", "index": 2, "optional": true}],
+                "light_4": [{"from": "light", "which": "on_end", "index": 3, "optional": true}]
+            },
+            "parameters": {"engine": {"from": "engine_end", "with_role": "engine"}},
+            "open": []
+        },
+        "sit_down": {
+            "roles": {"seat": [{"from": "seat_support"}]},
+            "parameters": {},
+            "open": []
+        },
+        "stand_up": {
+            "roles": {"seat": [{"from": "seat_support", "occupied": true}]},
+            "parameters": {},
+            "open": []
+        },
+        "swing_joint": {
+            "roles": {
+                "target": [{"from": "prop", "props": {"tool_cabinet": ["cabinet", "cupboard", "locker"], "toolbox": ["toolbox", "tool box", "tool chest"]}}, {"from": "set_joint", "joint": "swing"}]
+            },
+            "parameters": {"to_deg": {"from": "prop_joint_state", "of": "target", "joint": "swing", "choices": [{"pattern": "\\b(closes|shuts)\\b", "value": "closed"}], "default": "open"}},
+            "open": ["hand", "stand_distance_m"]
+        },
+        "slide_joint": {
+            "roles": {
+                "target": [{"from": "prop", "props": {"tool_cabinet": ["cabinet", "cupboard", "locker"], "toolbox": ["toolbox", "tool box", "tool chest"]}}, {"from": "set_joint", "joint": "slide"}]
+            },
+            "parameters": {"to_m": {"from": "prop_joint_state", "of": "target", "joint": "slide", "choices": [{"pattern": "\\b(closes|shuts|pushes)\\b|\\bshut\\b", "value": "closed"}], "default": "open"}},
+            "open": ["hand", "stand_distance_m"]
+        }
+    },
+    "allocation": {
+        "gear": {"helmet": {"slots": ["head"], "props": ["helmet"], "held_in": "r"}, "gloves": {"slots": ["hand_l", "hand_r"], "props": ["riding_glove_left", "riding_glove_right"], "held_in": "l"}, "glove": {"slots": ["hand_l", "hand_r"], "props": ["riding_glove_left", "riding_glove_right"], "held_in": "l"}},
+        "hands": ["r", "l"],
+        "screen_turn_deg": 90,
+        "speeds_mps": {"whole": {"from": 5.0, "to": 0.0}, "ride_in": {"from": 5.0, "to": 1.5}, "stop": {"from": 1.5, "to": 0.0}},
+        "steer": {"default_share": 0.5, "magnitudes": [{"pattern": "\\b(slightly|a little|gently|a touch)\\b", "share": 0.5}, {"pattern": "\\b(fully|full lock|hard|all the way)\\b", "share": 1.0}], "directions": [{"pattern": "\\bleft\\b", "sign": 1}, {"pattern": "\\bright\\b", "sign": -1}]},
+        "geometry": {
+            "writing_rotation_deg": [0, 0, 45],
+            "stroke": {"points": 6, "span_share": 0.54, "front_share": 0.25, "lift_m": 0.0012},
+            "signature": {"lift_m": 0.0001, "points": [[-0.08, 0.03], [-0.05, -0.01], [-0.02, 0.02], [0.01, -0.015], [0.04, 0.02], [0.08, 0.0]]},
+            "ring": {"points": 13, "radius_share": 0.85, "words": "\\b(around|ring|rim|circle|round)\\b"},
+            "strip": {"points": 3, "lift_m": 0.0},
+            "seam": {"points": 5, "span_share": 0.8, "bow_share": 0.35, "lift_m": 0.001}
+        },
+        "screen": {"trace": [[-0.114, 0.0], [0.0, 0.032], [0.114, 0.0], [0.229, 0.032], [0.343, 0.0]], "measure_from": [0.243, -0.016], "measure_to": [0.329, -0.04]},
+        "groove": {"carriage_m": [-0.25, 0.25], "cross_m": 0.115, "face_normal": [-1.0, 0.0, 0.0]},
+        "slide": {"from_share": -0.27, "to_share": 0.2},
+        "unplaced": {"on_kinds": ["table", "bench"], "size_m": {"screen": [0.7, 0.2]}, "shows": {"screen_model": "vehicle_model"}, "wall": {"kinds": ["screen"], "top_m": 2.0, "width_per_height": 1.7778, "depth_m": 0.1}},
+        "engine_on": ["idling", "running"],
+        "rider_motion": ["moving"]
+    },
+    "search": {
+        "budget": {"max_candidates": 20000, "max_compiles": 12, "runtime_checks": 3, "keep": 6}
+    }
+}

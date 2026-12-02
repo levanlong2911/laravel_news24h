@@ -1,0 +1,32 @@
+{
+  "format": "moto-3d-vendor-v1",
+  "name": "three-mesh-bvh",
+  "version": "0.7.8",
+  "license": "MIT",
+  "homepage": "https://github.com/gkjohnson/three-mesh-bvh",
+  "source": {
+    "url": "https://registry.npmjs.org/three-mesh-bvh/-/three-mesh-bvh-0.7.8.tgz",
+    "sha256": "f21fa6b4efb98c61403988fffbdb757c8d2e4e0502d163340c44f5de581b6134",
+    "account": false
+  },
+  "three": {
+    "peer": ">=0.151.0",
+    "vendored_revision": "160",
+    "note": "Self-contained ESM build tested against the local r160."
+  },
+  "files": [
+    {
+      "path": "index.module.js",
+      "bytes": 192180,
+      "sha256": "434340fe39bb9cac3d2777ca2e479f5ac6c5a0fff8c4f62b2507511363632233"
+    },
+    {
+      "path": "LICENSE",
+      "bytes": 1072,
+      "sha256": "b106ef6198a9862ed2b5b873e944ecf3583c631a84a7462d400ecc1910ce7fee"
+    }
+  ],
+  "used_by": [
+    "public/assets/js/moto3d/raycast.js"
+  ]
+}

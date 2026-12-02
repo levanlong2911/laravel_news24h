@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Video;
 
+use App\Jobs\Video\SubmitClipRenderJob;
 use App\Models\VideoRender;
 use App\Models\VideoReviewDecision;
 use App\Models\VideoSessionEvent;
@@ -64,6 +65,7 @@ final class MotoClipSelectionService
         'keyframe_unapproved' => 'bộ keyframe không còn quyết định duyệt',
         'input_changed' => 'ảnh đầu vào đã đổi',
         'references_changed' => 'ảnh tham chiếu đã ghim không còn trong bộ ảnh của shot hoặc đã đổi file',
+        'motion_reference_changed' => 'Video tham chiếu chuyển động đã ghim không còn là bản đã duyệt của shot, hoặc kế hoạch/mô hình 3D của nó đã đổi',
         'prompt_withdrawn' => 'prompt video đã ghim không còn hoặc không còn quyết định duyệt',
         'used_outside_file' => 'phần phim giữ nằm ngoài file',
         'file_missing' => 'file clip không còn trên đĩa',
@@ -84,6 +86,8 @@ final class MotoClipSelectionService
         private readonly VideoSessionEventRepositoryInterface $events,
         private readonly VideoReviewDecisionRepositoryInterface $decisions,
         private readonly VideoArtifactRepositoryInterface $artifacts,
+        private readonly MotoClipVideo3DService $video3d,
+        private readonly MotoClipSourceService $sources,
     ) {}
 
     /**
@@ -160,8 +164,8 @@ final class MotoClipSelectionService
     /**
      * @param  array<string, mixed>  $moto  the moto_clip block a render of an execution plan froze
      * @param  array{duration_ms: int, media_check: bool, proof: string}  $file  what the render recorded of its file: its length, whether the media check it froze passed, and how it was proven
-     * @param  array{token: array<string, mixed>, keyframe: ?array<string, mixed>, references: array<string, string>, prompt: bool}  $now  the sources as they stand now: the approved shot plan, keyframes() of the shot, the sha256 of every reference image the shot still offers whole (by artifact id), and whether the prompt run the request pinned still holds its approval
-     * @return list<string> why the render no longer stands on what it pinned: a failed file check, another shot plan, a keyframe set that is no longer the approved one of the shot or whose files changed, a reference image the shot no longer offers or whose file changed, a prompt that lost its approval, or a part kept outside the file; empty while every pin holds
+     * @param  array{token: array<string, mixed>, keyframe: ?array<string, mixed>, references: array<string, string>, prompt: bool, motion_reference?: bool}  $now  the sources as they stand now: the approved shot plan, keyframes() of the shot, the sha256 of every reference image the shot still offers whole (by artifact id), whether the prompt run the request pinned still holds its approval, and for a clip of input video_3d whether its pinned motion reference render is still the approved one of the shot, from the same 3D plan, model and file
+     * @return list<string> why the render no longer stands on what it pinned: a failed file check, another shot plan, a keyframe set that is no longer the approved one of the shot or whose files changed, a reference or identity image the shot no longer offers or whose file changed, a motion reference that is no longer the approved one (motion_reference_changed), a prompt that lost its approval, or a part kept outside the file; empty while every pin holds
      */
     public static function pinnedProblems(array $moto, array $file, array $now): array
     {
@@ -188,9 +192,13 @@ final class MotoClipSelectionService
             };
         }
 
-        if (($moto['input_mode'] ?? null) === MotoClipPlanBuilder::REFERENCES) {
+        if (in_array($moto['input_mode'] ?? null, [MotoClipPlanBuilder::REFERENCES, MotoClipPlanBuilder::VIDEO_3D], true)) {
             $moved = array_filter((array) ($moto['images'] ?? []), static fn (array $image): bool => ($now['references'][(string) ($image['artifact_id'] ?? '')] ?? null) !== ($image['sha256'] ?? null));
             $reasons[] = $moved === [] && ($moto['images'] ?? []) !== [] ? '' : 'references_changed';
+        }
+
+        if (($moto['input_mode'] ?? null) === MotoClipPlanBuilder::VIDEO_3D) {
+            $reasons[] = is_array($moto['source_video'] ?? null) && ($now['motion_reference'] ?? false) === true ? '' : 'motion_reference_changed';
         }
 
         if (is_array($moto['prompt'] ?? null) && $now['prompt'] !== true) {
@@ -227,7 +235,7 @@ final class MotoClipSelectionService
         $projectId = (string) $preview['plan']['project_id'];
         $references = [];
 
-        if (($moto['input_mode'] ?? null) === MotoClipPlanBuilder::REFERENCES) {
+        if (in_array($moto['input_mode'] ?? null, [MotoClipPlanBuilder::REFERENCES, MotoClipPlanBuilder::VIDEO_3D], true)) {
             $offered = array_values(array_filter(array_map(static fn (array $card): ?string => $card['problem'] === null && is_string($card['artifact_id'] ?? null) ? $card['artifact_id'] : null, (array) ($preview['inputs'][$shotId]['cards'] ?? [])), 'is_string'));
             $wanted = array_values(array_intersect(array_map('strval', array_column((array) ($moto['images'] ?? []), 'artifact_id')), $offered));
             $references = $wanted === [] ? [] : $this->artifacts->pluckOwnedShaByIds($projectId, $wanted);
@@ -240,7 +248,9 @@ final class MotoClipSelectionService
             'keyframe' => is_array($preview['keyframes'][$shotId] ?? null) ? $preview['keyframes'][$shotId] : null,
             'references' => $references,
             'prompt' => $prompt !== null && hash_equals((string) ($moto['prompt']['sha256'] ?? ''), hash('sha256', $prompt)),
-        ];
+        ] + (($moto['input_mode'] ?? null) === MotoClipPlanBuilder::VIDEO_3D
+            ? ['motion_reference' => is_array($moto['source_video'] ?? null) && $this->video3d->stillHolds($projectId, $shotId, (array) $moto['source_video'])]
+            : []);
     }
 
     /**
@@ -823,6 +833,47 @@ final class MotoClipSelectionService
     }
 
     /**
+     * @return array{stage: array{id: string, content_hash: string}, revision: int, motion: string, mode: string, chosen: ?string, offer: ?array{value: string, available: bool, reason: ?string}, blocked: ?array{code: string, message: string}, history: list<array<string, mixed>>} what the screen "Tham chiếu 3D" shows of the clip of one shot, read for that shot alone without building the clip plan of the film: the approved shot plan its settings form is held to, the revision of its settings, the way and the input chosen now (choices()), the motion reference chosen as its input, the input video_3d as the policy offers it, why its motion reference blocks the clip (MotoClipPlanBuilder::motionReferenceBlocked(), the reason its plan gives) and every attempt of the shot newest first, as panel() lists them in history
+     *
+     * @throws RuntimeException when the release has no execution policy, no shot plan is approved or the approved one is no longer valid, or the shot is not in it
+     */
+    public function motionReference(string $projectId, string $shotId): array
+    {
+        $read = $this->sources->storedChoice($projectId, $shotId);
+        $settings = $read['settings'];
+        $aspect = (string) ($read['source']['context']['aspect_ratio'] ?? '');
+        $models = $this->sources->executionModels($read['execution']);
+        $choices = self::choices(MotoClipPlanBuilder::options($read['execution'], $models, $aspect), $settings, $read['execution']);
+        $own = $this->shotsOf($projectId, null, [$shotId]);
+        $ids = $own->pluck('id');
+        $renders = $this->renders->findProductionVideoRendersOfShotsInCreationOrder($ids)->groupBy('shot_id');
+        $decisions = $this->decisions->findShotDecisions($ids)->groupBy('entity_id');
+        $byId = collect($models)->keyBy('id')->all();
+        $history = [];
+
+        foreach ($own as $revision) {
+            $byRender = $this->decisionsByRender($decisions->get((string) $revision->id, collect()));
+
+            foreach ($renders->get((string) $revision->id, collect()) as $render) {
+                $history[] = $this->renderEntry($projectId, $shotId, $render, $revision, $byRender[(string) $render->id] ?? null, null, $byId);
+            }
+        }
+
+        usort($history, static fn (array $a, array $b): int => [$b['sort'], $b['attempt_no']] <=> [$a['sort'], $a['attempt_no']]);
+
+        return [
+            'stage' => ['id' => (string) $read['source']['stage_id'], 'content_hash' => (string) $read['source']['token']['content_hash']],
+            'revision' => (int) $settings['revision'],
+            'motion' => $choices['motion'],
+            'mode' => $choices['mode'],
+            'chosen' => is_string($settings['source_3d_render_id'] ?? null) ? $settings['source_3d_render_id'] : null,
+            'offer' => collect($choices['inputs'])->firstWhere('value', MotoClipPlanBuilder::VIDEO_3D),
+            'blocked' => $read['video_3d'] === null ? null : MotoClipPlanBuilder::motionReferenceBlocked($read['execution'], $settings, $models, $aspect, MotoClipPlanService::media(), $read['video_3d'], 'Shot '.$shotId),
+            'history' => $history,
+        ];
+    }
+
+    /**
      * @param  array<string, mixed>  $preview
      * @param  array<string, mixed>  $clip  the clip of the shot in the plan built now
      * @param  Collection<int, VideoShot>  $own  every revision of the shot
@@ -1006,6 +1057,7 @@ final class MotoClipSelectionService
                 'used' => is_array($moto['used'] ?? null) ? $moto['used'] : null,
                 'audio_policy' => $moto['audio_policy'] ?? null,
                 'settings_revision' => $moto['settings']['revision'] ?? null,
+                'source_video_render_id' => is_string($moto['source_video']['render_id'] ?? null) ? $moto['source_video']['render_id'] : null,
             ],
             'measured' => $render->duration_ms === null && $measured === [] ? null : [
                 'duration_ms' => $measured['duration_ms'] ?? $render->duration_ms,
@@ -1053,10 +1105,16 @@ final class MotoClipSelectionService
         return match (true) {
             $status === 'provider_unknown' => $local
                 ? ['state' => 'unknown', 'label' => 'Dừng giữa chừng', 'tone' => 'amber', 'note' => 'bộ xử lý trên máy này không còn giữ lượt — lượt được đóng khi tạo lượt mới; không có gì gửi ra ngoài']
-                : ['state' => 'unknown', 'label' => 'Chưa rõ kết quả', 'tone' => 'amber', 'note' => 'chưa rõ provider đã nhận hay chưa — không tự gửi lại'],
-            in_array($status, ['queued', 'retry_wait', ...self::RUNNING], true) => ['state' => 'running', 'label' => 'Đang xử lý', 'tone' => 'blue', 'note' => $local ? 'đang tạo trên máy này' : 'provider đang dựng · đã hỏi '.(int) $render->provider_poll_count.' lần'],
+                : ['state' => 'unknown', 'label' => 'Chưa rõ kết quả', 'tone' => 'amber', 'note' => 'chưa rõ provider đã nhận hay chưa — không tự gửi lại; đối soát với provider trước khi đóng lượt và gửi lượt mới'],
+            $local && in_array($status, ['queued', 'retry_wait', ...self::RUNNING], true) => ['state' => 'running', 'label' => 'Đang xử lý', 'tone' => 'blue', 'note' => 'đang tạo trên máy này'],
+            $status === 'queued' => ['state' => 'running', 'label' => 'Đã xếp hàng', 'tone' => 'blue', 'note' => 'chờ máy chạy nền gửi tới provider — chưa gửi gì'],
+            $status === 'retry_wait' => ['state' => 'running', 'label' => 'Đã xếp hàng', 'tone' => 'blue', 'note' => 'chờ gửi lại — lượt trước dừng trước khi tới provider, chưa gửi gì'],
+            in_array($status, ['claimed', 'preparing', 'submitting'], true) => ['state' => 'running', 'label' => 'Đang gửi yêu cầu', 'tone' => 'blue', 'note' => 'đang gửi tới provider — chưa có mã job'],
+            in_array($status, ['submitted', 'provider_running'], true) => ['state' => 'running', 'label' => 'Provider đang dựng', 'tone' => 'blue', 'note' => 'đã nhận mã job · đã hỏi '.(int) $render->provider_poll_count.' lần'],
+            in_array($status, self::RUNNING, true) => ['state' => 'running', 'label' => 'Đang nhận video', 'tone' => 'blue', 'note' => 'đang tải và kiểm file · đã hỏi '.(int) $render->provider_poll_count.' lần'],
             $status === 'succeeded' && $hashed && ($check === [] || ($check['passed'] ?? null) === true) => ['state' => 'passed', 'label' => 'Đạt kỹ thuật', 'tone' => 'ok', 'note' => null],
             $status === 'cancelled' => ['state' => 'cancelled', 'label' => 'Đã huỷ trước khi gửi', 'tone' => 'mute', 'note' => (string) ($render->failure_message ?? '')],
+            $status === 'failed' && in_array($render->failure_code, [SubmitClipRenderJob::ATTEMPTS_SPENT, SubmitClipRenderJob::JOB_OVER], true) => ['state' => 'failed', 'label' => 'Không gửi được', 'tone' => 'dg', 'note' => (string) ($render->failure_message ?? '')],
             default => ['state' => 'failed', 'label' => 'Không đạt kỹ thuật', 'tone' => 'dg', 'note' => trim(implode(' · ', array_filter([(string) $render->failure_code, (string) ($check['reason'] ?? ''), (string) ($render->failure_message ?? '')])))],
         };
     }
@@ -1352,7 +1410,7 @@ final class MotoClipSelectionService
         return hash_equals((string) $render->primary_artifact_hash, hash_final($hash)) ? null : 'file_hash_mismatch';
     }
 
-    /** @return ?array{render: VideoRender, decision: VideoReviewDecision} the result of the shot a person approved, with the decision taken on that very file; a decision never carries over to another file. For a render of an execution plan the decision that counts is the newest one naming it: one revoked or rejected after it was approved is no longer approved, and an approval from before is never taken back up */
+    /** @return ?array{render: VideoRender, decision: VideoReviewDecision} the result of the shot a person approved, with the decision taken on that very file; a decision never carries over to another file, and a 3D motion reference render is never the clip in use, whatever the shot names. For a render of an execution plan the decision that counts is the newest one naming it: one revoked or rejected after it was approved is no longer approved, and an approval from before is never taken back up */
     private function approvedOf(VideoShot $shot): ?array
     {
         if ($shot->approved_at === null || $shot->video_render_id === null) {
@@ -1360,6 +1418,11 @@ final class MotoClipSelectionService
         }
 
         $render = $this->renders->findRenderOfShot($shot->video_render_id, $shot->id);
+
+        if ($render !== null && (string) $render->execution_purpose === SceneClipDispatchService::PURPOSE_MOTION_REFERENCE) {
+            return null;
+        }
+
         $pinned = $render !== null && self::pinned(json_decode((string) $render->render_request_json, true)['moto_clip'] ?? null);
         $decision = $render === null ? null : ($pinned
             ? $this->decisions->findLatestShotDecisionNamingRender($shot->id, (string) $render->id)

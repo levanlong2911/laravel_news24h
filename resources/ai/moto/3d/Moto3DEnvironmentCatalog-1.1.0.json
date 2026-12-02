@@ -1,0 +1,646 @@
+{
+  "format": "moto-3d-environment-catalog-v1",
+  "version": "1.1.0",
+  "description": "The 3D environment library: the component types code knows how to build and the templates that turn one approved location of the Environment into a set. A template says how to build; the sizes and the layout come from the approved location and are kept exactly. World space: metres, +Y up, a location floor plan maps to X = x east, Z = -y north; heading 0 points to +Z, 90 to +X. A component stands with the centre of its footprint at position, its size is [along its X, height, along its Z] before heading_deg turns it about +Y.",
+  "default_template": "generic_open",
+  "object_kinds": {
+    "machine": "machine",
+    "bench": "table",
+    "table": "table",
+    "storage": "shelf",
+    "tool": "tool",
+    "screen": "screen",
+    "light_fixture": "lamp",
+    "stand": "jig",
+    "prop": "obstacle",
+    "other": "obstacle"
+  },
+  "named_objects": {
+    "description": "A present set object of one of these kinds with a footprint, whose name has a word of a rule and none of its unless words, is built as the component of the rule with its params (the first rule its name matches wins): it turns to the compass facing of the location (north, south, east, west), its footprint kept. A stool sits at its height; a chair has its seat at seat_height_m, the location giving only the height to the top of its back.",
+    "kinds": ["prop", "other"],
+    "rules": [
+      {"words": ["stool", "stools"], "unless": [], "type": "obstacle", "params": {"seat_kind": "stool"}, "seat_height_m": null},
+      {"words": ["chair", "chairs"], "unless": [], "type": "obstacle", "params": {"seat_kind": "chair"}, "seat_height_m": 0.46},
+      {"words": ["door", "doors"], "unless": ["roller", "shutter", "sliding", "garage", "revolving", "folding"], "type": "door", "params": {}, "seat_height_m": null}
+    ]
+  },
+  "components": {
+    "floor": {
+      "description": "The ground plane of the place: size is [length along X, 0, length along Z], position its centre.",
+      "anchors": [],
+      "params": {}
+    },
+    "wall": {
+      "description": "A wall standing on the floor: size is [length, height, thickness], position the centre of its base, heading_deg 0 runs it along X.",
+      "anchors": [],
+      "params": {}
+    },
+    "door": {
+      "description": "A door leaf in its frame: size is [width, height, thickness].",
+      "anchors": [],
+      "params": {
+        "open_deg": {
+          "type": "number",
+          "min": 0,
+          "max": 120,
+          "default": 0
+        }
+      }
+    },
+    "window": {
+      "description": "A glazed opening: size is [width, height, thickness], position the centre of its sill line on the floor plan with its sill height as position Y.",
+      "anchors": [],
+      "params": {}
+    },
+    "table": {
+      "description": "A work surface on legs: a bench, a table, a desk. Its top is at the height of size.",
+      "anchors": [
+        "top"
+      ],
+      "params": {}
+    },
+    "jig": {
+      "description": "A stand that holds the subject: a frame jig, a paddock stand, a build table. Its top deck is at the height of size.",
+      "anchors": [
+        "top"
+      ],
+      "params": {}
+    },
+    "lift": {
+      "description": "A motorcycle lift: a deck on a scissor base. Its deck is at the height of size.",
+      "anchors": [
+        "top"
+      ],
+      "params": {}
+    },
+    "lamp": {
+      "description": "A light fixture as an object of the set. The light it gives is one of the lights of the instance.",
+      "anchors": [
+        "top"
+      ],
+      "params": {
+        "on": {
+          "type": "enum",
+          "values": [
+            true,
+            false
+          ],
+          "default": true
+        }
+      }
+    },
+    "shelf": {
+      "description": "Storage: shelves, a cabinet, a tool chest.",
+      "anchors": [
+        "top"
+      ],
+      "params": {}
+    },
+    "screen": {
+      "description": "A display on a stand. shows names what it plays: the frozen vehicle model on a turntable, its side drawing, or nothing.",
+      "anchors": [
+        "top"
+      ],
+      "params": {
+        "shows": {
+          "type": "enum",
+          "values": [
+            "vehicle_model",
+            "vehicle_fit_model",
+            "drawing",
+            null
+          ],
+          "default": null
+        }
+      }
+    },
+    "machine": {
+      "description": "A fixed machine of the shop: a lathe, an English wheel, a press, a compressor.",
+      "anchors": [
+        "top"
+      ],
+      "params": {}
+    },
+    "tool": {
+      "description": "A hand tool or a small piece of equipment lying in the set.",
+      "anchors": [
+        "top"
+      ],
+      "params": {}
+    },
+    "obstacle": {
+      "description": "Anything else that takes room in the set and that people, the vehicle and the camera go around: a prop, a crate, a cone. A seat (seat_kind chair or stool) is drawn with its seat at seat_height_m and, for a chair, its back behind the seat (-Z) up to the height of size; a person sits facing its +Z.",
+      "anchors": [
+        "top"
+      ],
+      "params": {
+        "seat_kind": {
+          "type": "enum",
+          "values": [
+            "none",
+            "chair",
+            "stool"
+          ],
+          "default": "none"
+        },
+        "seat_height_m": {
+          "type": "number",
+          "min": 0,
+          "max": 0.9,
+          "default": 0
+        }
+      }
+    }
+  },
+  "templates": [
+    {
+      "template_id": "design_studio",
+      "version": "1.1.0",
+      "kind": "design_studio",
+      "description": "A closed design room: desks, screens and drawings around a clear floor.",
+      "supports": [
+        "floor",
+        "wall",
+        "door",
+        "window",
+        "table",
+        "lamp",
+        "shelf",
+        "screen",
+        "tool",
+        "obstacle"
+      ],
+      "parameters": {
+        "length_m": {
+          "unit": "m",
+          "source": "dimensions.length_m.value",
+          "default": 10
+        },
+        "width_m": {
+          "unit": "m",
+          "source": "dimensions.width_m.value",
+          "default": 8
+        },
+        "height_m": {
+          "unit": "m",
+          "source": "dimensions.height_m.value",
+          "default": 3.2
+        },
+        "wall_thickness_m": {
+          "unit": "m",
+          "source": null,
+          "default": 0.1
+        }
+      },
+      "walls": {
+        "when_setting": [
+          "interior"
+        ]
+      },
+      "zones": {
+        "subject": [
+          "subject",
+          "work",
+          "staging"
+        ],
+        "camera": [
+          "camera"
+        ],
+        "routes": [
+          "route"
+        ],
+        "obstacles": [
+          "blocked"
+        ]
+      },
+      "binding": {
+        "location_kinds": [
+          "studio"
+        ],
+        "settings": null,
+        "background": "shot.environment.background",
+        "objects": "set_design.objects"
+      }
+    },
+    {
+      "template_id": "workshop",
+      "version": "1.1.0",
+      "kind": "workshop",
+      "description": "A build shop: benches, machines, a jig or a lift for the motorcycle, tool storage along the walls.",
+      "supports": [
+        "floor",
+        "wall",
+        "door",
+        "window",
+        "table",
+        "jig",
+        "lift",
+        "lamp",
+        "shelf",
+        "screen",
+        "machine",
+        "tool",
+        "obstacle"
+      ],
+      "parameters": {
+        "length_m": {
+          "unit": "m",
+          "source": "dimensions.length_m.value",
+          "default": 12
+        },
+        "width_m": {
+          "unit": "m",
+          "source": "dimensions.width_m.value",
+          "default": 8
+        },
+        "height_m": {
+          "unit": "m",
+          "source": "dimensions.height_m.value",
+          "default": 4
+        },
+        "wall_thickness_m": {
+          "unit": "m",
+          "source": null,
+          "default": 0.1
+        }
+      },
+      "walls": {
+        "when_setting": [
+          "interior"
+        ]
+      },
+      "zones": {
+        "subject": [
+          "subject",
+          "work",
+          "staging"
+        ],
+        "camera": [
+          "camera"
+        ],
+        "routes": [
+          "route"
+        ],
+        "obstacles": [
+          "blocked"
+        ]
+      },
+      "binding": {
+        "location_kinds": [
+          "workshop"
+        ],
+        "settings": null,
+        "background": "shot.environment.background",
+        "objects": "set_design.objects"
+      }
+    },
+    {
+      "template_id": "fabrication",
+      "version": "1.1.0",
+      "kind": "fabrication",
+      "description": "A bay for one process on the motorcycle or its parts: paint, assembly, fitting. The subject stands on a jig or a lift in the middle.",
+      "supports": [
+        "floor",
+        "wall",
+        "door",
+        "window",
+        "table",
+        "jig",
+        "lift",
+        "lamp",
+        "shelf",
+        "machine",
+        "tool",
+        "obstacle"
+      ],
+      "parameters": {
+        "length_m": {
+          "unit": "m",
+          "source": "dimensions.length_m.value",
+          "default": 8
+        },
+        "width_m": {
+          "unit": "m",
+          "source": "dimensions.width_m.value",
+          "default": 6
+        },
+        "height_m": {
+          "unit": "m",
+          "source": "dimensions.height_m.value",
+          "default": 3.5
+        },
+        "wall_thickness_m": {
+          "unit": "m",
+          "source": null,
+          "default": 0.1
+        }
+      },
+      "walls": {
+        "when_setting": [
+          "interior"
+        ]
+      },
+      "zones": {
+        "subject": [
+          "subject",
+          "work",
+          "staging"
+        ],
+        "camera": [
+          "camera"
+        ],
+        "routes": [
+          "route"
+        ],
+        "obstacles": [
+          "blocked"
+        ]
+      },
+      "binding": {
+        "location_kinds": [
+          "paint_booth",
+          "assembly_bay"
+        ],
+        "settings": null,
+        "background": "shot.environment.background",
+        "objects": "set_design.objects"
+      }
+    },
+    {
+      "template_id": "yard",
+      "version": "1.1.0",
+      "kind": "yard",
+      "description": "Open ground outside a building: no walls of its own, objects standing on the ground.",
+      "supports": [
+        "floor",
+        "wall",
+        "door",
+        "table",
+        "jig",
+        "lift",
+        "lamp",
+        "shelf",
+        "machine",
+        "tool",
+        "obstacle"
+      ],
+      "parameters": {
+        "length_m": {
+          "unit": "m",
+          "source": "dimensions.length_m.value",
+          "default": 20
+        },
+        "width_m": {
+          "unit": "m",
+          "source": "dimensions.width_m.value",
+          "default": 20
+        },
+        "height_m": {
+          "unit": "m",
+          "source": "dimensions.height_m.value",
+          "default": 4
+        },
+        "wall_thickness_m": {
+          "unit": "m",
+          "source": null,
+          "default": 0.1
+        }
+      },
+      "walls": {
+        "when_setting": [
+          "interior"
+        ]
+      },
+      "zones": {
+        "subject": [
+          "subject",
+          "work",
+          "staging"
+        ],
+        "camera": [
+          "camera"
+        ],
+        "routes": [
+          "route"
+        ],
+        "obstacles": [
+          "blocked"
+        ]
+      },
+      "binding": {
+        "location_kinds": [
+          "yard"
+        ],
+        "settings": null,
+        "background": "shot.environment.background",
+        "objects": "set_design.objects"
+      }
+    },
+    {
+      "template_id": "road",
+      "version": "1.1.0",
+      "kind": "road",
+      "description": "A stretch of road the motorcycle rides: a long ground strip, markers and roadside objects.",
+      "supports": [
+        "floor",
+        "wall",
+        "lamp",
+        "obstacle"
+      ],
+      "parameters": {
+        "length_m": {
+          "unit": "m",
+          "source": "dimensions.length_m.value",
+          "default": 60
+        },
+        "width_m": {
+          "unit": "m",
+          "source": "dimensions.width_m.value",
+          "default": 8
+        },
+        "height_m": {
+          "unit": "m",
+          "source": "dimensions.height_m.value",
+          "default": 4
+        },
+        "wall_thickness_m": {
+          "unit": "m",
+          "source": null,
+          "default": 0.1
+        }
+      },
+      "walls": {
+        "when_setting": []
+      },
+      "zones": {
+        "subject": [
+          "subject",
+          "work",
+          "staging"
+        ],
+        "camera": [
+          "camera"
+        ],
+        "routes": [
+          "route"
+        ],
+        "obstacles": [
+          "blocked"
+        ]
+      },
+      "binding": {
+        "location_kinds": [
+          "road"
+        ],
+        "settings": null,
+        "background": "shot.environment.background",
+        "objects": "set_design.objects"
+      }
+    },
+    {
+      "template_id": "generic_room",
+      "version": "1.1.0",
+      "kind": "generic_room",
+      "description": "Any other closed place: four walls from its size and whatever objects the location lists.",
+      "supports": [
+        "floor",
+        "wall",
+        "door",
+        "window",
+        "table",
+        "jig",
+        "lift",
+        "lamp",
+        "shelf",
+        "screen",
+        "machine",
+        "tool",
+        "obstacle"
+      ],
+      "parameters": {
+        "length_m": {
+          "unit": "m",
+          "source": "dimensions.length_m.value",
+          "default": 10
+        },
+        "width_m": {
+          "unit": "m",
+          "source": "dimensions.width_m.value",
+          "default": 8
+        },
+        "height_m": {
+          "unit": "m",
+          "source": "dimensions.height_m.value",
+          "default": 3.5
+        },
+        "wall_thickness_m": {
+          "unit": "m",
+          "source": null,
+          "default": 0.1
+        }
+      },
+      "walls": {
+        "when_setting": [
+          "interior"
+        ]
+      },
+      "zones": {
+        "subject": [
+          "subject",
+          "work",
+          "staging"
+        ],
+        "camera": [
+          "camera"
+        ],
+        "routes": [
+          "route"
+        ],
+        "obstacles": [
+          "blocked"
+        ]
+      },
+      "binding": {
+        "location_kinds": [
+          "other"
+        ],
+        "settings": [
+          "interior",
+          "mixed"
+        ],
+        "background": "shot.environment.background",
+        "objects": "set_design.objects"
+      }
+    },
+    {
+      "template_id": "generic_open",
+      "version": "1.1.0",
+      "kind": "generic_open",
+      "description": "Any other open place, and a shot that names no place: a ground plane and whatever objects the location lists.",
+      "supports": [
+        "floor",
+        "wall",
+        "table",
+        "jig",
+        "lift",
+        "lamp",
+        "shelf",
+        "screen",
+        "machine",
+        "tool",
+        "obstacle"
+      ],
+      "parameters": {
+        "length_m": {
+          "unit": "m",
+          "source": "dimensions.length_m.value",
+          "default": 20
+        },
+        "width_m": {
+          "unit": "m",
+          "source": "dimensions.width_m.value",
+          "default": 20
+        },
+        "height_m": {
+          "unit": "m",
+          "source": "dimensions.height_m.value",
+          "default": 4
+        },
+        "wall_thickness_m": {
+          "unit": "m",
+          "source": null,
+          "default": 0.1
+        }
+      },
+      "walls": {
+        "when_setting": []
+      },
+      "zones": {
+        "subject": [
+          "subject",
+          "work",
+          "staging"
+        ],
+        "camera": [
+          "camera"
+        ],
+        "routes": [
+          "route"
+        ],
+        "obstacles": [
+          "blocked"
+        ]
+      },
+      "binding": {
+        "location_kinds": [
+          "other"
+        ],
+        "settings": [
+          "exterior"
+        ],
+        "background": "shot.environment.background",
+        "objects": "set_design.objects"
+      }
+    }
+  ]
+}

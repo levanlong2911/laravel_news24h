@@ -1,0 +1,29 @@
+{
+  "format": "moto-3d-vendor-v1",
+  "name": "camera-controls",
+  "version": "2.10.1",
+  "license": "MIT",
+  "peerDependencies": {
+    "three": ">=0.126.1"
+  },
+  "source": {
+    "url": "https://registry.npmjs.org/camera-controls/-/camera-controls-2.10.1.tgz",
+    "integrity": "sha512-KnaKdcvkBJ1Irbrzl8XD6WtZltkRjp869Jx8c0ujs9K+9WD+1D7ryBsCiVqJYUqt6i/HR5FxT7RLASieUD+Q5w==",
+    "sha256": "6b76248c8f9087d51c83f23f5029ae7895dfbaf0207a43aaf0f947223673551b",
+    "account": false
+  },
+  "files": [
+    {
+      "path": "camera-controls.module.js",
+      "sha256": "b37b17e0a34939f56df2cbf84c60cd4072f91420e05d26ba316ea6059c0f881e"
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "d175c34ca3b4fb17d0568627ef8fd9363ae6f63f9ffdc97d4da71f0d7f3473ee"
+    }
+  ],
+  "used_by": [
+    "public/assets/js/moto3d/camera-rig.js",
+    "public/assets/js/moto3d/preview-player.js"
+  ]
+}

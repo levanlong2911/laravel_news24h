@@ -1,0 +1,84 @@
+{
+    "format": "moto3d-character-build",
+    "version": "1.0.0",
+    "tools": {
+        "blender": {
+            "version": "4.5.17",
+            "url": "https://download.blender.org/release/Blender4.5/blender-4.5.17-windows-x64.zip",
+            "sha256": "282b9bfc14065d6341c0d70d83992f80bde09d99e0099bff260c94bbec93803d",
+            "sha256_published_at": "https://download.blender.org/release/Blender4.5/blender-4.5.17.sha256",
+            "license": "GPL-3.0-or-later (tool only, nothing of it is in the output)"
+        },
+        "mpfb": {
+            "version": "2.0.18",
+            "url": "https://extensions.blender.org/download/sha256:c075b3e9b94b8e5556a5f03f4653602d02ea306de08126e8f55ed6dee28a2dad/add-on-mpfb-v2.0.18.zip?repository=%2Fapi%2Fv1%2Fextensions%2F&blender_version_min=4.2.0",
+            "page": "https://extensions.blender.org/add-ons/mpfb/",
+            "sha256": "c075b3e9b94b8e5556a5f03f4653602d02ea306de08126e8f55ed6dee28a2dad",
+            "license": "GPL-3.0-or-later (tool code); its bundled base mesh, targets, rigs and weights are CC0 (MakeHuman 2020 release)"
+        },
+        "makehuman_system_assets": {
+            "url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+            "page": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
+            "sha256": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107",
+            "license": "CC0-1.0"
+        }
+    },
+    "rig": "game_engine",
+    "scale": 0.1,
+    "convention": {
+        "source": "public/assets/js/moto3d/character-rig.js characterDimensions(), units of the height",
+        "ankle_height": 0.039,
+        "shoulder_half_width": 0.13,
+        "upper_arm": 0.186,
+        "lower_arm": 0.146,
+        "thigh": 0.245,
+        "shin": 0.246,
+        "shoulder_above_hip": 0.285,
+        "top_above_shoulder": 0.193,
+        "hand_length": 0.1015
+    },
+    "eyes": "eyes/low-poly/low-poly.mhclo",
+    "bone_map": {
+        "root": "Root", "pelvis": "pelvis", "spine": "spine_01", "spine_1": "spine_02", "chest": "spine_03", "neck": "neck_01", "head": "head",
+        "shoulder_l": "clavicle_l", "upper_arm_l": "upperarm_l", "lower_arm_l": "lowerarm_l", "hand_l": "hand_l",
+        "shoulder_r": "clavicle_r", "upper_arm_r": "upperarm_r", "lower_arm_r": "lowerarm_r", "hand_r": "hand_r",
+        "thigh_l": "thigh_l", "shin_l": "calf_l", "foot_l": "foot_l", "toe_l": "ball_l",
+        "thigh_r": "thigh_r", "shin_r": "calf_r", "foot_r": "foot_r", "toe_r": "ball_r",
+        "hand_l_thumb_0": "thumb_01_l", "hand_l_thumb_1": "thumb_02_l", "hand_l_thumb_2": "thumb_03_l",
+        "hand_l_index_0": "index_01_l", "hand_l_index_1": "index_02_l", "hand_l_index_2": "index_03_l",
+        "hand_l_middle_0": "middle_01_l", "hand_l_middle_1": "middle_02_l", "hand_l_middle_2": "middle_03_l",
+        "hand_l_ring_0": "ring_01_l", "hand_l_ring_1": "ring_02_l", "hand_l_ring_2": "ring_03_l",
+        "hand_l_little_0": "pinky_01_l", "hand_l_little_1": "pinky_02_l", "hand_l_little_2": "pinky_03_l",
+        "hand_r_thumb_0": "thumb_01_r", "hand_r_thumb_1": "thumb_02_r", "hand_r_thumb_2": "thumb_03_r",
+        "hand_r_index_0": "index_01_r", "hand_r_index_1": "index_02_r", "hand_r_index_2": "index_03_r",
+        "hand_r_middle_0": "middle_01_r", "hand_r_middle_1": "middle_02_r", "hand_r_middle_2": "middle_03_r",
+        "hand_r_ring_0": "ring_01_r", "hand_r_ring_1": "ring_02_r", "hand_r_ring_2": "ring_03_r",
+        "hand_r_little_0": "pinky_01_r", "hand_r_little_1": "pinky_02_r", "hand_r_little_2": "pinky_03_r"
+    },
+    "characters": [
+        {
+            "id": "neutral_male",
+            "version": "1.1.0",
+            "macro": {"gender": 1.0, "age": 0.5, "muscle": 0.5, "weight": 0.5, "proportions": 0.5, "height": 0.5, "cupsize": 0.5, "firmness": 0.5, "race": {"asian": 0.333333, "caucasian": 0.333333, "african": 0.333334}},
+            "clothes": [
+                {"part": "clothes", "mhclo": "clothes/male_worksuit01/male_worksuit01.mhclo"},
+                {"part": "shoes", "mhclo": "clothes/shoes01/shoes01.mhclo"}
+            ]
+        },
+        {
+            "id": "neutral_female",
+            "version": "1.1.0",
+            "macro": {"gender": 0.0, "age": 0.5, "muscle": 0.5, "weight": 0.5, "proportions": 0.5, "height": 0.5, "cupsize": 0.5, "firmness": 0.5, "race": {"asian": 0.333333, "caucasian": 0.333333, "african": 0.333334}},
+            "clothes": [
+                {"part": "clothes", "mhclo": "clothes/female_casualsuit01/female_casualsuit01.mhclo"},
+                {"part": "shoes", "mhclo": "clothes/shoes01/shoes01.mhclo"}
+            ]
+        }
+    ],
+    "materials": {
+        "skin": "#c8b4a0",
+        "eyes": "#b9a592",
+        "clothes": "#7f8790",
+        "shoes": "#2f2c2a"
+    }
+}

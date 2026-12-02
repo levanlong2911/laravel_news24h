@@ -19,17 +19,7 @@
 <div class="container-fluid vp" id="motoReferencePage">
 
     <div class="vp-crumb">
-        <a href="{{ route('video-projects.index') }}">Video Projects</a>
-        <span class="sep">/</span>
-        <a href="{{ route('video-projects.anchor', $id) }}">Kịch bản</a>
-        <span class="sep">·</span>
-        <a href="{{ route('video-projects.scene', $id) }}">Scenes</a>
-        <span class="sep">·</span>
-        <b>Reference</b>
-        <span class="sep">·</span>
-        <a href="{{ route('video-projects.keyframes', $id) }}">Keyframes</a>
-        <span class="sep">·</span>
-        <a href="{{ route('video-projects.render-video', $id) }}">Video shot</a>
+        @include('video-projects.partials.moto-crumb-steps', ['current' => 'reference'])
         <span class="grow"></span>
         @if($plan !== null)
             <span class="m">{{ count($plan['references']) }} ảnh cần tạo · {{ count($plan['needs']) }} nhu cầu</span>

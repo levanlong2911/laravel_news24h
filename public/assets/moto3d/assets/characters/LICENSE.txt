@@ -1,0 +1,35 @@
+Neutral rigged characters of the moto3d asset store
+====================================================
+
+Files: neutral_male.glb, neutral_male.rig.json, neutral_female.glb, neutral_female.rig.json
+
+License: CC0 1.0 Universal (public domain dedication)
+https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+These files are derived works built, with no manual step, by scripts/moto3d/assets/build_characters.py
+(config scripts/moto3d/assets/characters.build.json) from MakeHuman assets that their authors released
+as CC0 in September 2020:
+
+  "This asset was explicitly released as CC0 in september 2020.
+   The copyright holders at the point of the release to CC0 were:
+   Copyright (C) 2020 Data Collection AB, https://www.datacollection.se
+   Copyright (C) 2020 Joel Palmius
+   Copyright (C) 2020 Jonas Hauquier"
+  (header of the MakeHuman base mesh and of every system asset file used)
+
+Inputs (downloaded without an account, sha256 checked):
+- MakeHuman base mesh hm08, macro and measure targets, the game_engine rig and its weights
+  ("license": "CC0" in weights.game_engine.json), as bundled in MPFB 2.0.18
+  https://extensions.blender.org/add-ons/mpfb/
+  add-on-mpfb-v2.0.18.zip sha256 c075b3e9b94b8e5556a5f03f4653602d02ea306de08126e8f55ed6dee28a2dad
+  (MPFB's own code is GPL-3.0-or-later; it is a build tool only, none of its code is in these files)
+- MakeHuman system assets (CC0): clothes/male_worksuit01, clothes/female_sportsuit01, clothes/shoes06,
+  clothes/shoes02, eyes/low-poly ("license": "CC0" in packs/makehuman_system_assets.json)
+  page https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html
+  file https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip
+  sha256 b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107
+- Build tool: Blender 4.5.17 portable (GPL-3.0-or-later, tool only)
+  https://download.blender.org/release/Blender4.5/blender-4.5.17-windows-x64.zip
+  sha256 282b9bfc14065d6341c0d70d83992f80bde09d99e0099bff260c94bbec93803d
+
+No texture, no face detail and no likeness of a real person is in these files.

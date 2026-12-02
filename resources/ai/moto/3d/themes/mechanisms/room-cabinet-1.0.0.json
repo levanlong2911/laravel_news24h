@@ -1,0 +1,99 @@
+{
+    "format": "moto-3d-theme-v1",
+    "theme_id": "mechanisms_room_cabinet",
+    "version": "1.0.0",
+    "title_vi": "Cơ chế dùng chung — phòng kho: mở cánh tủ, kéo ngăn kéo tủ",
+    "description": "Proof scene of the shared joint mechanisms in a closed room built by the generic_room template: one person swings open the hinged door (swing_joint) and pulls out the drawer (slide_joint) of a floor cabinet standing against the east wall; a toolbox stands closed on a work table on the west side. Every value is data: the cabinet and the toolbox are props of the prop catalogue placed by the theme, the bindings name the behaviors with their objects and every parameter, the start of the person is a continuity state. The model is a Moto3DModel@1.0.0 with no part present: the scene has no vehicle.",
+    "project_id": "b6000000-0000-4000-8000-000000000001",
+    "model": {
+        "id": "b6000000-0000-4000-8000-0000000000a1",
+        "status": "approved",
+        "manifest": {
+            "format": "moto-3d-model-v1",
+            "schema_version": "1.0.0",
+            "project_id": "b6000000-0000-4000-8000-000000000001",
+            "revision": 1,
+            "sources": [{"kind": "design", "id": "b6000000-0000-4000-8000-0000000000d1", "sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000"}],
+            "source_fingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "coordinate": {"units": "m", "up": "+Y", "forward": "+Z", "left": "+X", "source": "design-mm-v1", "x_anchor_mm": 0},
+            "vehicle": {"wheels": [], "steering": null, "ground_y": 0},
+            "parts": [
+                {"part_id": "P01", "present": false, "kind": "none", "name": "No vehicle in this theme", "design_parent": null, "generator": null, "transform": {"position": [0, 0, 0], "rotation_deg": [0, 0, 0], "scale": [1, 1, 1]}, "extent_mm": null, "material": {"color": "#808080", "roughness": 1, "metalness": 0, "label": "absent"}, "anchors": [], "joints": [], "variants": [], "provenance": [{"path": "present", "kind": "source", "basis": "theme mechanisms_room_cabinet: the scene has no vehicle"}]}
+            ],
+            "issues": []
+        }
+    },
+    "characters": [
+        {"id": "CH01", "name": "Người trong phòng kho", "start": {"position": [3.0, 0, -5.0], "heading_deg": 180, "pose": "stand", "basis": "theme mechanisms_room_cabinet start: CH01 stands north-west of the cabinet facing north"}}
+    ],
+    "location": {
+        "id": "LOC01",
+        "name": "Store room",
+        "kind": "other",
+        "function": "A closed room where one person opens a cabinet.",
+        "setting": "interior",
+        "provenance": {"kind": "fictional_set", "source": null},
+        "space": "One rectangular room: a camera strip along the south wall, a steel cabinet against the east wall and a work table on the west side.",
+        "dimensions": {"length_m": {"value": 3.8, "basis": "theme"}, "width_m": {"value": 6, "basis": "theme"}, "height_m": {"value": 2.8, "basis": "theme"}},
+        "coordinate_system": {"origin": "south-west floor corner", "x_axis": "east along the 3.8 m side", "y_axis": "north along the 6 m side"},
+        "zones": [
+            {"id": "Z01", "name": "Cabinet front", "kind": "work", "purpose": "Where the cabinet is opened.", "position": "West of the cabinet on the east wall.", "footprint": {"x_m": 2.2, "y_m": 3.2, "size_x_m": 1.1, "size_y_m": 1.6, "basis": "theme"}, "subject_axis": null},
+            {"id": "Z03", "name": "Camera strip", "kind": "camera", "purpose": "Where the camera stands, looking north along the room.", "position": "Along the south wall.", "footprint": {"x_m": 0.2, "y_m": 0.2, "size_x_m": 3.4, "size_y_m": 1.2, "basis": "theme"}, "subject_axis": null},
+            {"id": "Z04", "name": "Walk floor", "kind": "route", "purpose": "The open floor people cross.", "position": "The middle of the room.", "footprint": {"x_m": 1.1, "y_m": 2.2, "size_x_m": 2.0, "size_y_m": 3.0, "basis": "theme"}, "subject_axis": null}
+        ],
+        "access_routes": [],
+        "camera_access": "A camera stands in the south strip (Z03) and looks north along the room.",
+        "set_design": {
+            "architecture": [
+                {"id": "AR01", "kind": "floor", "name": "Room floor", "description": "Flat floor.", "position": "Whole floor.", "material": "concrete", "colour": "light grey", "finish": "sealed", "wear": "used", "cleanliness": "clean", "surface": null, "landmark": false}
+            ],
+            "objects": [
+                {"id": "OB01", "kind": "table", "name": "Work table", "purpose": "Where the toolbox stands.", "role": "furniture", "support_kind": null, "fixed": true, "zone": "Z04", "position": "West side of the room, north half.", "footprint": {"x_m": 0.3, "y_m": 3.0, "size_x_m": 0.8, "size_y_m": 1.2, "basis": "theme"}, "facing": "east", "height_m": {"value": 0.75, "basis": "theme"}, "material": "wood", "identity": "Plain work table.", "present": true, "condition": null}
+            ]
+        }
+    },
+    "shot": {
+        "id": "SC01_SH01",
+        "scene": "SC01",
+        "render_duration_ms": 5000,
+        "used_start_ms": 0,
+        "used_duration_ms": 5000,
+        "mode": "reference_to_video",
+        "purpose": "Prove the shared hinge and slide mechanisms on a floor cabinet: its door swung open and its drawer pulled out by hand, both left open.",
+        "reveal": null,
+        "parts": [],
+        "configurations": {"start": [], "end": []},
+        "people": [{"character": "CH01", "framing": "full_body", "face_visibility": "partial", "view": "profile"}],
+        "camera": {"target": "person", "target_part": null, "scale": "wide", "lens_mm": 24, "height_m": 1.5, "distance_m": 4.0, "azimuth_deg": 0, "elevation_deg": 8, "continuous": true, "path": [], "start_pose": "South strip of the room, looking north.", "end_pose": "Same place.", "move": "static", "move_value": null, "move_unit": null},
+        "composition": {"primary_focus": "CH01 and the cabinet.", "foreground": null, "background": "North wall.", "spatial_relationship": "The cabinet stands on the east wall; CH01 works it from its west side, seen in profile.", "depth_and_framing": "The cabinet and CH01 are in the frame the whole shot."},
+        "first_frame": "CH01 stands north-west of the cabinet; the cabinet is closed.",
+        "operating_start": {"vehicle_motion": "not_applicable", "engine": null, "configurations": [], "lights": [], "support_refs": []},
+        "action_timeline": [
+            {"id": "STEP01", "start_ms": 0, "end_ms": 3000, "event_ids": ["EV01"], "actor_ids": ["CH01"], "action": "CH01 walks to the cabinet and swings its door open.", "result": "The cabinet door stands open."},
+            {"id": "STEP02", "start_ms": 3000, "end_ms": 5000, "event_ids": ["EV02"], "actor_ids": ["CH01"], "action": "CH01 pulls the cabinet drawer out.", "result": "The drawer stands out of the cabinet."}
+        ],
+        "event_progress": [
+            {"event_id": "EV01", "phase": "whole", "step_ids": ["STEP01"]},
+            {"event_id": "EV02", "phase": "whole", "step_ids": ["STEP02"]}
+        ],
+        "end_frame": "CH01 stands at the cabinet; its door and its drawer stand open.",
+        "operating_end": {"vehicle_motion": "not_applicable", "engine": null, "configurations": [], "lights": [], "support_refs": []},
+        "continuity": {"changes": ["The cabinet door and drawer are open."], "carries": []},
+        "environment": {"mode": "background", "background": null, "request": null},
+        "transition_in": {"kind": "cut", "from": null},
+        "continuity_start": null,
+        "continuity_end": null,
+        "work_items": [],
+        "held_parts": [],
+        "absent_parts": [],
+        "limits": []
+    },
+    "resources": [
+        {"id": "tool:tool_cabinet", "prop_id": "tool_cabinet", "parent_at_start": "world", "position": [3.525, 0, -4.0], "rotation_deg": [0, -90, 0], "scale": 1, "evidence": [{"source": "location", "pointer": "/location/space", "value": "One rectangular room: a camera strip along the south wall, a steel cabinet against the east wall and a work table on the west side."}], "assumption": "The tool_cabinet of the prop catalogue stands for the steel cabinet, its back to the east wall and its front facing west."}
+    ],
+    "interaction_points": [],
+    "bindings": [
+        {"binding_id": "STEP01.CH01", "behavior_id": "swing_joint", "phase": "open_door", "objects": {"target": "tool:tool_cabinet"}, "parameters": {"to_deg": 90, "hand": "hand_r", "stand_distance_m": 0.35}, "open": [], "evidence": [{"source": "shot", "pointer": "/shot/action_timeline/0/action", "value": "CH01 walks to the cabinet and swings its door open."}]},
+        {"binding_id": "STEP02.CH01", "behavior_id": "slide_joint", "phase": "pull_drawer", "objects": {"target": "tool:tool_cabinet"}, "parameters": {"to_m": 0.3, "hand": "hand_r", "stand_distance_m": 0.35}, "open": [], "evidence": [{"source": "shot", "pointer": "/shot/action_timeline/1/action", "value": "CH01 pulls the cabinet drawer out."}]}
+    ]
+}

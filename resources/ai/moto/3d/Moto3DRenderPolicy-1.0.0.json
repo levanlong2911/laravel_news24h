@@ -1,0 +1,88 @@
+{
+  "format": "moto-3d-render-policy-v1",
+  "version": "1.0.0",
+  "description": "Pinned policies for Three.js motion references. Strict blocks every error; reference_relaxed retains the source camera numbers and relaxes only listed heuristic checks. The default reference_readable additionally records camera path or azimuth adjustments needed to show existing actions. No mode changes source ShotSpec data, event IDs, actors or step times. PHP and JS read the same document, mode and hash.",
+  "default_mode": "reference_readable",
+  "modes": {
+    "strict": {
+      "relaxed": false,
+      "description": "Every problem of severity error refuses. A binding proven shorter than a limit of the animation policy may be left out of a layout-only plan."
+    },
+    "reference_readable": {
+      "relaxed": true,
+      "follow_work_transition": true,
+      "description": "Motion reference with readable actions. Uses the relaxed rules, and may choose a different start azimuth when the original fixed-position pan hides later work. The original ShotSpec is unchanged. Every change is recorded in plan assumptions and a camera.azimuth warning; the render is never automatically approved.",
+      "camera_azimuth_search_deg": [-15, 15, -30, 30, -45, 45, -60, 60, -90, 90],
+      "warning_overrides": [
+        { "code": "camera.azimuth", "class": "camera", "measure": "expected source azimuth and actual reference azimuth", "description": "Reference camera differs from the approved shot camera to make the existing action readable. No source value is written back." }
+      ]
+    },
+    "reference_relaxed": {
+      "relaxed": true,
+      "description": "An error whose code is listed under warnings becomes a warning (its code replaced by `as` when given) and the shot is planned and rendered anyway; every other error blocks. No layout-only plan: an action too short for its natural speed is performed in full, compressed inside its step."
+    }
+  },
+  "rule": "relaxed mode: severity error and code in warnings[].code -> severity warning, code = as or code, the original code kept as policy.was. Any other error blocks (block.unlisted). A problem already a warning is left as it is.",
+  "block": {
+    "unlisted": true,
+    "classes": [
+      {
+        "id": "structure",
+        "description": "The plan, the execution or a parameter is not valid by its schema or its structure, or a fixed value of the approved sources (a step time, an event, an actor, a camera number) was changed.",
+        "prefixes": ["plan.", "fixed."],
+        "codes": ["execution.schema", "execution.parameter_invalid", "execution.id_duplicate", "execution.binding_extra", "execution.binding_missing", "execution.step_mismatch", "execution.time_order", "execution.segment_order", "execution.sequence_invalid", "execution.write_conflict", "execution.writes_mismatch", "execution.result_missing", "execution.resource_unfounded", "camera.start", "camera.start_overridden", "camera.height", "camera.distance", "camera.azimuth", "camera.elevation", "camera.segment_missing", "camera.source_changed", "planner.sources_not_ready", "planner.check_failed"]
+      },
+      {
+        "id": "asset",
+        "description": "A pinned asset, library or document is missing or its hash differs from the pin.",
+        "prefixes": ["asset."],
+        "codes": ["execution.pin_mismatch", "execution.source_changed"]
+      },
+      {
+        "id": "render",
+        "description": "The render or the encode failed technically, or the runtime cannot read the document version.",
+        "prefixes": ["render.", "encode.", "capture."],
+        "codes": ["execution.runtime_unsupported", "planner.engine_error", "planner.solver_missing"]
+      },
+      {
+        "id": "no_motion",
+        "description": "A step, an actor or an event of the approved sources has no performed motion at all: the action is not recognised, a role has nothing to bind, or the library has no such behavior.",
+        "prefixes": [],
+        "codes": ["planner.unsupported_action", "planner.ambiguous_binding", "planner.role_missing", "execution.unsupported_behavior", "execution.motion_missing"]
+      },
+      {
+        "id": "identity",
+        "description": "The model or a part is not the one the plan pins: a reference names a part, an object or a point that does not exist.",
+        "prefixes": ["model."],
+        "codes": ["execution.ref_missing"]
+      }
+    ]
+  },
+  "warnings": [
+    { "code": "camera.reference_path_adjusted", "class": "camera", "measure": "original pan and actual reference position keys", "description": "Readable-reference mode adds a clear camera route during an existing walk to show the next workstation. The source ShotSpec is unchanged; the reference path is recorded explicitly." },
+    { "code": "execution.duration_conflict", "as": "timing.compressed", "class": "timing", "measure": "speed_factor", "description": "The step is shorter than the action needs at its natural speed: the full action is performed compressed inside the step. speed_factor = the time needed at the natural limit / the time given (expected.min / actual, or expected.min_ms / actual.ms); null when the problem gives no such pair." },
+    { "code": "planner.policy_limit", "as": "timing.compressed", "class": "timing", "measure": "speed_factor", "description": "A step proven shorter than a limit of the animation policy: performed compressed, never left out." },
+    { "code": "timing.compressed", "class": "timing", "measure": "speed_factor", "description": "The policy code of a compressed action." },
+    { "code": "camera.obstructed", "class": "visibility", "measure": "actual.worst_occluded_frac against expected.max_occluded_frac, with the frames", "description": "A required subject is hidden by a person, a part or an object." },
+    { "code": "camera.detail_unreadable", "class": "visibility", "measure": "actual px against expected.min_detail_px, the frames in frame and readable", "description": "A detail, a mark or a lit lamp area is smaller than the readable size or out of the frame." },
+    { "code": "camera.subject_unreadable", "class": "visibility", "measure": "actual px and frames", "description": "A subject is too small or not in frame." },
+    { "code": "execution.result_not_visible", "class": "visibility", "measure": "readable frames against min_frames", "description": "A result is not readable on enough frames." },
+    { "code": "camera.face_hidden", "class": "framing", "measure": "the least angle between the camera and the facing, the frames", "description": "A face the source shows is turned away from the camera." },
+    { "code": "camera.framing_mismatch", "class": "framing", "measure": "the frames with the framing points inside the safe area", "description": "A person is not framed as the source frames them." },
+    { "code": "camera.zone_exit", "as": "camera.cutaway", "class": "camera", "measure": "actual.margin_m (negative: outside) with the zone or wall reference and the frame", "description": "The approved camera stands outside its zone or behind a wall: the camera is never moved; the walls and objects between the camera and the subjects are hidden for that shot." },
+    { "code": "camera.cutaway", "class": "camera", "measure": "margin_m, the references hidden", "description": "The policy code of a camera kept outside its zone." },
+    { "code": "camera.speed", "class": "camera", "measure": "speed against its limit", "description": "A camera function moves faster than the smoothness limit." },
+    { "code": "camera.jerk", "class": "camera", "measure": "jerk against its limit", "description": "A camera function changes speed faster than the smoothness limit." },
+    { "code": "execution.contact_lost", "class": "contact", "measure": "the gap in metres, the time", "description": "A hand, a tool or a part does not reach its contact." },
+    { "code": "execution.clearance_lost", "class": "contact", "measure": "the overlap in metres, the time", "description": "A body or a carried load passes through something, or a clear_of result is not met." },
+    { "code": "execution.joint_limit", "class": "contact", "measure": "the joint value against its limit", "description": "A joint is asked beyond its limit." },
+    { "code": "execution.continuity_mismatch", "class": "continuity", "measure": "expected and actual state", "description": "The state at a cut differs from the state the shot before left." },
+    { "code": "planner.continuity_conflict", "class": "continuity", "measure": "the span of the first frame against the state carried", "description": "The first frame reads differently from the end of the shot before." },
+    { "code": "planner.first_frame_conflict", "class": "continuity", "measure": "the span and the structured value it conflicts with", "description": "The first frame conflicts with itself or with the structured data of the shot." },
+    { "code": "planner.solver_limit", "as": "planner.best_effort", "class": "planner", "measure": "actual.tried, actual.compiles against the budget", "description": "The search budget ran out: the best candidate found is taken." },
+    { "code": "planner.best_effort", "class": "planner", "measure": "tried, compiles, the errors the best candidate keeps", "description": "The policy code of a best candidate taken at the end of the budget." },
+    { "code": "planner.source_conflict", "class": "planner", "measure": "expected.sources (pointers) and the numbers", "description": "Source-fixed values that cannot all hold at the limits of the engine: a warning with its pointers, never a refusal." },
+    { "code": "execution.effect_unsupported", "as": "engine.unsupported", "class": "engine", "measure": "the effect and the subject", "description": "An effect or a motion the engine cannot perform: the person holds the start and end poses of the step, the report names it." },
+    { "code": "engine.unsupported", "class": "engine", "measure": "the effect and the subject", "description": "The policy code of something the engine does not perform." }
+  ]
+}

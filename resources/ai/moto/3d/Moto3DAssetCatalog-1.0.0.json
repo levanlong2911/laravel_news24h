@@ -1,0 +1,1401 @@
+{
+  "format": "moto-3d-asset-catalog-v1",
+  "version": "1.0.0",
+  "description": "The local asset store of the 3D runtime: every file it may load besides its own code, kept under root with its licence file, its source and its sha256 (records), and per theme what each asset stands for in a plan (sets). Nothing is fetched from the Internet while a job runs. A render request pins the records of the assets its plan uses; a file that is missing or off its sha256 refuses the render, and the runtime never draws a stand-in in its place in an output. The moto set binds nothing: the approved moto scenes keep the sets, props and people the builders make from the sources (no change of look, size or light). Characters and their clips are added by the character build (kind character, animation).",
+  "root": "public/assets/moto3d/assets",
+  "assets": [
+    {
+      "id": "kenney.furniture.cardboard_box_closed",
+      "version": "1.0.0",
+      "kind": "prop",
+      "title": "Closed cardboard box (Kenney Furniture Kit 2.0, cardboardBoxClosed.glb)",
+      "media_type": "model/gltf-binary",
+      "path": "kenney-furniture-kit/cardboardBoxClosed.glb",
+      "sha256": "sha256:4af079dca52960912764574950f0549ff2ae1224b3db1528718629473a2d5d81",
+      "bytes": 5400,
+      "source": {
+        "name": "Kenney Furniture Kit 2.0",
+        "author": "Kenney (www.kenney.nl)",
+        "page_url": "https://kenney.nl/assets/furniture-kit",
+        "file_url": "https://kenney.nl/download-link/6173736574732f6675726e69747572652d6b6974",
+        "archive": {
+          "file": "kenney_furniture-kit.zip",
+          "sha256": "sha256:e67652d0932cee41683f74711c03d3e192a2af9979ef8e6b237711f5482d46b0",
+          "bytes": 5130729,
+          "member": "Models/GLTF format/cardboardBoxClosed.glb",
+          "license_member": "License.txt",
+          "download": "kenney_signed_link"
+        },
+        "build": null,
+        "retrieved_on": "2026-11-30"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "file": "kenney-furniture-kit/License.txt",
+        "sha256": "sha256:e3bd7bf3ebb68ea93d4d04e460513acd120dff1419307411779a230b1ef9d3c3"
+      },
+      "dependencies": [],
+      "units": "m",
+      "axes": {
+        "up": "+Y",
+        "forward": "+Z"
+      },
+      "bounds": {
+        "min": [
+          0,
+          0,
+          -0.2125
+        ],
+        "max": [
+          0.2125,
+          0.281,
+          0
+        ]
+      },
+      "nominal_size_m": [
+        0.2125,
+        0.281,
+        0.2125
+      ],
+      "fit": "source_size",
+      "rig": null,
+      "points": [
+        {
+          "name": "side_left",
+          "kind": "grip",
+          "grip": "flat",
+          "position": [
+            0,
+            0.1405,
+            -0.10625
+          ],
+          "normal": [
+            -1,
+            0,
+            0
+          ],
+          "bone": null
+        },
+        {
+          "name": "side_right",
+          "kind": "grip",
+          "grip": "flat",
+          "position": [
+            0.2125,
+            0.1405,
+            -0.10625
+          ],
+          "normal": [
+            1,
+            0,
+            0
+          ],
+          "bone": null
+        },
+        {
+          "name": "base",
+          "kind": "support",
+          "grip": null,
+          "position": [
+            0.10625,
+            0,
+            -0.10625
+          ],
+          "normal": [
+            0,
+            -1,
+            0
+          ],
+          "bone": null
+        }
+      ],
+      "joints": [],
+      "clips": [],
+      "assumption": "The file is not to scale (Kenney units); fit source_size gives it the size of the prop it stands for."
+    },
+    {
+      "id": "kenney.furniture.potted_plant",
+      "version": "1.0.0",
+      "kind": "environment",
+      "title": "Potted plant (Kenney Furniture Kit 2.0, pottedPlant.glb)",
+      "media_type": "model/gltf-binary",
+      "path": "kenney-furniture-kit/pottedPlant.glb",
+      "sha256": "sha256:5b760eda2766f75fda36b2c5df652a1662f82981ef64cd8fa7fe7bcd386b3a15",
+      "bytes": 7576,
+      "source": {
+        "name": "Kenney Furniture Kit 2.0",
+        "author": "Kenney (www.kenney.nl)",
+        "page_url": "https://kenney.nl/assets/furniture-kit",
+        "file_url": "https://kenney.nl/download-link/6173736574732f6675726e69747572652d6b6974",
+        "archive": {
+          "file": "kenney_furniture-kit.zip",
+          "sha256": "sha256:e67652d0932cee41683f74711c03d3e192a2af9979ef8e6b237711f5482d46b0",
+          "bytes": 5130729,
+          "member": "Models/GLTF format/pottedPlant.glb",
+          "license_member": "License.txt",
+          "download": "kenney_signed_link"
+        },
+        "build": null,
+        "retrieved_on": "2026-11-30"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "file": "kenney-furniture-kit/License.txt",
+        "sha256": "sha256:e3bd7bf3ebb68ea93d4d04e460513acd120dff1419307411779a230b1ef9d3c3"
+      },
+      "dependencies": [],
+      "units": "m",
+      "axes": {
+        "up": "+Y",
+        "forward": "+Z"
+      },
+      "bounds": {
+        "min": [
+          -0.10603,
+          0,
+          -0.120731
+        ],
+        "max": [
+          0.10603,
+          0.654017,
+          0.120731
+        ]
+      },
+      "nominal_size_m": [
+        0.21206,
+        0.654017,
+        0.241462
+      ],
+      "fit": "source_size",
+      "rig": null,
+      "points": [],
+      "joints": [],
+      "clips": [],
+      "assumption": "The file is not to scale (Kenney units); fit source_size gives it the size of the obstacle it stands for."
+    },
+    {
+      "id": "kenney.furniture.table",
+      "version": "1.0.0",
+      "kind": "environment",
+      "title": "Table (Kenney Furniture Kit 2.0, table.glb)",
+      "media_type": "model/gltf-binary",
+      "path": "kenney-furniture-kit/table.glb",
+      "sha256": "sha256:ff1a94498d023957f4bc3ff6f55a7a82977d336dbf01a573b3364f03afe5ff61",
+      "bytes": 8196,
+      "source": {
+        "name": "Kenney Furniture Kit 2.0",
+        "author": "Kenney (www.kenney.nl)",
+        "page_url": "https://kenney.nl/assets/furniture-kit",
+        "file_url": "https://kenney.nl/download-link/6173736574732f6675726e69747572652d6b6974",
+        "archive": {
+          "file": "kenney_furniture-kit.zip",
+          "sha256": "sha256:e67652d0932cee41683f74711c03d3e192a2af9979ef8e6b237711f5482d46b0",
+          "bytes": 5130729,
+          "member": "Models/GLTF format/table.glb",
+          "license_member": "License.txt",
+          "download": "kenney_signed_link"
+        },
+        "build": null,
+        "retrieved_on": "2026-11-30"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "file": "kenney-furniture-kit/License.txt",
+        "sha256": "sha256:e3bd7bf3ebb68ea93d4d04e460513acd120dff1419307411779a230b1ef9d3c3"
+      },
+      "dependencies": [],
+      "units": "m",
+      "axes": {
+        "up": "+Y",
+        "forward": "+Z"
+      },
+      "bounds": {
+        "min": [
+          0,
+          0,
+          -0.447373
+        ],
+        "max": [
+          0.841488,
+          0.326734,
+          0
+        ]
+      },
+      "nominal_size_m": [
+        0.841488,
+        0.326734,
+        0.447373
+      ],
+      "fit": "source_size",
+      "rig": null,
+      "points": [
+        {
+          "name": "top",
+          "kind": "support",
+          "grip": null,
+          "position": [
+            0.420744,
+            0.326734,
+            -0.223687
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ],
+          "bone": null
+        }
+      ],
+      "joints": [],
+      "clips": [],
+      "assumption": "The file is not to scale (Kenney units); fit source_size gives it the size of the table of the source, its top at the height of that size."
+    },
+    {
+      "id": "character.neutral_male",
+      "version": "1.1.0",
+      "kind": "character",
+      "title": "Neutral male body, rigged (MakeHuman CC0 via MPFB 2.0.18, game_engine skeleton with fingers, neutral_male.glb)",
+      "media_type": "model/gltf-binary",
+      "path": "characters/neutral_male.motion.glb",
+      "sha256": "sha256:6e0aca580bcef91288723c6b310fb3fe32973430dbb2a3970286fcaad4f90e79",
+      "bytes": 807084,
+      "source": {
+        "name": "MakeHuman base mesh, targets, game_engine rig and system assets (CC0), built headless with MPFB in Blender",
+        "author": "MakeHuman Community (Data Collection AB, Joel Palmius, Jonas Hauquier); built by scripts/moto3d/assets/build_characters.py",
+        "page_url": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
+        "file_url": null,
+        "archive": null,
+        "build": {
+          "script": "scripts/moto3d/assets/build_motion_clips.mjs",
+          "inputs": [
+            {
+              "name": "MPFB 2.0.18 (bundled base mesh hm08, targets, rig.game_engine + weights, CC0 data; GPL tool code not in the output)",
+              "url": "https://extensions.blender.org/download/sha256:c075b3e9b94b8e5556a5f03f4653602d02ea306de08126e8f55ed6dee28a2dad/add-on-mpfb-v2.0.18.zip?repository=%2Fapi%2Fv1%2Fextensions%2F&blender_version_min=4.2.0",
+              "sha256": "sha256:c075b3e9b94b8e5556a5f03f4653602d02ea306de08126e8f55ed6dee28a2dad",
+              "license": "CC0-1.0"
+            },
+            {
+              "name": "makehuman_system_assets_cc0.zip (clothes, shoes, low-poly eyes)",
+              "url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+              "sha256": "sha256:b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107",
+              "license": "CC0-1.0"
+            },
+            {
+              "name": "Blender 4.5.17 portable (build tool only)",
+              "url": "https://download.blender.org/release/Blender4.5/blender-4.5.17-windows-x64.zip",
+              "sha256": "sha256:282b9bfc14065d6341c0d70d83992f80bde09d99e0099bff260c94bbec93803d",
+              "license": "GPL-3.0-or-later"
+            }
+          ]
+        },
+        "retrieved_on": "2026-11-30"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "file": "characters/LICENSE.txt",
+        "sha256": "sha256:338788f5a1326244764e255a9cb6e206476fdd947a2fcb889343acbe2e0faf14"
+      },
+      "dependencies": [],
+      "units": "m",
+      "axes": {
+        "up": "+Y",
+        "forward": "+Z"
+      },
+      "bounds": {
+        "min": [
+          -0.620283,
+          0.003909,
+          -0.109992
+        ],
+        "max": [
+          0.620283,
+          1.737123,
+          0.340621
+        ]
+      },
+      "nominal_size_m": [
+        1.240566,
+        1.733214,
+        0.450613
+      ],
+      "fit": "none",
+      "rig": {
+        "convention": "moto3d-mannequin-1",
+        "source_rig": "MPFB 2.0.18 game_engine (53 bones, three per finger), calibrated to character-rig.js characterDimensions",
+        "rest_pose": "A",
+        "root_bone": "Root",
+        "bones": 53,
+        "bone_map": {
+          "root": "Root",
+          "pelvis": "pelvis",
+          "spine": "spine_01",
+          "spine_1": "spine_02",
+          "chest": "spine_03",
+          "neck": "neck_01",
+          "head": "head",
+          "shoulder_l": "clavicle_l",
+          "upper_arm_l": "upperarm_l",
+          "lower_arm_l": "lowerarm_l",
+          "hand_l": "hand_l",
+          "shoulder_r": "clavicle_r",
+          "upper_arm_r": "upperarm_r",
+          "lower_arm_r": "lowerarm_r",
+          "hand_r": "hand_r",
+          "thigh_l": "thigh_l",
+          "shin_l": "calf_l",
+          "foot_l": "foot_l",
+          "toe_l": "ball_l",
+          "thigh_r": "thigh_r",
+          "shin_r": "calf_r",
+          "foot_r": "foot_r",
+          "toe_r": "ball_r",
+          "hand_l_thumb_0": "thumb_01_l",
+          "hand_l_thumb_1": "thumb_02_l",
+          "hand_l_thumb_2": "thumb_03_l",
+          "hand_l_index_0": "index_01_l",
+          "hand_l_index_1": "index_02_l",
+          "hand_l_index_2": "index_03_l",
+          "hand_l_middle_0": "middle_01_l",
+          "hand_l_middle_1": "middle_02_l",
+          "hand_l_middle_2": "middle_03_l",
+          "hand_l_ring_0": "ring_01_l",
+          "hand_l_ring_1": "ring_02_l",
+          "hand_l_ring_2": "ring_03_l",
+          "hand_l_little_0": "pinky_01_l",
+          "hand_l_little_1": "pinky_02_l",
+          "hand_l_little_2": "pinky_03_l",
+          "hand_r_thumb_0": "thumb_01_r",
+          "hand_r_thumb_1": "thumb_02_r",
+          "hand_r_thumb_2": "thumb_03_r",
+          "hand_r_index_0": "index_01_r",
+          "hand_r_index_1": "index_02_r",
+          "hand_r_index_2": "index_03_r",
+          "hand_r_middle_0": "middle_01_r",
+          "hand_r_middle_1": "middle_02_r",
+          "hand_r_middle_2": "middle_03_r",
+          "hand_r_ring_0": "ring_01_r",
+          "hand_r_ring_1": "ring_02_r",
+          "hand_r_ring_2": "ring_03_r",
+          "hand_r_little_0": "pinky_01_r",
+          "hand_r_little_1": "pinky_02_r",
+          "hand_r_little_2": "pinky_03_r"
+        },
+        "height_m": 1.733214
+      },
+      "points": [
+        {
+          "name": "tip_thumb_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.026711,
+            0
+          ],
+          "normal": null,
+          "bone": "thumb_03_l"
+        },
+        {
+          "name": "tip_index_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.025637,
+            0
+          ],
+          "normal": null,
+          "bone": "index_03_l"
+        },
+        {
+          "name": "tip_middle_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.025657,
+            0
+          ],
+          "normal": null,
+          "bone": "middle_03_l"
+        },
+        {
+          "name": "tip_ring_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.025361,
+            0
+          ],
+          "normal": null,
+          "bone": "ring_03_l"
+        },
+        {
+          "name": "tip_little_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.018859,
+            0
+          ],
+          "normal": null,
+          "bone": "pinky_03_l"
+        },
+        {
+          "name": "tip_thumb_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.026711,
+            0
+          ],
+          "normal": null,
+          "bone": "thumb_03_r"
+        },
+        {
+          "name": "tip_index_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.025637,
+            0
+          ],
+          "normal": null,
+          "bone": "index_03_r"
+        },
+        {
+          "name": "tip_middle_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.025657,
+            0
+          ],
+          "normal": null,
+          "bone": "middle_03_r"
+        },
+        {
+          "name": "tip_ring_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.025361,
+            0
+          ],
+          "normal": null,
+          "bone": "ring_03_r"
+        },
+        {
+          "name": "tip_little_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.018859,
+            0
+          ],
+          "normal": null,
+          "bone": "pinky_03_r"
+        },
+        {
+          "name": "sole_l",
+          "kind": "support",
+          "grip": null,
+          "position": [
+            -0.00366,
+            0.028241,
+            0.061303
+          ],
+          "normal": [
+            -0.054158,
+            0.417796,
+            0.906925
+          ],
+          "bone": "foot_l"
+        },
+        {
+          "name": "sole_r",
+          "kind": "support",
+          "grip": null,
+          "position": [
+            0.00366,
+            0.028241,
+            0.061303
+          ],
+          "normal": [
+            0.054158,
+            0.417796,
+            0.906925
+          ],
+          "bone": "foot_r"
+        }
+      ],
+      "joints": [],
+      "clips": [
+        {
+          "name": "idle",
+          "duration_ms": 2000,
+          "loop": true,
+          "root_motion": "removed"
+        },
+        {
+          "name": "walk",
+          "duration_ms": 1000,
+          "loop": true,
+          "root_motion": "removed"
+        },
+        {
+          "name": "sit_down",
+          "duration_ms": 1000,
+          "loop": false,
+          "root_motion": "removed"
+        },
+        {
+          "name": "stand_up",
+          "duration_ms": 1000,
+          "loop": false,
+          "root_motion": "removed"
+        },
+        {
+          "name": "seated_work",
+          "duration_ms": 2000,
+          "loop": true,
+          "root_motion": "removed"
+        }
+      ],
+      "assumption": "Local code-authored base clips; contacts and root travel remain controlled by the approved timeline and IK. These are not captured human performances."
+    },
+    {
+      "id": "character.neutral_female",
+      "version": "1.1.0",
+      "kind": "character",
+      "title": "Neutral female body, rigged (MakeHuman CC0 via MPFB 2.0.18, game_engine skeleton with fingers, neutral_female.glb)",
+      "media_type": "model/gltf-binary",
+      "path": "characters/neutral_female.motion.glb",
+      "sha256": "sha256:ef9c27f950e35ac6b712861aa00acba003a414351625ea4c679630d65c659558",
+      "bytes": 750596,
+      "source": {
+        "name": "MakeHuman base mesh, targets, game_engine rig and system assets (CC0), built headless with MPFB in Blender",
+        "author": "MakeHuman Community (Data Collection AB, Joel Palmius, Jonas Hauquier); built by scripts/moto3d/assets/build_characters.py",
+        "page_url": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
+        "file_url": null,
+        "archive": null,
+        "build": {
+          "script": "scripts/moto3d/assets/build_motion_clips.mjs",
+          "inputs": [
+            {
+              "name": "MPFB 2.0.18 (bundled base mesh hm08, targets, rig.game_engine + weights, CC0 data; GPL tool code not in the output)",
+              "url": "https://extensions.blender.org/download/sha256:c075b3e9b94b8e5556a5f03f4653602d02ea306de08126e8f55ed6dee28a2dad/add-on-mpfb-v2.0.18.zip?repository=%2Fapi%2Fv1%2Fextensions%2F&blender_version_min=4.2.0",
+              "sha256": "sha256:c075b3e9b94b8e5556a5f03f4653602d02ea306de08126e8f55ed6dee28a2dad",
+              "license": "CC0-1.0"
+            },
+            {
+              "name": "makehuman_system_assets_cc0.zip (clothes, shoes, low-poly eyes)",
+              "url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+              "sha256": "sha256:b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107",
+              "license": "CC0-1.0"
+            },
+            {
+              "name": "Blender 4.5.17 portable (build tool only)",
+              "url": "https://download.blender.org/release/Blender4.5/blender-4.5.17-windows-x64.zip",
+              "sha256": "sha256:282b9bfc14065d6341c0d70d83992f80bde09d99e0099bff260c94bbec93803d",
+              "license": "GPL-3.0-or-later"
+            }
+          ]
+        },
+        "retrieved_on": "2026-11-30"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "file": "characters/LICENSE.txt",
+        "sha256": "sha256:338788f5a1326244764e255a9cb6e206476fdd947a2fcb889343acbe2e0faf14"
+      },
+      "dependencies": [],
+      "units": "m",
+      "axes": {
+        "up": "+Y",
+        "forward": "+Z"
+      },
+      "bounds": {
+        "min": [
+          -0.558275,
+          0.006156,
+          -0.093087
+        ],
+        "max": [
+          0.558275,
+          1.597921,
+          0.303481
+        ]
+      },
+      "nominal_size_m": [
+        1.116549,
+        1.591765,
+        0.396569
+      ],
+      "fit": "none",
+      "rig": {
+        "convention": "moto3d-mannequin-1",
+        "source_rig": "MPFB 2.0.18 game_engine (53 bones, three per finger), calibrated to character-rig.js characterDimensions",
+        "rest_pose": "A",
+        "root_bone": "Root",
+        "bones": 53,
+        "bone_map": {
+          "root": "Root",
+          "pelvis": "pelvis",
+          "spine": "spine_01",
+          "spine_1": "spine_02",
+          "chest": "spine_03",
+          "neck": "neck_01",
+          "head": "head",
+          "shoulder_l": "clavicle_l",
+          "upper_arm_l": "upperarm_l",
+          "lower_arm_l": "lowerarm_l",
+          "hand_l": "hand_l",
+          "shoulder_r": "clavicle_r",
+          "upper_arm_r": "upperarm_r",
+          "lower_arm_r": "lowerarm_r",
+          "hand_r": "hand_r",
+          "thigh_l": "thigh_l",
+          "shin_l": "calf_l",
+          "foot_l": "foot_l",
+          "toe_l": "ball_l",
+          "thigh_r": "thigh_r",
+          "shin_r": "calf_r",
+          "foot_r": "foot_r",
+          "toe_r": "ball_r",
+          "hand_l_thumb_0": "thumb_01_l",
+          "hand_l_thumb_1": "thumb_02_l",
+          "hand_l_thumb_2": "thumb_03_l",
+          "hand_l_index_0": "index_01_l",
+          "hand_l_index_1": "index_02_l",
+          "hand_l_index_2": "index_03_l",
+          "hand_l_middle_0": "middle_01_l",
+          "hand_l_middle_1": "middle_02_l",
+          "hand_l_middle_2": "middle_03_l",
+          "hand_l_ring_0": "ring_01_l",
+          "hand_l_ring_1": "ring_02_l",
+          "hand_l_ring_2": "ring_03_l",
+          "hand_l_little_0": "pinky_01_l",
+          "hand_l_little_1": "pinky_02_l",
+          "hand_l_little_2": "pinky_03_l",
+          "hand_r_thumb_0": "thumb_01_r",
+          "hand_r_thumb_1": "thumb_02_r",
+          "hand_r_thumb_2": "thumb_03_r",
+          "hand_r_index_0": "index_01_r",
+          "hand_r_index_1": "index_02_r",
+          "hand_r_index_2": "index_03_r",
+          "hand_r_middle_0": "middle_01_r",
+          "hand_r_middle_1": "middle_02_r",
+          "hand_r_middle_2": "middle_03_r",
+          "hand_r_ring_0": "ring_01_r",
+          "hand_r_ring_1": "ring_02_r",
+          "hand_r_ring_2": "ring_03_r",
+          "hand_r_little_0": "pinky_01_r",
+          "hand_r_little_1": "pinky_02_r",
+          "hand_r_little_2": "pinky_03_r"
+        },
+        "height_m": 1.591766
+      },
+      "points": [
+        {
+          "name": "tip_thumb_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.024881,
+            0
+          ],
+          "normal": null,
+          "bone": "thumb_03_l"
+        },
+        {
+          "name": "tip_index_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.023913,
+            0
+          ],
+          "normal": null,
+          "bone": "index_03_l"
+        },
+        {
+          "name": "tip_middle_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.023643,
+            0
+          ],
+          "normal": null,
+          "bone": "middle_03_l"
+        },
+        {
+          "name": "tip_ring_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.023402,
+            0
+          ],
+          "normal": null,
+          "bone": "ring_03_l"
+        },
+        {
+          "name": "tip_little_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.017349,
+            0
+          ],
+          "normal": null,
+          "bone": "pinky_03_l"
+        },
+        {
+          "name": "tip_thumb_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.024881,
+            0
+          ],
+          "normal": null,
+          "bone": "thumb_03_r"
+        },
+        {
+          "name": "tip_index_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.023913,
+            0
+          ],
+          "normal": null,
+          "bone": "index_03_r"
+        },
+        {
+          "name": "tip_middle_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.023643,
+            0
+          ],
+          "normal": null,
+          "bone": "middle_03_r"
+        },
+        {
+          "name": "tip_ring_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.023402,
+            0
+          ],
+          "normal": null,
+          "bone": "ring_03_r"
+        },
+        {
+          "name": "tip_little_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.017349,
+            0
+          ],
+          "normal": null,
+          "bone": "pinky_03_r"
+        },
+        {
+          "name": "sole_l",
+          "kind": "support",
+          "grip": null,
+          "position": [
+            -0.010102,
+            0.027257,
+            0.054852
+          ],
+          "normal": [
+            -0.162739,
+            0.439066,
+            0.883593
+          ],
+          "bone": "foot_l"
+        },
+        {
+          "name": "sole_r",
+          "kind": "support",
+          "grip": null,
+          "position": [
+            0.010102,
+            0.027257,
+            0.054852
+          ],
+          "normal": [
+            0.162739,
+            0.439066,
+            0.883593
+          ],
+          "bone": "foot_r"
+        }
+      ],
+      "joints": [],
+      "clips": [
+        {
+          "name": "idle",
+          "duration_ms": 2000,
+          "loop": true,
+          "root_motion": "removed"
+        },
+        {
+          "name": "walk",
+          "duration_ms": 1000,
+          "loop": true,
+          "root_motion": "removed"
+        },
+        {
+          "name": "sit_down",
+          "duration_ms": 1000,
+          "loop": false,
+          "root_motion": "removed"
+        },
+        {
+          "name": "stand_up",
+          "duration_ms": 1000,
+          "loop": false,
+          "root_motion": "removed"
+        },
+        {
+          "name": "seated_work",
+          "duration_ms": 2000,
+          "loop": true,
+          "root_motion": "removed"
+        }
+      ],
+      "assumption": "Local code-authored base clips; contacts and root travel remain controlled by the approved timeline and IK. These are not captured human performances."
+    },
+    {
+      "id": "local.mechanisms.tool_cabinet",
+      "version": "1.0.0",
+      "kind": "prop",
+      "title": "Original procedural tool_cabinet",
+      "media_type": "model/gltf-binary",
+      "path": "mechanisms/tool_cabinet.glb",
+      "sha256": "sha256:eb3f51bb64a8772c9dc079cc06964b74e74b71a60752e449ff51c8ac18ab4599",
+      "bytes": 42516,
+      "source": {
+        "name": "Existing procedural prop generator",
+        "author": "news24h project",
+        "page_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "file_url": null,
+        "archive": null,
+        "build": {
+          "script": "scripts/moto3d-assets/build-mechanism-glbs.mjs",
+          "inputs": []
+        },
+        "retrieved_on": "2026-12-01"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "file": "mechanisms/LICENSE.txt",
+        "sha256": "sha256:507a26819a2699c77556d9af7a7e6d82add5bc09dfad23b58ffe1c97566df155"
+      },
+      "dependencies": [],
+      "units": "m",
+      "axes": {
+        "up": "+Y",
+        "forward": "+Z"
+      },
+      "bounds": {
+        "min": [
+          -0.30000001192092896,
+          3.8743019036002746e-10,
+          -0.22500000005215406
+        ],
+        "max": [
+          0.30000001192092896,
+          0.8999999996125698,
+          0.2480000003799796
+        ]
+      },
+      "nominal_size_m": [
+        0.6000000238418579,
+        0.8999999992251396,
+        0.47300000043213364
+      ],
+      "fit": "source_size",
+      "rig": null,
+      "points": [
+        {
+          "name": "swing_handle",
+          "kind": "grip",
+          "grip": "power",
+          "position": [
+            0.5,
+            0.48,
+            0.024999999999999994
+          ],
+          "normal": [
+            0,
+            0,
+            1
+          ],
+          "bone": null,
+          "node": "joint_swing"
+        },
+        {
+          "name": "slide_handle",
+          "kind": "grip",
+          "grip": "power",
+          "position": [
+            0,
+            0.8,
+            0.25
+          ],
+          "normal": [
+            0,
+            0,
+            1
+          ],
+          "bone": null,
+          "node": "joint_slide"
+        },
+        {
+          "name": "top",
+          "kind": "support",
+          "grip": null,
+          "position": [
+            0,
+            0.9,
+            0
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ],
+          "bone": null
+        },
+        {
+          "name": "bottom",
+          "kind": "support",
+          "grip": null,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "normal": [
+            0,
+            -1,
+            0
+          ],
+          "bone": null
+        }
+      ],
+      "joints": [
+        {
+          "name": "swing",
+          "type": "revolute",
+          "node": "joint_swing",
+          "axis": [
+            0,
+            -1,
+            0
+          ],
+          "pivot": [
+            -0.28,
+            0,
+            0.225
+          ],
+          "range": [
+            0,
+            110
+          ],
+          "unit": "deg",
+          "default": 0
+        },
+        {
+          "name": "slide",
+          "type": "prismatic",
+          "node": "joint_slide",
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "range": [
+            0,
+            0.34
+          ],
+          "unit": "m",
+          "default": 0
+        }
+      ],
+      "clips": [],
+      "assumption": "Geometry, handles, pivots and limits are copied from the same procedural prop catalogue used by the compiler."
+    },
+    {
+      "id": "local.mechanisms.toolbox",
+      "version": "1.0.0",
+      "kind": "prop",
+      "title": "Original procedural toolbox",
+      "media_type": "model/gltf-binary",
+      "path": "mechanisms/toolbox.glb",
+      "sha256": "sha256:e871c89d665343b4f48637323be0ed77223d277c41f30c932d6fb06e2e9bc2d2",
+      "bytes": 40344,
+      "source": {
+        "name": "Existing procedural prop generator",
+        "author": "news24h project",
+        "page_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "file_url": null,
+        "archive": null,
+        "build": {
+          "script": "scripts/moto3d-assets/build-mechanism-glbs.mjs",
+          "inputs": []
+        },
+        "retrieved_on": "2026-12-01"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "file": "mechanisms/LICENSE.txt",
+        "sha256": "sha256:507a26819a2699c77556d9af7a7e6d82add5bc09dfad23b58ffe1c97566df155"
+      },
+      "dependencies": [],
+      "units": "m",
+      "axes": {
+        "up": "+Y",
+        "forward": "+Z"
+      },
+      "bounds": {
+        "min": [
+          -0.25,
+          -1.4901161138336505e-9,
+          -0.1299999998882413
+        ],
+        "max": [
+          0.25,
+          0.21999999977648257,
+          0.14900000021606682
+        ]
+      },
+      "nominal_size_m": [
+        0.5,
+        0.2200000012665987,
+        0.27900000010430814
+      ],
+      "fit": "source_size",
+      "rig": null,
+      "points": [
+        {
+          "name": "swing_handle",
+          "kind": "grip",
+          "grip": "hook",
+          "position": [
+            0,
+            0.004999999999999977,
+            0.28
+          ],
+          "normal": [
+            0,
+            0,
+            1
+          ],
+          "bone": null,
+          "node": "joint_swing"
+        },
+        {
+          "name": "slide_handle",
+          "kind": "grip",
+          "grip": "hook",
+          "position": [
+            0,
+            0.045,
+            0.144
+          ],
+          "normal": [
+            0,
+            0,
+            1
+          ],
+          "bone": null,
+          "node": "joint_slide"
+        },
+        {
+          "name": "bottom",
+          "kind": "support",
+          "grip": null,
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "normal": [
+            0,
+            -1,
+            0
+          ],
+          "bone": null
+        }
+      ],
+      "joints": [
+        {
+          "name": "swing",
+          "type": "revolute",
+          "node": "joint_swing",
+          "axis": [
+            -1,
+            0,
+            0
+          ],
+          "pivot": [
+            0,
+            0.2,
+            -0.13
+          ],
+          "range": [
+            0,
+            115
+          ],
+          "unit": "deg",
+          "default": 0
+        },
+        {
+          "name": "slide",
+          "type": "prismatic",
+          "node": "joint_slide",
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "range": [
+            0,
+            0.2
+          ],
+          "unit": "m",
+          "default": 0
+        }
+      ],
+      "clips": [],
+      "assumption": "Geometry, handles, pivots and limits are copied from the same procedural prop catalogue used by the compiler."
+    },
+    {
+      "id": "local.mechanisms.chair",
+      "version": "1.0.0",
+      "kind": "environment",
+      "title": "Original procedural chair",
+      "media_type": "model/gltf-binary",
+      "path": "mechanisms/chair.glb",
+      "sha256": "sha256:d505f150f712d6bdb76fe7c2be24da865f502472621142817f5ce7b3c3af25f0",
+      "bytes": 11136,
+      "source": {
+        "name": "Existing procedural prop generator",
+        "author": "news24h project",
+        "page_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "file_url": null,
+        "archive": null,
+        "build": {
+          "script": "scripts/moto3d-assets/build-mechanism-glbs.mjs",
+          "inputs": []
+        },
+        "retrieved_on": "2026-12-01"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "file": "mechanisms/LICENSE.txt",
+        "sha256": "sha256:507a26819a2699c77556d9af7a7e6d82add5bc09dfad23b58ffe1c97566df155"
+      },
+      "dependencies": [],
+      "units": "m",
+      "axes": {
+        "up": "+Y",
+        "forward": "+Z"
+      },
+      "bounds": {
+        "min": [
+          -0.22499999403953552,
+          -2.980232227667301e-9,
+          -0.2150000035762787
+        ],
+        "max": [
+          0.22499999403953552,
+          0.8500000029802323,
+          0.2150000035762787
+        ]
+      },
+      "nominal_size_m": [
+        0.44999998807907104,
+        0.8500000059604644,
+        0.4300000071525574
+      ],
+      "fit": "none",
+      "rig": null,
+      "points": [
+        {
+          "name": "seat",
+          "kind": "seat",
+          "grip": null,
+          "position": [
+            0,
+            0.45,
+            0
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ],
+          "bone": null
+        }
+      ],
+      "joints": [],
+      "clips": [],
+      "assumption": "Geometry, handles, pivots and limits are copied from the same procedural prop catalogue used by the compiler."
+    },
+    {
+      "id": "local.mechanisms.stool",
+      "version": "1.0.0",
+      "kind": "environment",
+      "title": "Original procedural stool",
+      "media_type": "model/gltf-binary",
+      "path": "mechanisms/stool.glb",
+      "sha256": "sha256:32349e4c7287a7855597f614dc300fbd867473e80e5f259a6a702bb664e109ba",
+      "bytes": 9348,
+      "source": {
+        "name": "Existing procedural prop generator",
+        "author": "news24h project",
+        "page_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "file_url": null,
+        "archive": null,
+        "build": {
+          "script": "scripts/moto3d-assets/build-mechanism-glbs.mjs",
+          "inputs": []
+        },
+        "retrieved_on": "2026-12-01"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "file": "mechanisms/LICENSE.txt",
+        "sha256": "sha256:507a26819a2699c77556d9af7a7e6d82add5bc09dfad23b58ffe1c97566df155"
+      },
+      "dependencies": [],
+      "units": "m",
+      "axes": {
+        "up": "+Y",
+        "forward": "+Z"
+      },
+      "bounds": {
+        "min": [
+          -0.22499999403953552,
+          -2.980232227667301e-9,
+          -0.2150000035762787
+        ],
+        "max": [
+          0.22499999403953552,
+          0.4500000003725291,
+          0.2150000035762787
+        ]
+      },
+      "nominal_size_m": [
+        0.44999998807907104,
+        0.4500000033527613,
+        0.4300000071525574
+      ],
+      "fit": "none",
+      "rig": null,
+      "points": [
+        {
+          "name": "seat",
+          "kind": "seat",
+          "grip": null,
+          "position": [
+            0,
+            0.45,
+            0
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ],
+          "bone": null
+        }
+      ],
+      "joints": [],
+      "clips": [],
+      "assumption": "Geometry, handles, pivots and limits are copied from the same procedural prop catalogue used by the compiler."
+    }
+  ],
+  "sets": {
+    "moto": {
+      "description": "The moto scenes keep their approved environment and props. Persons are drawn with a neutral rigged body as a pose reference, not a reconstruction of character identity or wardrobe: the body of the sex the approved script states for the person (roles body_female and body_male, given per person by Moto3DCharacterBody), the default body of video.moto3d.character_default_body when the description states none; character:* only when no script description was read for the shot.",
+      "theme": "moto",
+      "bindings": [
+        {
+          "target": "character:*",
+          "asset": "character.neutral_male"
+        },
+        {
+          "target": "character:body_female",
+          "asset": "character.neutral_female"
+        },
+        {
+          "target": "character:body_male",
+          "asset": "character.neutral_male"
+        }
+      ]
+    },
+    "interior": {
+      "description": "The interior room of the second theme: every table and every obstacle on the floor, each fitted to the size the theme gives it. The carried object stays the prop of the prop catalogue the execution names (its points and grips are the catalogue's); the cardboard box is given to one object of a room by the bindings of that theme (object:<id>).",
+      "theme": "interior",
+      "bindings": [
+        {
+          "target": "component:table",
+          "asset": "kenney.furniture.table"
+        },
+        {
+          "target": "component:obstacle",
+          "asset": "kenney.furniture.potted_plant"
+        }
+      ]
+    }
+  }
+}

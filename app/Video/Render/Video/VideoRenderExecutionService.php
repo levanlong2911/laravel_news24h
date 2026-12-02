@@ -7,6 +7,7 @@ use App\Repositories\Interfaces\VideoProviderSubmissionReceiptRepositoryInterfac
 use App\Repositories\Interfaces\VideoRenderAttemptRepositoryInterface;
 use App\Repositories\Interfaces\VideoRenderRepositoryInterface;
 use App\Repositories\Interfaces\VideoShotRepositoryInterface;
+use App\Services\Video\MotoClipVideo3DService;
 use App\Video\Media\FfmpegRunner;
 use App\Video\Media\GeminiOmniVideoClient;
 use App\Video\Media\GeminiVeoVideoClient;
@@ -15,6 +16,7 @@ use App\Video\Concept\Support\Clock;
 use App\Video\Media\VideoModelRegistry;
 use App\Video\Moto\MotoClipPlanBuilder;
 use App\Video\Moto\MotoContract;
+use App\Video\Queue\VideoQueues;
 use App\Video\Render\Attempts\RenderAttemptService;
 use App\Video\Render\Claims\RenderClaimService;
 use App\Video\Render\Claims\RenderLeaseService;
@@ -25,6 +27,7 @@ use App\Video\Render\RenderCheckpointService;
 use App\Video\Render\RenderFailureService;
 use App\Video\Render\VideoProviderCheckpointService;
 use App\Video\Scene\Services\VideoShotCheckpointService;
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -73,7 +76,14 @@ final class VideoRenderExecutionService
         private readonly VideoRenderAttemptRepositoryInterface $renderAttempts,
         private readonly VideoProviderSubmissionReceiptRepositoryInterface $receipts,
         private readonly VideoShotRepositoryInterface $videoShots,
+        private readonly Container $container,
     ) {}
+
+    /** @return int the lease of the claim a submit holds: the longest time a provider of the video registry may take to answer the submit (Omni or Veo), plus the margin of the video queue, so the answer, a failure or an unknown outcome is still written under the lease that sent it */
+    public static function submitLeaseSeconds(): int
+    {
+        return VideoQueues::jobTimeout(max((int) config('video.omni.timeout'), (int) config('video.veo.timeout')));
+    }
 
     /** @return array{0: bool, 1: string} [$ok, $reason]; a row of a local processor (MotoClipPlanBuilder::LOCAL) is never claimed or sent here: local_processor */
     public function submit(string $renderId): array
@@ -87,7 +97,7 @@ final class VideoRenderExecutionService
             return [false, 'ffprobe_missing'];
         }
 
-        $claim = $this->claims->claimById($renderId, self::WORKER);
+        $claim = $this->claims->claimById($renderId, self::WORKER, self::submitLeaseSeconds());
 
         if ($claim === null) {
             return [false, 'not_claimable'];
@@ -107,9 +117,9 @@ final class VideoRenderExecutionService
         $blocked = match (true) {
             $render->render_kind !== 'video' => 'render nay khong phai video',
             $entry === null => 'model ngoai registry',
-            ($spec['provider_payload_version'] ?? null) !== ($omni
-                ? GeminiOmniVideoClient::PAYLOAD_VERSION
-                : SceneClipDispatchService::PROVIDER_PAYLOAD_VERSION)
+            ! in_array($spec['provider_payload_version'] ?? null, $omni
+                ? [GeminiOmniVideoClient::PAYLOAD_VERSION, GeminiOmniVideoClient::EDIT_PAYLOAD_VERSION]
+                : [SceneClipDispatchService::PROVIDER_PAYLOAD_VERSION], true)
                 => 'provider payload contract khong duoc ho tro',
             $omni !== (($entry['method'] ?? null) === \App\Video\Media\VideoModelRegistry::INTERACTIONS)
                 => 'hop dong payload khong khop cach goi cua model',
@@ -167,7 +177,14 @@ final class VideoRenderExecutionService
             try {
                 $this->attempts->markAmbiguous($renderId, $claimToken,
                     'provider_unknown', (string) $result['error']);
-            } catch (Throwable) {
+            } catch (Throwable $e) {
+                Log::warning('Không ghi được kết quả chưa rõ của lượt gửi provider: lượt đã mất quyền ghi', [
+                    'render_id' => $renderId,
+                    'failure' => $result['failure']?->value,
+                    'provider_error' => (string) $result['error'],
+                    'cause' => $e->getMessage(),
+                ]);
+
                 return [false, 'lease_lost_before_ambiguous'];
             }
 
@@ -189,7 +206,13 @@ final class VideoRenderExecutionService
             $this->lease->heartbeat($renderId, $claimToken, self::WORKER);
             $this->provider->markProviderRunning($render, $claimToken,
                 (string) $result['job_id'], $result['request_id'], $result['response']);
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            Log::warning('Provider đã nhận job nhưng không cập nhật được trạng thái lượt; biên nhận đã ghi, vòng theo dõi sẽ nhận lại job', [
+                'render_id' => $renderId,
+                'provider_job_id' => (string) $result['job_id'],
+                'cause' => $e->getMessage(),
+            ]);
+
             return [false, 'checkpoint_failed_after_submit'];
         }
 
@@ -215,6 +238,10 @@ final class VideoRenderExecutionService
             $images[] = ['mime' => $image['mime'], 'base64' => $image['base64']];
         }
 
+        if (($spec['provider_payload_version'] ?? null) === GeminiOmniVideoClient::EDIT_PAYLOAD_VERSION) {
+            return $this->submitEdit($render, $claimToken, $spec, $images);
+        }
+
         try {
             $this->attempts->markPreparing((string) $render->id, $claimToken);
             $this->attempts->markSubmitting((string) $render->id, $claimToken);
@@ -223,6 +250,134 @@ final class VideoRenderExecutionService
         }
 
         return $this->accepted($render, $claimToken, $this->omni->submit($this->target($spec), GeminiOmniVideoClient::specPayload($spec, $images)));
+    }
+
+    /**
+     * An Omni video edit: the frozen source video is read again and must still be the pinned bytes, and the motion reference it is must still be the approved one of its shot with the sources of its 3D model and plan unchanged (motionReferenceRefusal(), before anything is uploaded or sent); it goes up through the Files API (resumable upload, then waited for until ACTIVE, an expired or vanished file uploaded once more) or inline when the request froze that, and the edit is sent once with it, the identity images and the prompt. Nothing is sent twice: an ambiguous answer is left to the reconciliation of the render, as for every Omni submit. The file the upload made is recorded with the answer, so the receipt says which video the job read.
+     *
+     * @param  array<string, mixed>  $spec  the frozen request (EDIT_PAYLOAD_VERSION)
+     * @param  list<array{mime: string, base64: string}>  $images  the identity images it froze, read again
+     * @return array{0: bool, 1: string}
+     */
+    private function submitEdit(VideoRender $render, string $claimToken, array $spec, array $images): array
+    {
+        $renderId = (string) $render->id;
+        $video = (array) ($spec['source_video'] ?? []);
+        $disk = (string) ($video['disk'] ?? '');
+        $path = (string) ($video['path'] ?? '');
+
+        if (! in_array($disk, (array) config('video.veo.source_disks', ['video_artifacts']), true) || $path === '' || ! $this->storage->disk($disk)->exists($path)) {
+            return $this->failOrLose($renderId, $claimToken, RenderFailureClass::ARTIFACT_INTEGRITY, 'source_video_missing', 'video nguon (Video tham chieu chuyen dong) khong con tren dia: '.$path);
+        }
+
+        $bytes = (string) $this->storage->disk($disk)->get($path);
+
+        if (! hash_equals((string) ($video['sha256'] ?? ''), hash('sha256', $bytes))) {
+            return $this->failOrLose($renderId, $claimToken, RenderFailureClass::ARTIFACT_INTEGRITY, 'source_video_changed', 'video nguon khac hash da dong bang — khong gui.');
+        }
+
+        $refused = $this->motionReferenceRefusal($spec);
+
+        if ($refused !== null) {
+            return $this->failOrLose($renderId, $claimToken, RenderFailureClass::INVALID_REQUEST, $refused['code'], $refused['message']);
+        }
+
+        try {
+            $this->attempts->markPreparing($renderId, $claimToken);
+        } catch (Throwable) {
+            return [false, 'lease_lost_before_submit'];
+        }
+
+        $mime = (string) ($video['mime'] ?? 'video/mp4');
+        $sent = ['mime' => $mime, 'base64' => base64_encode($bytes)];
+        $file = null;
+
+        if (($spec['video_transport'] ?? null) !== GeminiOmniVideoClient::VIDEO_INLINE) {
+            $file = $this->uploadedVideo($spec, $bytes, $mime, $renderId);
+
+            if (! $file['ok']) {
+                return $this->failOrLose($renderId, $claimToken, $file['failure'] ?? RenderFailureClass::INTERNAL, 'source_video_'.($file['code'] ?? 'upload_failed'), (string) $file['error']);
+            }
+
+            if (! $this->renew($renderId, $claimToken)) {
+                return [false, 'lease_lost_before_submit'];
+            }
+
+            $sent = ['mime' => $mime, 'uri' => (string) $file['uri']];
+        }
+
+        try {
+            $this->attempts->markSubmitting($renderId, $claimToken);
+        } catch (Throwable) {
+            return [false, 'lease_lost_before_submit'];
+        }
+
+        $result = $this->omni->submit($this->target($spec), GeminiOmniVideoClient::specEditPayload($spec, $sent, $images));
+        $result['response'] = (array) $result['response'] + ['source_video_file' => [
+            'transport' => $file === null ? GeminiOmniVideoClient::VIDEO_INLINE : GeminiOmniVideoClient::VIDEO_FILES_API,
+            'name' => $file['name'] ?? null,
+            'uri' => $file['uri'] ?? null,
+            'expires_at' => $file['expires_at'] ?? null,
+            'sha256' => (string) $video['sha256'],
+            'render_id' => (string) ($video['render_id'] ?? ''),
+        ]];
+
+        return $this->accepted($render, $claimToken, $result);
+    }
+
+    /**
+     * The check a worker makes on the source video of an edit before anything goes to the provider. The row may have waited in the queue or for a later attempt since the click that made it, and the sources of the 3D model and 3D plan its motion reference was exported from may have changed meanwhile: the reference is read again strictly (MotoClipVideo3DService::refusal(), which reads the approved sources of the shot and of the model again and marks the records that are behind them). That read and its marks are made here, outside any database transaction and before the failure of the render is written in its own, so the marks stay whatever becomes of that failure. The service is taken from the container at this moment: the 3D module that answers the approval is itself built on this service.
+     *
+     * @param  array<string, mixed>  $spec  the frozen request (EDIT_PAYLOAD_VERSION): moto_clip names the project, the shot and the pin of the reference (source_video)
+     * @return ?array{code: string, message: string} null when the reference may be sent; else the failure code and the reason in Vietnamese: motion_reference_stale with what changed, another reason of MotoClipVideo3DService::reference(), motion_reference_changed, motion_reference_unpinned for a request that does not name what it edits, or motion_reference_check_failed when the check itself could not be made. Nothing is sent on any of them
+     */
+    private function motionReferenceRefusal(array $spec): ?array
+    {
+        $clip = (array) ($spec['moto_clip'] ?? []);
+        $pin = $clip['source_video'] ?? null;
+        $projectId = $clip['project_id'] ?? null;
+        $shotId = $clip['shot_id'] ?? null;
+        $video = (array) ($spec['source_video'] ?? []);
+
+        if (! is_array($pin) || ! is_string($projectId) || ! is_string($shotId) || ($pin['render_id'] ?? null) !== ($video['render_id'] ?? null) || ($pin['artifact']['sha256'] ?? null) !== ($video['sha256'] ?? null)) {
+            return ['code' => 'motion_reference_unpinned', 'message' => 'Yêu cầu sửa video không ghi đúng Video tham chiếu chuyển động mà nó sửa (dự án, shot, kế hoạch 3D, mô hình 3D, file) — không kiểm lại được nguồn; chưa có gì được gửi.'];
+        }
+
+        try {
+            $refusal = $this->container->make(MotoClipVideo3DService::class)->refusal($projectId, $shotId, $pin);
+        } catch (Throwable $e) {
+            Log::error('Không kiểm lại được nguồn của Video tham chiếu chuyển động trước khi gửi clip', ['project_id' => $projectId, 'shot_id' => $shotId, 'reference_render_id' => $pin['render_id'] ?? null, 'exception' => $e]);
+
+            return ['code' => 'motion_reference_check_failed', 'message' => 'Không kiểm lại được nguồn của Video tham chiếu chuyển động trước khi gửi ('.$e->getMessage().') — chưa có gì được gửi.'];
+        }
+
+        return $refusal === null ? null : ['code' => (string) $refusal['code'], 'message' => $refusal['message'].' Lượt render dừng ở worker, trước khi tải video lên provider — chưa có gì được gửi.'];
+    }
+
+    /**
+     * @param  array<string, mixed>  $spec
+     * @return array{ok: bool, name: ?string, uri: ?string, state: ?string, expires_at: ?string, response: array<string, mixed>, failure: ?RenderFailureClass, error: ?string, code?: ?string} the source video as an ACTIVE Files API file, its state read after the upload; a file that vanished or expires before the model can read it is uploaded once more and a second miss is the answer; a file the provider could not process (FAILED), one still processing at the deadline, or a failed upload or read is the answer at once
+     */
+    private function uploadedVideo(array $spec, string $bytes, string $mime, string $renderId): array
+    {
+        $files = (array) config('video.omni.files');
+        $file = ['ok' => false, 'failure' => RenderFailureClass::INTERNAL, 'error' => 'chua upload', 'code' => 'upload_failed'];
+
+        for ($round = 0; $round < 2; $round++) {
+            $uploaded = $this->omni->uploadVideo($this->target($spec), $bytes, $mime, 'moto-3d-reference-'.$renderId);
+
+            if (! $uploaded['ok']) {
+                return $uploaded + ['code' => 'upload_failed'];
+            }
+
+            $file = $this->omni->waitForActive($this->target($spec), (string) $uploaded['name'], (int) ($files['active_timeout_seconds'] ?? 300), (int) ($files['poll_interval_ms'] ?? 2000), (int) ($files['expiry_margin_seconds'] ?? 600));
+
+            if ($file['ok'] || ($file['code'] ?? null) !== 'file_expired') {
+                return $file;
+            }
+        }
+
+        return $file;
     }
 
     /**
@@ -336,7 +491,7 @@ final class VideoRenderExecutionService
     /** @param array<string, mixed> $spec */
     private function isOmni(array $spec): bool
     {
-        return $this->isFilm($spec) || ($spec['provider_payload_version'] ?? null) === GeminiOmniVideoClient::PAYLOAD_VERSION;
+        return $this->isFilm($spec) || in_array($spec['provider_payload_version'] ?? null, [GeminiOmniVideoClient::PAYLOAD_VERSION, GeminiOmniVideoClient::EDIT_PAYLOAD_VERSION], true);
     }
 
     /**
@@ -424,7 +579,15 @@ final class VideoRenderExecutionService
     ): array {
         try {
             $this->failures->fail($renderId, $token, $class, $reason, $message, self::WORKER);
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            Log::warning('Không ghi được thất bại của lượt render: lượt đã mất quyền ghi', [
+                'render_id' => $renderId,
+                'reason' => $reason,
+                'failure' => $class->value,
+                'message' => $message,
+                'cause' => $e->getMessage(),
+            ]);
+
             return [false, 'lease_lost_before_failure'];
         }
 

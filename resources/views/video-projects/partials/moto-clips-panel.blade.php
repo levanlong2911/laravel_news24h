@@ -3,7 +3,8 @@
     $fragment = $fragment ?? false;
     $groups = $panel['groups'];
     $motionLabels = ['ai_video' => 'AI Video — model tạo chuyển động', 'dynamic_crop' => 'Dynamic Crop — dịch khung trên ảnh tĩnh'];
-    $inputLabels = ['keyframe' => 'Từ bộ keyframe đã duyệt', 'references' => 'Từ ảnh tham chiếu'];
+    $inputLabels = ['keyframe' => 'Từ bộ keyframe đã duyệt', 'references' => 'Từ ảnh tham chiếu', 'video_3d' => 'Từ Video tham chiếu chuyển động (3D)'];
+    $moto3dOn = (bool) config('video.moto3d.enabled');
     $audioLabels = ['allow_silent' => 'Cho phép file không tiếng', 'require_audio' => 'Bắt buộc có luồng tiếng'];
     $sec = static fn (?int $ms): string => $ms === null ? '—' : rtrim(rtrim(number_format($ms / 1000, 3, '.', ''), '0'), '.').' s';
     $tag = static fn (array $state): string => '<span class="va-tag '.e($state['tone']).'">'.e($state['label']).'</span>';
@@ -14,17 +15,7 @@
     @include('video-projects.partials.moto-reference-flash', ['flashId' => 'clipsFlash'])
 
     <div class="vp-crumb">
-        <a href="{{ route('video-projects.index') }}">Video Projects</a>
-        <span class="sep">/</span>
-        <a href="{{ route('video-projects.anchor', $id) }}">Kịch bản</a>
-        <span class="sep">·</span>
-        <a href="{{ route('video-projects.scene', $id) }}">Scenes</a>
-        <span class="sep">·</span>
-        <a href="{{ route('video-projects.reference', $id) }}">Reference</a>
-        <span class="sep">·</span>
-        <a href="{{ route('video-projects.keyframes', $id) }}">Keyframes</a>
-        <span class="sep">·</span>
-        <b>Render video</b>
+        @include('video-projects.partials.moto-crumb-steps', ['current' => 'render-video'])
         <span class="grow"></span>
         <span class="m">{{ $panel['counts']['shots'] }} shot</span><span class="sep">·</span>
         <span class="m">Đang dùng <b>{{ $panel['counts']['in_use'] }}</b></span><span class="sep">·</span>
@@ -69,6 +60,7 @@
             $renderForm = 'cpRender'.$shotId;
             $promptForm = 'cpPrompt'.$shotId;
             $byReferences = $choices['motion'] === 'ai_video' && $choices['mode'] === 'references';
+            $byVideo3d = $choices['motion'] === 'ai_video' && $choices['mode'] === 'video_3d';
             $isCrop = $choices['motion'] === 'dynamic_crop';
             $used = $clip['used'];
             $sentAt = array_column($clip['images'], 'position', 'artifact_id');
@@ -81,7 +73,7 @@
                 <div class="vs-h"><b>1</b> ShotSpec</div>
                 <div class="vs-h"><b>2</b> Nguồn và thiết lập</div>
                 <div class="vs-h"><b>3</b> Prompt video</div>
-                <div class="vs-h"><b>4</b> Clip</div>
+                <div class="vs-h"><b>4</b> Video</div>
 
                 <div class="vs-c vs-plan">
                     <span class="o">{{ $shotId }}</span>
@@ -162,9 +154,9 @@
                             @endif
                         @endforeach
 
-                        @if($byReferences)
+                        @if($byReferences || $byVideo3d)
                             <input type="hidden" name="images_sent" value="1">
-                            <div class="va-lbl">Ảnh tham chiếu gửi đi ({{ count($clip['images']) }}{{ $row['limit'] > 0 ? '/'.$row['limit'] : '' }}), đúng thứ tự gửi</div>
+                            <div class="va-lbl">{{ $byVideo3d ? 'Ảnh nhận diện gửi kèm Video tham chiếu chuyển động' : 'Ảnh tham chiếu gửi đi' }} ({{ count($clip['images']) }}{{ $row['limit'] > 0 ? '/'.$row['limit'] : '' }}), đúng thứ tự gửi</div>
                             <div class="vs-refs">
                                 @forelse($row['cards'] as $card)
                                     <label class="vs-ref">
@@ -240,6 +232,20 @@
                             </form>
                         @else
                             <div class="d" style="color:var(--vp-amber-fg)">Dynamic Crop cần bộ keyframe đã duyệt có ảnh master 16:9 và vùng crop — {{ $row['keyframe']['blocked']['message'] ?? 'bộ keyframe của shot chưa có vùng crop đã duyệt.' }}</div>
+                        @endif
+                    @elseif($byVideo3d)
+                        <div class="va-lbl">Video nguồn — Video tham chiếu chuyển động của shot
+                            @if($moto3dOn)
+                                <a href="{{ route('video-projects.motion-reference', $id) }}#m3d-shot-{{ $shotId }}">Mở ở màn Tham chiếu 3D →</a>
+                            @endif
+                        </div>
+                        @if(is_array($clip['source_video'] ?? null))
+                            <div class="d">Lượt xuất {{ substr((string) $clip['source_video']['render_id'], 0, 8) }} · kế hoạch 3D bản {{ $clip['source_video']['plan']['revision'] }} · mô hình 3D bản {{ $clip['source_video']['model']['revision'] }} · {{ $clip['source_video']['width'] }}×{{ $clip['source_video']['height'] }} · {{ $sec($clip['source_video']['duration_ms']) }}{{ $clip['source_video']['fps'] !== null ? ' · '.$clip['source_video']['fps'].' fps' : '' }} · sha256 {{ substr((string) $clip['source_video']['artifact']['sha256'], 0, 12) }}</div>
+                            <div class="d">AI sửa video này thành clip: giữ hành động, camera và thời lượng của video; ảnh nhận diện ở trên giữ hình dáng xe, part, người và bối cảnh.</div>
+                        @elseif(is_string($settings['source_3d_render_id'] ?? null))
+                            <div class="d" style="color:var(--vp-amber-fg)">Đã chọn lượt xuất {{ substr($settings['source_3d_render_id'], 0, 8) }} nhưng chưa gửi được — xem lý do ở dòng chặn bên dưới.</div>
+                        @else
+                            <div class="d" style="color:var(--vp-amber-fg)">Chưa chọn Video tham chiếu chuyển động — ở màn Tham chiếu 3D, xuất video từ kế hoạch 3D đã duyệt của shot rồi bấm “Dùng video này làm đầu vào của clip AI”.</div>
                         @endif
                     @elseif(! $byReferences)
                         @if($row['keyframe']['url'] !== null)
@@ -371,35 +377,60 @@
                 </div>
 
                 <div class="vs-c vc-clips">
-                    @if($running !== null)
-                        <div class="vc-block">
-                            {!! $tag($running['technical']) !!} <span class="d">Lượt {{ $running['attempt_no'] }} · {{ $running['model_label'] }}</span>
+                    @php
+                        $latest = $row['history'][0] ?? null;
+                        $usable = $inUse !== null && ($inUse['validity']['status'] ?? null) === 'valid' && $inUse['file_problem'] === null;
+                        $preview = collect($row['candidates'])->first(static fn (array $candidate): bool => $candidate['file_url'] !== null);
+                    @endphp
+                    <div data-clip-review>
+                        @if($usable && $inUse['file_url'] !== null)
+                            <div class="vs-stage">
+                                <video preload="metadata" muted playsinline src="{{ $inUse['file_url'] }}#t=0.1" data-clip-player></video>
+                            </div>
+                            <div class="d">{{ $inUse['measured']['width'] ?? '—' }}×{{ $inUse['measured']['height'] ?? '—' }}@if(is_int($inUse['measured']['duration_ms'] ?? null)) · {{ round($inUse['measured']['duration_ms'] / 1000, 1) }}s @endif · bấm để phóng to</div>
+                            <div class="d"><b>Đã duyệt</b></div>
+                            @if($running !== null)
+                                <div class="d">Một lượt mới đang chạy; clip đã chọn vẫn được giữ.</div>
+                            @endif
+                        @elseif($inUse !== null)
+                            <div class="vs-stage broken">cần đối soát</div>
+                            <div class="d">{{ implode(', ', [...($inUse['validity']['labels'] ?? []), ...($inUse['file_problem'] !== null ? [\App\Services\Video\MotoClipSelectionService::REASONS[$inUse['file_problem']] ?? $inUse['file_problem']] : [])]) }}</div>
+                        @elseif($running !== null && $running['technical']['state'] === 'unknown')
+                            <div class="vs-stage broken">chưa rõ kết quả</div>
                             <div class="d">{{ $running['technical']['note'] }}</div>
+                        @elseif($running !== null)
+                            <div class="vs-stage"><span><span class="dot"></span>đang dựng video — chờ một chút</span></div>
+                            <div class="d">{{ $running['technical']['label'] }} — {{ $running['technical']['note'] }}</div>
+                        @elseif(($latest['technical']['state'] ?? null) === 'failed')
+                            <div class="vs-stage broken">hỏng</div>
+                            <div class="d">{{ $latest['technical']['note'] }}</div>
+                        @elseif($preview !== null)
+                            <div class="vs-stage">
+                                <video preload="metadata" muted playsinline src="{{ $preview['file_url'] }}#t=0.1"></video>
+                            </div>
+                            <div class="d">{{ $preview['measured']['width'] ?? '—' }}×{{ $preview['measured']['height'] ?? '—' }}@if(is_int($preview['measured']['duration_ms'] ?? null)) · {{ round($preview['measured']['duration_ms'] / 1000, 1) }}s @endif · bấm để phóng to</div>
+                            <div class="d"><b>Chưa duyệt — chỉ xem trước</b></div>
+                        @elseif($row['candidates'] !== [])
+                            <div class="vs-stage idle">đã render — chờ duyệt</div>
+                        @else
+                            <div class="vs-stage idle">chờ — chưa gửi render</div>
+                        @endif
+
+                        @if($running !== null)
                             @if($running['technical']['state'] === 'running')
-                                <div class="va-brief">@include('video-projects.partials.task-state', ['task' => ['kind' => 'clips', 'id' => $running['id'], 'status' => 'running', 'requested_by' => null, 'started_at' => null, 'queued_at' => null, 'retry_at' => null], 'projectId' => $id])</div>
+                                <div hidden>@include('video-projects.partials.task-state', ['task' => ['kind' => 'clips', 'id' => $running['id'], 'status' => 'running', 'requested_by' => null, 'started_at' => null, 'queued_at' => null, 'retry_at' => null], 'projectId' => $id])</div>
                             @endif
                             @unless($running['local'])
-                                <form method="POST" action="{{ route('video-projects.clip-prompt-action', [$id, $shotId, 'poll']) }}" onsubmit="return vpLockForm(this)">
+                                <form method="POST" action="{{ route('video-projects.clip-prompt-action', [$id, $shotId, 'poll']) }}" onsubmit="return vpLockForm(this)" @if($running['technical']['state'] === 'running') data-auto-poll="{{ $running['id'] }}" @endif>
                                     @csrf
                                     <input type="hidden" name="render_id" value="{{ $running['id'] }}">
-                                    <button class="vp-btn sm" data-busy="Đang hỏi…">↻ Hỏi provider ngay</button>
+                                    <div class="d" data-auto-poll-note hidden>đã dừng tự kiểm tra sau 10 lượt — bấm để hỏi lại</div>
+                                    <button class="vp-btn sm" data-busy="Đang hỏi…">↻ Kiểm tra lại</button>
                                 </form>
-                                <div class="d">Máy chạy nền hỏi provider mỗi phút; nút này chỉ đọc tiến độ, không gửi lại.</div>
                             @endunless
-                        </div>
-                    @endif
+                        @endif
 
-                    @if($inUse !== null)
-                        <div class="vc-block vc-in-use" data-clip-review>
-                            <div class="va-lbl">Clip đang dùng — bàn giao cho Phase 11</div>
-                            {!! $tag($inUse['content']) !!} <span class="d">Lượt {{ $inUse['attempt_no'] }} · {{ $inUse['model_label'] }} · {{ $inUse['at'] }}</span>
-                            @if($inUse['file_url'] !== null)
-                                <video class="vc-player" controls preload="metadata" playsinline src="{{ $inUse['file_url'] }}" data-clip-player></video>
-                            @endif
-                            @include('video-projects.partials.moto-clip-facts', ['entry' => $inUse])
-                            @if(($inUse['validity']['status'] ?? null) !== 'valid' || $inUse['file_problem'] !== null)
-                                <div class="d" style="color:var(--vp-red)">Không còn bàn giao được: {{ implode(' · ', [...($inUse['validity']['labels'] ?? []), ...($inUse['file_problem'] !== null ? [\App\Services\Video\MotoClipSelectionService::REASONS[$inUse['file_problem']] ?? $inUse['file_problem']] : [])]) }}</div>
-                            @endif
+                        @if($inUse !== null)
                             @if($inUse['strip_url'] !== null)
                                 <details class="vk-edit" data-keep-open="strip-{{ $inUse['id'] }}">
                                     <summary class="vp-btn sm">Dải ảnh duyệt</summary>
@@ -420,10 +451,8 @@
                                     </form>
                                 </details>
                             @endif
-                        </div>
-                    @else
-                        <div class="d">Shot chưa có clip đang dùng.</div>
-                    @endif
+                        @endif
+                    </div>
 
                     @foreach($row['candidates'] as $candidate)
                         <div class="vc-block" data-clip-review>

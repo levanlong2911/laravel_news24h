@@ -33,15 +33,24 @@ final class MotoClipPlanBuilder
     /** @var list<string> the ways of moving a clip an execution policy knows */
     public const MOTIONS = [MotoContract::MOTION_AI_VIDEO, MotoContract::MOTION_DYNAMIC_CROP];
 
-    /** @var list<string> what a clip opens from */
-    public const INPUTS = ['keyframe', self::REFERENCES];
+    /** @var list<string> what a clip opens from: its keyframe set, reference images, or the approved 3D motion reference video of the shot edited with identity images */
+    public const INPUTS = ['keyframe', self::REFERENCES, self::VIDEO_3D];
+
+    /** @var string the input of a clip whose motion, camera, composition and timing come from the approved 3D motion reference video of the shot, which the model edits into a photoreal clip with identity images */
+    public const VIDEO_3D = MotoContract::INPUT_VIDEO_3D;
+
+    /** @var string the mode of a request that edits a source video */
+    public const VIDEO_EDIT = 'video_edit';
+
+    /** @var string the media policy pins how the source video of a video_3d clip is checked beside the file it makes */
+    public const SOURCE_VIDEO_POLICY = 'moto-clip-source-video-policy-v1';
 
     /** @var list<string> the technical audio rules of a file */
     public const AUDIO_POLICIES = [MotoContract::AUDIO_ALLOW_SILENT, MotoContract::AUDIO_REQUIRE];
 
     /** @var array<string, array<string, string>> how an offer hands its images on, by way of moving and what the clip opens from */
     private const SENDS = [
-        MotoContract::MOTION_AI_VIDEO => ['keyframe' => 'first_frame', self::REFERENCES => 'references'],
+        MotoContract::MOTION_AI_VIDEO => ['keyframe' => 'first_frame', self::REFERENCES => 'references', self::VIDEO_3D => 'source_video'],
         MotoContract::MOTION_DYNAMIC_CROP => ['keyframe' => 'crop_source'],
     ];
 
@@ -342,7 +351,7 @@ final class MotoClipPlanBuilder
         $offers = [];
 
         foreach (self::MOTIONS as $way) {
-            $offers[$way] = ['keyframe' => [], self::REFERENCES => []];
+            $offers[$way] = ['keyframe' => [], self::REFERENCES => []] + (isset($declared['offers'][$way][self::VIDEO_3D]) ? [self::VIDEO_3D => []] : []);
 
             foreach ((array) ($declared['offers'][$way] ?? []) as $input => $list) {
                 if (! isset(self::SENDS[$way][$input]) || ! is_array($list) || ! array_is_list($list)) {
@@ -465,7 +474,11 @@ final class MotoClipPlanBuilder
         $motion = in_array($settings['motion_method'] ?? null, self::MOTIONS, true) ? (string) $settings['motion_method'] : (string) $execution['default_motion_method'];
         $mode = in_array($settings['input_mode'] ?? null, self::INPUTS, true) ? (string) $settings['input_mode'] : (string) $execution['default_input_mode'];
         $crop = $motion === MotoContract::MOTION_DYNAMIC_CROP;
-        $render = ['mode' => $crop ? self::DYNAMIC_CROP : ($mode === self::REFERENCES ? MotoContract::REFERENCE_TO_VIDEO : self::MODE), 'transport' => null, 'task' => null, 'model' => null, 'adapter' => null, 'processor' => null, 'aspect_ratio' => $aspect, 'resolution' => null, 'duration_ms' => null];
+        $render = ['mode' => $crop ? self::DYNAMIC_CROP : match ($mode) {
+            self::REFERENCES => MotoContract::REFERENCE_TO_VIDEO,
+            self::VIDEO_3D => self::VIDEO_EDIT,
+            default => self::MODE,
+        }, 'transport' => null, 'task' => null, 'model' => null, 'adapter' => null, 'processor' => null, 'aspect_ratio' => $aspect, 'resolution' => null, 'duration_ms' => null];
         $audio = in_array($settings['audio_policy'] ?? null, self::AUDIO_POLICIES, true) ? (string) $settings['audio_policy'] : (string) $execution['audio_policy'][$motion];
         $offers = (array) ($execution['offers'][$motion][$mode] ?? []);
         $available = array_values(array_filter($offers, static fn (array $offer): bool => $offer['unavailable'] === null));
@@ -523,7 +536,16 @@ final class MotoClipPlanBuilder
 
         $interactions = ($entry['method'] ?? null) === VideoModelRegistry::INTERACTIONS;
         $controls = (array) $entry['controls'];
-        $render = array_replace($render, ['transport' => (string) $entry['method'], 'task' => $offer['task'], 'adapter' => $interactions ? GeminiOmniVideoClient::PAYLOAD_VERSION : SceneClipDispatchService::PROVIDER_PAYLOAD_VERSION]);
+        $edit = $mode === self::VIDEO_3D;
+        $render = array_replace($render, ['transport' => (string) $entry['method'], 'task' => $offer['task'], 'adapter' => match (true) {
+            $interactions && $edit => GeminiOmniVideoClient::EDIT_PAYLOAD_VERSION,
+            $interactions => GeminiOmniVideoClient::PAYLOAD_VERSION,
+            default => SceneClipDispatchService::PROVIDER_PAYLOAD_VERSION,
+        }]);
+
+        if ($edit && ! $interactions) {
+            return $result($render, $block('model_unsupported', "{$offer['model']} không sửa video — Video tham chiếu chuyển động chỉ gửi qua interactions (Omni)."), $offer, $entry);
+        }
 
         if (! in_array($aspect, (array) ($controls['aspect_ratios'] ?? []), true)) {
             return $result($render, $block('aspect_unsupported', "registry không khai khung {$aspect} cho {$offer['model']}."), $offer, $entry);
@@ -610,6 +632,27 @@ final class MotoClipPlanBuilder
     }
 
     /**
+     * @param  array<string, mixed>  $execution  executionPolicy()
+     * @param  array<string, mixed>  $settings  MotoClipSourceService::settingsOf() of the shot
+     * @param  list<array<string, mixed>>  $models  the registry models the policy offers
+     * @param  array<string, array<string, mixed>>  $media  MotoClipPlanService::media()
+     * @param  array<string, mixed>  $video  MotoClipVideo3DService::reference() of the render the settings chose, as inputs() carries it in video_3d
+     * @return ?array{code: string, message: string} why the clip of one shot is not sent because of its motion reference, read for that shot alone with the checks its plan runs (executionClip(): capability(), executionMedia(), sourceVideoBlocked()): none chosen, a reference that cannot be sent, or a source video its media policy does not take; null for settings to fix, a choice the policy blocks and an input other than video_3d, which the plan reports with their own reasons, and for a reference that can be sent
+     */
+    public static function motionReferenceBlocked(array $execution, array $settings, array $models, string $aspect, array $media, array $video, string $subject): ?array
+    {
+        $capability = self::capability($execution, $settings, $models, $aspect, $subject);
+
+        if (is_string($settings['problem'] ?? null) || $capability['blocked'] !== null || $capability['input_mode'] !== self::VIDEO_3D) {
+            return null;
+        }
+
+        $policy = self::executionMedia($capability['render'], $capability['audio_policy'], ['start_ms' => 0, 'duration_ms' => (int) $execution['content_duration_ms']], $media, $execution, true);
+
+        return self::sourceVideoBlocked($subject, $video, is_array($video['reference'] ?? null) ? self::sourceVideoPin((array) $video['reference']) : null, $policy);
+    }
+
+    /**
      * @param  array<string, mixed>  $contract
      * @param  array<string, array<string, mixed>>  $prompts
      * @param  array<string, mixed>  $source
@@ -631,7 +674,7 @@ final class MotoClipPlanBuilder
 
         return [
             'format' => MotoContract::CLIP_PLAN_FORMAT_V3,
-            'schema' => MotoContract::CLIP_PLAN_SCHEMA_V3,
+            'schema' => self::planSchema($execution),
             'project_id' => $projectId,
             'contract' => $contract,
             'execution_policy' => $execution,
@@ -639,6 +682,15 @@ final class MotoClipPlanBuilder
             'total_ms' => (int) $source['plan']['total_ms'],
             'clips' => $clips,
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $execution  executionPolicy()
+     * @return string the schema an execution plan of that policy follows: MotoClipPlan 3.1.0 once the policy offers the input video_3d, else 3.0.0
+     */
+    public static function planSchema(array $execution): string
+    {
+        return isset($execution['offers'][MotoContract::MOTION_AI_VIDEO][self::VIDEO_3D]) ? MotoContract::CLIP_PLAN_SCHEMA_V31 : MotoContract::CLIP_PLAN_SCHEMA_V3;
     }
 
     /**
@@ -661,11 +713,13 @@ final class MotoClipPlanBuilder
         $settings = (array) ($input['settings'] ?? []);
         $capability = self::capability($execution, $settings, $models, (string) $source['context']['aspect_ratio'], $subject);
         $crop = $capability['motion_method'] === MotoContract::MOTION_DYNAMIC_CROP;
-        $references = $capability['input_mode'] === self::REFERENCES;
+        $video3d = $capability['input_mode'] === self::VIDEO_3D;
+        $references = $capability['input_mode'] === self::REFERENCES || $video3d;
         $content = (int) $execution['content_duration_ms'];
         $used = ['start_ms' => 0, 'duration_ms' => $content];
         $set = ! $references && is_array($keyframe['keyframe'] ?? null) && is_array($keyframe['set'] ?? null) ? $keyframe['set'] : null;
         $pin = $set === null ? null : self::keyframePin((array) $keyframe['keyframe'], $set, $crop);
+        $sourceVideo = $video3d && is_array($input['video_3d']['reference'] ?? null) ? self::sourceVideoPin((array) $input['video_3d']['reference']) : null;
         $images = match (true) {
             $references => array_values(array_map(static fn (array $image): array => array_intersect_key($image + ['send_as' => 'reference'], array_flip(self::SENT_FIELDS)), (array) ($input['images'] ?? []))),
             $pin === null || ($crop && ! $pin['framed']) => [],
@@ -673,7 +727,7 @@ final class MotoClipPlanBuilder
         };
         $cropPath = $crop ? self::cropPath($settings['crop_plan'] ?? null, $pin, $execution, $subject) : ['plan' => null, 'problem' => null];
         $prompt = ! $crop && is_array($approved['prompt'] ?? null) ? $approved['prompt'] : null;
-        $policy = $capability['blocked'] === null ? self::executionMedia($capability['render'], $capability['audio_policy'], $used, $media, $execution) : null;
+        $policy = $capability['blocked'] === null ? self::executionMedia($capability['render'], $capability['audio_policy'], $used, $media, $execution, $video3d) : null;
         $clip = [
             'shot_id' => $shotId,
             'scene_id' => (string) $row['scene'],
@@ -694,10 +748,11 @@ final class MotoClipPlanBuilder
             'blocked' => match (true) {
                 is_string($settings['problem'] ?? null) => ['code' => 'settings_invalid', 'message' => $subject.': '.$settings['problem']],
                 $capability['blocked'] !== null => $capability['blocked'],
-                default => self::sourceBlocked($subject, $references, $crop, $keyframe, $set, $pin, $input, $images, $capability['max_images'], $cropPath['problem'])
+                default => ($video3d ? self::sourceVideoBlocked($subject, (array) ($input['video_3d'] ?? []), $sourceVideo, $policy) : null)
+                    ?? self::sourceBlocked($subject, $references, $crop, $keyframe, $set, $pin, $input, $images, $capability['max_images'], $cropPath['problem'])
                     ?? self::executionBlocked($row, $prompt, (array) ($approved['blocked'] ?? []), $ids, $policy, $crop),
             },
-        ];
+        ] + ($video3d ? ['source_video' => $sourceVideo] : []);
 
         return $clip + ['hash' => CanonicalJson::hash([
             'source' => ['stage_id' => $source['stage_id'], 'content_hash' => $source['token']['content_hash']],
@@ -797,10 +852,32 @@ final class MotoClipPlanBuilder
      * @param  array{start_ms: int, duration_ms: int}  $used
      * @param  array<string, array<string, mixed>>  $media
      * @param  array<string, mixed>  $execution
+     * @param  bool  $sourceVideo  a video_3d clip: the policy also pins source_video, how its source video is checked (sourceVideoProblem()) — the length of the content with the tolerance of the 3D export, the most the model edits, the size of the frame, the frame rate and the type of file — from the edit rules of interactions; null when those rules are missing
      * @return ?array<string, mixed> the checks the file of the clip must pass, pinned with the plan: the length asked for with its tolerance, the size (always for interactions; for a long-running model the size measured for that frame and resolution when the media rules hold one, else null), the drift of sound and picture, the part the film keeps, the audio rule, and for a dynamic crop the frame rate, frames, codec, pixel format and pixel shape it declares; null when the model has none for this setting
      */
-    private static function executionMedia(array $render, string $audio, array $used, array $media, array $execution): ?array
+    private static function executionMedia(array $render, string $audio, array $used, array $media, array $execution, bool $sourceVideo = false): ?array
     {
+        if ($sourceVideo) {
+            $policy = self::executionMedia($render, $audio, $used, $media, $execution);
+            $edit = (array) ($media['interactions']['edit'] ?? []);
+            $size = $edit['source_sizes'][$render['aspect_ratio']] ?? null;
+
+            if ($policy === null || $render['transport'] !== VideoModelRegistry::INTERACTIONS || ! is_int($edit['max_source_ms'] ?? null) || ! is_int($edit['source_duration_tolerance_ms'] ?? null)
+                || ! is_array($size) || count($size) !== 2 || ! is_int($edit['source_fps'] ?? null) || ! is_string($edit['source_mime'] ?? null)) {
+                return null;
+            }
+
+            return $policy + ['source_video' => [
+                'version' => self::SOURCE_VIDEO_POLICY,
+                'duration_ms' => (int) $execution['content_duration_ms'],
+                'duration_tolerance_ms' => (int) $edit['source_duration_tolerance_ms'],
+                'max_duration_ms' => (int) $edit['max_source_ms'],
+                'size' => array_map('intval', array_values($size)),
+                'fps' => (int) $edit['source_fps'],
+                'mime' => (string) $edit['source_mime'],
+            ]];
+        }
+
         $kept = ['used_start_ms' => $used['start_ms'], 'used_end_ms' => $used['start_ms'] + $used['duration_ms'], 'audio' => $audio];
 
         if ($render['transport'] === self::LOCAL) {
@@ -820,6 +897,84 @@ final class MotoClipPlanBuilder
 
         return ['version' => self::POLICY_VERSION_V2, 'duration_ms' => $render['duration_ms'], 'duration_tolerance_ms' => $rules['duration_tolerance_ms'], 'output_size' => $size === null ? null : array_map('intval', array_values($size)), 'av_drift_ms' => $rules['av_drift_ms']]
             + $kept + ['fps' => null, 'frames' => null, 'codec' => null, 'pixel_format' => null, 'sar' => null];
+    }
+
+    /**
+     * @param  array<string, mixed>  $reference  MotoClipVideo3DService::reference()['reference']: the approved motion reference render of the shot as read now
+     * @return array<string, mixed> what a video_3d clip pins of its source video: the render, the shot, the 3D plan and model it was exported from, its file with its hash and what was recorded of it (length, size, frame rate, frames)
+     */
+    private static function sourceVideoPin(array $reference): array
+    {
+        return [
+            'send_as' => 'source_video',
+            'kind' => 'motion_reference',
+            'render_id' => (string) $reference['render_id'],
+            'shot_id' => (string) $reference['shot_id'],
+            'plan' => ['id' => (string) $reference['plan']['id'], 'revision' => (int) $reference['plan']['revision'], 'sha256' => (string) $reference['plan']['sha256']],
+            'model' => ['id' => (string) $reference['model']['id'], 'revision' => (int) $reference['model']['revision'], 'sha256' => (string) $reference['model']['sha256']],
+            'artifact' => ['disk' => (string) $reference['artifact']['disk'], 'path' => (string) $reference['artifact']['path'], 'sha256' => (string) $reference['artifact']['sha256'], 'bytes' => (int) $reference['artifact']['bytes'], 'mime' => (string) $reference['artifact']['mime']],
+            'duration_ms' => (int) $reference['duration_ms'],
+            'width' => (int) $reference['width'],
+            'height' => (int) $reference['height'],
+            'fps' => is_int($reference['fps'] ?? null) ? $reference['fps'] : null,
+            'frames' => is_int($reference['frames'] ?? null) ? $reference['frames'] : null,
+        ];
+    }
+
+    /**
+     * @param  array{reference?: ?array<string, mixed>, blocked?: ?array{code: string, message: string}}  $video  MotoClipVideo3DService::reference() of the shot
+     * @param  ?array<string, mixed>  $pin  sourceVideoPin() of it
+     * @param  ?array<string, mixed>  $policy  the media policy of the clip, with its source_video checks
+     * @return ?array{code: string, message: string} why the source video of a video_3d clip cannot be sent: no approved motion reference, one whose plan or model is no longer approved or valid, its file missing or changed, or a video the pinned media policy does not take (sourceVideoProblem())
+     */
+    private static function sourceVideoBlocked(string $subject, array $video, ?array $pin, ?array $policy): ?array
+    {
+        if (is_array($video['blocked'] ?? null)) {
+            return ['code' => (string) $video['blocked']['code'], 'message' => (string) $video['blocked']['message']];
+        }
+
+        if ($pin === null) {
+            return ['code' => 'motion_reference_missing', 'message' => $subject.' chưa chọn Video tham chiếu chuyển động đã duyệt — chọn ở khối Tham chiếu chuyển động 3D.'];
+        }
+
+        if ($policy === null) {
+            return null;
+        }
+
+        $problem = self::sourceVideoProblem($policy, $pin);
+
+        return $problem === null ? null : ['code' => 'motion_reference_media', 'message' => $subject.': Video tham chiếu chuyển động '.$problem.' — không gửi.'];
+    }
+
+    /**
+     * The one check of the source video of a video_3d clip, run on what the render recorded when the plan is built and on what ffprobe measures of the file before it is sent.
+     *
+     * @param  array<string, mixed>  $policy  the media policy the clip pinned (executionMedia()), with source_video
+     * @param  array{duration_ms: ?int, width: ?int, height: ?int, fps?: ?int, mime?: ?string, artifact?: array<string, mixed>}  $video  the source video: its length, size and frame rate, and its MIME type directly or in artifact
+     * @return ?string why the media policy does not take it: no source_video checks, a length over the most the model edits, a length off the content of the shot beyond the tolerance, another size or frame rate, or another type of file; null when it takes it
+     */
+    public static function sourceVideoProblem(array $policy, array $video): ?string
+    {
+        $rules = is_array($policy['source_video'] ?? null) ? $policy['source_video'] : null;
+
+        if ($rules === null) {
+            return 'không có chính sách kiểm video nguồn';
+        }
+
+        $duration = is_int($video['duration_ms'] ?? null) ? $video['duration_ms'] : null;
+        $size = [is_int($video['width'] ?? null) ? $video['width'] : null, is_int($video['height'] ?? null) ? $video['height'] : null];
+        $fps = $video['fps'] ?? null;
+        $mime = $video['mime'] ?? ($video['artifact']['mime'] ?? null);
+
+        return match (true) {
+            $duration === null => 'không ghi thời lượng',
+            $duration > (int) $rules['max_duration_ms'] => sprintf('dài %d ms, vượt %d ms model sửa được', $duration, (int) $rules['max_duration_ms']),
+            abs($duration - (int) $rules['duration_ms']) > (int) $rules['duration_tolerance_ms'] => sprintf('dài %d ms, nội dung của shot là %d ms (±%d ms)', $duration, (int) $rules['duration_ms'], (int) $rules['duration_tolerance_ms']),
+            $size !== array_map('intval', (array) $rules['size']) => sprintf('có kích thước %s×%s, yêu cầu %d×%d', (string) ($size[0] ?? '?'), (string) ($size[1] ?? '?'), (int) $rules['size'][0], (int) $rules['size'][1]),
+            $fps !== (int) $rules['fps'] => sprintf('có nhịp khung %s fps, yêu cầu %d fps', $fps === null ? 'không rõ' : (string) $fps, (int) $rules['fps']),
+            $mime !== $rules['mime'] => sprintf('là %s, yêu cầu %s', is_string($mime) ? $mime : 'không rõ', (string) $rules['mime']),
+            default => null,
+        };
     }
 
     /**

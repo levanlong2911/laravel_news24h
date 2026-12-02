@@ -41,6 +41,18 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping()
             ->onFailure(fn () => \Log::error('Scheduler: video:moto-clips-poll failed'));
 
+        $schedule->command('video:3d-export --recover')
+            ->everyMinute()
+            ->withoutOverlapping()
+            ->when(fn (): bool => (bool) config('video.moto3d.enabled'))
+            ->onFailure(fn () => \Log::error('Scheduler: video:3d-export --recover failed'));
+
+        $schedule->command('video:3d-film --recover')
+            ->everyMinute()
+            ->withoutOverlapping()
+            ->when(fn (): bool => (bool) config('video.moto3d.enabled'))
+            ->onFailure(fn () => \Log::error('Scheduler: video:3d-film --recover failed'));
+
         $schedule->command('video:recover-expired-planning-stages')
             ->everyMinute()
             ->withoutOverlapping()

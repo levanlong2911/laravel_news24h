@@ -1,0 +1,255 @@
+{
+    "format": "moto-3d-first-frame-rules-v1",
+    "version": "1.0.0",
+    "description": "The rules the code planner reads the held state at 0 ms of an approved shot with: who holds what in its `first_frame` text, the only prose the planner reads besides the step `action`. Only the controlled forms below are read; each gives held, not held (the object is placed) or undetermined (the words link an object to a person without saying it is held). Objects are only the ids the planner hands over (parts, props, set objects), matched by their labels as tokens: the last word of the phrase must be a word of the label; more shared words win, then a label ending on that word, then fewer label words left over; equal labels on several ids are ambiguous unless the word is plural (then all of them). A hand side only when the form states it. No new person, object or action; no event changed; no completed action inferred. Held rows are cross-checked against the shot's structured data and the state carried in from the shot before: a contradiction is an error. A form names no project, shot, event, character or part id.",
+    "text": {
+        "actor_id": "\\bCH[0-9]{2,3}\\b",
+        "replace": {
+            "’": "'"
+        },
+        "stopwords": ["the", "a", "an", "his", "her", "their", "its", "this", "that", "these", "those", "some", "one", "two", "both", "each", "every", "other", "another", "own"],
+        "plural_suffix": "s",
+        "min_token_length": 3
+    },
+    "phrase": {
+        "boundaries": ["at", "by", "near", "beside", "next", "on", "in", "inside", "into", "onto", "from", "to", "toward", "towards", "between", "under", "over", "above", "below", "against", "behind", "across", "along", "around", "through", "off", "up", "down", "of", "for", "with", "without", "past", "about", "before", "after", "while", "as", "than", "and", "or", "but", "nor", "that", "which", "who", "whom", "whose", "where", "when", "then", "just", "still", "yet", "not", "no", "nothing", "nobody", "never", "ready", "together", "alone"],
+        "verbs": ["is", "are", "was", "were", "be", "been", "being", "has", "have", "had", "will", "would", "can", "could", "lies", "lie", "lying", "sits", "sit", "sitting", "rests", "resting", "stands", "standing", "waits", "wait", "waiting", "hangs", "hang", "hanging", "leans", "lean", "leaning", "stays", "stay", "remains", "remain", "faces", "facing", "looks", "looking", "watches", "watching", "holds", "holding", "carries", "carrying", "grips", "gripping", "clutches", "clutching", "cradles", "cradling", "sets", "puts", "places", "lifts", "lifting", "reaches", "reaching", "pinned", "mounted", "clamped", "fitted", "fixed", "placed", "stored", "seated", "kneels", "kneeling", "crouches", "crouching", "enters", "steps", "walks", "rolls", "shows", "showing", "glowing", "lit", "idling", "running", "turned", "held", "helmeted", "gloved"],
+        "not_now": ["not", "no", "never", "without", "nobody", "nothing", "will", "about", "going", "yet", "once", "until", "before", "after", "ready", "soon", "later"],
+        "list": "\\s*,\\s*(?:and\\s+)?|\\s+and\\s+",
+        "body": ["hand", "hands", "arm", "arms", "finger", "fingers", "palm", "palms", "wrist", "wrists", "elbow", "lap", "knee", "knees", "foot", "feet", "shoulder", "shoulders", "chest", "hip", "hips"]
+    },
+    "hands": {
+        "left": "l",
+        "right": "r"
+    },
+    "forms": [
+        {
+            "id": "holds",
+            "kind": "held",
+            "pattern": "{actor}{gap}\\b(?:holds|is holding|holding|carries|is carrying|carrying|grips|gripping|clutches|clutching|cradles|cradling)\\s+{objects}(?:\\s+in\\s+(?:(?:his|her|their|the|one|both)\\s+)?(?:{hand}\\s+)?hands?\\b)?",
+            "examples": {
+                "pass": ["CH21 holds the leather saddle near the bench.", "CH22 seated, holding the clipboard.", "CH23 carries the crate and the lamp in the left hand."],
+                "fail": ["CH21 is not holding the saddle.", "CH21 will carry the crate.", "The saddle holds its shape.", "CH21 holds nothing."]
+            }
+        },
+        {
+            "id": "with_in_hand",
+            "kind": "held",
+            "pattern": "{actor}{gap}(?:\\bwith\\s+|\\bhas\\s+|,\\s*){objects}\\s+in\\s+(?:(?:his|her|their|the|one|each|both)\\s+)?(?:{hand}\\s+)?hands?\\b",
+            "examples": {
+                "pass": ["CH21 seated with a lamp and gloves in hand.", "CH22 at the door, clipboard in the right hand.", "CH23 has the key in hand."],
+                "fail": ["CH21 with the crate in the corner.", "CH21 beside the crate, the lamp on the bench."]
+            }
+        },
+        {
+            "id": "in_actor_hand",
+            "kind": "held",
+            "pattern": "{object}\\s+in\\s+{actor}['’]s\\s+(?:{hand}\\s+)?hands?\\b",
+            "examples": {
+                "pass": ["The clipboard in CH22's left hand.", "CH21 at the bench, the key in CH21's right hand."],
+                "fail": ["The clipboard at CH22's hands.", "The clipboard in CH22's bag."]
+            }
+        },
+        {
+            "id": "placed",
+            "kind": "not_held",
+            "pattern": "{subjects}\\s+(?:(?:is|are)\\s+)?(?:still\\s+)?(?:lies|lie|lying|sits|sit|sitting|rests|rest|resting|stands|stand|standing|waits|wait|waiting|hangs|hang|hanging|leans|lean|leaning|stays|stay|remains|remain|pinned|mounted|clamped|fitted|fixed|placed|stored)\\b",
+            "examples": {
+                "pass": ["Two crates and a lamp lie on the bench.", "The saddle sits in the frame.", "The sheet is pinned to the board."],
+                "fail": ["CH21 stands at the bench.", "The lamp in CH21's hands."]
+            }
+        },
+        {
+            "id": "several_holders",
+            "kind": "undetermined",
+            "reason": "several_holders",
+            "pattern": "{actor}(?:(?:\\s*,\\s*|\\s+and\\s+){person})+\\s+(?:hold|carry|grip|cradle|clutch|share)\\s+{objects}",
+            "examples": {
+                "pass": ["CH21 and CH22 hold the saddle together.", "CH21, CH22 and CH23 carry the crate."],
+                "fail": ["CH21 holds the saddle.", "CH21 and CH22 face the crate."]
+            }
+        },
+        {
+            "id": "at_hands",
+            "kind": "undetermined",
+            "reason": "at_hands",
+            "pattern": "{object}\\s+(?:at|by|near|beside|under|before|between|in\\s+front\\s+of)\\s+{actor}['’]s\\s+(?:{hand}\\s+)?hands?\\b",
+            "examples": {
+                "pass": ["The folder at CH21's hands.", "A cup by CH22's left hand."],
+                "fail": ["The folder in CH21's hands.", "The folder at the table."]
+            }
+        },
+        {
+            "id": "possessive",
+            "kind": "undetermined",
+            "reason": "possessive",
+            "pattern": "{actor}['’]s\\s+{object}",
+            "examples": {
+                "pass": ["The saddle sits in the frame with CH21's driver at its bolts.", "CH22's clipboard lies on the bench."],
+                "fail": ["CH21 holds the driver.", "The driver of CH21 at the bolts."]
+            }
+        },
+        {
+            "id": "with",
+            "kind": "undetermined",
+            "reason": "with",
+            "pattern": "{actor}{gap}\\bwith\\s+{objects}",
+            "examples": {
+                "pass": ["CH21 beside the frame with a hex key and CH22 at the tail.", "CH22 at the press with a flat sheet between the rollers."],
+                "fail": ["The crate with a lid stands by CH21.", "CH21 stands without a key.", "CH21 with nothing."]
+            }
+        },
+        {
+            "id": "position_only",
+            "kind": "undetermined",
+            "reason": "position_only",
+            "objects": ["prop"],
+            "pattern": "{actor}{gap},\\s*{object}\\s+(?:on|at|against|in|inside|over|above|under|between|touching)(?=\\s+(?!(?:and|or)\\b)\\p{L})",
+            "examples": {
+                "pass": ["CH21 at the easel, brush on the canvas."],
+                "fail": ["CH21 at the easel; brush on the canvas.", "CH21 helmeted, gloves on.", "CH21 at the easel, brush and pot."]
+            }
+        }
+    ],
+    "reasons": {
+        "with": "Câu nối vật với người bằng \"with\" nhưng không nói vật đang được cầm.",
+        "at_hands": "Vật ở tại / cạnh tay người, câu không nói đang cầm.",
+        "possessive": "Vật được gọi là của người (sở hữu cách), câu không nói đang cầm.",
+        "position_only": "Câu chỉ nêu chỗ của vật trong vế của người, không nói ai cầm.",
+        "several_holders": "Câu nói nhiều người cùng cầm một vật — không chia vật cho từng người, không chọn bừa.",
+        "unknown_actor": "Câu nói một người cầm vật nhưng người đó không có trong shot.",
+        "unknown_object": "Câu nói người cầm một vật mà shot không có id nào khớp nhãn.",
+        "ambiguous_object": "Chữ chỉ vật khớp ngang nhau với nhiều id — không chọn bừa.",
+        "on_vehicle": "Câu nói người cầm một phần mà dữ liệu có cấu trúc không đặt ngoài xe ở khung đầu (có thể chỉ là nắm, không phải cầm rời)."
+    },
+    "cross_check": {
+        "detached_locations": ["off_motorcycle"]
+    },
+    "cases": [
+        {
+            "basis": "affirmative: a person holds a part the work keeps off the vehicle",
+            "first_frame": "The frame waits on the stand; CH21 holds the finished leather saddle near the bench.",
+            "shot": {"held_parts": {"P71": {"location": "off_motorcycle", "status": "being_made", "moment": "end"}}},
+            "context": {"people": ["CH21"], "parts": [{"id": "P71", "name": "Leather saddle"}]},
+            "expect": {"held": [["CH21", "part:P71", null]], "undetermined": [], "problems": []}
+        },
+        {
+            "basis": "affirmative: gear in hand, a plural word takes both of a pair, no hand stated",
+            "first_frame": "CH22 seated with a helmet and gloves in hand.",
+            "context": {"people": ["CH22"], "props": ["helmet", "riding_glove_left", "riding_glove_right"]},
+            "expect": {"held": [["CH22", "tool:helmet", null], ["CH22", "tool:riding_glove_left", null], ["CH22", "tool:riding_glove_right", null]], "undetermined": [], "problems": []}
+        },
+        {
+            "basis": "affirmative: the hand side is stated; the closer label wins",
+            "first_frame": "CH23 at the desk, the pen in CH23's left hand.",
+            "context": {"people": ["CH23"], "props": ["pen", "paint_pen"]},
+            "expect": {"held": [["CH23", "tool:pen", "l"]], "undetermined": [], "problems": []}
+        },
+        {
+            "basis": "ambiguous: at a person's hands is not said held",
+            "first_frame": "CH21 and CH22 face each other across the table with the folder at CH21's hands.",
+            "context": {"people": ["CH21", "CH22"], "props": ["document_folder"]},
+            "expect": {"held": [], "undetermined": [["at_hands", ["tool:document_folder"]]], "problems": []}
+        },
+        {
+            "basis": "ambiguous: with links the tool to the person without saying held",
+            "first_frame": "CH21 beside the frame with a hex key and CH22 at the tail.",
+            "context": {"people": ["CH21", "CH22"], "props": ["hex_key"]},
+            "expect": {"held": [], "undetermined": [["with", ["tool:hex_key"]]], "problems": []}
+        },
+        {
+            "basis": "ambiguous: two ids carry the same words",
+            "first_frame": "CH21 holds the hex key.",
+            "context": {"people": ["CH21"], "props": ["hex_key"], "set_objects": [{"id": "OB91", "name": "Hex key"}]},
+            "expect": {"held": [], "undetermined": [["ambiguous_object", ["tool:hex_key", "object:OB91"]]], "problems": []}
+        },
+        {
+            "basis": "ambiguous: a singular word for one of a pair",
+            "first_frame": "CH22 holds a glove.",
+            "context": {"people": ["CH22"], "props": ["riding_glove_left", "riding_glove_right"]},
+            "expect": {"held": [], "undetermined": [["ambiguous_object", ["tool:riding_glove_left", "tool:riding_glove_right"]]], "problems": []}
+        },
+        {
+            "basis": "ambiguous: several people hold one object together",
+            "first_frame": "CH21 and CH22 carry the folder to the bench.",
+            "context": {"people": ["CH21", "CH22"], "props": ["document_folder"]},
+            "expect": {"held": [], "undetermined": [["several_holders", ["tool:document_folder"]]], "problems": []}
+        },
+        {
+            "basis": "ambiguous: a possessive does not say held; the placed part is not held",
+            "first_frame": "The saddle sits in the frame with CH21's driver at its bolts.",
+            "context": {"people": ["CH21"], "parts": [{"id": "P71", "name": "Leather saddle"}], "props": ["bolt_driver"]},
+            "expect": {"held": [], "undetermined": [["possessive", ["tool:bolt_driver"]]], "problems": []}
+        },
+        {
+            "basis": "negative: objects placed on furniture",
+            "first_frame": "Two folders and an unsigned sheet lie on the table.",
+            "context": {"people": ["CH21"], "props": ["document_folder", "paper_sheet"]},
+            "expect": {"held": [], "undetermined": [], "problems": []}
+        },
+        {
+            "basis": "negative: a negation and a future are not a hold at 0 ms",
+            "first_frame": "CH21 is not holding the saddle; CH22 will carry the pen.",
+            "context": {"people": ["CH21", "CH22"], "parts": [{"id": "P71", "name": "Leather saddle"}], "props": ["pen"]},
+            "expect": {"held": [], "undetermined": [], "problems": []}
+        },
+        {
+            "basis": "negative: the hands of a person are not an object, even next to a part whose name has the word",
+            "first_frame": "CH21's hands rest on the bench, the lever cover at CH21's hands.",
+            "context": {"people": ["CH21"], "parts": [{"id": "P72", "name": "Hand lever"}, {"id": "P73", "name": "Lever cover"}]},
+            "expect": {"held": [], "undetermined": [["at_hands", ["part:P73"]]], "problems": []}
+        },
+        {
+            "basis": "negative: worn gear is not held",
+            "first_frame": "CH22 helmeted, gloves on, waits by the bench.",
+            "context": {"people": ["CH22"], "props": ["helmet", "riding_glove_left", "riding_glove_right"]},
+            "expect": {"held": [], "undetermined": [], "problems": []}
+        },
+        {
+            "basis": "undetermined: a hold of a part the structured data keeps on the vehicle",
+            "first_frame": "CH21 holds the leather saddle.",
+            "context": {"people": ["CH21"], "parts": [{"id": "P71", "name": "Leather saddle"}]},
+            "expect": {"held": [], "undetermined": [["on_vehicle", ["part:P71"]]], "problems": []}
+        },
+        {
+            "basis": "conflicting: two people hold the same object",
+            "first_frame": "CH21 holds the pen; CH22 holds the pen.",
+            "context": {"people": ["CH21", "CH22"], "props": ["pen"]},
+            "expect": {"held": [], "undetermined": [], "problems": ["planner.first_frame_conflict"]}
+        },
+        {
+            "basis": "conflicting: held and placed in the same first frame",
+            "first_frame": "CH21 holds the leather saddle. The saddle sits in the frame.",
+            "shot": {"held_parts": {"P71": {"location": "off_motorcycle", "status": "awaiting_install", "moment": "start"}}},
+            "context": {"people": ["CH21"], "parts": [{"id": "P71", "name": "Leather saddle"}]},
+            "expect": {"held": [], "undetermined": [], "problems": ["planner.first_frame_conflict"]}
+        },
+        {
+            "basis": "conflicting: the held part is absent from the shot",
+            "first_frame": "CH21 holds the leather saddle.",
+            "shot": {"absent_parts": [{"part": "P71", "name": "Leather saddle"}]},
+            "context": {"people": ["CH21"], "parts": [{"id": "P71", "name": "Leather saddle"}]},
+            "expect": {"held": [], "undetermined": [], "problems": ["planner.first_frame_conflict"]}
+        },
+        {
+            "basis": "conflicting: the held gear is worn from the start",
+            "first_frame": "CH22 seated with a helmet in hand.",
+            "shot": {"continuity_start": {"protection": [{"character": "CH22", "items": ["helmet"]}]}},
+            "context": {"people": ["CH22"], "props": ["helmet"]},
+            "expect": {"held": [], "undetermined": [], "problems": ["planner.first_frame_conflict"]}
+        },
+        {
+            "basis": "conflicting: the same person holds the object in two stated hands",
+            "first_frame": "CH21 holds the pen in the left hand; CH21 holds the pen in the right hand.",
+            "context": {"people": ["CH21"], "props": ["pen"]},
+            "expect": {"held": [], "undetermined": [], "problems": ["planner.first_frame_conflict"]}
+        },
+        {
+            "basis": "conflicting: the shot before ends with another person holding the part",
+            "first_frame": "CH21 holds the leather saddle in the right hand.",
+            "shot": {"held_parts": {"P71": {"location": "off_motorcycle", "status": "awaiting_install", "moment": "start"}}},
+            "context": {"people": ["CH21", "CH22"], "parts": [{"id": "P71", "name": "Leather saddle"}], "continuity_in": {"shot_id": "before", "parts": [{"part_id": "P71", "parent": "hand:CH22.r"}]}},
+            "expect": {"held": [], "undetermined": [], "problems": ["planner.continuity_conflict"]}
+        }
+    ]
+}

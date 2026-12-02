@@ -48,6 +48,9 @@ final class SceneClipDispatchService
 
     public const PURPOSE_CANARY = 'canary';
 
+    /** @var string a 3D motion reference video made on this machine: never a film clip, never sent to a provider worker or poll */
+    public const PURPOSE_MOTION_REFERENCE = 'motion_reference';
+
     public const FILM_TASK = 'film_segment';
 
     public function __construct(
@@ -276,6 +279,7 @@ final class SceneClipDispatchService
      * @param  array<string, mixed>  $frozen  what a caller freezes into the request beside what this service freezes, so the request hash covers it; empty adds nothing
      * @param  ?array{task: ?string, references: list<array{artifact: VideoArtifact, role: string, label: string}>}  $input  for a clip made from reference images: the images to send in their order, with $source the first of them, and the task to send or null for none; null sends $source alone as the first frame
      * @param  ?array{task: ?string}  $opening  for a clip of an execution plan opened on $source: the task its plan names, sent through interactions as the task of the first frame, and for a long-running model $source as its image with never a last frame, whatever the registry says of last frames; null keeps the first frame of the registry as before
+     * @param  ?array{render_id: string, source_kind: string, disk: string, path: string, sha256: string, bytes: int, mime: string, duration_ms: int, width: int, height: int, fps: ?int}  $video  for a clip edited from a 3D motion reference: its source video, sent first through interactions with $input as the identity images (provider payload GeminiOmniVideoClient::EDIT_PAYLOAD_VERSION); the render row records it as source_render_id with source_kind; null sends no video
      */
     public function create(
         VideoShot $shot,
@@ -287,9 +291,14 @@ final class SceneClipDispatchService
         array $frozen = [],
         ?array $input = null,
         ?array $opening = null,
+        ?array $video = null,
     ): VideoRender {
         if ($input !== null && $opening !== null) {
             throw new RuntimeException('Một clip mở từ một khung hình hoặc từ ảnh tham chiếu, không cả hai — chưa có gì được gửi.');
+        }
+
+        if ($video !== null && $input === null) {
+            throw new RuntimeException('Clip sửa từ Video tham chiếu chuyển động gửi kèm ảnh nhận diện — chưa có gì được gửi.');
         }
 
         // HTTP callers must carry the ETag and operation identity they rendered
@@ -311,7 +320,8 @@ final class SceneClipDispatchService
             'controls' => $this->canonical($controls),
             'expected_intent_version' => $expectedIntentVersion,
         ] + ($input === null ? [] : ['input' => ['task' => $input['task'], 'references' => array_map(static fn (array $reference): string => (string) $reference['artifact']->id, array_values($input['references']))]])
-        + ($opening === null ? [] : ['opening' => ['task' => $opening['task']]]),
+        + ($opening === null ? [] : ['opening' => ['task' => $opening['task']]])
+        + ($video === null ? [] : ['video' => ['render_id' => $video['render_id'], 'sha256' => $video['sha256']]]),
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
         [$updated, $render, $reason] = $this->intents->dispatch(
@@ -329,6 +339,7 @@ final class SceneClipDispatchService
                 $frozen,
                 $input,
                 $opening,
+                $video,
             ),
         );
 
@@ -381,6 +392,7 @@ final class SceneClipDispatchService
      * @param  array<string, mixed>  $controls
      * @param  array<string, mixed>  $frozen
      * @param  ?array{task: ?string}  $opening
+     * @param  ?array<string, mixed>  $video  the source video of an edit, create()
      */
     private function build(
         VideoShot $shot,
@@ -392,8 +404,9 @@ final class SceneClipDispatchService
         array $frozen = [],
         ?array $input = null,
         ?array $opening = null,
+        ?array $video = null,
     ): VideoRender {
-        [$entry, $keyframe, $request] = $this->freezeRequest($shot, $source, $purpose, $modelId, $controls, $input, $opening);
+        [$entry, $keyframe, $request] = $this->freezeRequest($shot, $source, $purpose, $modelId, $controls, $input, $opening, $video);
         $request += $frozen;
 
         $requestJson = json_encode($request, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
@@ -429,6 +442,10 @@ final class SceneClipDispatchService
             executionPurpose: $purpose,
         );
 
+        if ($video !== null && $render->source_render_id === null) {
+            $this->renders->saveRender($render, ['source_render_id' => (string) $video['render_id'], 'source_kind' => (string) $video['source_kind']]);
+        }
+
         return $render;
     }
 
@@ -441,6 +458,7 @@ final class SceneClipDispatchService
     /**
      * @param  array<string, mixed>  $controls
      * @param  ?array{task: ?string}  $opening
+     * @param  ?array<string, mixed>  $video  the source video of an edit, create()
      * @return array{0: array<string, mixed>, 1: VideoRender, 2: array<string, mixed>}
      */
     private function freezeRequest(
@@ -451,6 +469,7 @@ final class SceneClipDispatchService
         array $controls,
         ?array $input = null,
         ?array $opening = null,
+        ?array $video = null,
     ): array {
         // Thieu ffprobe la loi cau hinh may, khong phai loi cua render: chan o day
         // thi khong o nao bi tao ra roi danh that bai vinh vien.
@@ -474,7 +493,11 @@ final class SceneClipDispatchService
                 throw new RuntimeException('Canary khung cuoi chi danh cho model predictLongRunning; '.$entry['model'].' khong nhan khung cuoi.');
             }
 
-            return $this->freezeOmniRequest($shot, $source, $entry, $controls, $input, $opening);
+            return $this->freezeOmniRequest($shot, $source, $entry, $controls, $input, $opening, $video);
+        }
+
+        if ($video !== null) {
+            throw new RuntimeException('Model '.$entry['model'].' khong sua video — Video tham chieu chuyen dong chi gui qua interactions.');
         }
 
         if ($input !== null) {
@@ -563,9 +586,10 @@ final class SceneClipDispatchService
      * @param  array<string, mixed>  $entry
      * @param  array<string, mixed>  $controls
      * @param  ?array{task: ?string}  $opening
+     * @param  ?array<string, mixed>  $video  the source video of an edit, create(): the request then freezes it (source_video) with how it is sent (video_transport) under EDIT_PAYLOAD_VERSION, and asks for no duration, since the edit keeps the length of its source
      * @return array{0: array<string, mixed>, 1: VideoRender, 2: array<string, mixed>}
      */
-    private function freezeOmniRequest(VideoShot $shot, VideoArtifact $source, array $entry, array $controls, ?array $input = null, ?array $opening = null): array
+    private function freezeOmniRequest(VideoShot $shot, VideoArtifact $source, array $entry, array $controls, ?array $input = null, ?array $opening = null, ?array $video = null): array
     {
         $keyframe = $source->render_id === null ? null : $this->renders->findRender($source->render_id);
 
@@ -598,9 +622,10 @@ final class SceneClipDispatchService
             throw new RuntimeException('Tong anh gui di vuot gioi han cua mot request Omni.');
         }
 
+        $inline = (int) config('video.omni.files.inline_video_max_bytes', 0);
         $request = [
             'kind' => self::TASK,
-            'provider_payload_version' => GeminiOmniVideoClient::PAYLOAD_VERSION,
+            'provider_payload_version' => $video === null ? GeminiOmniVideoClient::PAYLOAD_VERSION : GeminiOmniVideoClient::EDIT_PAYLOAD_VERSION,
             'provider' => $entry['provider'],
             'model' => $entry['model'],
             'api_version' => $entry['api_version'],
@@ -611,7 +636,7 @@ final class SceneClipDispatchService
             },
             'compiled_prompt' => ['prompt' => $prompt],
             'duration_seconds' => $seconds,
-            'response_duration' => ($entry['controls']['duration_control'] ?? null) === 'request_field' ? $seconds.'s' : null,
+            'response_duration' => $video === null && ($entry['controls']['duration_control'] ?? null) === 'request_field' ? $seconds.'s' : null,
             'aspect_ratio' => $this->choice($entry, $controls, 'aspect_ratios', 'default_aspect_ratio', 'aspect_ratio'),
             'resolution' => $this->choice($entry, $controls, 'resolutions', 'default_resolution', 'resolution'),
             'audio' => '',
@@ -621,7 +646,10 @@ final class SceneClipDispatchService
             'derivative_policy' => $policy,
             'references' => $references,
             'motion_spec_hash' => ShotSelectionReconciler::motionSpecHash($shot),
-        ];
+        ] + ($video === null ? [] : [
+            'source_video' => array_intersect_key($video, array_flip(['render_id', 'source_kind', 'disk', 'path', 'sha256', 'bytes', 'mime', 'duration_ms', 'width', 'height', 'fps'])),
+            'video_transport' => $inline > 0 && (int) $video['bytes'] <= $inline ? GeminiOmniVideoClient::VIDEO_INLINE : GeminiOmniVideoClient::VIDEO_FILES_API,
+        ]);
 
         $this->assertPlannedDuration($shot, $entry, $request);
 

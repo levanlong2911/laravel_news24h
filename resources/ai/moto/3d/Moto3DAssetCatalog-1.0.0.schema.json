@@ -1,0 +1,309 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://superyacht.local/schemas/Moto3DAssetCatalog",
+  "title": "Moto 3D — local asset store (moto-3d-asset-catalog-v1) and the asset pins of a render request (moto-3d-asset-pins-v1), schema 1.0.0",
+  "description": "Every file the 3D runtime may load besides its own code: one record per file, kept in the repo under root with its licence file, its source and its sha256. A set names, for one theme, what each asset stands for (a component type, an environment object, a prop, a person). A render request pins the records of the assets its plan uses (the asset pins), the page loads exactly those files and checks their sha256 before it renders, and the executor checks them again before it encodes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "description", "root", "assets", "sets"],
+  "properties": {
+    "format": { "const": "moto-3d-asset-catalog-v1" },
+    "version": { "$ref": "#/$defs/semver" },
+    "description": { "$ref": "#/$defs/text" },
+    "root": { "const": "public/assets/moto3d/assets" },
+    "assets": { "type": "array", "maxItems": 512, "items": { "$ref": "#/$defs/asset" } },
+    "sets": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_-]{0,47}$" },
+      "additionalProperties": { "$ref": "#/$defs/set" }
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S", "maxLength": 2000 },
+    "semver": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "sha256": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "asset_id": { "type": "string", "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$", "maxLength": 96 },
+    "path": {
+      "description": "A path under root, / separated, no . or .. segment.",
+      "type": "string",
+      "pattern": "^(?!.*(?:^|/)\\.\\.?(?:/|$))[A-Za-z0-9_-][A-Za-z0-9._-]*(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$",
+      "maxLength": 240
+    },
+    "vec3": { "type": "array", "prefixItems": [{ "type": "number" }, { "type": "number" }, { "type": "number" }], "minItems": 3, "maxItems": 3 },
+    "url": { "type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 600 },
+    "name": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,96}$" },
+    "source": {
+      "description": "Where the file comes from: the page of the asset, the URL it was fetched from and, for a file taken out of an archive, the archive with its hash and the member; for a file built here, the build script and its inputs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "author", "page_url", "file_url", "archive", "build", "retrieved_on"],
+      "properties": {
+        "name": { "$ref": "#/$defs/text" },
+        "author": { "$ref": "#/$defs/text" },
+        "page_url": { "$ref": "#/$defs/url" },
+        "file_url": { "oneOf": [{ "$ref": "#/$defs/url" }, { "type": "null" }] },
+        "archive": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file", "sha256", "bytes", "member", "license_member", "download"],
+              "properties": {
+                "file": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,160}$" },
+                "sha256": { "$ref": "#/$defs/sha256" },
+                "bytes": { "type": "integer", "minimum": 1 },
+                "member": { "type": "string", "pattern": "\\S", "maxLength": 400 },
+                "license_member": { "description": "The member of the archive the licence file of the record is.", "type": "string", "pattern": "\\S", "maxLength": 400 },
+                "download": { "description": "How file_url gives the archive: direct (the URL is the file), kenney_signed_link (the URL answers a JSON {url} of a signed link to the file).", "enum": ["direct", "kenney_signed_link"] }
+              }
+            }
+          ]
+        },
+        "build": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["script", "inputs"],
+              "properties": {
+                "script": { "type": "string", "pattern": "^scripts/[A-Za-z0-9._/-]+$", "maxLength": 240 },
+                "inputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "url", "sha256", "license"],
+                    "properties": {
+                      "name": { "$ref": "#/$defs/text" },
+                      "url": { "$ref": "#/$defs/url" },
+                      "sha256": { "$ref": "#/$defs/sha256" },
+                      "license": { "type": "string", "pattern": "^[A-Za-z0-9.+-]{2,40}$" }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "retrieved_on": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+      }
+    },
+    "license": {
+      "description": "The licence of the file and the licence file kept beside it; sha256 is the hash of that text with every line end written as LF.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["spdx", "url", "file", "sha256"],
+      "properties": {
+        "spdx": { "enum": ["CC0-1.0", "CC-BY-4.0", "MIT"] },
+        "url": { "$ref": "#/$defs/url" },
+        "file": { "$ref": "#/$defs/path" },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "rig": {
+      "description": "The skeleton of a character: the convention of the runtime it is mapped to, the rig it was built with, its rest pose, the root bone, how many bones, the bone of the file for each bone of the convention, and the height of the body at rest.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["convention", "source_rig", "rest_pose", "root_bone", "bones", "bone_map", "height_m"],
+      "properties": {
+        "convention": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]{1,63}$" },
+        "source_rig": { "$ref": "#/$defs/text" },
+        "rest_pose": { "enum": ["T", "A", "other"] },
+        "root_bone": { "$ref": "#/$defs/name" },
+        "bones": { "type": "integer", "minimum": 1, "maximum": 512 },
+        "bone_map": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+          "additionalProperties": { "$ref": "#/$defs/name" }
+        },
+        "height_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 3 }
+      }
+    },
+    "point": {
+      "description": "A grip or contact point of the asset: in the frame of the file (position), or on a bone of its rig (bone, position then relative to that bone).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind", "grip", "position", "normal", "bone"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$" },
+        "kind": { "enum": ["grip", "mount", "support", "pivot", "contact", "socket", "tool_tip", "surface", "seat", "foot_rest"] },
+        "grip": { "oneOf": [{ "enum": ["open", "relaxed", "point", "pinch", "pen", "power", "cylinder", "flat", "push", "key", "button", "hook", "glove_pull"] }, { "type": "null" }] },
+        "position": { "$ref": "#/$defs/vec3" },
+        "normal": { "oneOf": [{ "$ref": "#/$defs/vec3" }, { "type": "null" }] },
+          "bone": { "oneOf": [{ "$ref": "#/$defs/name" }, { "type": "null" }] },
+          "node": { "$ref": "#/$defs/name", "description": "Moving GLB node; position is in that node's frame." }
+      }
+    },
+    "joint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "node", "axis", "range", "unit", "default"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$" },
+        "type": { "enum": ["revolute", "prismatic"] },
+        "node": { "$ref": "#/$defs/name" },
+        "axis": { "$ref": "#/$defs/vec3" },
+        "range": { "type": "array", "prefixItems": [{ "type": "number" }, { "type": "number" }], "minItems": 2, "maxItems": 2 },
+        "unit": { "enum": ["deg", "m"] },
+          "default": { "type": "number" },
+          "pivot": { "$ref": "#/$defs/vec3", "description": "Pivot in the parent frame of the moving node." }
+      }
+    },
+    "clip": {
+      "description": "An animation of the file: its name in the file, its length, whether it loops, and whether the motion of its root bone is removed (the timeline alone moves the person) or kept.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "duration_ms", "loop", "root_motion"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "duration_ms": { "type": "integer", "minimum": 1, "maximum": 600000 },
+        "loop": { "type": "boolean" },
+        "root_motion": { "enum": ["removed", "kept"] }
+      }
+    },
+    "asset": {
+      "description": "One file of the store. bounds and nominal_size_m are in the frame and units of the file (metres, +Y up); fit source_size scales the file on each axis to the size of the thing it stands for (the source keeps every size), fit none keeps the file as it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "kind", "title", "media_type", "path", "sha256", "bytes", "source", "license", "dependencies", "units", "axes", "bounds", "nominal_size_m", "fit", "rig", "points", "joints", "clips", "assumption"],
+      "properties": {
+        "id": { "$ref": "#/$defs/asset_id" },
+        "version": { "$ref": "#/$defs/semver" },
+        "kind": { "enum": ["character", "animation", "prop", "environment", "texture", "hdri"] },
+        "title": { "$ref": "#/$defs/text" },
+        "media_type": { "enum": ["model/gltf-binary", "image/png", "image/jpeg", "image/vnd.radiance"] },
+        "path": { "$ref": "#/$defs/path" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "bytes": { "type": "integer", "minimum": 1, "maximum": 268435456 },
+        "source": { "$ref": "#/$defs/source" },
+        "license": { "$ref": "#/$defs/license" },
+        "dependencies": { "type": "array", "uniqueItems": false, "items": { "$ref": "#/$defs/asset_id" } },
+        "units": { "const": "m" },
+        "axes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["up", "forward"],
+          "properties": {
+            "up": { "const": "+Y" },
+            "forward": { "enum": ["+Z", "-Z", "+X", "-X"] }
+          }
+        },
+        "bounds": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "object", "additionalProperties": false, "required": ["min", "max"], "properties": { "min": { "$ref": "#/$defs/vec3" }, "max": { "$ref": "#/$defs/vec3" } } }
+          ]
+        },
+        "nominal_size_m": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/vec3" }] },
+        "fit": { "enum": ["source_size", "none"] },
+        "rig": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/rig" }] },
+        "points": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/point" } },
+        "joints": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/joint" } },
+        "clips": { "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/clip" } },
+        "assumption": { "oneOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }] }
+      },
+      "allOf": [
+        { "if": { "properties": { "kind": { "const": "character" } } }, "then": { "properties": { "media_type": { "const": "model/gltf-binary" }, "rig": { "$ref": "#/$defs/rig" }, "bounds": { "type": "object" } } } },
+        { "if": { "properties": { "kind": { "const": "animation" } } }, "then": { "properties": { "media_type": { "const": "model/gltf-binary" }, "clips": { "minItems": 1 }, "dependencies": { "minItems": 1 } } } },
+        { "if": { "properties": { "kind": { "enum": ["prop", "environment"] } } }, "then": { "properties": { "media_type": { "const": "model/gltf-binary" }, "bounds": { "type": "object" }, "nominal_size_m": { "type": "array" } } } },
+        { "if": { "properties": { "kind": { "const": "texture" } } }, "then": { "properties": { "media_type": { "enum": ["image/png", "image/jpeg"] }, "bounds": { "type": "null" }, "rig": { "type": "null" } } } },
+        { "if": { "properties": { "kind": { "const": "hdri" } } }, "then": { "properties": { "media_type": { "const": "image/vnd.radiance" }, "bounds": { "type": "null" }, "rig": { "type": "null" } } } }
+      ]
+    },
+    "target": {
+      "description": "What an asset stands for in a plan: every environment component of a type (component:<type>), one environment object (object:<id>), every execution resource of a prop (prop:<prop_id>), every person (character:*), one person (character:CHnn) or every person a caller gives that role (character:<role>).",
+      "type": "string",
+      "pattern": "^(component:(floor|wall|door|window|table|jig|lift|lamp|shelf|screen|machine|tool|obstacle)|object:(FLOOR|WALL_[SENW]|[A-Z]{2}[0-9]{2,3})|prop:[a-z][a-z0-9_]{0,63}|character:(\\*|CH[0-9]{2}|[a-z][a-z0-9_]{0,31}))$"
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "asset"],
+      "properties": {
+        "target": { "$ref": "#/$defs/target" },
+        "asset": { "$ref": "#/$defs/asset_id" }
+      }
+    },
+    "set": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "theme", "bindings"],
+      "properties": {
+        "description": { "$ref": "#/$defs/text" },
+        "theme": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,47}$" },
+        "bindings": { "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/binding" } }
+      }
+    },
+    "pins": {
+      "description": "The assets one render request pins (render_request_json.assets): the catalogue it was read from, the set, the root, each binding with the plan things it applies to, the records of every asset bound and of their dependencies sorted by id, and the hash of all of it (CanonicalJson of the block without sha256).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format", "catalog", "set", "root", "bindings", "assets", "sha256"],
+      "properties": {
+        "format": { "const": "moto-3d-asset-pins-v1" },
+        "catalog": { "type": "object", "additionalProperties": false, "required": ["version", "sha256"], "properties": { "version": { "$ref": "#/$defs/semver" }, "sha256": { "$ref": "#/$defs/sha256" } } },
+        "set": { "oneOf": [{ "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,47}$" }, { "type": "null" }] },
+        "root": { "const": "public/assets/moto3d/assets" },
+        "bindings": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["target", "asset", "applies_to"],
+            "properties": {
+              "target": { "$ref": "#/$defs/target" },
+              "asset": { "$ref": "#/$defs/asset_id" },
+              "applies_to": { "description": "The things of the plan the binding gives the asset to: component:<id> an environment component, tool:<id> an execution resource, character:CHnn a person.", "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^(component:(FLOOR|WALL_[SENW]|[A-Z]{2}[0-9]{2,3})|tool:[a-z][a-z0-9_]*|character:CH[0-9]{2})$" } }
+            }
+          }
+        },
+        "assets": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/asset" } },
+        "people": {
+          "description": "Present only when the approved script was read for the persons a character binding applies to (Moto3DCharacterBody): the rules read with, the default body of the configuration, and for each of those persons the asset it is drawn with and the height it is drawn at (null: the default height of the runtime), with the reading of the sex and the height of its description (status, value, reason, pointer into the approved script, quoted span). The runtime draws each person at that height.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["rules", "default_body", "characters"],
+          "properties": {
+            "rules": { "type": "object", "additionalProperties": false, "required": ["version", "sha256"], "properties": { "version": { "$ref": "#/$defs/semver" }, "sha256": { "$ref": "#/$defs/sha256" } } },
+            "default_body": { "$ref": "#/$defs/asset_id" },
+            "characters": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "asset", "height_m", "sex", "height"],
+                "properties": {
+                  "id": { "type": "string", "pattern": "^CH[0-9]{2}$" },
+                  "asset": { "$ref": "#/$defs/asset_id" },
+                  "height_m": { "oneOf": [{ "type": "number", "exclusiveMinimum": 0, "maximum": 3 }, { "type": "null" }] },
+                  "sex": { "$ref": "#/$defs/person_reading" },
+                  "height": { "$ref": "#/$defs/person_reading" }
+                }
+              }
+            }
+          }
+        },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "person_reading": {
+      "description": "What the rules read of one field of a person's description: stated (value female/male or metres), not_stated or undetermined (value null, reason a code of the rules), with the pointer of the description in the approved script and the span quoted as written (null when nothing was quoted).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "value", "reason", "pointer", "span"],
+      "properties": {
+        "status": { "enum": ["stated", "not_stated", "undetermined"] },
+        "value": { "oneOf": [{ "enum": ["female", "male"] }, { "type": "number" }, { "type": "null" }] },
+        "reason": { "oneOf": [{ "type": "string", "pattern": "^[a-z_]+$" }, { "type": "null" }] },
+        "pointer": { "oneOf": [{ "type": "string", "pattern": "^/" }, { "type": "null" }] },
+        "span": { "oneOf": [{ "type": "string" }, { "type": "null" }] }
+      }
+    }
+  }
+}

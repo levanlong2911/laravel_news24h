@@ -41,8 +41,11 @@ final class MotoClipSourceService
     /** @var list<string> the kinds of image of the Keyframes screen a clip made from reference images sends; the keyframe of another shot is no reference */
     private const REFERENCE_KINDS = ['environment', 'identity', 'design', 'character'];
 
-    /** @var list<string> what a person may change in the settings of a shot under an execution policy */
-    public const SETTING_FIELDS = ['motion_method', 'input_mode', 'model', 'resolution', 'images', 'crop_plan', 'audio_policy'];
+    /** @var string the input of a clip edited from the approved 3D motion reference video of the shot (source_3d_render_id) with identity images */
+    public const VIDEO_3D = MotoClipPlanBuilder::VIDEO_3D;
+
+    /** @var list<string> what a person may change in the settings of a shot under an execution policy; source_3d_render_id is the motion reference render a clip of input video_3d is edited from */
+    public const SETTING_FIELDS = ['motion_method', 'input_mode', 'model', 'resolution', 'images', 'crop_plan', 'audio_policy', 'source_3d_render_id'];
 
     /** @var int the code of the refusal when the settings were saved elsewhere since the page read them */
     public const CONFLICT = 409;
@@ -55,6 +58,7 @@ final class MotoClipSourceService
         private readonly VideoProjectRepositoryInterface $projects,
         private readonly VideoArtifactRepositoryInterface $artifacts,
         private readonly VideoDesignImageRepositoryInterface $images,
+        private readonly MotoClipVideo3DService $video3d,
     ) {}
 
     /**
@@ -180,7 +184,7 @@ final class MotoClipSourceService
     public function inputs(string $projectId, array $source, array $settings, ?array $context = null): array
     {
         $context ??= $this->frames->context($projectId);
-        $stored = (array) ($this->projects->findMetadata($projectId)[self::INPUTS][$source['stage_id']] ?? []);
+        $stored = $this->storedChoices($projectId, $source);
         $limit = (int) ($settings['reference_limit'] ?? 0);
         $default = ($settings['default_input'] ?? null) === self::REFERENCES ? self::REFERENCES : self::KEYFRAME;
         $execution = $this->execution($projectId);
@@ -195,7 +199,7 @@ final class MotoClipSourceService
             $own = array_values(array_filter($built['cards'], static fn (array $card): bool => in_array($card['kind'], self::REFERENCE_KINDS, true)));
 
             if ($execution !== null) {
-                $result[$shotId] = $this->executionInput($shotId, $choice, $built, $own, $execution);
+                $result[$shotId] = $this->executionInput($shotId, $choice, $built, $own, $execution, $projectId);
 
                 continue;
             }
@@ -251,12 +255,13 @@ final class MotoClipSourceService
      * @param  array<string, mixed>  $built  MotoKeyframeSourceService::cards() of the shot
      * @param  list<array<string, mixed>>  $own  its reference cards
      * @param  array<string, mixed>  $execution  execution()
-     * @return array<string, mixed> inputs() of one shot under an execution policy: the reference images its settings select, in the order the Keyframes screen builds them, sent only when the clip is an AI video from references, and why they cannot be sent — a card with a problem, a chosen image the shot no longer offers, none kept, or more than the chosen model of the policy takes; no image is dropped or replaced to fit
+     * @return array<string, mixed> inputs() of one shot under an execution policy: the reference images its settings select, in the order the Keyframes screen builds them, sent only when the clip is an AI video from references or edited from its 3D motion reference (as identity images), and why they cannot be sent — a card with a problem, a chosen image the shot no longer offers, none kept, or more than the chosen model of the policy takes; no image is dropped or replaced to fit. A clip of input video_3d also carries video_3d, MotoClipVideo3DService::reference() of the render its settings chose
      */
-    private function executionInput(string $shotId, array $choice, array $built, array $own, array $execution): array
+    private function executionInput(string $shotId, array $choice, array $built, array $own, array $execution, ?string $projectId = null): array
     {
         $settings = self::settingsOf($choice, $execution, self::offered($own));
-        $references = $settings['motion_method'] === MotoContract::MOTION_AI_VIDEO && $settings['input_mode'] === self::REFERENCES;
+        $video3d = $settings['motion_method'] === MotoContract::MOTION_AI_VIDEO && $settings['input_mode'] === self::VIDEO_3D;
+        $references = $settings['motion_method'] === MotoContract::MOTION_AI_VIDEO && ($settings['input_mode'] === self::REFERENCES || $video3d);
         $images = [];
 
         foreach ($built['sources'] as $image) {
@@ -283,7 +288,7 @@ final class MotoClipSourceService
                 default => null,
             },
             'settings' => $settings,
-        ];
+        ] + ($video3d ? ['video_3d' => $this->video3d->reference((string) $projectId, $shotId, is_string($settings['source_3d_render_id'] ?? null) ? $settings['source_3d_render_id'] : null)] : []);
     }
 
     /**
@@ -302,7 +307,7 @@ final class MotoClipSourceService
      */
     private static function referenceLimit(array $execution, array $settings): int
     {
-        $offers = array_values(array_filter((array) ($execution['offers'][MotoContract::MOTION_AI_VIDEO][self::REFERENCES] ?? []), static fn (array $offer): bool => $offer['unavailable'] === null));
+        $offers = array_values(array_filter((array) ($execution['offers'][MotoContract::MOTION_AI_VIDEO][$settings['input_mode'] === self::VIDEO_3D ? self::VIDEO_3D : self::REFERENCES] ?? []), static fn (array $offer): bool => $offer['unavailable'] === null));
         $offer = $settings['model'] === null ? ($offers[0] ?? null) : (array_values(array_filter($offers, static fn (array $row): bool => $row['model'] === $settings['model']))[0] ?? null);
 
         return (int) ($offer['max_images'] ?? 0);
@@ -312,11 +317,11 @@ final class MotoClipSourceService
      * @param  array<string, mixed>  $choice  what the project metadata holds for the shot: settings of the structure MotoContract::CLIP_SETTINGS, an entry written before it (mode and excluded), or nothing
      * @param  array<string, mixed>  $execution  execution()
      * @param  list<string>  $offered  the reference images the shot offers now, in their order
-     * @return array{version: string, revision: int, saved: bool, motion_method: string, input_mode: string, model: ?string, resolution: ?string, images: list<string>, crop_plan: ?array<string, mixed>, audio_policy: ?string, updated_at: ?string, updated_by: ?string, problem: ?string} the settings of the shot: what a person saved, else the defaults of the policy (an AI video from the keyframe set, every offered image kept, model, resolution and audio rule null for what the policy gives); an entry written before this structure is read as an AI video with its mode and with the images it did not leave out, at revision 0; a stored entry this code cannot read keeps its revision and says why in problem, so the shot is blocked until it is saved again
+     * @return array{version: string, revision: int, saved: bool, motion_method: string, input_mode: string, model: ?string, resolution: ?string, images: list<string>, crop_plan: ?array<string, mixed>, audio_policy: ?string, source_3d_render_id: ?string, updated_at: ?string, updated_by: ?string, problem: ?string} the settings of the shot: what a person saved, else the defaults of the policy (an AI video from the keyframe set, every offered image kept, model, resolution and audio rule null for what the policy gives); an entry written before this structure is read as an AI video with its mode and with the images it did not leave out, at revision 0; a stored entry this code cannot read keeps its revision and says why in problem, so the shot is blocked until it is saved again
      */
     public static function settingsOf(array $choice, array $execution, array $offered): array
     {
-        $settings = ['version' => MotoContract::CLIP_SETTINGS, 'revision' => 0, 'saved' => false, 'motion_method' => (string) $execution['default_motion_method'], 'input_mode' => (string) $execution['default_input_mode'], 'model' => null, 'resolution' => null, 'images' => $offered, 'crop_plan' => null, 'audio_policy' => null, 'updated_at' => null, 'updated_by' => null, 'problem' => null];
+        $settings = ['version' => MotoContract::CLIP_SETTINGS, 'revision' => 0, 'saved' => false, 'motion_method' => (string) $execution['default_motion_method'], 'input_mode' => (string) $execution['default_input_mode'], 'model' => null, 'resolution' => null, 'images' => $offered, 'crop_plan' => null, 'audio_policy' => null, 'source_3d_render_id' => null, 'updated_at' => null, 'updated_by' => null, 'problem' => null];
 
         if ($choice === []) {
             return $settings;
@@ -380,6 +385,16 @@ final class MotoClipSourceService
             return 'chính sách âm thanh phải là '.implode(' hoặc ', MotoClipPlanBuilder::AUDIO_POLICIES).' hoặc null.';
         }
 
+        $reference = $values['source_3d_render_id'] ?? null;
+
+        if ($reference !== null && (! is_string($reference) || ! \Illuminate\Support\Str::isUuid($reference))) {
+            return 'Video tham chiếu chuyển động đã chọn phải là mã lượt render hoặc null.';
+        }
+
+        if ($mode === self::VIDEO_3D && $motion !== MotoContract::MOTION_AI_VIDEO) {
+            return 'Video tham chiếu chuyển động chỉ dùng cho AI Video.';
+        }
+
         if (($values['crop_plan'] ?? null) !== null) {
             $checked = MotoClipPlanBuilder::cropPath($values['crop_plan'], null, $execution, 'Thiết lập');
 
@@ -424,6 +439,68 @@ final class MotoClipSourceService
     }
 
     /**
+     * @return array<string, string> by shot id of the approved shot plan, the motion reference export (source_3d_render_id) its AI clip is made from now: settings (settingsOf(), read as stored) of an AI video of input video_3d with nothing to fix; empty for a release without an execution policy
+     *
+     * @throws RuntimeException when no shot plan is approved or the approved one is no longer valid
+     */
+    public function chosenReferences(string $projectId): array
+    {
+        $execution = $this->execution($projectId);
+
+        if ($execution === null) {
+            return [];
+        }
+
+        $source = $this->source($projectId);
+        $stored = $this->storedChoices($projectId, $source);
+        $chosen = [];
+
+        foreach ((array) $source['plan']['shots'] as $row) {
+            $settings = self::settingsOf((array) ($stored[(string) $row['id']] ?? []), $execution, []);
+
+            if ($settings['problem'] === null && $settings['motion_method'] === MotoContract::MOTION_AI_VIDEO && $settings['input_mode'] === self::VIDEO_3D && is_string($settings['source_3d_render_id'])) {
+                $chosen[(string) $row['id']] = $settings['source_3d_render_id'];
+            }
+        }
+
+        return $chosen;
+    }
+
+    /**
+     * @return array{source: array<string, mixed>, execution: array<string, mixed>, settings: array<string, mixed>, video_3d: ?array<string, mixed>} one shot read without building the images of any shot: the approved shot plan, the execution policy, the settings of the shot as stored (settingsOf() read as saved, the images it offers left out) and, for an AI video of input video_3d, MotoClipVideo3DService::reference() of the render they chose, as inputs() carries it
+     *
+     * @throws RuntimeException when the release has no execution policy, no shot plan is approved or the approved one is no longer valid, or the shot is not in it
+     */
+    public function storedChoice(string $projectId, string $shotId): array
+    {
+        $execution = $this->execution($projectId) ?? throw new RuntimeException('Bản phát hành của dự án không khai chính sách thực thi clip — thiết lập theo shot không áp dụng.');
+        $source = $this->source($projectId);
+
+        if (! in_array($shotId, array_map(static fn (array $row): string => (string) $row['id'], (array) $source['plan']['shots']), true)) {
+            throw new RuntimeException("Shot {$shotId} không có trong kế hoạch shot đã duyệt.");
+        }
+
+        $settings = self::settingsOf((array) ($this->storedChoices($projectId, $source)[$shotId] ?? []), $execution, []);
+        $video3d = $settings['motion_method'] === MotoContract::MOTION_AI_VIDEO && $settings['input_mode'] === self::VIDEO_3D;
+
+        return [
+            'source' => $source,
+            'execution' => $execution,
+            'settings' => $settings,
+            'video_3d' => $video3d ? $this->video3d->reference($projectId, $shotId, is_string($settings['source_3d_render_id'] ?? null) ? $settings['source_3d_render_id'] : null) : null,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $source  source()
+     * @return array<string, array<string, mixed>> what the project metadata holds for each shot of the approved shot plan, by shot id
+     */
+    private function storedChoices(string $projectId, array $source): array
+    {
+        return (array) ($this->projects->findMetadata($projectId)[self::INPUTS][$source['stage_id']] ?? []);
+    }
+
+    /**
      * @return array<string, mixed> the settings of the shot now (settingsOf()), with their revision, for a page that reads one shot again
      *
      * @throws RuntimeException when the release has no execution policy or the shot is not in the approved plan
@@ -452,16 +529,27 @@ final class MotoClipSourceService
      * @param  int  $expectedRevision  the revision of the settings the page holds: 0 when none was saved under this structure
      * @param  ?string  $actor  who saves
      * @param  ?array{stage_id: string, content_hash: string}  $expectedSource  the approved shot plan the page was drawn from, by its stage and content hash; every save a page sends gives it. Null only for code that holds no page and saves for the plan approved now
+     * @param  bool  $layoutOnlyConfirmed  whether the person confirmed using a motion reference of camera and layout only (confirm_layout_only, posted by the confirm dialog of the 3D block); without it such a reference is refused
      * @return array<string, mixed> the settings of the shot as stored now, settingsOf(); nothing is sent and no prompt is written. The clip in use is not touched: it is judged by what its own request pinned
      *
-     * @throws RuntimeException when the release has no execution policy, the shot is not in the approved plan, a field is unknown or the choice is not one the policy and the shot offer now; with code CONFLICT when the approved shot plan is no longer the one the page was drawn from, and then the whole page is loaded again, or when the settings were saved elsewhere since the page read them, and then the page reads the shot again. Both are judged after the project is locked, against the plan approved then
+     * @throws RuntimeException when the release has no execution policy, the shot is not in the approved plan, a field is unknown or the choice is not one the policy and the shot offer now; when the save chooses a motion reference (source_3d_render_id) exported from a plan of camera and layout only without the explicit confirmation; when it chooses one that cannot be sent now — read strictly, with the approved sources of its 3D model and plan read again, before anything is locked or written, so a reference whose sources changed is refused with what changed and its 3D records are marked as needing an update; with code CONFLICT when the approved shot plan is no longer the one the page was drawn from, and then the whole page is loaded again, or when the settings were saved elsewhere since the page read them, and then the page reads the shot again. Both are judged after the project is locked, against the plan approved then
      */
-    public function saveSettings(string $projectId, string $shotId, array $changes, int $expectedRevision, ?string $actor = null, ?array $expectedSource = null): array
+    public function saveSettings(string $projectId, string $shotId, array $changes, int $expectedRevision, ?string $actor = null, ?array $expectedSource = null, bool $layoutOnlyConfirmed = false): array
     {
         $unknown = array_values(array_diff(array_keys($changes), self::SETTING_FIELDS));
 
         if ($unknown !== []) {
             throw new RuntimeException('Thiết lập clip không có trường '.implode(', ', $unknown).'.');
+        }
+
+        $chosen = $changes['source_3d_render_id'] ?? null;
+
+        if (is_string($chosen) && $chosen !== '' && ! $layoutOnlyConfirmed && ($lacking = $this->video3d->layoutOnly($chosen)) !== null) {
+            throw new RuntimeException("Thiết lập clip của shot {$shotId} không lưu được: video 3D ".substr($chosen, 0, 8).' CHỈ CÓ CAMERA VÀ BỐ CỤC — chưa diễn: '.implode(', ', $lacking).'. Dùng nó làm đầu vào của clip AI cần xác nhận rõ ràng ("Vẫn dùng video thiếu hành động"). Chưa có gì được ghi.');
+        }
+
+        if (is_string($chosen) && $chosen !== '' && ($refused = $this->video3d->reference($projectId, $shotId, $chosen, true)['blocked']) !== null) {
+            throw new RuntimeException("Thiết lập clip của shot {$shotId} không lưu được: ".$refused['message'].' Chưa có gì được ghi.');
         }
 
         if (array_key_exists('crop_plan', $changes) && is_array($changes['crop_plan'])) {

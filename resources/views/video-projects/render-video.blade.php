@@ -7,6 +7,14 @@
 
 @section('content')
     @include('video-projects.partials.moto-clips-panel')
+
+    <div class="modal fade" id="clipModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <video id="clipModalVideo" controls autoplay playsinline></video>
+            </div>
+        </div>
+    </div>
 @endsection
 
 @section('script')
@@ -14,6 +22,42 @@
 <script>
 (function () {
     var kept = { frames: {}, fields: {}, open: {} };
+    var STEPS = [15, 20, 30, 45, 60, 60, 60, 60, 60, 60];
+    var checks = {};
+
+    function autoCheck() {
+        document.querySelectorAll('#clipsPage form[data-auto-poll]').forEach(function (form) {
+            var id = form.dataset.autoPoll;
+            var state = checks[id] || (checks[id] = { step: 0, timer: null });
+
+            if (state.step >= STEPS.length) {
+                form.querySelector('[data-auto-poll-note]').hidden = false;
+
+                return;
+            }
+
+            form.hidden = true;
+
+            if (state.timer !== null) { return; }
+
+            state.timer = window.setTimeout(function () {
+                var current = document.querySelector('#clipsPage form[data-auto-poll="' + id + '"]');
+
+                state.timer = null;
+
+                if (current === null) { return; }
+                if (document.hidden) { autoCheck(); return; }
+
+                state.step += 1;
+                fetch(current.action, { method: 'POST', body: new FormData(current), credentials: 'same-origin', headers: { 'Accept': 'text/html', 'X-Requested-With': 'XMLHttpRequest' } })
+                    .catch(function () { return null; })
+                    .then(function () {
+                        vpTaskWatch();
+                        autoCheck();
+                    });
+            }, STEPS[state.step] * 1000);
+        });
+    }
 
     function frameOf(box) {
         var ranges = {};
@@ -122,6 +166,8 @@
             if (kept.open[details.dataset.keepOpen]) { details.open = true; }
         });
         loadStrips();
+        autoCheck();
+        if (window.vpMoto3d) { window.vpMoto3d.scan(); }
     }
 
     document.addEventListener('input', function (event) {
@@ -217,6 +263,17 @@
     });
 
     document.addEventListener('click', function (event) {
+        var stage = event.target.closest('#clipsPage .vs-stage video');
+
+        if (stage) {
+            var big = document.getElementById('clipModalVideo');
+
+            big.src = stage.getAttribute('src');
+            $('#clipModal').modal('show');
+
+            return;
+        }
+
         var still = event.target.closest('#clipsPage [data-seek-ms]');
         var mark = event.target.closest('#clipsPage [data-mark-now]');
         var review = (still || mark) ? (still || mark).closest('[data-clip-review]') : null;
@@ -254,7 +311,16 @@
 
         init();
         vpTaskWatch();
+        if (window.vpMoto3d) { window.vpMoto3d.after(parts, form, done); }
     }
+
+    $('#clipModal').on('hidden.bs.modal', function () {
+        var big = document.getElementById('clipModalVideo');
+
+        big.pause();
+        big.removeAttribute('src');
+        big.load();
+    });
 
     init();
     vpTaskWatch({ root: 'clipsPage', refresh: init });

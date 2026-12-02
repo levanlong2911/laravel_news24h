@@ -129,6 +129,16 @@ final class RenderVideoService
     }
 
     /**
+     * @return array<string, mixed> what the screen "Tham chiếu 3D" shows of the clip of one shot, read for that shot alone (MotoClipSelectionService::motionReference())
+     *
+     * @throws RuntimeException when the release has no execution policy, no shot plan is approved, or the shot is not in it
+     */
+    public function motionReferenceClip(string $projectId, string $shotId): array
+    {
+        return $this->selection->motionReference($projectId, $shotId);
+    }
+
+    /**
      * @param  ?array{stage_id: string, content_hash: string}  $pageSource  the shot plan the page was drawn from (expected_source_stage, expected_source_hash)
      * @return ?string why that shot plan is not the approved one now, or why the approved one cannot be read; null when the page is still drawn from it
      */
@@ -165,7 +175,7 @@ final class RenderVideoService
                         throw new RuntimeException($changed, MotoClipSourceService::CONFLICT);
                     }
 
-                    $saved = $this->sources->saveSettings($projectId, $shotId, $this->clipSettingsChanges($this->sources->settings($projectId, $shotId), $data, $sent), (int) $data['expected_revision'], $actor, $pageSource);
+                    $saved = $this->sources->saveSettings($projectId, $shotId, $this->clipSettingsChanges($this->sources->settings($projectId, $shotId), $data, $sent), (int) $data['expected_revision'], $actor, $pageSource, filter_var($data['confirm_layout_only'] ?? false, FILTER_VALIDATE_BOOLEAN));
 
                     return 'Đã lưu thiết lập clip của '.$shotId.' (revision '.$saved['revision'].') — chưa viết prompt, chưa render; clip đang dùng không đổi.';
                 })(),
@@ -190,7 +200,8 @@ final class RenderVideoService
 
                     return match (true) {
                         $reason === MotoClipRenderService::REPLAYED => 'Thao tác render này của '.$shotId.' đã được ghi trước đó — không gửi lại, không tạo lại. Lượt đó hiện: '.MotoClipSelectionService::technical($render)['label'].'; clip đang dùng không đổi.',
-                        $reason === 'queued' =>'Đã xếp hàng tạo clip Dynamic Crop của '.$shotId.' trên máy này — trang tự cập nhật khi xong; clip đang dùng không đổi.',
+                        $reason === 'queued' && $local =>'Đã xếp hàng tạo clip Dynamic Crop của '.$shotId.' trên máy này — trang tự cập nhật khi xong; clip đang dùng không đổi.',
+                        $reason === 'queued' => 'Đã xếp hàng gửi render '.$shotId.' — máy chạy nền (video:queue-supervisor) gửi tới provider, đóng trang vẫn chạy tiếp; clip đang dùng không đổi.',
                         $local && $ok => 'Đã tạo clip Dynamic Crop của '.$shotId.' trên máy này — xem, kiểm dải ảnh rồi duyệt; clip đang dùng không đổi.',
                         $local => throw new RuntimeException('Tạo clip trên máy này không thành công ('.$reason.'): '.($render->failure_message ?? 'xem lịch sử lượt render.')),
                         $ok => 'Đã gửi render '.$shotId.' — kết quả là một ứng viên mới, clip đang dùng không đổi; trang tự cập nhật khi xong.',
@@ -306,7 +317,7 @@ final class RenderVideoService
      * @param  array<string, mixed>  $current  the settings of the shot as stored now
      * @param  array<string, mixed>  $data  the validated form, each field as it was sent
      * @param  array{crop_at_ms: bool, images_sent: bool}  $sent  whether the crop form was sent (crop_at_ms filled) and whether the settings form showed the reference images (images_sent true)
-     * @return array<string, mixed> the fields of MotoClipSourceService::saveSettings() the form changes: the crop path when the crop form was sent (its first window the approved one, its end the window and mark a person set; a protected region saved before is kept), else the choices of the settings form, where a new way of moving or input takes the model, resolution and audio rule the policy gives, and a new model the resolution it gives unless a resolution was chosen with it; the reference images only when the form showed them
+     * @return array<string, mixed> the fields of MotoClipSourceService::saveSettings() the form changes: the crop path when the crop form was sent (its first window the approved one, its end the window and mark a person set; a protected region saved before is kept), else the choices of the settings form, where a new way of moving or input takes the model, resolution and audio rule the policy gives, and a new model the resolution it gives unless a resolution was chosen with it; the reference images only when the form showed them; the motion reference render (source_3d_render_id) only when the form sent that field, empty clearing it
      */
     private function clipSettingsChanges(array $current, array $data, array $sent): array
     {
@@ -333,6 +344,10 @@ final class RenderVideoService
 
         if ($sent['images_sent']) {
             $changes['images'] = array_values(array_unique(array_map('strval', (array) ($data['images'] ?? []))));
+        }
+
+        if (array_key_exists('source_3d_render_id', $data)) {
+            $changes['source_3d_render_id'] = $value('source_3d_render_id');
         }
 
         return $changes;

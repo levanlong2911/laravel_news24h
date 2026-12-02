@@ -21,10 +21,14 @@ final class ExpiredRenderLeaseRecovery
     ) {
     }
 
-    public function recover(int $limit = 100): int
+    /**
+     * @param  list<string>  $renderIds  only these renders; empty recovers every render whose lease ran out, up to $limit
+     * @return int how many renders were recovered: back to retry when the provider was not asked yet, provider_unknown when it may have been
+     */
+    public function recover(int $limit = 100, array $renderIds = []): int
     {
         $now = $this->clock->now();
-        $ids = $this->renders->findExpiredLeaseIds($now, $limit);
+        $ids = $this->renders->findExpiredLeaseIds($now, $limit, $renderIds);
 
         $count = 0;
 

@@ -13,15 +13,7 @@
     @include('video-projects.partials.moto-reference-flash', ['flashId' => 'keyframesFlash'])
 
     <div class="vp-crumb">
-        <a href="{{ route('video-projects.index') }}">Video Projects</a>
-        <span class="sep">/</span>
-        <a href="{{ route('video-projects.anchor', $id) }}">Kịch bản</a>
-        <span class="sep">·</span>
-        <a href="{{ route('video-projects.scene', $id) }}">Scenes</a>
-        <span class="sep">·</span>
-        <a href="{{ route('video-projects.reference', $id) }}">Reference</a>
-        <span class="sep">·</span>
-        <b>Keyframes</b>
+        @include('video-projects.partials.moto-crumb-steps', ['current' => 'keyframes'])
         <span class="grow"></span>
         <span class="m">{{ count($panel['rows']) }} shot</span>
     </div>

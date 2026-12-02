@@ -21,7 +21,7 @@ final class MotoFilmPlanBuilder
     public const SCHEMA = 'MotoFilmPlan@1.1.0';
 
     /** @var array<string, string> what the film does with each transition the shot plan may name */
-    private const EFFECTS = ['cut' => 'straight', 'match_cut' => 'straight', 'time_jump' => 'straight', 'dip' => 'dip'];
+    public const EFFECTS = ['cut' => 'straight', 'match_cut' => 'straight', 'time_jump' => 'straight', 'dip' => 'dip'];
 
     /** @var array<string, string> why a shot has no clip the film can use, as the Phase 10 manifest says it */
     private const MISSING = [

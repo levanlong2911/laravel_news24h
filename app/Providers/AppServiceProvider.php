@@ -45,6 +45,8 @@ class AppServiceProvider extends ServiceProvider
         // A film request and an approval read the film plan through the service that compiles it.
         $this->app->bind(\App\Services\Video\MotoFilmPlans::class, \App\Services\Video\MotoFilmPlanService::class);
 
+        $this->app->bind(\App\Video\Moto\MotionReferenceApprovals::class, \App\Services\Video\Video3DRenderService::class);
+
         $this->app->singleton(
             OpenAiImageClient::class,
             static fn (Application $app): OpenAiImageClient => new OpenAiImageClient(

@@ -1,0 +1,19 @@
+{
+  "format": "moto-3d-vendor-v1",
+  "name": "three/addons/animation/CCDIKSolver",
+  "revision": "160",
+  "license": "MIT",
+  "source": {
+    "url": "https://raw.githubusercontent.com/mrdoob/three.js/r160/examples/jsm/animation/CCDIKSolver.js",
+    "account": false
+  },
+  "files": [
+    {
+      "path": "addons/animation/CCDIKSolver.js",
+      "sha256": "3c774dfe2d90b2a3de8c6e4111ceb53c686fc5dfbfca2dbf95b7375d45fad45f"
+    }
+  ],
+  "used_by": [
+    "public/assets/js/moto3d/character-ik.js"
+  ]
+}

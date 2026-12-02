@@ -1,0 +1,167 @@
+{
+    "format": "moto-3d-theme-v1",
+    "theme_id": "interior",
+    "version": "1.0.0",
+    "title_vi": "Cảnh nội thất: đi vòng vật cản, cầm một vật nhỏ, đặt lên bàn",
+    "description": "Second theme of the 3D reference engine. Every value is data: the room is an approved location in the shape the environment catalogue 1.0.0 builds (generic_room: floor, walls, table, obstacle), the shot an approved shot with its action timeline, the bindings name behaviors of the behavior catalogue with their objects and the parameters the theme fixes (open ones are left to the layout solver), the carried object a prop of the prop catalogue, the start of the person a continuity state. The model is a Moto3DModel@1.0.0 with no part present: the scene has no vehicle (presentation absent).",
+    "project_id": "b5000000-0000-4000-8000-000000000001",
+    "model": {
+        "id": "b5000000-0000-4000-8000-0000000000a1",
+        "status": "approved",
+        "manifest": {
+            "format": "moto-3d-model-v1",
+            "schema_version": "1.0.0",
+            "project_id": "b5000000-0000-4000-8000-000000000001",
+            "revision": 1,
+            "sources": [
+                {"kind": "design", "id": "b5000000-0000-4000-8000-0000000000d1", "sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+            ],
+            "source_fingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "coordinate": {"units": "m", "up": "+Y", "forward": "+Z", "left": "+X", "source": "design-mm-v1", "x_anchor_mm": 0},
+            "vehicle": {"wheels": [], "steering": null, "ground_y": 0},
+            "parts": [
+                {
+                    "part_id": "P01",
+                    "present": false,
+                    "kind": "none",
+                    "name": "No vehicle in this theme",
+                    "design_parent": null,
+                    "generator": null,
+                    "transform": {"position": [0, 0, 0], "rotation_deg": [0, 0, 0], "scale": [1, 1, 1]},
+                    "extent_mm": null,
+                    "material": {"color": "#808080", "roughness": 1, "metalness": 0, "label": "absent"},
+                    "anchors": [],
+                    "joints": [],
+                    "variants": [],
+                    "provenance": [{"path": "present", "kind": "source", "basis": "theme interior: the scene has no vehicle"}]
+                }
+            ],
+            "issues": []
+        }
+    },
+    "characters": [
+        {"id": "CH01", "name": "Người trong phòng", "start": {"position": [2.1, 0, -3.0], "heading_deg": 180, "pose": "stand", "basis": "theme interior start: CH01 stands at the south end of the room facing north, the storage box ahead between CH01 and the side table"}}
+    ],
+    "location": {
+        "id": "LOC01",
+        "name": "Living room",
+        "kind": "other",
+        "function": "A closed room where one person moves a small object from a side table to the dining table.",
+        "setting": "interior",
+        "provenance": {"kind": "fictional_set", "source": null},
+        "space": "One long rectangular room: a camera strip along the south wall, a closed storage box in the middle of the floor, a side table north of the box and a dining table on the east side, south-east of the box.",
+        "dimensions": {
+            "length_m": {"value": 4.5, "basis": "theme"},
+            "width_m": {"value": 8, "basis": "theme"},
+            "height_m": {"value": 2.8, "basis": "theme"}
+        },
+        "coordinate_system": {"origin": "south-west floor corner", "x_axis": "east along the 4.5 m side", "y_axis": "north along the 8 m side"},
+        "zones": [
+            {"id": "Z01", "name": "Dining table side", "kind": "work", "purpose": "Where the object is put down.", "position": "Around the dining table on the east side.", "footprint": {"x_m": 2.4, "y_m": 2.4, "size_x_m": 2.0, "size_y_m": 2.4, "basis": "theme"}, "subject_axis": null},
+            {"id": "Z02", "name": "Side table", "kind": "work", "purpose": "Where the object is picked up.", "position": "In front of the side table, north of the box.", "footprint": {"x_m": 1.6, "y_m": 4.9, "size_x_m": 2.0, "size_y_m": 1.4, "basis": "theme"}, "subject_axis": null},
+            {"id": "Z03", "name": "Camera strip", "kind": "camera", "purpose": "Where the camera stands, looking north along the room.", "position": "Along the south wall.", "footprint": {"x_m": 0.8, "y_m": 0.2, "size_x_m": 2.9, "size_y_m": 1.3, "basis": "theme"}, "subject_axis": null},
+            {"id": "Z04", "name": "Walk floor", "kind": "route", "purpose": "The open floor people cross.", "position": "The middle of the room around the box.", "footprint": {"x_m": 0.4, "y_m": 2.5, "size_x_m": 3.7, "size_y_m": 3.8, "basis": "theme"}, "subject_axis": null}
+        ],
+        "access_routes": [],
+        "camera_access": "A camera stands in the south strip (Z03) and looks north along the room.",
+        "set_design": {
+            "architecture": [
+                {"id": "AR01", "kind": "floor", "name": "Room floor", "description": "Flat floor.", "position": "Whole floor.", "material": "wood", "colour": "light oak", "finish": "satin", "wear": "used", "cleanliness": "clean", "surface": null, "landmark": false}
+            ],
+            "objects": [
+                {"id": "OB01", "kind": "table", "name": "Dining table", "purpose": "Where the object ends up.", "role": "furniture", "support_kind": null, "fixed": true, "zone": "Z01", "position": "East side of the room, south-east of the box.", "footprint": {"x_m": 3.2, "y_m": 3.0, "size_x_m": 0.8, "size_y_m": 1.2, "basis": "theme"}, "facing": "west", "height_m": {"value": 0.75, "basis": "theme"}, "material": "wood", "identity": "Plain four-legged table.", "present": true, "condition": null},
+                {"id": "OB02", "kind": "prop", "name": "Storage box", "purpose": "Stands in the way between the start and the side table.", "role": "obstacle", "support_kind": null, "fixed": true, "zone": "Z04", "position": "Middle of the floor.", "footprint": {"x_m": 1.6, "y_m": 4.25, "size_x_m": 0.7, "size_y_m": 0.5, "basis": "theme"}, "facing": "south", "height_m": {"value": 0.5, "basis": "theme"}, "material": "cardboard", "identity": "Closed cardboard storage box.", "present": true, "condition": null},
+                {"id": "OB03", "kind": "table", "name": "Side table", "purpose": "Where the object lies at the first frame.", "role": "furniture", "support_kind": null, "fixed": true, "zone": "Z02", "position": "North of the box.", "footprint": {"x_m": 2.3, "y_m": 5.6, "size_x_m": 0.6, "size_y_m": 0.5, "basis": "theme"}, "facing": "south", "height_m": {"value": 0.65, "basis": "theme"}, "material": "wood", "identity": "Small side table.", "present": true, "condition": null}
+            ]
+        }
+    },
+    "shot": {
+        "id": "SC01_SH01",
+        "scene": "SC01",
+        "render_duration_ms": 8000,
+        "used_start_ms": 0,
+        "used_duration_ms": 8000,
+        "mode": "reference_to_video",
+        "purpose": "Prove the shared runtime on a second theme: walk around an obstacle, pick a small object, place it on a table, end still.",
+        "reveal": null,
+        "parts": [],
+        "configurations": {"start": [], "end": []},
+        "people": [{"character": "CH01", "framing": "full_body", "face_visibility": "hidden", "view": "back"}],
+        "camera": {
+            "target": "place",
+            "target_part": null,
+            "scale": "wide",
+            "lens_mm": 24,
+            "height_m": 1.5,
+            "distance_m": 4.0,
+            "azimuth_deg": 335,
+            "elevation_deg": 8,
+            "continuous": true,
+            "path": [],
+            "start_pose": "South strip of the room, looking north along the floor.",
+            "end_pose": "Same place.",
+            "move": "static",
+            "move_value": null,
+            "move_unit": null
+        },
+        "composition": {"primary_focus": "CH01 and the object.", "foreground": null, "background": "North wall.", "spatial_relationship": "The storage box stands between CH01 and the side table.", "depth_and_framing": "The walk runs away from the camera along the room."},
+        "first_frame": "CH01 stands at the south end facing north; the object lies on the side table.",
+        "operating_start": {"vehicle_motion": "not_applicable", "engine": null, "configurations": [], "lights": [], "support_refs": []},
+        "action_timeline": [
+            {"id": "STEP01", "start_ms": 0, "end_ms": 2400, "event_ids": ["EV01"], "actor_ids": ["CH01"], "action": "CH01 walks around the storage box on its east side.", "result": "CH01 stands past the box."},
+            {"id": "STEP02", "start_ms": 2400, "end_ms": 7000, "event_ids": ["EV02"], "actor_ids": ["CH01"], "action": "CH01 picks the folder up from the side table, carries it to the dining table and sets it down.", "result": "The folder lies on the dining table."}
+        ],
+        "event_progress": [
+            {"event_id": "EV01", "phase": "whole", "step_ids": ["STEP01"]},
+            {"event_id": "EV02", "phase": "whole", "step_ids": ["STEP02"]}
+        ],
+        "end_frame": "CH01 stands still beside the dining table; the folder lies on it.",
+        "operating_end": {"vehicle_motion": "not_applicable", "engine": null, "configurations": [], "lights": [], "support_refs": []},
+        "continuity": {"changes": ["The folder moves to the dining table."], "carries": []},
+        "environment": {"mode": "background", "background": null, "request": null},
+        "transition_in": {"kind": "cut", "from": null},
+        "continuity_start": null,
+        "continuity_end": null,
+        "work_items": [],
+        "held_parts": [],
+        "absent_parts": [],
+        "limits": []
+    },
+    "resources": [
+        {"id": "tool:document_folder", "prop_id": "document_folder", "parent_at_start": "object:OB03", "rotation_deg": [0, 0, 0], "scale": 1, "evidence": [{"source": "shot", "pointer": "/shot/first_frame", "value": "CH01 stands at the south end facing north; the object lies on the side table."}], "assumption": "A document folder of the prop catalogue stands for the small object; the solver places it on the side table top."}
+    ],
+    "assets": [
+        {"target": "character:*", "asset": "character.neutral_male"},
+        {"target": "component:table", "asset": "kenney.furniture.table"},
+        {"target": "object:OB02", "asset": "kenney.furniture.cardboard_box_closed"}
+    ],
+    "interaction_points": [
+        {"id": "point:OB01_place", "frame": "object:OB01", "position": [-0.2, 0.75, 0], "normal": [0, 1, 0], "kind": "support", "evidence": [{"source": "location", "pointer": "/location/set_design/objects/0/height_m/value", "value": 0.75}]}
+    ],
+    "bindings": [
+        {
+            "binding_id": "STEP01.CH01",
+            "behavior_id": "walk_to",
+            "phase": "walk_around",
+            "objects": {"destination": "object:OB02"},
+            "parameters": {"face": "keep", "stand_azimuth_deg": 100, "stand_distance_m": 0.8},
+            "open": ["max_speed_mps"],
+            "evidence": [
+                {"source": "shot", "pointer": "/shot/action_timeline/0/action", "value": "CH01 walks around the storage box on its east side."},
+                {"source": "location", "pointer": "/location/set_design/objects/1/name", "value": "Storage box"}
+            ]
+        },
+        {
+            "binding_id": "STEP02.CH01",
+            "behavior_id": "carry_place",
+            "phase": "carry_place",
+            "objects": {"part": "tool:document_folder", "mount": "point:OB01_place"},
+            "parameters": {"attach": "mount", "hands": "one", "hand": "hand_l", "stand_azimuth_deg": 225, "stand_distance_m": 0.5},
+            "open": ["lower_m", "max_carry_speed_mps"],
+            "evidence": [
+                {"source": "shot", "pointer": "/shot/action_timeline/1/action", "value": "CH01 picks the folder up from the side table, carries it to the dining table and sets it down."},
+                {"source": "location", "pointer": "/location/set_design/objects/0/name", "value": "Dining table"}
+            ]
+        }
+    ]
+}

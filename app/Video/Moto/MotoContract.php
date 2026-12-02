@@ -211,6 +211,18 @@ final class MotoContract
     /** @var string the schema of that plan */
     public const CLIP_PLAN_SCHEMA_V3 = 'MotoClipPlan@3.0.0';
 
+    /** @var string the schema of that plan from phase-10 revision 25: 3.0.0 with the input video_3d, where an approved motion reference video of the shot is edited by the model with identity images, its source_video pin and the checks of that video in the media policy */
+    public const CLIP_PLAN_SCHEMA_V31 = 'MotoClipPlan@3.1.0';
+
+    /** @var string the clip input whose motion comes from the approved 3D motion reference video of the shot ("Video tham chiếu chuyển động"), sent to the model for video editing with identity images */
+    public const INPUT_VIDEO_3D = 'video_3d';
+
+    /** @var string the marker a phase-10 revision declares ("Video input: `…`") when its text tells the writer how to write a video prompt for the input video_3d; a revision without it never writes one */
+    public const CLIP_VIDEO_3D_INPUT = 'moto-clip-video-3d-input-v1';
+
+    /** @var string video_renders.source_kind of an AI clip edited from a 3D motion reference render (source_render_id names that render); the column holds 12 characters */
+    public const SOURCE_KIND_MOTION_REFERENCE = 'motion_ref';
+
     /** @var string the structure of the settings a person saves for the clip of one shot under an execution policy (project metadata moto_clip_inputs) */
     public const CLIP_SETTINGS = 'moto-clip-settings-v1';
 

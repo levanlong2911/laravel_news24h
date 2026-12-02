@@ -33,6 +33,10 @@ use App\Http\Controllers\Video\RenderVideoController;
 use App\Http\Controllers\Video\SceneController;
 use App\Http\Controllers\Video\ScriptController;
 use App\Http\Controllers\Video\ShotController;
+use App\Http\Controllers\Video\MotionReferenceController;
+use App\Http\Controllers\Video\Video3DModelController;
+use App\Http\Controllers\Video\Video3DShotController;
+use App\Http\Controllers\Video\Video3DTimelineController;
 use App\Http\Controllers\Video\VideoProjectController;
 use App\Http\Controllers\Video\VideoTaskController;
 use Illuminate\Support\Facades\Route;
@@ -230,6 +234,40 @@ Route::group(
                 Route::post('/scene-clips/{render}/poll', [RenderVideoController::class, 'scenePoll'])->name('video-projects.scene-clip-poll');
                 Route::get('/scene-clips/{render}/file', [RenderVideoController::class, 'sceneFile'])->name('video-projects.scene-clip-file');
             });
+            /** Mô-đun 3D — khối "Mô hình Moto 3D" của màn Tham chiếu 3D; mọi route trả 404 khi VIDEO_3D_ENABLED tắt. */
+            Route::group(['prefix' => '{id}/3d-model'], function () {
+                Route::get('/', [Video3DModelController::class, 'panel'])->name('video-projects.3d-model');
+                Route::post('/build', [Video3DModelController::class, 'buildFromDesign'])->name('video-projects.3d-model-build');
+                Route::post('/{model}/approve', [Video3DModelController::class, 'approve'])->whereUuid('model')->name('video-projects.3d-model-approve');
+                Route::post('/{model}/export', [Video3DModelController::class, 'export'])->whereUuid('model')->name('video-projects.3d-model-export');
+                Route::get('/{model}/manifest', [Video3DModelController::class, 'manifest'])->whereUuid('model')->name('video-projects.3d-model-manifest');
+                Route::get('/{model}/glb', [Video3DModelController::class, 'glb'])->whereUuid('model')->name('video-projects.3d-model-glb');
+                Route::get('/{model}/views/{view}', [Video3DModelController::class, 'view'])->whereUuid('model')->where('view', '[a-z_]+')->name('video-projects.3d-model-view');
+            });
+            /** Mô-đun 3D — màn "Tham chiếu 3D": Mô hình Moto 3D, timeline, danh sách shot và khối của từng shot; chỉ đọc, mọi thao tác đi qua các route khối. */
+            Route::get('{id}/motion-reference', [MotionReferenceController::class, 'screen'])->name('video-projects.motion-reference');
+            /** Mô-đun 3D — khối "Tham chiếu chuyển động 3D" của từng shot trên màn Tham chiếu 3D; video xuất ra chỉ là tham chiếu, không có route duyệt nó làm clip. */
+            Route::group(['prefix' => '{id}/3d-shots/{shot}', 'where' => ['shot' => 'SC\d+_SH\d+']], function () {
+                Route::get('/', [Video3DShotController::class, 'panel'])->name('video-projects.3d-shot');
+                Route::post('/build', [Video3DShotController::class, 'build'])->name('video-projects.3d-shot-build');
+                Route::post('/plans/{plan}/approve', [Video3DShotController::class, 'approve'])->whereUuid('plan')->name('video-projects.3d-shot-approve');
+                Route::get('/plans/{plan}/data', [Video3DShotController::class, 'data'])->whereUuid('plan')->name('video-projects.3d-shot-data');
+                Route::post('/plans/{plan}/export', [Video3DShotController::class, 'export'])->whereUuid('plan')->name('video-projects.3d-shot-export');
+                Route::get('/renders/{render}/progress', [Video3DShotController::class, 'progress'])->whereUuid('render')->name('video-projects.3d-shot-progress');
+                Route::post('/renders/{render}/cancel', [Video3DShotController::class, 'cancel'])->whereUuid('render')->name('video-projects.3d-shot-cancel');
+                Route::get('/renders/{render}/file', [Video3DShotController::class, 'file'])->whereUuid('render')->name('video-projects.3d-shot-file');
+            });
+            /** Mô-đun 3D — khối "Xem trước toàn timeline 3D" trên màn Tham chiếu 3D; file ghép toàn timeline chỉ là tham chiếu, không phải lượt render của shot nào. */
+            Route::group(['prefix' => '{id}/3d-timeline'], function () {
+                Route::get('/', [Video3DTimelineController::class, 'panel'])->name('video-projects.3d-timeline');
+                Route::get('/data', [Video3DTimelineController::class, 'data'])->name('video-projects.3d-timeline-data');
+                Route::post('/concat', [Video3DTimelineController::class, 'concat'])->name('video-projects.3d-timeline-concat');
+                Route::get('/files/{key}', [Video3DTimelineController::class, 'file'])->where('key', '[a-f0-9]{64}')->name('video-projects.3d-timeline-file');
+                Route::post('/batch/prepare', [Video3DTimelineController::class, 'batchPrepare'])->name('video-projects.3d-timeline-batch-prepare');
+                Route::post('/batch/{batch}/approve', [Video3DTimelineController::class, 'batchApprove'])->whereUuid('batch')->name('video-projects.3d-timeline-batch-approve');
+                Route::post('/batch/{batch}/resume', [Video3DTimelineController::class, 'batchResume'])->whereUuid('batch')->name('video-projects.3d-timeline-batch-resume');
+                Route::post('/batch/{batch}/cancel', [Video3DTimelineController::class, 'batchCancel'])->whereUuid('batch')->name('video-projects.3d-timeline-batch-cancel');
+            });
             // phase 11: final composition
             Route::group(['prefix' => '{id}'], function () {
                 Route::get('/final-composition-preview', [FinalCompositionController::class, 'index'])->name('video-projects.final-composition-preview');
@@ -367,6 +405,10 @@ Route::group(
         Route::get('/get-tags', [GetTagController::class, 'getTags']);
         Route::get('/modal-confirm', [ModalConfirmController::class, 'modalConfirm'])->name('modal.confirm');
     });
+
+Route::get('/video-projects/{id}/3d-capture/model/{model}', [\App\Http\Controllers\Video\Video3DCaptureController::class, 'model'])->whereUuid('id')->whereUuid('model')->middleware('signed:relative')->name('video-projects.3d-capture-model');
+Route::get('/video-projects/{id}/3d-capture/sequence/{key}', [\App\Http\Controllers\Video\Video3DCaptureController::class, 'sequence'])->whereUuid('id')->where('key', '[a-f0-9]{64}')->middleware('signed:relative')->name('video-projects.3d-capture-sequence');
+Route::get('/video-projects/{id}/3d-capture/{render}', [\App\Http\Controllers\Video\Video3DCaptureController::class, 'shot'])->whereUuid('id')->whereUuid('render')->middleware('signed:relative')->name('video-projects.3d-capture');
 
 Route::middleware('auth:sanctum')->get('/posts', function () {
     return \App\Models\Post::latest()->get();

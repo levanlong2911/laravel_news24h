@@ -1,0 +1,665 @@
+{
+  "format": "moto-3d-theme-v1",
+  "theme_id": "interactions_room_cabinet",
+  "version": "1.0.0",
+  "title_vi": "Tương tác đầy đủ — room-cabinet",
+  "description": "Configuration-only proof: jointed GLB hinge and drawer, pick/place, sitting and standing on an established seat.",
+  "project_id": "b6000000-0000-4000-8000-000000000001",
+  "model": {
+    "id": "b6000000-0000-4000-8000-0000000000a1",
+    "status": "approved",
+    "manifest": {
+      "format": "moto-3d-model-v1",
+      "schema_version": "1.0.0",
+      "project_id": "b6000000-0000-4000-8000-000000000001",
+      "revision": 1,
+      "sources": [
+        {
+          "kind": "design",
+          "id": "b6000000-0000-4000-8000-0000000000d1",
+          "sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "source_fingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "coordinate": {
+        "units": "m",
+        "up": "+Y",
+        "forward": "+Z",
+        "left": "+X",
+        "source": "design-mm-v1",
+        "x_anchor_mm": 0
+      },
+      "vehicle": {
+        "wheels": [],
+        "steering": null,
+        "ground_y": 0
+      },
+      "parts": [
+        {
+          "part_id": "P01",
+          "present": false,
+          "kind": "none",
+          "name": "No vehicle in this theme",
+          "design_parent": null,
+          "generator": null,
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation_deg": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "extent_mm": null,
+          "material": {
+            "color": "#808080",
+            "roughness": 1,
+            "metalness": 0,
+            "label": "absent"
+          },
+          "anchors": [],
+          "joints": [],
+          "variants": [],
+          "provenance": [
+            {
+              "path": "present",
+              "kind": "source",
+              "basis": "theme mechanisms_room_cabinet: the scene has no vehicle"
+            }
+          ]
+        }
+      ],
+      "issues": []
+    }
+  },
+  "characters": [
+    {
+      "id": "CH01",
+      "name": "Người trong phòng kho",
+      "start": {
+        "position": [
+          3,
+          0,
+          -5
+        ],
+        "heading_deg": 180,
+        "pose": "stand",
+        "basis": "theme mechanisms_room_cabinet start: CH01 stands north-west of the cabinet facing north"
+      }
+    }
+  ],
+  "location": {
+    "id": "LOC01",
+    "name": "Store room",
+    "kind": "other",
+    "function": "A closed room where one person opens a cabinet.",
+    "setting": "interior",
+    "provenance": {
+      "kind": "fictional_set",
+      "source": null
+    },
+    "space": "One rectangular room: a camera strip along the south wall, a steel cabinet against the east wall and a work table on the west side.",
+    "dimensions": {
+      "length_m": {
+        "value": 3.8,
+        "basis": "theme"
+      },
+      "width_m": {
+        "value": 6,
+        "basis": "theme"
+      },
+      "height_m": {
+        "value": 2.8,
+        "basis": "theme"
+      }
+    },
+    "coordinate_system": {
+      "origin": "south-west floor corner",
+      "x_axis": "east along the 3.8 m side",
+      "y_axis": "north along the 6 m side"
+    },
+    "zones": [
+      {
+        "id": "Z01",
+        "name": "Cabinet front",
+        "kind": "work",
+        "purpose": "Where the cabinet is opened.",
+        "position": "West of the cabinet on the east wall.",
+        "footprint": {
+          "x_m": 2.2,
+          "y_m": 3.2,
+          "size_x_m": 1.1,
+          "size_y_m": 1.6,
+          "basis": "theme"
+        },
+        "subject_axis": null
+      },
+      {
+        "id": "Z03",
+        "name": "Camera strip",
+        "kind": "camera",
+        "purpose": "Where the camera stands, looking north along the room.",
+        "position": "Along the south wall.",
+        "footprint": {
+          "x_m": 0.2,
+          "y_m": 0.2,
+          "size_x_m": 3.4,
+          "size_y_m": 1.2,
+          "basis": "theme"
+        },
+        "subject_axis": null
+      },
+      {
+        "id": "Z04",
+        "name": "Walk floor",
+        "kind": "route",
+        "purpose": "The open floor people cross.",
+        "position": "The middle of the room.",
+        "footprint": {
+          "x_m": 1.1,
+          "y_m": 2.2,
+          "size_x_m": 2,
+          "size_y_m": 3,
+          "basis": "theme"
+        },
+        "subject_axis": null
+      }
+    ],
+    "access_routes": [],
+    "camera_access": "A camera stands in the south strip (Z03) and looks north along the room.",
+    "set_design": {
+      "architecture": [
+        {
+          "id": "AR01",
+          "kind": "floor",
+          "name": "Room floor",
+          "description": "Flat floor.",
+          "position": "Whole floor.",
+          "material": "concrete",
+          "colour": "light grey",
+          "finish": "sealed",
+          "wear": "used",
+          "cleanliness": "clean",
+          "surface": null,
+          "landmark": false
+        }
+      ],
+      "objects": [
+        {
+          "id": "OB01",
+          "kind": "table",
+          "name": "Work table",
+          "purpose": "Where the toolbox stands.",
+          "role": "furniture",
+          "support_kind": null,
+          "fixed": true,
+          "zone": "Z04",
+          "position": "West side of the room, north half.",
+          "footprint": {
+            "x_m": 0.3,
+            "y_m": 3,
+            "size_x_m": 0.8,
+            "size_y_m": 1.2,
+            "basis": "theme"
+          },
+          "facing": "east",
+          "height_m": {
+            "value": 0.75,
+            "basis": "theme"
+          },
+          "material": "wood",
+          "identity": "Plain work table.",
+          "present": true,
+          "condition": null
+        },
+        {
+          "id": "OB09",
+          "kind": "other",
+          "name": "Seat chair",
+          "present": true,
+          "facing": "south",
+          "height_m": {
+            "value": 0.85,
+            "basis": "production choice"
+          },
+          "footprint": {
+            "x_m": 1.6,
+            "y_m": 2,
+            "size_x_m": 0.45,
+            "size_y_m": 0.43,
+            "basis": "production choice"
+          }
+        },
+        {
+          "id": "OB08",
+          "kind": "table",
+          "name": "Receiving table",
+          "present": true,
+          "facing": "south",
+          "height_m": {
+            "value": 0.75,
+            "basis": "production choice"
+          },
+          "footprint": {
+            "x_m": 2.7,
+            "y_m": 1.7,
+            "size_x_m": 0.65,
+            "size_y_m": 0.65,
+            "basis": "production choice"
+          }
+        }
+      ]
+    }
+  },
+  "shot": {
+    "id": "SC01_SH01",
+    "scene": "SC01",
+    "render_duration_ms": 27700,
+    "used_start_ms": 0,
+    "used_duration_ms": 27700,
+    "mode": "reference_to_video",
+    "purpose": "Show five shared interactions with their results using a jointed GLB and a seat.",
+    "reveal": null,
+    "parts": [],
+    "configurations": {
+      "start": [],
+      "end": []
+    },
+    "people": [
+      {
+        "character": "CH01",
+        "framing": "full_body",
+        "face_visibility": "partial",
+        "view": "profile"
+      }
+    ],
+    "camera": {
+      "target": "person",
+      "target_part": null,
+      "scale": "wide",
+      "lens_mm": 12,
+      "height_m": 1.7,
+      "distance_m": 4.6,
+      "azimuth_deg": 332,
+      "elevation_deg": 8,
+      "continuous": true,
+      "path": [
+        {
+          "id": "SEG01",
+          "start_ms": 0,
+          "end_ms": 27700,
+          "move": "pull",
+          "description": "A slow pull from the south-west corner keeps both working tables, the jointed prop and the seat in one wide view.",
+          "look_at": "CH01 and the current work surface",
+          "framing": "wide"
+        }
+      ],
+      "start_pose": "South-west corner, looking diagonally across both working tables and the established seat.",
+      "end_pose": "Five centimetres farther back on the same line.",
+      "move": "pull",
+      "move_value": 0.05,
+      "move_unit": "m"
+    },
+    "composition": {
+      "primary_focus": "CH01 and the cabinet.",
+      "foreground": null,
+      "background": "North wall.",
+      "spatial_relationship": "The cabinet stands on the east wall; CH01 works it from its west side, seen in profile.",
+      "depth_and_framing": "A wide pan follows the interactions from the jointed prop to the receiving table and seat."
+    },
+    "first_frame": "CH01 stands north-west of the cabinet; the cabinet is closed. A folder rests on the table; a chair or stool stands on the open floor.",
+    "operating_start": {
+      "vehicle_motion": "not_applicable",
+      "engine": null,
+      "configurations": [],
+      "lights": [],
+      "support_refs": []
+    },
+    "action_timeline": [
+      {
+        "id": "STEP01",
+        "start_ms": 0,
+        "end_ms": 3500,
+        "event_ids": [
+          "EV01"
+        ],
+        "actor_ids": [
+          "CH01"
+        ],
+        "action": "CH01 opens the cabinet door.",
+        "result": "Hinge open."
+      },
+      {
+        "id": "STEP02",
+        "start_ms": 3500,
+        "end_ms": 6500,
+        "event_ids": [
+          "EV02"
+        ],
+        "actor_ids": [
+          "CH01"
+        ],
+        "action": "CH01 pulls the cabinet drawer out.",
+        "result": "Drawer extended."
+      },
+      {
+        "id": "STEP03",
+        "start_ms": 6500,
+        "end_ms": 20500,
+        "event_ids": [
+          "EV03"
+        ],
+        "actor_ids": [
+          "CH01"
+        ],
+        "action": "CH01 picks the folder up from the work table, carries it to the receiving table and sets it down.",
+        "result": "Folder rests on the target table position."
+      },
+      {
+        "id": "STEP04",
+        "start_ms": 20500,
+        "end_ms": 25500,
+        "event_ids": [
+          "EV04"
+        ],
+        "actor_ids": [
+          "CH01"
+        ],
+        "action": "CH01 sits down on the chair.",
+        "result": "CH01 is seated on the seat."
+      },
+      {
+        "id": "STEP05",
+        "start_ms": 25500,
+        "end_ms": 27700,
+        "event_ids": [
+          "EV05"
+        ],
+        "actor_ids": [
+          "CH01"
+        ],
+        "action": "CH01 stands up from the chair.",
+        "result": "CH01 is standing beside the seat."
+      }
+    ],
+    "event_progress": [
+      {
+        "event_id": "EV01",
+        "phase": "whole",
+        "step_ids": [
+          "STEP01"
+        ]
+      },
+      {
+        "event_id": "EV02",
+        "phase": "whole",
+        "step_ids": [
+          "STEP02"
+        ]
+      },
+      {
+        "event_id": "EV03",
+        "phase": "whole",
+        "step_ids": [
+          "STEP03"
+        ]
+      },
+      {
+        "event_id": "EV04",
+        "phase": "whole",
+        "step_ids": [
+          "STEP04"
+        ]
+      },
+      {
+        "event_id": "EV05",
+        "phase": "whole",
+        "step_ids": [
+          "STEP05"
+        ]
+      }
+    ],
+    "end_frame": "The hinge and drawer remain open, the folder rests on the table, and CH01 has stood up from the seat.",
+    "operating_end": {
+      "vehicle_motion": "not_applicable",
+      "engine": null,
+      "configurations": [],
+      "lights": [],
+      "support_refs": []
+    },
+    "continuity": {
+      "changes": [
+        "The cabinet door and drawer are open."
+      ],
+      "carries": []
+    },
+    "environment": {
+      "mode": "background",
+      "background": null,
+      "request": null
+    },
+    "transition_in": {
+      "kind": "cut",
+      "from": null
+    },
+    "continuity_start": null,
+    "continuity_end": null,
+    "work_items": [],
+    "held_parts": [],
+    "absent_parts": [],
+    "limits": []
+  },
+  "resources": [
+    {
+      "id": "tool:tool_cabinet",
+      "prop_id": "tool_cabinet",
+      "parent_at_start": "world",
+      "position": [
+        3.525,
+        0,
+        -4
+      ],
+      "rotation_deg": [
+        0,
+        -90,
+        0
+      ],
+      "scale": 1,
+      "evidence": [
+        {
+          "source": "location",
+          "pointer": "/location/space",
+          "value": "One rectangular room: a camera strip along the south wall, a steel cabinet against the east wall and a work table on the west side."
+        }
+      ],
+      "assumption": "The tool_cabinet of the prop catalogue stands for the steel cabinet, its back to the east wall and its front facing west."
+    },
+    {
+      "id": "tool:document_folder",
+      "prop_id": "document_folder",
+      "parent_at_start": "object:OB01",
+      "position": [
+        0.32,
+        0.75,
+        0
+      ],
+      "rotation_deg": [
+        0,
+        0,
+        0
+      ],
+      "scale": 1,
+      "evidence": [
+        {
+          "source": "shot",
+          "pointer": "/shot/first_frame",
+          "value": "A folder rests on the table."
+        }
+      ],
+      "assumption": "A folder is the loose item of this synthetic proof scene."
+    }
+  ],
+  "interaction_points": [
+    {
+      "id": "point:seat_support",
+      "frame": "object:OB09",
+      "position": [
+        0,
+        0.46,
+        0
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "kind": "support",
+      "evidence": [
+        {
+          "source": "location",
+          "pointer": "/location/set_design/objects",
+          "value": "OB09"
+        }
+      ]
+    },
+    {
+      "id": "point:table_place",
+      "frame": "object:OB08",
+      "position": [
+        0,
+        0.75,
+        -0.25
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "kind": "support",
+      "evidence": [
+        {
+          "source": "location",
+          "pointer": "/location/set_design/objects",
+          "value": "OB01"
+        }
+      ]
+    }
+  ],
+  "bindings": [
+    {
+      "binding_id": "STEP01.CH01",
+      "behavior_id": "swing_joint",
+      "phase": "swing_joint",
+      "objects": {
+        "target": "tool:tool_cabinet"
+      },
+      "parameters": {
+        "to_deg": 90,
+        "hand": "hand_r",
+        "stand_distance_m": 0.35
+      },
+      "open": [],
+      "evidence": [
+        {
+          "source": "shot",
+          "pointer": "/shot/action_timeline/0/action",
+          "value": "CH01 opens the cabinet door."
+        }
+      ]
+    },
+    {
+      "binding_id": "STEP02.CH01",
+      "behavior_id": "slide_joint",
+      "phase": "slide_joint",
+      "objects": {
+        "target": "tool:tool_cabinet"
+      },
+      "parameters": {
+        "to_m": 0.3,
+        "hand": "hand_r",
+        "stand_distance_m": 0.35
+      },
+      "open": [],
+      "evidence": [
+        {
+          "source": "shot",
+          "pointer": "/shot/action_timeline/1/action",
+          "value": "CH01 pulls the cabinet drawer out."
+        }
+      ]
+    },
+    {
+      "binding_id": "STEP03.CH01",
+      "behavior_id": "carry_place",
+      "phase": "carry_place",
+      "objects": {
+        "part": "tool:document_folder",
+        "mount": "point:table_place"
+      },
+      "parameters": {
+        "attach": "mount",
+        "hands": "one",
+        "hand": "hand_r",
+        "stand_azimuth_deg": 180,
+        "stand_distance_m": 0.45
+      },
+      "open": [],
+      "evidence": [
+        {
+          "source": "shot",
+          "pointer": "/shot/action_timeline/2/action",
+          "value": "CH01 picks the folder up from the work table, carries it to the receiving table and sets it down."
+        }
+      ]
+    },
+    {
+      "binding_id": "STEP04.CH01",
+      "behavior_id": "sit_down",
+      "phase": "sit_down",
+      "objects": {
+        "seat": "point:seat_support"
+      },
+      "parameters": {},
+      "open": [],
+      "evidence": [
+        {
+          "source": "shot",
+          "pointer": "/shot/action_timeline/3/action",
+          "value": "CH01 sits down on the chair."
+        }
+      ]
+    },
+    {
+      "binding_id": "STEP05.CH01",
+      "behavior_id": "stand_up",
+      "phase": "stand_up",
+      "objects": {
+        "seat": "point:seat_support"
+      },
+      "parameters": {},
+      "open": [],
+      "evidence": [
+        {
+          "source": "shot",
+          "pointer": "/shot/action_timeline/4/action",
+          "value": "CH01 stands up from the chair."
+        }
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "target": "prop:tool_cabinet",
+      "asset": "local.mechanisms.tool_cabinet"
+    }
+  ]
+}

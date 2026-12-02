@@ -68,10 +68,12 @@ final class MotoClipPlanService
 
         $schemas = array_values(array_filter($resolved->outputSchemas(), static fn (array $schema): bool => str_starts_with((string) $schema['label'], 'moto/MotoClipPlan@')));
         $execution = $this->sources->execution($projectId);
-        $pinned = in_array('moto/'.MotoContract::CLIP_PLAN_SCHEMA_V3, array_column($schemas, 'label'), true);
+        $labels = array_column($schemas, 'label');
+        $pinned = in_array('moto/'.MotoContract::CLIP_PLAN_SCHEMA_V3, $labels, true) || in_array('moto/'.MotoContract::CLIP_PLAN_SCHEMA_V31, $labels, true);
+        $wanted = $execution === null ? null : MotoClipPlanBuilder::planSchema($execution);
 
-        if ($execution !== null && ! $pinned) {
-            throw new RuntimeException('Bản phát hành khai chính sách thực thi clip nhưng Phase 10 revision '.$manifest['phase']['revision'].' ghim '.implode(', ', array_column($schemas, 'label')).' — cần revision ghim '.MotoContract::CLIP_PLAN_SCHEMA_V3.'.');
+        if ($execution !== null && ! in_array('moto/'.$wanted, $labels, true)) {
+            throw new RuntimeException('Bản phát hành khai chính sách thực thi clip nhưng Phase 10 revision '.$manifest['phase']['revision'].' ghim '.implode(', ', $labels).' — cần revision ghim '.$wanted.'; chạy php artisan db:seed --class=AiPhaseSeeder.');
         }
 
         if ($execution === null && $pinned) {
@@ -95,8 +97,8 @@ final class MotoClipPlanService
         ];
     }
 
-    /** @return array<string, array<string, mixed>> the file checks by way of calling a model, read from config now; a plan pins them per clip so the page hash covers them and a later change of config shows as a page to reload. reference is how an image sent through interactions is made smaller before it is sent, which the hash of an execution plan covers; output_sizes of long_running are the frame sizes a long-running model was measured to write, which only a plan of an execution policy pins */
-    private static function media(): array
+    /** @return array<string, array<string, mixed>> the file checks by way of calling a model, read from config now; a plan pins them per clip so the page hash covers them and a later change of config shows as a page to reload. reference is how an image sent through interactions is made smaller before it is sent, which the hash of an execution plan covers; edit is how the source video of a video_3d clip is checked, which only its media policy pins; output_sizes of long_running are the frame sizes a long-running model was measured to write, which only a plan of an execution policy pins */
+    public static function media(): array
     {
         return [
             'interactions' => [
@@ -104,6 +106,7 @@ final class MotoClipPlanService
                 'av_drift_ms' => (int) config('video.omni.target.av_drift_tolerance_ms'),
                 'output_sizes' => (array) config('video.omni.output_sizes'),
                 'reference' => (array) config('video.omni.reference'),
+                'edit' => (array) config('video.omni.edit'),
             ],
             'long_running' => [
                 'duration_tolerance_ms' => (int) config('video.veo.duration_tolerance_ms'),

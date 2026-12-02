@@ -1,0 +1,45 @@
+{
+    "format": "moto-3d-vendor-v1",
+    "name": "recast-navigation",
+    "version": "0.44.0",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2025 Isaac Mason",
+    "homepage": "https://github.com/isaac-mason/recast-navigation-js",
+    "bundles": [
+        { "name": "Recast & Detour", "license": "Zlib", "copyright": "Copyright (c) 2009 Mikko Mononen memon@inside.org", "homepage": "https://github.com/recastnavigation/recastnavigation", "notice": "kept at the head of wasm/recast-navigation.wasm.js" }
+    ],
+    "packages": [
+        {
+            "name": "@recast-navigation/core",
+            "url": "https://registry.npmjs.org/@recast-navigation/core/-/core-0.44.0.tgz",
+            "sha256": "a8f771b3af4475b1b8c87de170658bb5f14bf6624fa245ac528dfb743d3b87b7",
+            "integrity": "sha512-N4YO9JBXrGFf3LkrhXmABa7pEwLHvq/gq6o7pLKKu5A4JAp+A5y/9424ps3cVpO1m7ibh3zlXmeewTut9LeXQw=="
+        },
+        {
+            "name": "@recast-navigation/generators",
+            "url": "https://registry.npmjs.org/@recast-navigation/generators/-/generators-0.44.0.tgz",
+            "sha256": "05ea38920693a2c3cdb1124619fd8bc29faed21afb41a7da20fd17be8bb7099f",
+            "integrity": "sha512-i2N/sCfuq7IJcSuMmHuX2Uer6oonr9PzFZTrPpwS/e2t+ZpVLHb3DHFY9evKrL2X8diO7sDUDBOpTfW/4Nwucw=="
+        },
+        {
+            "name": "@recast-navigation/wasm",
+            "url": "https://registry.npmjs.org/@recast-navigation/wasm/-/wasm-0.44.0.tgz",
+            "sha256": "c2587b4a67370abd0d1683c7024494b0f1f6665ef23fe339402ac75df93fee7a",
+            "integrity": "sha512-VNv7xv50cFCdsGd2LdQWZqtLcWXB7nyi4Ilq9t5GMn3GEfCmJEbbeZWSXX5Mgdc4yj71QueTv15V7hPDAQ9gaw=="
+        }
+    ],
+    "source": { "fetched": "2026-11-30", "account": false },
+    "three": { "peer": null, "note": "core, generators and wasm do not import three; @recast-navigation/three is not vendored" },
+    "files": [
+        { "path": "core/index.mjs", "from": "@recast-navigation/core package/dist/index.mjs", "bytes": 102681, "sha256": "cef1b0ffe4ff60bb7ec607475e0e17d38f200a121e884761f308eb2fbd5c3285" },
+        { "path": "generators/index.mjs", "from": "@recast-navigation/generators package/dist/index.mjs", "bytes": 43924, "sha256": "e28fd815e0b9a3dfbc31144aaecb45ccffe09e2512db0fc00f94a0d6d16d0aa6" },
+        { "path": "wasm/recast-navigation.wasm.js", "from": "@recast-navigation/wasm package/dist/recast-navigation.wasm.js", "bytes": 560115, "sha256": "991e05aec0024f559f1a816f05cb496d3f78c6143519145a98ce01c86d1138ae" },
+        { "path": "wasm/recast-navigation.wasm.wasm", "from": "@recast-navigation/wasm package/dist/recast-navigation.wasm.wasm", "bytes": 340097, "sha256": "00bafffb2048740b76ca3ec865f49338af65335f6e55b968f8d98b92e8ec92dc" },
+        { "path": "LICENSE", "from": "@recast-navigation/core package/LICENSE (the same file in the three packages)", "bytes": 1071, "sha256": "319340bb218c8a01bf041dc8f6f2390f176d7c332920695b0774b972b4e99162" }
+    ],
+    "imports": {
+        "@recast-navigation/core": "the bare specifier generators/index.mjs imports: scripts/moto3d/navmesh.mjs resolves it to core/index.mjs with a module hook",
+        "@recast-navigation/wasm": "not imported: navmesh.mjs hands init() the factory of wasm/recast-navigation.wasm.js with the bytes of the .wasm file read from disk (the build fetches it, which node cannot do for a file)"
+    },
+    "used_by": ["scripts/moto3d/navmesh.mjs"]
+}

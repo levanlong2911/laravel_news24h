@@ -1,0 +1,76 @@
+{
+  "format": "moto-3d-character-body-rules-v1",
+  "version": "1.0.0",
+  "description": "The rules the 3D module reads the body and the height of a person with, from the description of that person in the approved script (document.data.characters[].description). Only two things are read, never the meaning of the rest: the sex word the description opens with, and a height written as a measure of its own. A sex word opening the description gives the body of that sex; the word person, or any other opening word, states no sex: the person gets the default body the configuration names (video.moto3d.character_default_body) and the plan records that assumption; pronouns and looks are never read. A height is a measure in centimetres (three digits) or in metres (one digit, a point, one or two digits) that stands as an attribute of its own between the breaks of the description, with nothing beside it but the qualifiers below; a measure inside an attribute with other words may be the size of a thing and is not read. Anything the rules cannot settle — two sexes, a sex word joined to another word, a range, two different heights, a measure not on its own, a height outside the limits — is undetermined and never guessed: the person keeps the default of the field and the reason is recorded.",
+  "source": {
+    "list": "/data/characters",
+    "id": "id",
+    "field": "description"
+  },
+  "sex": {
+    "leading_word": "^\\s*([A-Za-z]+)",
+    "word_end": "^(?:$|[\\s,;:.()/&])",
+    "joined": "^[-'’_0-9]",
+    "several": "^\\s*(?:or|and|&|/)\\s*([A-Za-z]+)",
+    "words": {
+      "woman": "female",
+      "female": "female",
+      "man": "male",
+      "male": "male"
+    },
+    "no_sex_words": ["person"]
+  },
+  "height": {
+    "measures": [
+      { "unit": "cm", "pattern": "(?<![0-9.,])([0-9]{3})\\s?cm(?![A-Za-z])", "metres_per_unit": 0.01 },
+      { "unit": "m", "pattern": "(?<![0-9.,])([0-9]\\.[0-9]{1,2})\\s?m(?![A-Za-z])", "metres_per_unit": 1 }
+    ],
+    "range_before": "[0-9](?:\\s?(?:cm|m))?\\s*(?:-|–|—|to|or)\\s*$",
+    "range_after": "^\\s*(?:-|–|—|to|or)\\s*[0-9]",
+    "breaks": "[,;()]|\\.(?=\\s|$)",
+    "qualifiers": ["about", "around", "approximately", "approx.", "approx", "roughly", "circa", "c.", "~", "tall", "height", "in"],
+    "min_m": 1.0,
+    "max_m": 2.3
+  },
+  "bodies": {
+    "female": { "role": "body_female" },
+    "male": { "role": "body_male" }
+  },
+  "reasons": {
+    "no_description": "kịch bản đã duyệt không có mô tả của nhân vật này",
+    "person": "mô tả mở đầu bằng \"Person\" — nguồn không nói giới tính",
+    "other_word": "từ mở đầu mô tả không phải từ chỉ giới tính — không đọc giới tính từ chỗ khác",
+    "several_sexes": "từ mở đầu nêu hơn một giới tính — không chọn",
+    "joined_word": "từ chỉ giới tính dính liền với từ khác — không chọn",
+    "no_height": "mô tả không ghi chiều cao",
+    "range": "chiều cao ghi một khoảng — không chọn số nào",
+    "several_heights": "mô tả ghi hơn một chiều cao khác nhau — không chọn",
+    "not_own_attribute": "số đo nằm trong một ý có từ khác (có thể là kích thước đồ vật) — không đọc là chiều cao",
+    "out_of_range": "số đo ngoài khoảng chiều cao người của bộ luật"
+  },
+  "cases": [
+    { "basis": "sex word and a height with a qualifier", "description": "Woman, early 60s, tall, about 176 cm, silver hair in a braid.", "expect": { "sex": ["stated", "female", null], "height": ["stated", 1.76, null] } },
+    { "basis": "male word, height in centimetres", "description": "Man, late 20s, wiry, about 168 cm, red beard.", "expect": { "sex": ["stated", "male", null], "height": ["stated", 1.68, null] } },
+    { "basis": "person states no sex; a bare height attribute", "description": "Person, early 40s, stocky, 172 cm, freckles.", "expect": { "sex": ["not_stated", null, "person"], "height": ["stated", 1.72, null] } },
+    { "basis": "female word, height in metres with tall", "description": "Female engineer, 1.68 m tall, calm.", "expect": { "sex": ["stated", "female", null], "height": ["stated", 1.68, null] } },
+    { "basis": "male word, metres with one decimal and a qualifier ending on a point", "description": "Male, 30s, approx. 1.9 m.", "expect": { "sex": ["stated", "male", null], "height": ["stated", 1.9, null] } },
+    { "basis": "upper case and no space before the unit", "description": "MAN, 40s, 175cm", "expect": { "sex": ["stated", "male", null], "height": ["stated", 1.75, null] } },
+    { "basis": "the word height as a qualifier", "description": "Woman, height 162 cm, grey coat.", "expect": { "sex": ["stated", "female", null], "height": ["stated", 1.62, null] } },
+    { "basis": "the same height twice is one height", "description": "Man, 1.83 m, 183 cm.", "expect": { "sex": ["stated", "male", null], "height": ["stated", 1.83, null] } },
+    { "basis": "a measure inside another attribute is skipped when a height of its own follows", "description": "Man, a 150 cm tube under his arm, 183 cm.", "expect": { "sex": ["stated", "male", null], "height": ["stated", 1.83, null] } },
+    { "basis": "two sexes", "description": "Woman or man, 30s, 170 cm.", "expect": { "sex": ["undetermined", null, "several_sexes"], "height": ["stated", 1.7, null] } },
+    { "basis": "two sexes with a slash", "description": "Man/woman, 175 cm.", "expect": { "sex": ["undetermined", null, "several_sexes"], "height": ["stated", 1.75, null] } },
+    { "basis": "a sex word joined to another word", "description": "Female-presenting person, 170 cm.", "expect": { "sex": ["undetermined", null, "joined_word"], "height": ["stated", 1.7, null] } },
+    { "basis": "the sex word is not the opening word", "description": "Tall woman, 180 cm.", "expect": { "sex": ["not_stated", null, "other_word"], "height": ["stated", 1.8, null] } },
+    { "basis": "a longer word that starts like a sex word", "description": "Womanly figure in a long coat, 170 cm.", "expect": { "sex": ["not_stated", null, "other_word"], "height": ["stated", 1.7, null] } },
+    { "basis": "pronouns and looks are not read", "description": "Late 50s, bearded, his hands scarred, 181 cm.", "expect": { "sex": ["not_stated", null, "other_word"], "height": ["stated", 1.81, null] } },
+    { "basis": "a range in centimetres", "description": "Woman, 30s, 165–170 cm.", "expect": { "sex": ["stated", "female", null], "height": ["undetermined", null, "range"] } },
+    { "basis": "a range with to", "description": "Man, 170 to 175 cm.", "expect": { "sex": ["stated", "male", null], "height": ["undetermined", null, "range"] } },
+    { "basis": "two different heights", "description": "Man, 180 cm, 185 cm.", "expect": { "sex": ["stated", "male", null], "height": ["undetermined", null, "several_heights"] } },
+    { "basis": "only a measure inside another attribute", "description": "Man, carries a 150 cm tube.", "expect": { "sex": ["stated", "male", null], "height": ["undetermined", null, "not_own_attribute"] } },
+    { "basis": "a height outside the limits", "description": "Woman, 30s, 320 cm.", "expect": { "sex": ["stated", "female", null], "height": ["undetermined", null, "out_of_range"] } },
+    { "basis": "no height", "description": "Woman, 30s, red scarf.", "expect": { "sex": ["stated", "female", null], "height": ["not_stated", null, "no_height"] } },
+    { "basis": "two digits are not a centimetre height", "description": "Man, 95 cm stool beside him.", "expect": { "sex": ["stated", "male", null], "height": ["not_stated", null, "no_height"] } },
+    { "basis": "an empty description", "description": "", "expect": { "sex": ["not_stated", null, "no_description"], "height": ["not_stated", null, "no_description"] } }
+  ]
+}

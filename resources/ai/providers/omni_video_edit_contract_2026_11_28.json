@@ -1,0 +1,31 @@
+{
+    "captured_at": "2026-11-28",
+    "model": "gemini-omni-1.2-flash",
+    "method": "interactions",
+    "api_version": "v1beta",
+    "kind": "documented",
+    "canary": null,
+    "note": "Documentation only: no request was sent to the provider for this capture. A paid edit run needs the approval of the user; until then this file is the evidence the release cites for the offer ai_video / video_3d.",
+    "documented": {
+        "sources": [
+            "https://aistudio.google.com/docs/omni (section Edit your own videos, section Limitations, section Prompts for editing)"
+        ],
+        "edit": {
+            "endpoint": "POST {base_url}/v1beta/interactions with x-goog-api-key",
+            "input": "a list whose first item is {type: video, uri: <Files API uri>} (or {type: video, mime_type: video/mp4, data: <base64>}), then reference images {type: image, data, mime_type}, then {type: text, text}",
+            "source_video": "an uploaded video up to 15 seconds long; uploaded and model-generated input videos for editing must be 15 seconds or less",
+            "reference_images": "reference images are supported for new video generation, video editing and prompt-based video extension; up to 6 images across all video durations",
+            "reference_videos": "reference videos are only supported when generating a new video, not when editing; referencing or reasoning across multiple videos is not supported",
+            "output_frame_rate": "24 fps",
+            "response_format": "type video; delivery uri for outputs larger than 4 MB",
+            "task": "natural language first; generation_config.video_config.task edit only as a fallback",
+            "regions": "editing uploaded videos is not available in the European Economic Area, Switzerland and the United Kingdom",
+            "prompting": "simple prompts work best for video editing; add 'Keep everything else the same' when editing a specific aspect; say 'single continuous shot, no scene cuts' for one scene"
+        },
+        "files_api": {
+            "upload": "resumable: POST {base_url}/upload/v1beta/files with X-Goog-Upload-Protocol resumable, X-Goog-Upload-Command start, X-Goog-Upload-Header-Content-Length, X-Goog-Upload-Header-Content-Type and body {file: {display_name}}; the answer header X-Goog-Upload-URL takes the bytes with X-Goog-Upload-Offset 0 and X-Goog-Upload-Command 'upload, finalize'",
+            "state": "GET {base_url}/v1beta/files/{id}: state PROCESSING, then ACTIVE (uri readable) or FAILED; files expire (expirationTime)",
+            "base64": "the data can be passed directly in base64, but the Files API is recommended for videos"
+        }
+    }
+}

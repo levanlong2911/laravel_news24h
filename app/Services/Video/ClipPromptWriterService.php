@@ -301,8 +301,11 @@ final class ClipPromptWriterService extends ShotPromptWriterService
         $input = (array) ($inputs[$shotId] ?? []);
         $twelfth = $flow['adapter']->inputsVersion() === MotoContract::CLIP_PROMPT_INPUT_V12;
         $choice = $twelfth ? $this->executionChoice($projectId, $shotId, $source, $input) : null;
-        $references = ($input['mode'] ?? null) === MotoClipSourceService::REFERENCES;
+        $video3d = $twelfth && ($input['mode'] ?? null) === MotoClipSourceService::VIDEO_3D;
+        $references = ($input['mode'] ?? null) === MotoClipSourceService::REFERENCES || $video3d;
+        $mode = $video3d ? MotoClipSourceService::VIDEO_3D : ($references ? MotoClipSourceService::REFERENCES : MotoClipSourceService::KEYFRAME);
         $keyframe = null;
+        $sourceVideo = $video3d ? $this->sourceVideo($shotId, $input, $pins) : null;
 
         if ($references && ($input['blocked'] ?? null) !== null) {
             throw new RuntimeException((string) $input['blocked']['message']);
@@ -338,14 +341,14 @@ final class ClipPromptWriterService extends ShotPromptWriterService
         $sent = array_map(static fn (array $image): array => ['image' => 'Image '.((int) $image['position'] + 1), 'send_as' => $references ? 'reference' : 'first_frame', 'artifact_id' => (string) $image['artifact_id'], 'sha256' => (string) $image['sha256']], $sources);
         $execution = $choice === null ? null : [
             'motion_method' => MotoContract::MOTION_AI_VIDEO,
-            'input_mode' => $references ? MotoClipSourceService::REFERENCES : MotoClipSourceService::KEYFRAME,
+            'input_mode' => $mode,
             'content_duration_ms' => (int) $choice['policy']['content_duration_ms'],
             'source_duration_ms' => (int) $choice['render']['duration_ms'],
             'used' => ['start_ms' => 0, 'duration_ms' => (int) $choice['policy']['content_duration_ms']],
             'aspect_ratio' => (string) ($source['context']['aspect_ratio'] ?? ''),
             'images' => $sent,
-        ];
-        $payload = MotoClipPrompt::inputs($shot, ['shot_order' => $order] + $context,$pins['design'], $pins['script'], ['mode' => $references ? MotoClipSourceService::REFERENCES : MotoClipSourceService::KEYFRAME, 'keyframe' => $keyframe, 'images' => $images, 'plate' => $plate], $audio, '', (int) $settings['max_prompt_chars'], $flow['adapter']->inputsVersion(), $execution);
+        ] + ($sourceVideo === null ? [] : ['source_video' => $sourceVideo]);
+        $payload = MotoClipPrompt::inputs($shot, ['shot_order' => $order] + $context,$pins['design'], $pins['script'], ['mode' => $mode, 'keyframe' => $keyframe, 'images' => $images, 'plate' => $plate], $audio, '', (int) $settings['max_prompt_chars'], $flow['adapter']->inputsVersion(), $execution);
         $pin = [
             'inputs' => (string) $payload['payload']['input_format'],
             'phase' => ['id' => (string) $pins['phase']->id, 'prompt_sha256' => (string) $pins['phase']->content_sha256],
@@ -353,13 +356,45 @@ final class ClipPromptWriterService extends ShotPromptWriterService
             'shot_id' => $shotId,
             'script' => $pins['script_token'],
             'design' => $pins['design_pin'],
-            'input_mode' => $references ? MotoClipSourceService::REFERENCES : MotoClipSourceService::KEYFRAME,
+            'input_mode' => $mode,
             'keyframe' => $keyframe === null ? null : ['image_id' => (string) $keyframe['image_id'], 'artifact_id' => (string) $keyframe['artifact_id'], 'sha256' => (string) $keyframe['sha256']],
             'images' => array_map(static fn (array $image): array => ['position' => (int) $image['position'], 'artifact_id' => (string) $image['artifact_id'], 'sha256' => (string) $image['sha256'], 'kind' => (string) $image['kind'], 'target' => $image['target'] ?? null], $images),
             'audio' => $audio,
         ] + ($choice === null ? [] : ['execution' => $payload['payload']['execution'], 'plate' => $plate]);
 
         return ['sources' => $sources] + $this->runOf($projectId, (string) $source['stage_id'], $shotId, $flow, $pins, $payload, $pin);
+    }
+
+    /**
+     * @param  array<string, mixed>  $input  MotoClipSourceService::inputs() of a shot of input video_3d, with video_3d
+     * @param  array<string, mixed>  $pins  pins() or pinsUnder(): the phase revision the prompt is written to
+     * @return array{send_as: string, render_id: string, sha256: string, duration_ms: ?int, width: ?int, height: ?int, fps: ?int} what the writer is told of the 3D motion reference video the clip edits: that it is the source video, which render and file, its length, size and frame rate; the frames themselves are never sent to the writer
+     *
+     * @throws RuntimeException when the revision does not declare the video_3d input, or the shot has no motion reference it can send
+     */
+    private function sourceVideo(string $shotId, array $input, array $pins): array
+    {
+        $phase = $pins['phase'];
+
+        if (! str_contains((string) $phase->prompt_content, 'Video input: `'.MotoContract::CLIP_VIDEO_3D_INPUT.'`')) {
+            throw new RuntimeException("Prompt Phase 10 revision {$phase->revision} chưa có phần viết prompt cho Video tham chiếu chuyển động (".MotoContract::CLIP_VIDEO_3D_INPUT.') — chạy php artisan db:seed --class=AiPhaseSeeder; không gọi model.');
+        }
+
+        $reference = is_array($input['video_3d']['reference'] ?? null) ? $input['video_3d']['reference'] : null;
+
+        if ($reference === null) {
+            throw new RuntimeException((string) ($input['video_3d']['blocked']['message'] ?? "Shot {$shotId} chưa chọn Video tham chiếu chuyển động đã duyệt."));
+        }
+
+        return [
+            'send_as' => 'source_video',
+            'render_id' => (string) $reference['render_id'],
+            'sha256' => (string) $reference['artifact']['sha256'],
+            'duration_ms' => $reference['duration_ms'],
+            'width' => $reference['width'],
+            'height' => $reference['height'],
+            'fps' => $reference['fps'],
+        ];
     }
 
     /**

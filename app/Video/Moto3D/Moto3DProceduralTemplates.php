@@ -1,0 +1,826 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Video\Moto3D;
+
+use RuntimeException;
+
+/** Part-local motion-reference recipes. Normalised coordinates span [-.5, .5] of the design extent.
+ * Source anchors are never moved; all unspecified topology is a versioned production assumption.
+ * Deliberately no name/id matching, prose-to-number extraction, or catch-all box fallback.
+ */
+final class Moto3DProceduralTemplates
+{
+    public const VERSION = 'moto-procedural-templates-v8';
+
+    public const RECIPES = [
+        'frame' => 'frame', 'front_suspension' => 'fork', 'rear_suspension' => 'shock',
+        'front_wheel' => 'wheel', 'rear_wheel' => 'wheel',
+        'front_brake' => 'disc', 'rear_brake' => 'disc',
+        'engine' => 'engine', 'primary_drive' => 'dial', 'intake' => 'dial',
+        'cover' => 'covers', 'exhaust' => 'exhaust', 'fuel_tank' => 'tank',
+        'seat' => 'seat', 'front_fender' => 'fender', 'rear_fender' => 'fender', 'tail' => 'tail',
+        'swingarm' => 'swingarm', 'final_drive' => 'belt', 'handlebar' => 'bar',
+        'hand_controls' => 'hands', 'foot_controls' => 'feet', 'instruments' => 'instrument',
+        'headlight' => 'headlight', 'taillight' => 'taillight', 'turn_signal' => 'signals',
+        'mirror' => 'mirror', 'license_plate' => 'plate', 'side_stand' => 'stand', 'electrics' => 'electrics',
+    ];
+
+    /** @var list<string> the recipes built of tubes that carry other parts: their geometry is brought to every joint the design gives them */
+    public const CARRIERS = ['frame', 'fork', 'swingarm', 'bar'];
+
+    /** Include the executable recipes: a code change invalidates the build key even if its author forgot to bump VERSION. */
+    public static function hash(): string
+    {
+        return 'sha256:'.hash_file('sha256', __FILE__);
+    }
+
+    /** @return array{generator: array, assumptions: list<string>} */
+    public static function build(array $row, array $source, array $design): array
+    {
+        $recipe = self::RECIPES[$row['kind']] ?? throw new RuntimeException("Part {$row['part_id']}: chưa có template cho loại {$row['kind']}.");
+        $e = $row['extent_mm'];
+        $size = [($e['y_max'] - $e['y_min']) / 1000, ($e['z_max'] - $e['z_min']) / 1000, ($e['x_to'] - $e['x_from']) / 1000];
+        if (min($size) <= 0) {
+            throw new RuntimeException("Part {$row['part_id']}: extent phải có kích thước lớn hơn 0 trên cả ba trục.");
+        }
+        $point = static fn (array $p): array => array_map(static fn ($v, $s): float => $v * $s, $p, $size);
+        $anchors = [];
+        foreach ($row['anchors'] as $a) {
+            if (in_array(null, $a['position'], true)) {
+                throw new RuntimeException("Part {$row['part_id']}: điểm {$a['id']} thiếu tọa độ; template không tự điền điểm kỹ thuật.");
+            }
+            $anchors[$a['id']] = array_map(static fn ($v, $c): float => $v - $c, $a['position'], $row['transform']['position']);
+        }
+        $at = static fn (string $name, array $fallback): array => $anchors[$name] ?? $point($fallback);
+        $kinds = array_column((array) ($design['parts'] ?? []), 'kind', 'id');
+        $centreline = ($e['y_min'] + $e['y_max']) / 2000;
+        $mounts = [];
+        $beyond = [];
+        $carriers = [];
+        foreach ((array) ($design['connections'] ?? []) as $connection) {
+            $p = $connection['point'] ?? null;
+            if (! in_array($row['part_id'], (array) ($connection['between'] ?? []), true) || ! is_array($p) || ! is_numeric($p['x'] ?? null) || ! is_numeric($p['y'] ?? null) || ! is_numeric($p['z'] ?? null)) {
+                continue;
+            }
+            $local = [$p['y'] / 1000 - $centreline, $p['z'] / 1000 - ($e['z_min'] + $e['z_max']) / 2000, (($e['x_from'] + $e['x_to']) / 2 - $p['x']) / 1000];
+            $key = (string) ($connection['id'] ?? count($mounts) + count($beyond));
+            if (abs($local[0]) <= $size[0] / 2 + 1e-9 && abs($local[1]) <= $size[1] / 2 + 1e-9 && abs($local[2]) <= $size[2] / 2 + 1e-9) {
+                $mounts[$key] = $local;
+                $carriers[$key] = (string) ($kinds[array_values(array_diff((array) $connection['between'], [$row['part_id']]))[0] ?? ''] ?? '');
+            } else {
+                $beyond[$key] = $local;
+            }
+        }
+        ksort($mounts, SORT_STRING);
+        ksort($beyond, SORT_STRING);
+        /** The same point on the other side of the motorcycle: mirrored about the centreline of the vehicle, then put back from the middle of this extent. */
+        $across = static fn (array $p): array => [-$p[0] - 2 * $centreline, $p[1], $p[2]];
+        $room = static fn (array $p): float => min($size[0] / 2 - abs($p[0]), $size[1] / 2 - abs($p[1]), $size[2] / 2 - abs($p[2]));
+        $span = static fn (array $a, array $b): float => sqrt(($a[0] - $b[0]) ** 2 + ($a[1] - $b[1]) ** 2 + ($a[2] - $b[2]) ** 2);
+        $children = [];
+        $add = static function (array $g, array $position = [0, 0, 0], array $rotation = [0, 0, 0]) use (&$children): void {
+            $children[] = ['generator' => $g, 'transform' => ['position' => $position, 'rotation_deg' => $rotation, 'scale' => [1, 1, 1]]];
+        };
+        // Thin tubes stay inside the extent at normalised control points. Source endpoints retain their coordinates.
+        $tube = static function (array $path, ?float $r = null, bool $closed = false) use ($size): array {
+            $radius = $r ?? min(0.012, min($size) * 0.08);
+            $segment = static fn (array $a, array $b): array => ['type' => 'tube', 'params' => ['path' => [$a, $b], 'radius_m' => $radius, 'radial_segments' => 12, 'closed' => false]];
+            if (count($path) === 2 && ! $closed) {
+                return $segment($path[0], $path[1]);
+            }
+            // Piecewise straight tubes: Catmull-Rom can overshoot the source extent between its control points.
+            if ($closed) {
+                $path[] = $path[0];
+            }
+            $segments = [];
+            for ($i = 1; $i < count($path); $i++) {
+                if ($path[$i - 1] === $path[$i]) {
+                    continue;
+                }
+                $segments[] = ['generator' => $segment($path[$i - 1], $path[$i]), 'transform' => ['position' => [0, 0, 0], 'rotation_deg' => [0, 0, 0], 'scale' => [1, 1, 1]]];
+            }
+
+            return ['type' => 'assembly', 'params' => ['children' => $segments]];
+        };
+        $count = self::count($source);
+        $assumptions = ["{$recipe}: topology and unspecified sections follow ".self::VERSION.'; design extent and anchors retained.'];
+        switch ($recipe) {
+            case 'wheel':
+                if (! isset($anchors['axle'])) {
+                    throw new RuntimeException("Part {$row['part_id']}: thiếu điểm axle để đặt hình bánh xe.");
+                }
+                $radius = $size[1] / 2;
+                if (abs($size[2] - $size[1]) > max(0.02, $size[1] * 0.03)) {
+                    throw new RuntimeException("Part {$row['part_id']}: extent bánh xe không tròn trên mặt phẳng YZ.");
+                }
+                $prefix = $row['kind'] === 'front_wheel' ? 'front' : 'rear';
+                $spec = $design['motorcycle']['specs'][$prefix.'_wheel_diameter'] ?? null;
+                $rim = is_array($spec) && ($spec['unit'] ?? null) === 'in' && is_numeric($spec['value'] ?? null) ? $spec['value'] * 0.0254 / 2 : null;
+                $tyre = $design['motorcycle']['specs'][$prefix.'_tyre']['value'] ?? null;
+                if (is_string($tyre) && preg_match('~^(\d{2,3})/(\d{2,3})[BRZ]*(\d{2})$~i', $tyre, $m)) {
+                    $tyreRim = (int) $m[3] * 0.0254 / 2;
+                    if (($rim !== null && abs($rim - $tyreRim) > 0.001) || abs((int) $m[1] / 1000 - $size[0]) > 0.01 || abs($tyreRim + (int) $m[1] * (int) $m[2] / 100000 - $radius) > 0.015) {
+                        throw new RuntimeException("Part {$row['part_id']}: thông số lốp/vành mâu thuẫn với extent bánh xe.");
+                    }
+                    $rim = $tyreRim;
+                }
+                if ($rim === null) {
+                    $rim = $radius * 0.78;
+                    $assumptions[] = 'Rim radius = .78 × outer radius because no structured rim size was supplied.';
+                }
+                if ($rim >= $radius || $rim <= 0 || $count > 96) {
+                    throw new RuntimeException("Part {$row['part_id']}: bán kính vành hoặc số nan ngoài khả năng template.");
+                }
+                $add(['type' => 'wheel', 'params' => ['rim_radius_m' => $rim, 'tyre_section_m' => $radius - $rim, 'width_m' => $size[0], 'spokes' => $count ?: 16, 'hub_radius_m' => $radius * 0.14, 'disc' => null]], $anchors['axle']);
+                $assumptions[] = 'Hub radius = .14 × outer radius; generic spokes; one material for tyre, rim and hub. Missing spoke count defaults to 16.';
+                break;
+            case 'disc':
+            case 'dial':
+            case 'instrument':
+            case 'headlight':
+            case 'taillight':
+                $axis = in_array($recipe, ['headlight', 'taillight'], true) ? 'z' : ($recipe === 'instrument' ? 'y' : 'x');
+                $centre = $anchors[['disc' => 'disc_centre', 'dial' => 'centre', 'headlight' => 'lens_centre', 'taillight' => 'lens_centre'][$recipe] ?? ''] ?? null;
+                $offset = [0.0, 0.0, 0.0];
+                if ($centre !== null) {
+                    $offset = $centre;
+                    $offset[array_search($axis, ['x', 'y', 'z'], true)] = 0.0;
+                    $assumptions[] = 'Centred on its source point across its axis (a disc turns about the axle it follows); along the axis it stays at the middle of the extent; radius limited by the nearest face of the extent.';
+                }
+                if (in_array($recipe, ['headlight', 'taillight'], true)) {
+                    $faces = self::lensFaces($centre, 2);
+                    foreach (self::lamp($size, $axis, $offset, (string) $row['part_id'], $faces) as $piece) {
+                        $add($piece, $offset);
+                    }
+                    $assumptions[] = self::lensAssumption($faces);
+                    break;
+                }
+                $add(self::disc($size, $axis, $offset, (string) $row['part_id']), $offset);
+                break;
+            case 'frame':
+                $head = $at('steering_head', [0, 0.4, 0.4]);
+                $pivot = $at('swingarm_pivot', [0, -0.25, -0.15]);
+                $radius = min(0.012, min($size) * 0.08);
+                $reach = $size[0] / 2 - $radius - 0.001;
+                $apart = static fn (array $a, array $b): bool => abs($a[0] - $b[0]) + abs($a[1] - $b[1]) + abs($a[2] - $b[2]) > 0.001;
+                $joints = array_values(array_filter($mounts, static fn (array $m): bool => $apart($m, $head) && $apart($m, $pivot)));
+                $spine = array_values(array_filter($joints, static fn (array $m): bool => abs($m[0] + $centreline) <= 0.02 && $m[1] > 0));
+                usort($spine, static fn (array $a, array $b): int => $b[2] <=> $a[2]);
+                $sides = array_values(array_filter($joints, static fn (array $m): bool => abs($m[0] + $centreline) > 0.02 && $m[1] < 0));
+                usort($sides, static fn (array $a, array $b): int => $b[1] <=> $a[1]);
+                if ($spine !== []) {
+                    $add($tube([$head, ...$spine, $pivot]));
+                    $assumptions[] = 'Spine runs from the steering head through the central joints of the frame above its middle (the design connections), then to the swingarm pivot.';
+                }
+                foreach ([-1, 1] as $side) {
+                    if ($spine === []) {
+                        $add($tube([$head, $point([$side * 0.33, 0.12, -0.24]), $pivot]));
+                    }
+                    $own = array_values(array_filter($sides, static fn (array $m): bool => $side * ($m[0] + $centreline) > 0));
+                    $through = array_map(static fn (array $m): array => [max(-$reach, min($reach, $m[0])), $m[1], $m[2]], $own !== [] ? $own : array_map($across, $sides));
+                    $add($tube([$head, ...$through, $point([$side * 0.33, -0.43, 0.24]), $point([$side * 0.33, -0.43, -0.34]), $pivot]));
+                }
+                if ($sides !== []) {
+                    $assumptions[] = 'Each cradle tube passes through the side joints the design gives on its own side below the middle of the frame; a side without a joint takes those of the other side mirrored about the centreline of the vehicle; held inside the extent by the tube radius.';
+                }
+                break;
+            case 'fork':
+                $bottom = $at('axle', [0, -0.4, 0.4]);
+                $top = $at('upper_clamp', [0, 0.4, -0.4]);
+                foreach ([-1, 1] as $side) {
+                    $offset = $side * $size[0] * 0.32;
+                    $add($tube([[$offset, $bottom[1], $bottom[2]], [$offset, $top[1], $top[2]]], min(0.025, min($size) * 0.12)));
+                }
+                $add($tube([[-$size[0] * 0.32, $top[1], $top[2]], [$size[0] * 0.32, $top[1], $top[2]]]));
+                break;
+            case 'swingarm':
+                $pivot = $at('pivot', [0, 0, 0.4]);
+                $axle = $at('axle', [0, 0, -0.4]);
+                foreach ([-1, 1] as $side) {
+                    $add($tube([$pivot, [$side * $size[0] * 0.38, $pivot[1], $pivot[2] - $size[2] * 0.1], [$side * $size[0] * 0.38, $axle[1], $axle[2]], $axle]));
+                }
+                break;
+            case 'shock':
+                $ends = [$point([0, 0.3, 0.38]), $point([0, -0.3, -0.38])];
+                $body = min($size) * 0.2;
+                $given = array_values($mounts);
+                usort($given, static fn (array $a, array $b): int => [$b[2], $b[1], $b[0]] <=> [$a[2], $a[1], $a[0]]);
+                if (count($given) > 1 && $span($given[0], $given[count($given) - 1]) <= 0.001) {
+                    $given = [$given[0]];
+                }
+                if ($given === []) {
+                    $add($tube($ends, $body));
+                    $assumptions[] = 'No joint with coordinates in the design: the shock lies on the diagonal of its extent.';
+                    break;
+                }
+                $ends = count($given) > 1
+                    ? [$given[0], $given[count($given) - 1]]
+                    : [$given[0], $span($given[0], $ends[0]) >= $span($given[0], $ends[1]) ? $ends[0] : $ends[1]];
+                $along = static fn (float $t): array => [$ends[0][0] + $t * ($ends[1][0] - $ends[0][0]), $ends[0][1] + $t * ($ends[1][1] - $ends[0][1]), $ends[0][2] + $t * ($ends[1][2] - $ends[0][2])];
+                $eye = min($body * 0.45, max(0.004, min($room($ends[0]), $room($ends[1]))));
+                $add($tube([$ends[0], $along(0.15)], $eye));
+                $add($tube([$along(0.15), $along(0.85)], max($eye, min($body, $room($along(0.15)), $room($along(0.85))))));
+                $add($tube([$along(0.85), $ends[1]], $eye));
+                $assumptions[] = count($given) > 1
+                    ? 'The shock runs between the two joints the design gives it (the two furthest apart along the motorcycle); thin eyes at the joints, body radius limited by the extent.'
+                    : 'The design gives the shock one joint: it runs from that joint to the far corner of its extent; thin eye at the joint.';
+                break;
+            case 'bar':
+                $add($tube([$at('grip_left', [0.45, 0.3, -0.2]), $point([0.22, -0.28, 0.1]), $point([-0.22, -0.28, 0.1]), $at('grip_right', [-0.45, 0.3, -0.2])]));
+                break;
+            case 'stand':
+                $add($tube([$at('pivot', [-0.4, 0.3, 0.2]), $point([0.3, -0.3, -0.35]), $point([0.38, -0.38, -0.4])], min($size) * 0.07));
+                break;
+            case 'exhaust':
+                if (($count ?: 1) > 8) {
+                    throw new RuntimeException('Exhaust template supports up to 8 pipes.');
+                }
+                for ($i = 0; $i < ($count ?: 1); $i++) {
+                    $y = ($count <= 1 ? 0 : 0.3 - 0.6 * $i / ($count - 1));
+                    $tip = $anchors[$i === 0 ? 'tip_upper' : 'tip_lower'] ?? $point([0, $y, -0.45]);
+                    $add($tube([$point([0, $y, 0.43]), $point([0, $y, 0.05]), $tip], min($size) * 0.18));
+                }
+                break;
+            case 'engine':
+                $add(self::disc([$size[0] * 0.85, $size[1] * 0.45, $size[2] * 0.6], 'x'), $point([0, -0.23, 0]));
+                foreach ([-1, 1] as $side) {
+                    $add($tube([$point([0, -0.05, $side * 0.1]), $point([0, 0.30, $side * 0.28])], min($size) * 0.16));
+                }
+                $assumptions[] = 'Generic two-cylinder V silhouette; no CAD engine geometry or internal mechanics.';
+                break;
+            case 'hands':
+            case 'feet':
+                if ($recipe === 'feet' && isset($anchors['peg_left'], $anchors['peg_right'])) {
+                    $ranks = array_map(static fn (string $kind): int => ['frame' => 0, 'engine' => 1, 'swingarm' => 2][$kind] ?? 3, $carriers);
+                    $carried = $ranks === [] ? [] : array_values(array_intersect_key($mounts, array_filter($ranks, static fn (int $rank): bool => $rank === min($ranks))));
+                    if ($carried === []) {
+                        $add($tube([$anchors['peg_left'], $anchors['peg_right']], min($size) * 0.1));
+                        $assumptions[] = 'No joint to a carrying part in the design: one cross bar joins the two source pegs; no bracket or lever geometry.';
+                        break;
+                    }
+                    $mirrored = [];
+                    foreach (['peg_left' => 1, 'peg_right' => -1] as $name => $side) {
+                        $from = array_values(array_filter($carried, static fn (array $m): bool => $side * ($m[0] + $centreline) > 0.02));
+                        if ($from === []) {
+                            $from = array_map($across, array_values(array_filter($carried, static fn (array $m): bool => $side * ($m[0] + $centreline) < -0.02)));
+                            if ($from !== []) {
+                                $mirrored[] = $name;
+                            }
+                        }
+                        if ($from === []) {
+                            $from = $carried;
+                        }
+                        usort($from, static fn (array $a, array $b): int => $span($a, $anchors[$name]) <=> $span($b, $anchors[$name]));
+                        if ($room($from[0]) < -1e-9) {
+                            throw new RuntimeException("Part {$row['part_id']}: điểm nối đối xứng qua tim xe cho {$name} nằm ngoài extent; thiết kế cần cho điểm nối của bên này.");
+                        }
+                        $add($tube([$from[0], $anchors[$name]], min($size) * 0.1));
+                    }
+                    $assumptions[] = 'Each peg hangs on a straight bracket from the joint to its carrying part (frame first, then engine, then swingarm) that the design gives on the side of the peg, the nearest to it when there are several; no lever geometry.'
+                        .($mirrored === [] ? '' : ' No joint is given on the side of '.implode(', ', $mirrored).': the joint of the other side is mirrored about the centreline of the vehicle.');
+                    break;
+                }
+                foreach ([-1, 1] as $side) {
+                    $end = $recipe === 'feet' ? $at($side === 1 ? 'peg_left' : 'peg_right', [$side * 0.44, 0, 0]) : $point([$side * 0.44, 0, 0]);
+                    $add($tube([[$end[0] * 0.55, $end[1], $end[2] + $size[2] * 0.1], $end], min($size) * 0.1));
+                }
+                break;
+            case 'signals':
+                if (($count ?: 1) > 8) {
+                    throw new RuntimeException('Signal template supports up to 8 elements.');
+                }
+                $faces = self::lensFaces($anchors['lens_centre'] ?? null, 2);
+                for ($i = 0; $i < ($count ?: 1); $i++) {
+                    $x = $count <= 1 ? 0 : (-0.4 + 0.8 * $i / ($count - 1)) * $size[0];
+                    foreach (self::lamp([min($size[0] / max(1, $count) * 0.5, $size[1]), $size[1] * 0.8, $size[2] * 0.8], 'z', [0.0, 0.0, 0.0], (string) $row['part_id'], $faces) as $piece) {
+                        $add($piece, [$x, 0, 0]);
+                    }
+                }
+                $assumptions[] = self::lensAssumption($faces);
+                break;
+            case 'mirror':
+                $foot = $point([0, -0.42, 0.2]);
+                $given = array_values($mounts);
+                usort($given, static fn (array $a, array $b): int => [$a[1], $a[2], $a[0]] <=> [$b[1], $b[2], $b[0]]);
+                if ($given !== []) {
+                    $foot = $given[0];
+                    $assumptions[] = 'The stem starts at the joint the design gives the mirror (the lowest when there are several) and runs to the head.';
+                }
+                $add($tube([$foot, $point([0, 0.15, 0])]));
+                $add(self::disc([$size[0] * 0.85, $size[1] * 0.48, $size[2] * 0.2], 'z'), $point([0, 0.2, 0]));
+                break;
+            case 'belt':
+                $add($tube(array_map($point, [[0, -0.3, -0.4], [0, 0.3, -0.4], [0, 0.3, 0.4], [0, -0.3, 0.4]]), min($size) * 0.08, true));
+                break;
+            case 'covers':
+                if (($count ?: 1) > 16) {
+                    throw new RuntimeException('Cover template supports up to 16 elements.');
+                }
+                $columns = (int) ceil(sqrt($count ?: 1));
+                $rows = (int) ceil(($count ?: 1) / $columns);
+                for ($i = 0; $i < ($count ?: 1); $i++) {
+                    $add(self::loft([$size[0] / $columns * 0.85, $size[1] * 0.8, $size[2] / $rows * 0.85], 'cover'), [(($i % $columns + 0.5) / $columns - 0.5) * $size[0], 0, ((intdiv($i, $columns) + 0.5) / $rows - 0.5) * $size[2]]);
+                }
+                break;
+            case 'plate':
+                $w = $size[0] * 0.46;
+                $h = $size[1] * 0.46;
+                $add(['type' => 'extrude', 'params' => ['shape' => [[-$w, -$h], [$w, -$h], [$w, $h], [-$w, $h]], 'depth_m' => min(0.004, $size[2] * 0.1), 'plane' => 'xy', 'bevel_m' => 0]]);
+                if (isset($anchors['mount'])) {
+                    $add($tube([$anchors['mount'], $point([0, 0.3, 0])]));
+                }
+                break;
+            case 'electrics':
+                $add(self::loft($size, 'cover'));
+                break;
+            case 'tank':
+            case 'seat':
+            case 'tail':
+                $recesses = $recipe === 'tail' ? self::recesses($row, $design) : [];
+                $add(self::body($size, $recipe, $anchors, (string) $row['part_id'], $recesses));
+                $assumptions[] = match ($recipe) {
+                    'tank' => 'Teardrop: widest near the front, flat underside; one section of its own stands at filler_dial and at crest_rear where the design gives them, so its crest passes through both.',
+                    'seat' => 'Flat pad whose top is at seat_point where the design gives it.',
+                    'tail' => 'Shell under the top of the extent that narrows to the rear and closes on lamp_mount where the design gives it.',
+                };
+                foreach ($recesses as $recess) {
+                    $assumptions[] = "Recess for seat {$recess['part_id']}: over the length of its extent the top of the shell comes down to the underside of that extent (".round($recess['floor_mm'], 1).' mm), across the whole width of the shell, with a step of 2 % of the length at each end inside the shell.';
+                }
+                break;
+            default:
+                $add(self::loft($size, $recipe));
+        }
+        if ($recipe !== 'feet' || ! isset($anchors['peg_left'], $anchors['peg_right'])) {
+            $segments = [];
+            $cores = [];
+            foreach ($children as $child) {
+                self::reach($child['generator'], $child['transform']['position'], $segments, $cores);
+            }
+            $lugged = [];
+            $short = [];
+            foreach ($mounts + $beyond as $id => $joint) {
+                $target = array_map(static fn (float $v, float $s): float => max(-$s / 2, min($s / 2, $v)), $joint, $size);
+                if (isset($beyond[$id])) {
+                    $short[] = $id.' ('.round($span($joint, $target) * 1000, 1).' mm)';
+                }
+                $feet = [];
+                foreach ($segments as [$from, $to, $radius]) {
+                    $foot = self::nearest($target, $from, $to);
+                    if ($span($target, $foot) <= $radius) {
+                        continue 2;
+                    }
+                    $feet[] = $foot;
+                }
+                foreach ($cores as [$from, $to, $inside]) {
+                    if ($inside($target)) {
+                        continue 2;
+                    }
+                    $feet[] = self::nearest($target, $from, $to);
+                }
+                $least = $feet === [] ? 0.0 : min(array_map(static fn (array $foot): float => $span($target, $foot), $feet));
+                $built = [];
+                foreach ($feet as $foot) {
+                    if ($span($target, $foot) > $least + 0.001 || array_filter($built, static fn (array $other): bool => $span($other, $foot) < 0.001) !== []) {
+                        continue;
+                    }
+                    $built[] = $foot;
+                    $add($tube([$foot, $target], min(min(0.012, min($size) * 0.08), max(0.004, $room($target)))));
+                }
+                if ($built !== []) {
+                    $lugged[] = $id;
+                }
+            }
+            if ($lugged !== []) {
+                $assumptions[] = 'A joint of the design the geometry does not reach is reached by a straight lug from the nearest point of a tube or of the axis of a solid, from each when several are equally near: '.implode(', ', $lugged).'.';
+            }
+            if ($short !== []) {
+                $assumptions[] = 'A joint outside the extent of the part is reached only as far as the face of the extent; distance left to the joint: '.implode(', ', $short).'.';
+            }
+        }
+
+        return ['generator' => count($children) === 1 && $children[0]['transform']['position'] === [0, 0, 0] && $children[0]['transform']['rotation_deg'] === [0, 0, 0] ? $children[0]['generator'] : ['type' => 'assembly', 'params' => ['children' => $children]], 'assumptions' => $assumptions];
+    }
+
+    /**
+     * What of a generator a joint can be reached from, in the frame of the part: every straight piece of a tube, and the axis of every solid (lathe, wheel hub, loft, extrude) with the test whether a point lies inside that solid.
+     *
+     * @param  array<string, mixed>  $generator
+     * @param  array{0: float|int, 1: float|int, 2: float|int}  $at  where the generator stands in the part frame
+     * @param  list<array{0: array, 1: array, 2: float}>  $segments  filled: from, to, radius of every tube piece
+     * @param  list<array{0: array, 1: array, 2: \Closure(array): bool}>  $cores  filled: from, to of the axis of every solid and its inside test
+     */
+    private static function reach(array $generator, array $at, array &$segments, array &$cores): void
+    {
+        $shift = static fn (array $p): array => [$p[0] + $at[0], $p[1] + $at[1], $p[2] + $at[2]];
+        $params = $generator['params'];
+        $within = static function (array $polygon, float $u, float $v): bool {
+            $inside = false;
+            $count = count($polygon);
+            for ($i = 0, $j = $count - 1; $i < $count; $j = $i++) {
+                [$ui, $vi] = $polygon[$i];
+                [$uj, $vj] = $polygon[$j];
+                $du = $uj - $ui;
+                $dv = $vj - $vi;
+                $length = $du * $du + $dv * $dv;
+                $t = $length > 0 ? max(0.0, min(1.0, (($u - $ui) * $du + ($v - $vi) * $dv) / $length)) : 0.0;
+                if (($u - $ui - $t * $du) ** 2 + ($v - $vi - $t * $dv) ** 2 <= 1e-18) {
+                    return true;
+                }
+                if (($vi > $v) !== ($vj > $v) && $u < $du * ($v - $vi) / $dv + $ui) {
+                    $inside = ! $inside;
+                }
+            }
+
+            return $inside;
+        };
+        switch ($generator['type']) {
+            case 'assembly':
+                foreach ($params['children'] as $child) {
+                    self::reach($child['generator'], $shift($child['transform']['position']), $segments, $cores);
+                }
+                break;
+            case 'tube':
+                for ($i = 1; $i < count($params['path']); $i++) {
+                    $segments[] = [$shift($params['path'][$i - 1]), $shift($params['path'][$i]), (float) $params['radius_m']];
+                }
+                break;
+            case 'lathe':
+                $axis = array_search($params['axis'], ['x', 'y', 'z'], true);
+                $heights = array_column($params['profile'], 1);
+                $end = static fn (float $h): array => $shift([$axis === 0 ? $h : 0.0, $axis === 1 ? $h : 0.0, $axis === 2 ? $h : 0.0]);
+                $profile = $params['profile'];
+                $cores[] = [$end(min($heights)), $end(max($heights)), static function (array $p) use ($at, $axis, $profile): bool {
+                    $local = [$p[0] - $at[0], $p[1] - $at[1], $p[2] - $at[2]];
+                    $h = $local[$axis];
+                    $r = sqrt(array_sum(array_map(static fn (float $v, int $k): float => $k === $axis ? 0.0 : $v * $v, $local, [0, 1, 2])));
+                    $reach = -1.0;
+                    for ($i = 1; $i < count($profile); $i++) {
+                        [$r0, $h0] = $profile[$i - 1];
+                        [$r1, $h1] = $profile[$i];
+                        if (abs($h1 - $h0) < 1e-12) {
+                            $reach = abs($h - $h0) <= 1e-9 ? max($reach, $r0, $r1) : $reach;
+                        } elseif (($h - $h0) * ($h - $h1) <= 0) {
+                            $reach = max($reach, $r0 + ($r1 - $r0) * ($h - $h0) / ($h1 - $h0));
+                        }
+                    }
+
+                    return $r <= $reach + 1e-9;
+                }];
+                break;
+            case 'wheel':
+                $half = $params['width_m'] * 0.45;
+                $cores[] = [$shift([-$half, 0.0, 0.0]), $shift([$half, 0.0, 0.0]), static function (array $p) use ($at, $params): bool {
+                    $local = [$p[0] - $at[0], $p[1] - $at[1], $p[2] - $at[2]];
+                    $r = sqrt($local[1] ** 2 + $local[2] ** 2);
+                    $hub = abs($local[0]) <= max($params['width_m'] * 0.9, 0.05) / 2 && $r <= $params['hub_radius_m'];
+                    $ring = abs($local[0]) <= $params['width_m'] / 2 && $r >= $params['rim_radius_m'] * 0.93 && $r <= $params['rim_radius_m'] + $params['tyre_section_m'];
+
+                    return $hub || $ring;
+                }];
+                break;
+            case 'loft':
+                if ($params['axis'] !== 'z') {
+                    break;
+                }
+                $sections = $params['sections'];
+                usort($sections, static fn (array $a, array $b): int => $a['at'] <=> $b['at']);
+                $centres = array_map(static fn (array $s): array => $shift([array_sum(array_column($s['points'], 0)) / count($s['points']), array_sum(array_column($s['points'], 1)) / count($s['points']), $s['at']]), $sections);
+                for ($i = 1; $i < count($centres); $i++) {
+                    $cores[] = [$centres[$i - 1], $centres[$i], static function (array $p) use ($at, $sections, $within): bool {
+                        $z = $p[2] - $at[2];
+                        if ($z < $sections[0]['at'] - 1e-9 || $z > $sections[count($sections) - 1]['at'] + 1e-9) {
+                            return false;
+                        }
+                        $k = 1;
+                        while ($k < count($sections) - 1 && $sections[$k]['at'] < $z) {
+                            $k++;
+                        }
+                        [$a, $b] = [$sections[$k - 1], $sections[$k]];
+                        $w = $b['at'] > $a['at'] ? max(0.0, min(1.0, ($z - $a['at']) / ($b['at'] - $a['at']))) : 0.0;
+                        $polygon = array_map(static fn (array $pa, array $pb): array => [$pa[0] + ($pb[0] - $pa[0]) * $w, $pa[1] + ($pb[1] - $pa[1]) * $w], $a['points'], $b['points']);
+
+                        return $within($polygon, $p[0] - $at[0], $p[1] - $at[1]);
+                    }];
+                }
+                break;
+            case 'extrude':
+                if (($params['plane'] ?? 'xy') !== 'xy') {
+                    break;
+                }
+                $shape = $params['shape'];
+                $depth = (float) $params['depth_m'];
+                $u = array_sum(array_column($shape, 0)) / count($shape);
+                $v = array_sum(array_column($shape, 1)) / count($shape);
+                $cores[] = [$shift([$u, $v, -$depth / 2]), $shift([$u, $v, $depth / 2]), static fn (array $p): bool => abs($p[2] - $at[2]) <= $depth / 2 + 1e-9 && $within($shape, $p[0] - $at[0], $p[1] - $at[1])];
+                break;
+        }
+    }
+
+    /**
+     * @param  array{0: float, 1: float, 2: float}  $point
+     * @param  array{0: float, 1: float, 2: float}  $from
+     * @param  array{0: float, 1: float, 2: float}  $to
+     * @return array{0: float, 1: float, 2: float} the point of the segment nearest to the point
+     */
+    private static function nearest(array $point, array $from, array $to): array
+    {
+        $line = [$to[0] - $from[0], $to[1] - $from[1], $to[2] - $from[2]];
+        $length = $line[0] ** 2 + $line[1] ** 2 + $line[2] ** 2;
+        $t = $length > 0 ? max(0.0, min(1.0, (($point[0] - $from[0]) * $line[0] + ($point[1] - $from[1]) * $line[1] + ($point[2] - $from[2]) * $line[2]) / $length)) : 0.0;
+
+        return [$from[0] + $t * $line[0], $from[1] + $t * $line[1], $from[2] + $t * $line[2]];
+    }
+
+    /** Numeric counts only; multiple named groups need a specialised recipe rather than guessing which to repeat. */
+    private static function count(array $part): int
+    {
+        $counts = array_values(array_filter(array_column((array) ($part['elements'] ?? []), 'count'), static fn ($n): bool => is_int($n) && $n > 0));
+        if (count($counts) > 1) {
+            throw new RuntimeException("Part {$part['id']}: nhiều nhóm phần tử; template chưa hỗ trợ cách bố trí này.");
+        }
+
+        return $counts[0] ?? 0;
+    }
+
+    /**
+     * A stepped cylinder; it fills the specified axial thickness and fits the other two extents.
+     *
+     * @param  array{0: float, 1: float, 2: float}  $offset  where its centre sits from the middle of the extent; its radius stops short of the nearest face
+     */
+    private static function disc(array $size, string $axis, array $offset = [0.0, 0.0, 0.0], string $partId = ''): array
+    {
+        $i = array_search($axis, ['x', 'y', 'z'], true);
+        $room = [];
+        foreach ($size as $j => $length) {
+            if ($j !== $i) {
+                $room[] = $length / 2 - abs($offset[$j]);
+            }
+        }
+        $r = min($room) * 0.92;
+        if ($r <= 0) {
+            throw new RuntimeException("Part {$partId}: điểm tâm nằm ngoài extent; template không dựng được hình tròn quanh nó.");
+        }
+        $h = $size[$i] * 0.45;
+
+        return ['type' => 'lathe', 'params' => ['axis' => $axis, 'segments' => 48, 'profile' => [[0, -$h], [$r * 0.9, -$h], [$r, -$h * 0.7], [$r, $h * 0.7], [$r * 0.9, $h], [0, $h]]]];
+    }
+
+    /**
+     * The ends of a lamp's axis its lens faces, from the design: the end on the side of its lens_centre along the axis (the face of the extent nearest that point).
+     *
+     * @param  array{0: float, 1: float, 2: float}|null  $centre  lens_centre from the middle of the extent, null when the design gives none
+     * @param  int  $axis  0, 1 or 2: the axis of the lamp in the part frame
+     * @return list<int> 1 the positive end, -1 the negative end; both when the design gives no point or one in the middle of the axis
+     */
+    private static function lensFaces(?array $centre, int $axis): array
+    {
+        if ($centre === null || abs((float) $centre[$axis]) <= 1e-9) {
+            return [-1, 1];
+        }
+
+        return [$centre[$axis] > 0 ? 1 : -1];
+    }
+
+    /**
+     * A lamp in two kinds of piece: the housing (the stepped cylinder of disc(), open where a lens closes it) and, apart from it, each lens face — the flat end disc of that cylinder, a lathe whose profile stays at one height, so a renderer can light the lens alone and a mask can measure it. Together they are the same shape as disc().
+     *
+     * @param  array{0: float, 1: float, 2: float}  $size
+     * @param  array{0: float, 1: float, 2: float}  $offset
+     * @param  list<int>  $faces  lensFaces()
+     * @return list<array> the housing first, then one lens face per end, negative end first
+     */
+    private static function lamp(array $size, string $axis, array $offset, string $partId, array $faces): array
+    {
+        $profile = self::disc($size, $axis, $offset, $partId)['params']['profile'];
+        $last = count($profile) - 1;
+        $housing = array_slice($profile, in_array(-1, $faces, true) ? 1 : 0, $last + 1 - (in_array(-1, $faces, true) ? 1 : 0) - (in_array(1, $faces, true) ? 1 : 0));
+        $pieces = [['type' => 'lathe', 'params' => ['axis' => $axis, 'segments' => 48, 'profile' => $housing]]];
+        foreach ([-1, 1] as $face) {
+            if (in_array($face, $faces, true)) {
+                $pieces[] = ['type' => 'lathe', 'params' => ['axis' => $axis, 'segments' => 48, 'profile' => $face < 0 ? [$profile[0], $profile[1]] : [$profile[$last - 1], $profile[$last]]]];
+            }
+        }
+
+        return $pieces;
+    }
+
+    /**
+     * @param  list<int>  $faces  lensFaces()
+     * @return string the assumption a lamp records about its lens
+     */
+    private static function lensAssumption(array $faces): string
+    {
+        return count($faces) === 1
+            ? 'Lens: the flat end face of the lamp on the side of lens_centre along its axis (the face of the extent nearest that point); it alone glows when the lamp is on, the housing (barrel, bevel, rear) stays unlit.'
+            : 'Lens: the design gives no lens_centre off the middle of the axis, so both flat end faces of the lamp are lenses; they alone glow when the lamp is on, the housing (barrel, bevel) stays unlit.';
+    }
+
+    /**
+     * Bodywork the design shapes with a technical point: closed elliptical sections (16 vertices each) along Z, each with its own top, underside and centre line.
+     *
+     * A technical point keeps its coordinates: it gets a section of its own at its station, and only the template geometry around it is cut to the extent.
+     *
+     * @param  array<string, array{0: float, 1: float, 2: float}>  $anchors  the technical points of the part from the middle of its extent
+     * @param  list<array{part_id: string, from: float, to: float, floor: float, floor_mm: float}>  $recesses  stretches along Z (from rear to front, frame of the part) where the top comes down to a floor height, from recesses()
+     *
+     * @throws RuntimeException when a technical point lies outside the extent, two of them share a station without agreeing, or no section fits around one
+     */
+    private static function body(array $size, string $shape, array $anchors, string $partId = '', array $recesses = []): array
+    {
+        [$stations, $widths, $tops, $bottoms] = match ($shape) {
+            'tank' => [[-0.48, -0.32, -0.12, 0.08, 0.26, 0.4, 0.48], [0.2, 0.48, 0.74, 0.93, 1, 0.82, 0.4], [0.1, 0.3, 0.4, 0.45, 0.46, 0.38, 0.15], [-0.2, -0.4, -0.46, -0.46, -0.46, -0.42, -0.2]],
+            'seat' => [[-0.48, -0.24, 0, 0.24, 0.48], [0.6, 0.9, 1, 0.95, 0.7], [0.4, 0.4, 0.4, 0.4, 0.4], [-0.4, -0.4, -0.4, -0.4, -0.4]],
+            'tail' => [[-0.48, -0.24, 0, 0.24, 0.48], [0.3, 0.6, 0.85, 1, 0.9], [0.2, 0.36, 0.44, 0.46, 0.46], [-0.02, 0.02, 0.04, 0.04, 0.06]],
+        };
+        $template = [];
+        foreach ($stations as $i => $station) {
+            $template[] = ['at' => $station * $size[2], 'half' => $size[0] * 0.46 * $widths[$i], 'top' => $tops[$i] * $size[1], 'bottom' => $bottoms[$i] * $size[1], 'centre' => 0.0];
+        }
+        $rows = $template;
+        $given = static function (string $name) use ($anchors, $size, $partId): ?array {
+            foreach ($anchors[$name] ?? [] as $i => $value) {
+                if (abs($value) > $size[$i] / 2 + 1e-9) {
+                    throw new RuntimeException("Part {$partId}: điểm {$name} nằm ngoài extent; template không dựng thân vỏ đi qua nó và không tự dời điểm kỹ thuật.");
+                }
+            }
+
+            return $anchors[$name] ?? null;
+        };
+        $between = static function (string $field, float $at) use ($template): float {
+            for ($i = 1; $i < count($template); $i++) {
+                if ($at <= $template[$i]['at']) {
+                    $t = max(0.0, ($at - $template[$i - 1]['at']) / ($template[$i]['at'] - $template[$i - 1]['at']));
+
+                    return $template[$i - 1][$field] + $t * ($template[$i][$field] - $template[$i - 1][$field]);
+                }
+            }
+
+            return $template[count($template) - 1][$field];
+        };
+        $gap = $size[2] * 0.02;
+        if ($shape === 'tank') {
+            $placed = [];
+            foreach (['crest_rear', 'filler_dial'] as $name) {
+                $p = $given($name);
+                if ($p === null) {
+                    continue;
+                }
+                foreach ($placed as $other => $q) {
+                    if (abs($q['at'] - $p[2]) < 1e-6) {
+                        if (abs($q['top'] - $p[1]) > 1e-6 || abs($q['centre'] - $p[0]) > 1e-6) {
+                            throw new RuntimeException("Part {$partId}: {$other} và {$name} cùng vị trí dọc xe nhưng khác cao độ hoặc lệch tâm; một tiết diện không đi qua được cả hai điểm.");
+                        }
+
+                        continue 2;
+                    }
+                }
+                $placed[$name] = ['at' => $p[2], 'half' => min($between('half', $p[2]), $size[0] / 2 - abs($p[0])), 'top' => $p[1], 'bottom' => max(-$size[1] / 2, min($between('bottom', $p[2]), $p[1] - $size[1] * 0.04)), 'centre' => $p[0]];
+            }
+            $rows = array_filter($rows, static fn (array $row): bool => array_filter($placed, static fn (array $q): bool => abs($q['at'] - $row['at']) < $gap) === []);
+            $rows = [...array_values($rows), ...array_values($placed)];
+        }
+        if ($shape === 'seat' && ($p = $given('seat_point')) !== null) {
+            foreach ($rows as $i => $row) {
+                $rows[$i]['top'] = $p[1];
+                $rows[$i]['bottom'] = max(-0.495 * $size[1], $p[1] - 0.8 * $size[1]);
+            }
+        }
+        if ($shape === 'tail' && ($p = $given('lamp_mount')) !== null) {
+            $half = min(($rows[0]['top'] - $rows[0]['bottom']) / 2, $size[1] / 2 - abs($p[1]));
+            $rear = ['at' => $p[2], 'half' => min($rows[0]['half'], $size[0] / 2 - abs($p[0])), 'top' => $p[1] + $half, 'bottom' => $p[1] - $half, 'centre' => $p[0]];
+            $rows = [$rear, ...array_values(array_filter($rows, static fn (array $row): bool => $row['at'] >= $p[2] + $gap))];
+        }
+        foreach ($recesses as $recess) {
+            usort($rows, static fn (array $a, array $b): int => $a['at'] <=> $b['at']);
+            $first = $rows[0]['at'];
+            $last = $rows[count($rows) - 1]['at'];
+            $from = max($first, $recess['from']);
+            $to = min($last, $recess['to']);
+            if ($to - $from <= $gap) {
+                continue;
+            }
+            $from = $from - $gap <= $first ? $first : $from;
+            $to = $to + $gap >= $last ? $last : $to;
+            $level = max(-0.455 * $size[1], min(0.495 * $size[1], $recess['floor']));
+            $along = static function (float $at) use ($rows): array {
+                for ($i = 1; $i < count($rows); $i++) {
+                    if ($at <= $rows[$i]['at'] + 1e-12) {
+                        $t = $rows[$i]['at'] > $rows[$i - 1]['at'] ? max(0.0, min(1.0, ($at - $rows[$i - 1]['at']) / ($rows[$i]['at'] - $rows[$i - 1]['at']))) : 0.0;
+                        $row = ['at' => $at];
+                        foreach (['half', 'top', 'bottom', 'centre'] as $field) {
+                            $row[$field] = $rows[$i - 1][$field] + $t * ($rows[$i][$field] - $rows[$i - 1][$field]);
+                        }
+
+                        return $row;
+                    }
+                }
+
+                return ['at' => $at] + $rows[count($rows) - 1];
+            };
+            $cut = static function (array $row) use ($level, $size): array {
+                $row['top'] = min($row['top'], $level);
+                $row['bottom'] = max(-0.495 * $size[1], min($row['bottom'], $row['top'] - 0.04 * $size[1]));
+
+                return $row;
+            };
+            $edges = [];
+            if ($from > $first) {
+                $edges[] = $along($from - $gap);
+                $edges[] = $cut($along($from));
+            }
+            if ($to < $last) {
+                $edges[] = $cut($along($to));
+                $edges[] = $along($to + $gap);
+            }
+            $kept = [];
+            foreach ($rows as $row) {
+                if ($row['at'] >= $from - 1e-12 && $row['at'] <= $to + 1e-12) {
+                    $kept[] = $cut($row);
+                } elseif (($from > $first && $row['at'] < $from - $gap - 1e-9) || ($to < $last && $row['at'] > $to + $gap + 1e-9)) {
+                    $kept[] = $row;
+                }
+            }
+            $rows = [...$kept, ...$edges];
+        }
+        usort($rows, static fn (array $a, array $b): int => $a['at'] <=> $b['at']);
+        if (count($rows) < 2) {
+            throw new RuntimeException("Part {$partId}: không còn đủ hai tiết diện để dựng thân vỏ quanh điểm kỹ thuật.");
+        }
+        $sections = [];
+        foreach ($rows as $row) {
+            $cy = ($row['top'] + $row['bottom']) / 2;
+            $ry = ($row['top'] - $row['bottom']) / 2;
+            if ($ry <= 1e-6 || $row['half'] <= 1e-6) {
+                throw new RuntimeException("Part {$partId}: điểm kỹ thuật nằm sát mặt extent nên không còn chỗ cho tiết diện quanh nó; template không tự dời điểm.");
+            }
+            $points = [];
+            for ($v = 0; $v < 16; $v++) {
+                $a = 2 * M_PI * $v / 16;
+                $points[] = [$row['centre'] + $row['half'] * cos($a), $cy + $ry * sin($a)];
+            }
+            $sections[] = ['at' => $row['at'], 'points' => $points];
+        }
+
+        return ['type' => 'loft', 'params' => ['axis' => 'z', 'sections' => $sections, 'cap_ends' => true]];
+    }
+
+    /**
+     * The seats the design sets into a tail: every present part of the design built with the seat recipe whose design extent overlaps the extent of the tail, as the stretch along the motorcycle it covers (part frame Z, rear to front) and the height of its underside (part frame Y), both from the middle of the tail extent.
+     *
+     * @param  array<string, mixed>  $row  the tail part as the model draft gives it (part_id, extent_mm)
+     * @param  array<string, mixed>  $design
+     * @return list<array{part_id: string, from: float, to: float, floor: float, floor_mm: float}>
+     */
+    private static function recesses(array $row, array $design): array
+    {
+        $e = $row['extent_mm'];
+        $cx = ($e['x_from'] + $e['x_to']) / 2;
+        $cz = ($e['z_min'] + $e['z_max']) / 2;
+        $found = [];
+        foreach ((array) ($design['parts'] ?? []) as $part) {
+            $box = is_array($part) ? ($part['extent'] ?? null) : null;
+            if (! is_array($box) || ($part['present'] ?? true) !== true || ($part['id'] ?? null) === $row['part_id'] || (self::RECIPES[$part['kind'] ?? ''] ?? null) !== 'seat') {
+                continue;
+            }
+            foreach (['x_from', 'x_to', 'y_min', 'y_max', 'z_min', 'z_max'] as $key) {
+                if (! is_numeric($box[$key] ?? null)) {
+                    continue 2;
+                }
+            }
+            if ($box['x_from'] >= $e['x_to'] || $box['x_to'] <= $e['x_from'] || $box['y_min'] >= $e['y_max'] || $box['y_max'] <= $e['y_min'] || $box['z_min'] >= $e['z_max'] || $box['z_max'] <= $e['z_min']) {
+                continue;
+            }
+            $found[] = ['part_id' => (string) $part['id'], 'from' => ($cx - $box['x_to']) / 1000, 'to' => ($cx - $box['x_from']) / 1000, 'floor' => ($box['z_min'] - $cz) / 1000, 'floor_mm' => (float) $box['z_min']];
+        }
+        usort($found, static fn (array $a, array $b): int => [$a['from'], $a['part_id']] <=> [$b['from'], $b['part_id']]);
+
+        return $found;
+    }
+
+    /** Five closed, capped elliptical sections (16 vertices each). Axis Z runs along the motorcycle. */
+    private static function loft(array $size, string $shape): array
+    {
+        $widths = match ($shape) {
+            'tank' => [0.12, 0.72, 1, 0.82, 0.2],
+            'seat' => [0.55, 0.95, 1, 0.8, 0.45],
+            'tail' => [0.5, 0.85, 1, 0.85, 0.3],
+            default => [0.8, 1, 1, 1, 0.8],
+        };
+        $sections = [];
+        foreach ($widths as $i => $width) {
+            $points = [];
+            $fender = $shape === 'fender';
+            $verticalRadius = $fender ? $size[1] * 0.1 : $size[1] * 0.45 * $width;
+            $cy = $fender ? (1 - abs($i - 2) / 2) * $size[1] * 0.65 - $size[1] * 0.32 : 0;
+            for ($v = 0; $v < 16; $v++) {
+                $a = 2 * M_PI * $v / 16;
+                $points[] = [$size[0] * 0.46 * $width * cos($a), $cy + $verticalRadius * sin($a)];
+            }
+            $sections[] = ['at' => ($i / 4 - 0.5) * $size[2] * 0.96, 'points' => $points];
+        }
+
+        return ['type' => 'loft', 'params' => ['axis' => 'z', 'sections' => $sections, 'cap_ends' => true]];
+    }
+}
