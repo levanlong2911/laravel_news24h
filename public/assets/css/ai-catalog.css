@@ -1,0 +1,27 @@
+.ai-catalog .catalog-toolbar { gap: .5rem; }
+.ai-catalog .catalog-filters { gap: .75rem; align-items: flex-end; }
+.ai-catalog .catalog-filters .form-group { margin-bottom: 0; }
+.ai-catalog .catalog-filters label { display: block; font-size: .85rem; }
+.ai-catalog .catalog-code { font-family: Consolas, Monaco, monospace; font-size: .85rem; }
+.ai-catalog textarea.catalog-editor { min-height: 22rem; line-height: 1.5; tab-size: 2; resize: vertical; }
+.ai-catalog pre.catalog-content { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40rem; overflow: auto; }
+.ai-catalog .catalog-link-row { border: 1px solid #dee2e6; border-radius: .25rem; padding: 1rem; margin-bottom: .75rem; background: #f8f9fa; }
+.ai-catalog .catalog-meta { overflow-wrap: anywhere; }
+.ai-catalog .catalog-actions { white-space: nowrap; }
+.ai-catalog .catalog-form-footer { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.ai-catalog .catalog-required { color: #c82333; }
+.ai-catalog .card-header h4 { overflow-wrap: anywhere; min-width: 0; }
+.ai-catalog .card-footer { padding: .75rem 1.25rem; }
+.ai-catalog .table { min-width: 680px; }
+@media (max-width: 767px) {
+    .ai-catalog .catalog-filters { display: block !important; }
+    .ai-catalog .catalog-filters .form-group { margin-bottom: .75rem; }
+    .ai-catalog .catalog-filters .form-control { width: 100%; }
+}
+/* This stylesheet is loaded only by the two catalogue modules. */
+@media (max-width: 575px) {
+    .main-header .navbar-nav:first-child .nav-link b { font-size: .7rem; white-space: nowrap; }
+    .main-header .user-action { padding-left: .5rem; }
+    .main-header .user-logout { margin-left: .5rem !important; }
+    .main-header .nav-link { padding-left: .5rem; padding-right: .5rem; }
+}

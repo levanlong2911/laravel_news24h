@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AdvertisementController;
+use App\Http\Controllers\AiJsonSchemaController;
+use App\Http\Controllers\AiPhaseController;
 use App\Http\Controllers\ArticleController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CategoryController;
@@ -153,6 +155,23 @@ Route::group(
             Route::match(['get', 'post'], '/detail/{id}', [PromptFrameworkController::class, 'detail'])->name('prompt-framework.detail');
             Route::match(['get', 'post'], '/edit/{id}', [PromptFrameworkController::class, 'update'])->name('prompt-framework.update');
             Route::delete('/delete', [PromptFrameworkController::class, 'delete'])->name('prompt-framework.delete');
+        });
+
+        // prompt các phase video — chỉ admin mới truy cập được. Không có /delete: revision prompt là lịch sử, model AiPhase chặn xoá.
+        Route::group(['prefix' => 'ai-phase', 'middleware' => 'admin'], function () {
+            Route::get('/', [AiPhaseController::class, 'index'])->name('ai-phase.index');
+            Route::match(['get', 'post'], '/add', [AiPhaseController::class, 'add'])->name('ai-phase.add');
+            Route::get('/detail/{id}', [AiPhaseController::class, 'detail'])->whereUuid('id')->name('ai-phase.detail');
+            Route::match(['get', 'post'], '/edit/{id}', [AiPhaseController::class, 'update'])->whereUuid('id')->name('ai-phase.update');
+        });
+
+        // JSON schema các phase video — chỉ admin mới truy cập được. /delete chỉ xoá bản nháp chưa được prompt nào liên kết.
+        Route::group(['prefix' => 'ai-json-schema', 'middleware' => 'admin'], function () {
+            Route::get('/', [AiJsonSchemaController::class, 'index'])->name('ai-json-schema.index');
+            Route::match(['get', 'post'], '/add', [AiJsonSchemaController::class, 'add'])->name('ai-json-schema.add');
+            Route::get('/detail/{id}', [AiJsonSchemaController::class, 'detail'])->whereUuid('id')->name('ai-json-schema.detail');
+            Route::match(['get', 'post'], '/edit/{id}', [AiJsonSchemaController::class, 'update'])->whereUuid('id')->name('ai-json-schema.update');
+            Route::delete('/delete', [AiJsonSchemaController::class, 'delete'])->name('ai-json-schema.delete');
         });
 
         // video projects — chủ thể sống qua nhiều lượt: ảnh neo & ảnh tham chiếu

@@ -15,5 +15,8 @@ class TrimStrings extends Middleware
         'current_password',
         'password',
         'password_confirmation',
+        // Prompt and schema text is hashed as it is: trimming the closing newline of a stored prompt would make a revision saved with no change carry another hash.
+        'prompt_content',
+        'schema_content',
     ];
 }

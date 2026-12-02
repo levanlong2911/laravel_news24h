@@ -28,7 +28,7 @@ final class PhaseRevisions
      */
     public function saveDraft(AiPhase $base, ?string $content, ?array $links, string $note, string $by): AiPhase
     {
-        return $this->locked($base, function () use ($base, $content, $links, $note, $by): AiPhase {
+        return $this->locked($base->category_id, $base->workflow_code, $base->phase_code, function () use ($base, $content, $links, $note, $by): AiPhase {
             return DB::transaction(function () use ($base, $content, $links, $note, $by): AiPhase {
                 $links ??= $base->schemaLinks()->get()->map(static fn (AiPhaseSchema $link): array => [
                     'role' => $link->role,
@@ -78,17 +78,28 @@ final class PhaseRevisions
     }
 
     /**
+     * A draft of a phase the category has no current revision of, written under the same lock as saveDraft and publish,
+     * so two writers never take one revision number.
+     *
      * @param  list<array{role: string, slot_key: string, schema_id: string, data_pointer: string, validation_mode: string, is_required: bool}>  $links
-     * @return AiPhase the first draft of a phase the category does not have yet
+     * @param  bool  $firstOnly  refuse when the phase has any revision at all, checked under the lock (the admin screen
+     *                           writes only a first draft); a release also writes a phase that has drafts but no current one
+     * @return AiPhase the new draft, numbered after the last revision of the phase
      */
-    public function createDraft(string $categoryId, string $workflowCode, string $phaseCode, string $name, int $sortOrder, string $content, array $links, string $note, string $by): AiPhase
+    public function createDraft(string $categoryId, string $workflowCode, string $phaseCode, string $name, int $sortOrder, string $content, array $links, string $note, string $by, bool $firstOnly = false): AiPhase
     {
-        return DB::transaction(function () use ($categoryId, $workflowCode, $phaseCode, $name, $sortOrder, $content, $links, $note, $by): AiPhase {
-            $revision = 1 + (int) AiPhase::query()
+        return $this->locked($categoryId, $workflowCode, $phaseCode, fn (): AiPhase => DB::transaction(function () use ($categoryId, $workflowCode, $phaseCode, $name, $sortOrder, $content, $links, $note, $by, $firstOnly): AiPhase {
+            $latest = AiPhase::query()
                 ->where('category_id', $categoryId)
                 ->where('workflow_code', $workflowCode)
                 ->where('phase_code', $phaseCode)
                 ->max('revision');
+
+            if ($firstOnly && $latest !== null) {
+                throw new RuntimeException("{$phaseCode} already has revision {$latest} for this category; save a new revision of it instead. Nothing was written.");
+            }
+
+            $revision = 1 + (int) $latest;
 
             $draft = AiPhase::query()->create([
                 'category_id' => $categoryId,
@@ -112,12 +123,12 @@ final class PhaseRevisions
             }
 
             return $draft->refresh();
-        });
+        }));
     }
 
     public function publish(AiPhase $draft, ?string $expectedCurrentId): AiPhase
     {
-        return $this->locked($draft, function () use ($draft, $expectedCurrentId): AiPhase {
+        return $this->locked($draft->category_id, $draft->workflow_code, $draft->phase_code, function () use ($draft, $expectedCurrentId): AiPhase {
             return DB::transaction(function () use ($draft, $expectedCurrentId): AiPhase {
                 $draft = AiPhase::query()->lockForUpdate()->findOrFail($draft->id);
 
@@ -320,14 +331,16 @@ final class PhaseRevisions
     }
 
     /**
+     * One lock per phase of a category and workflow, taken by every write of its revisions.
+     *
      * @param  callable(): AiPhase  $work
      */
-    private function locked(AiPhase $phase, callable $work): AiPhase
+    private function locked(string $categoryId, string $workflowCode, string $phaseCode, callable $work): AiPhase
     {
-        $lock = 'ai_phase:'.sha1($phase->category_id.'|'.$phase->workflow_code.'|'.$phase->phase_code);
+        $lock = 'ai_phase:'.sha1($categoryId.'|'.$workflowCode.'|'.$phaseCode);
 
         if ((int) DB::selectOne('SELECT GET_LOCK(?, ?) AS acquired', [$lock, self::LOCK_TIMEOUT_SECONDS])->acquired !== 1) {
-            throw new RuntimeException("Another change of {$phase->phase_code} holds the lock.");
+            throw new RuntimeException("Another change of {$phaseCode} holds the lock.");
         }
 
         try {

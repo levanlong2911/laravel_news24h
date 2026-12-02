@@ -91,6 +91,20 @@
                         <p>Prompt Framework</p>
                     </a>
                 </li>
+                @if(auth()->user()?->isAdmin())
+                <li class="nav-item {{ ($route == 'ai-phase') ? $menu ?? '' : '' }}">
+                    <a href="{{ route('ai-phase.index') }}" class="nav-link d-inline-flex {{ ($action == 'admin-ai-phase') ? $active ?? '' : '' }}">
+                        <i class="nav-icon fas fa-layer-group"></i>
+                        <p>Prompt phase video</p>
+                    </a>
+                </li>
+                <li class="nav-item {{ ($route == 'ai-json-schema') ? $menu ?? '' : '' }}">
+                    <a href="{{ route('ai-json-schema.index') }}" class="nav-link d-inline-flex {{ ($action == 'admin-ai-json-schema') ? $active ?? '' : '' }}">
+                        <i class="nav-icon fas fa-code"></i>
+                        <p>JSON Schema video</p>
+                    </a>
+                </li>
+                @endif
                 <li class="nav-item {{ ($route == 'video-projects') ? $menu ?? '' : '' }}">
                     <a href="{{ route('video-projects.index') }}" class="nav-link d-inline-flex {{ ($action == 'video-projects-index') ? $active ?? '' : '' }}">
                         <i class="nav-icon fas fa-robot"></i>
