@@ -13,7 +13,7 @@ use App\Models\VideoReviewDecision;
 use App\Services\Video\DesignImageStore;
 use App\Services\Video\MotoFilmApprovalService;
 use App\Services\Video\PlanningStageStore;
-use App\Services\Video\ScriptSourceService;
+use App\Services\Video\Script\ScriptSourceService;
 use App\Video\Moto\MotoLocations;
 use App\Video\Moto\MotoScript;
 use RuntimeException;

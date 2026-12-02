@@ -20,6 +20,15 @@ class VideoReviewDecisionRepository extends BaseRepository implements VideoRevie
         return $this->model->newQuery()->create($attributes);
     }
 
+    public function findByOperation(string $projectId, string $entityType, string $operationId): ?VideoReviewDecision
+    {
+        return $this->model->newQuery()
+            ->where('project_id', $projectId)
+            ->where('entity_type', $entityType)
+            ->where('metadata_json->operation_id', $operationId)
+            ->first();
+    }
+
     public function maxRevisionFor(string $entityType, string $entityId): int
     {
         return (int) $this->model->newQuery()->where('entity_type', $entityType)->where('entity_id', $entityId)->max('revision');

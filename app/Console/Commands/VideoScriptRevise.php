@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\Video\ScriptWriterService;
+use App\Services\Video\Script\ScriptService;
 use Illuminate\Console\Command;
 
 class VideoScriptRevise extends Command
@@ -16,7 +16,7 @@ class VideoScriptRevise extends Command
 
     protected $description = 'Preview (or with --apply store) a hand revision of a moto script written from the sources the project uses now, checked against the current contract; no model is called and nothing is approved';
 
-    public function __construct(private readonly ScriptWriterService $writer)
+    public function __construct(private readonly ScriptService $writer)
     {
         parent::__construct();
     }

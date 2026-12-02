@@ -33,6 +33,11 @@ class VideoArtifactRepository extends BaseRepository implements VideoArtifactRep
         return $this->model->newQuery()->whereKey($artifactId)->where('project_id', $projectId)->where('design_image_id', $designImageId)->first();
     }
 
+    public function findFirstArtifactOfImage(string $designImageId): ?VideoArtifact
+    {
+        return $this->model->newQuery()->where('design_image_id', $designImageId)->orderBy('created_at')->orderBy('id')->first();
+    }
+
     public function findArtifactOfImage(?string $artifactId, string $designImageId): ?VideoArtifact
     {
         return $this->model->newQuery()

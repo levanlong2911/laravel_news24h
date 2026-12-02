@@ -7,15 +7,15 @@ use App\Services\Video\ClipPromptWriterService;
 use App\Services\Video\Inspiration\InspirationService;
 use App\Services\Video\KeyframePromptWriterService;
 use App\Services\Video\LocationWriterService;
-use App\Services\Video\ModelSheetService;
+use App\Services\Video\ModelSheet\ModelSheetService;
 use App\Services\Video\PlanningStageStore;
 use App\Services\Video\QueuedStageService;
 use App\Services\Video\ReferenceWriterService;
 use App\Services\Video\SceneWriterService;
-use App\Services\Video\ScriptWriterService;
+use App\Services\Video\Script\ScriptService;
 use App\Services\Video\ShotWriterService;
 use App\Services\Video\Social\SocialContentService;
-use App\Services\Video\YachtDesignService;
+use App\Services\Video\Design\DesignService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -33,10 +33,10 @@ class RunPlanningStageJob implements ShouldQueue
     public const STEPS = [
         InspirationService::STEP => InspirationService::class,
         DesignDnaService::STEP => DesignDnaService::class,
-        'design' => YachtDesignService::class,
-        'qa' => ModelSheetService::class,
+        DesignService::STEP => DesignService::class,
+        ModelSheetService::QA_STEP => ModelSheetService::class,
         'locations' => LocationWriterService::class,
-        'script' => ScriptWriterService::class,
+        ScriptService::STEP => ScriptService::class,
         'scenes' => SceneWriterService::class,
         'shots' => ShotWriterService::class,
         'references' => ReferenceWriterService::class,

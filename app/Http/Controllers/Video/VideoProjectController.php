@@ -4,9 +4,9 @@ namespace App\Http\Controllers\Video;
 
 use App\Services\Video\DesignDna\DesignDnaService;
 use App\Services\Video\Inspiration\InspirationService;
-use App\Services\Video\ModelSheetService;
-use App\Services\Video\ScriptWriterService;
-use App\Services\Video\YachtDesignService;
+use App\Services\Video\ModelSheet\ModelSheetService;
+use App\Services\Video\Script\ScriptService;
+use App\Services\Video\Design\DesignService;
 use App\Video\Screenplay\VesselDesign;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -60,9 +60,9 @@ final class VideoProjectController extends VideoController
             'project' => $project,
             'brief' => $brief = app(InspirationService::class)->panel($project->id),
             'dna' => $dna = app(DesignDnaService::class)->panel($project->id, $brief),
-            'yacht' => $yacht = $designFirst ? app(YachtDesignService::class)->panel($project->id, $dna) : null,
+            'yacht' => $yacht = $designFirst ? app(DesignService::class)->panel($project->id, $dna) : null,
             'modelSheet' => $designFirst && $brief['phase_one'] ? app(ModelSheetService::class)->panel($project->id, (string) auth()->user()?->name, $yacht) : null,
-            'scriptStep' => $designFirst && $brief['phase_one'] ? app(ScriptWriterService::class)->panel(
+            'scriptStep' => $designFirst && $brief['phase_one'] ? app(ScriptService::class)->panel(
                 $project->id,
                 is_string($request->query('script')) && Str::isUuid($request->query('script')) ? $request->query('script') : null,
             ) : null,

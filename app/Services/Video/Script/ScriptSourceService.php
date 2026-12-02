@@ -2,25 +2,28 @@
 
 declare(strict_types=1);
 
-namespace App\Services\Video;
+namespace App\Services\Video\Script;
 
 use App\Enums\PlanningStageName;
 use App\Enums\VideoPlanningStageStatus;
 use App\Models\VideoPlanningStage;
-use App\Models\VideoProject;
-use App\Models\VideoReviewDecision;
 use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
 use App\Repositories\Interfaces\VideoProjectRepositoryInterface;
 use App\Repositories\Interfaces\VideoReviewDecisionRepositoryInterface;
+use App\Services\Video\ModelSheet\ModelSheetService;
+use App\Services\Video\PlanningStageStore;
+use App\Video\Moto\MotoCheckRules;
 use App\Video\Script\ProjectsScriptDocument;
 use App\Video\Script\ScriptEvaluation;
 use App\Video\Script\ScriptWorkflow;
 use App\Video\Superyacht\Support\CanonicalJson;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
-use App\Video\Moto\MotoCheckRules;
 use RuntimeException;
 
+/**
+ * The script of a project as the later steps read it: the workflow and adapter of the project, the approved and
+ * selected script with the token that binds its consumers, and a stored script run checked again by the contract it
+ * pinned. Reads only; the approval itself is ScriptApproval.
+ */
 final class ScriptSourceService
 {
     public const ENTITY_TYPE = 'script';
@@ -72,123 +75,6 @@ final class ScriptSourceService
         }
 
         return ['workflow' => $workflow, 'action' => (string) $entry['action'], 'adapter' => $adapter, 'category_id' => (string) $category->id, 'category_slug' => (string) $category->slug];
-    }
-
-    /** @return array{0: ?VideoReviewDecision, 1: string} */
-    public function approve(string $projectId, string $stageId, string $expectedHash, int $expectedVersion, string $operationId, ?string $reviewerId): array
-    {
-        if (! Str::isUuid($operationId)) {
-            return [null, 'Mã thao tác duyệt không hợp lệ — tải lại trang.'];
-        }
-
-        try {
-            $flow = $this->workflowFor($projectId);
-        } catch (RuntimeException $e) {
-            return [null, $e->getMessage()];
-        }
-
-        return DB::transaction(function () use ($projectId, $stageId, $expectedHash, $expectedVersion, $operationId, $reviewerId, $flow): array {
-            $project = VideoProject::query()->whereKey($projectId)->lockForUpdate()->first();
-
-            if ($project === null) {
-                return [null, 'Không tìm thấy dự án.'];
-            }
-
-            $payloadHash = hash('sha256', json_encode([
-                'project_id' => $projectId,
-                'stage_id' => $stageId,
-                'decision' => 'approved',
-                'content_hash' => $expectedHash,
-                'selection_version' => $expectedVersion,
-            ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-
-            $replayed = VideoReviewDecision::query()
-                ->where('project_id', $projectId)
-                ->where('entity_type', self::ENTITY_TYPE)
-                ->where('metadata_json->operation_id', $operationId)
-                ->first();
-
-            if ($replayed !== null) {
-                return hash_equals((string) ($replayed->metadata_json['operation_payload_hash'] ?? ''), $payloadHash)
-                    ? [$replayed, 'replayed']
-                    : [null, 'Mã thao tác này đã dùng cho một lần duyệt khác — tải lại trang.'];
-            }
-
-            $stage = $this->scriptStage($projectId, $stageId);
-
-            if ($stage === null) {
-                return [null, 'Bản kịch bản này không thuộc dự án hoặc chưa chạy thành công.'];
-            }
-
-            [$evaluation, $problem] = $this->evaluate($stage, $flow['adapter']);
-
-            if ($problem !== null) {
-                return [null, $problem];
-            }
-
-            if (! hash_equals($evaluation['content_hash'], $expectedHash)) {
-                return [null, 'Trang đang hiển thị một nội dung khác bản đã lưu — tải lại trang.'];
-            }
-
-            $selection = (array) ($project->metadata_json[self::SELECTION_KEY] ?? []);
-            $version = (int) ($selection['version'] ?? 0);
-
-            if ($version !== $expectedVersion) {
-                return [null, 'Lựa chọn kịch bản đã đổi ở một tab khác — tải lại trang rồi duyệt lại.'];
-            }
-
-            $check = $evaluation['check'];
-
-            if (! MotoCheckRules::usable($check)) {
-                return [null, $check['verdict'] !== 'PASS' ? 'Bản kịch bản này chưa đạt kiểm RULE — không duyệt được.' : 'Bản kịch bản này còn điều kiện chưa đạt để dùng cho bước sau: '.implode('; ', (array) $check['requirements']).' — không duyệt được.'];
-            }
-
-            if ($check['status'] !== 'ok') {
-                return [null, 'Model trả status '.json_encode($check['status']).' — bản này chỉ để xem; viết lại để có bản ok.'];
-            }
-
-            $meta = PlanningStageStore::metadataOf($stage->input_json);
-
-            if (($problem = $flow['adapter']->sourceProblem($projectId, (array) ($meta['source'] ?? []))) !== null) {
-                return [null, 'Nguồn của bản kịch bản không còn hợp lệ: '.$problem];
-            }
-
-            $revision = 1 + (int) VideoReviewDecision::query()->where('entity_type', self::ENTITY_TYPE)->where('entity_id', $stageId)->max('revision');
-            $decision = VideoReviewDecision::create([
-                'project_id' => $projectId,
-                'session_id' => null,
-                'entity_type' => self::ENTITY_TYPE,
-                'entity_id' => $stageId,
-                'decision' => 'approved',
-                'revision' => $revision,
-                'reviewer_id' => $reviewerId,
-                'reason' => null,
-                'metadata_json' => [
-                    'operation_id' => $operationId,
-                    'operation_payload_hash' => $payloadHash,
-                    'content_hash' => $evaluation['content_hash'],
-                    'contract' => $evaluation['contract'],
-                    'format' => $flow['adapter']->format(),
-                    'check_version' => $check['version'],
-                    'judge' => $check['judge'],
-                    'planning_revision' => $stage->planning_revision,
-                    'selection_version' => $version + 1,
-                ],
-            ]);
-
-            $metadata = $project->metadata_json ?? [];
-            $metadata[self::SELECTION_KEY] = [
-                'stage_id' => (string) $stage->id,
-                'content_hash' => $evaluation['content_hash'],
-                'approval_id' => (string) $decision->id,
-                'version' => $version + 1,
-                'selected_at' => now()->toIso8601String(),
-            ];
-            $project->metadata_json = $metadata;
-            $project->save();
-
-            return [$decision, 'approved'];
-        });
     }
 
     /**
@@ -278,7 +164,7 @@ final class ScriptSourceService
     /** @return ?array{stage_id: string, content_hash: string, approval_id: string, version: int, selected_at: string} */
     public function selection(string $projectId): ?array
     {
-        $selection = VideoProject::query()->find($projectId)?->metadata_json[self::SELECTION_KEY] ?? null;
+        $selection = $this->projects->findProject($projectId)?->metadata_json[self::SELECTION_KEY] ?? null;
 
         return is_array($selection) ? $selection : null;
     }

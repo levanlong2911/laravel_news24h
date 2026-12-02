@@ -44,6 +44,12 @@ interface VideoArtifactRepositoryInterface extends RepositoryInterface
     public function findArtifactOfImage(?string $artifactId, string $designImageId): ?VideoArtifact;
 
     /**
+     * @param  string  $designImageId
+     * @return ?VideoArtifact the first artifact rendered for that image, by creation time then id
+     */
+    public function findFirstArtifactOfImage(string $designImageId): ?VideoArtifact;
+
+    /**
      * @param  string  $projectId
      * @param  array<int, string>|Collection<int, string>  $artifactIds  an empty list still runs the query
      * @return Collection<int, VideoArtifact> the artifacts of the project with these ids

@@ -8,7 +8,7 @@ use App\Enums\PlanningStageName;
 use App\Enums\VideoPlanningStageStatus;
 use App\Models\VideoPlanningStage;
 use App\Models\VideoProject;
-use App\Services\Video\ModelSheetService;
+use App\Services\Video\ModelSheet\ModelSheetService;
 use App\Video\DesignDna\DnaCheck;
 use App\Video\Inspiration\PhaseOneEvidence;
 use App\Video\Llm\JsonAnswer;

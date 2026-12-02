@@ -3,7 +3,7 @@
 namespace App\Video\Media;
 
 use App\Services\Video\DesignImageStore;
-use App\Services\Video\ModelSheetService;
+use App\Services\Video\ModelSheet\ModelSheetService;
 use App\Video\Environment\EnvironmentPlatePrompt;
 use App\Video\Locations\LocationReferencePrompt;
 use InvalidArgumentException;

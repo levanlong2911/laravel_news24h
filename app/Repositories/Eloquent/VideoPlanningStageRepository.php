@@ -316,6 +316,46 @@ class VideoPlanningStageRepository extends BaseRepository implements VideoPlanni
         return $this->model->newQuery()->where('project_id', $projectId)->where('stage', $stage->value)->exists();
     }
 
+    public function findNewerSucceededStage(string $projectId, PlanningStageName $stage, int $revision, ?string $exceptId): ?VideoPlanningStage
+    {
+        return $this->model->newQuery()->withoutSnapshot()->where('project_id', $projectId)
+            ->where('stage', $stage->value)
+            ->where('status', VideoPlanningStageStatus::SUCCEEDED->value)
+            ->whereNull('input_json->orphan_of_stage_id')
+            ->where('planning_revision', '>', $revision)
+            ->when($exceptId !== null, static fn ($query) => $query->whereKeyNot($exceptId))
+            ->orderByDesc('planning_revision')
+            ->first();
+    }
+
+    public function findListedScriptRuns(string $projectId): Collection
+    {
+        $meta = PlanningStageStore::METADATA_KEY;
+
+        return $this->model->newQuery()
+            ->where('project_id', $projectId)
+            ->where('stage', PlanningStageName::SCRIPT->value)
+            ->whereNull('input_json->orphan_of_stage_id')
+            ->orderByDesc('planning_revision')
+            ->select(['id', 'planning_revision', 'status', 'cost_usd', 'claim_token', 'lease_expires_at', 'error_message', 'started_at'])
+            ->selectRaw("JSON_EXTRACT(output_json, '$.check.verdict') as listed_verdict")
+            ->selectRaw("JSON_EXTRACT(output_json, '$.check.status') as listed_model_status")
+            ->selectRaw("JSON_EXTRACT(input_json, '$.\"{$meta}\".revision.of.revision') as listed_revision_of")
+            ->get();
+    }
+
+    public function findLatestModelSheetSet(string $projectId, array $executions): ?VideoPlanningStage
+    {
+        return $this->model->newQuery()
+            ->where('project_id', $projectId)
+            ->where('stage', PlanningStageName::MODEL_SHEET->value)
+            ->where('status', VideoPlanningStageStatus::SUCCEEDED->value)
+            ->whereNull('input_json->orphan_of_stage_id')
+            ->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(input_json, '$.execution')) IN (?, ?)", $executions)
+            ->orderByDesc('planning_revision')
+            ->first();
+    }
+
     public function existsFailedStageWithInputHash(string $projectId, PlanningStageName $stage, string $inputHash): bool
     {
         return $this->model->newQuery()

@@ -9,7 +9,7 @@ use App\Enums\VideoPlanningStageStatus;
 use App\Models\VideoPlanningStage;
 use App\Models\VideoProject;
 use App\Services\Video\PlanningStageStore;
-use App\Services\Video\ScriptSourceService;
+use App\Services\Video\Script\ScriptSourceService;
 use App\Video\Llm\JsonAnswer;
 use App\Video\Locations\LocationReferencePlanner;
 use App\Video\Locations\LocationWorkflow;

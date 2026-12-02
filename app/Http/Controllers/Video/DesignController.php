@@ -2,26 +2,39 @@
 
 namespace App\Http\Controllers\Video;
 
+use App\Form\AdminCustomValidator;
+use App\Services\Video\Design\DesignService;
+use App\Services\Video\ModelSheet\ModelSheetQaService;
+use App\Services\Video\ModelSheet\ModelSheetService;
+use App\Services\Video\ProjectOwnershipService;
 use App\Video\Moto\MotoCheckRules;
-use App\Services\Video\ModelSheetQaService;
-use App\Services\Video\ModelSheetService;
-use App\Services\Video\YachtDesignService;
-use App\Services\Video\VesselDesignService;
 use Illuminate\Http\Request;
 
-final class DesignController extends VideoController
+/** Phase 3 of a project: the design run and its reset, and the model sheet — QA, render, approve, reject, process. */
+final class DesignController extends OwnedProjectController
 {
-    public function run(Request $request, string $id)
-    {
-        $this->ownedProject($id);
-
-        return $this->phaseDesign($request, $id);
+    public function __construct(
+        ProjectOwnershipService $ownership,
+        private readonly AdminCustomValidator $form,
+        private readonly DesignService $design,
+        private readonly ModelSheetService $sheets,
+        private readonly ModelSheetQaService $sheetQa,
+    ) {
+        parent::__construct($ownership);
     }
 
-    private function phaseDesign(Request $request, string $id)
+    public function run(Request $request, string $id)
     {
+        // Quyền trên dự án được kiểm trước khi đọc input hay tạo lượt nào.
+        $this->ownedProject($id);
         $data = $request->validate(['operation_id' => ['required', 'uuid']], ['operation_id.*' => 'Thiếu mã thao tác — tải lại trang.']);
-        [$stage, $reason] = app(YachtDesignService::class)->run($id, $request->boolean('force'), (string) $data['operation_id'], $this->requester());
+
+        [$stage, $reason] = $this->design->run(
+            projectId: $id,
+            regenerate: $request->boolean('force'),
+            operationId: (string) $data['operation_id'],
+            requester: $this->requester(),
+        );
 
         if ($stage === null) {
             return back()->with('error', $reason);
@@ -46,7 +59,7 @@ final class DesignController extends VideoController
     {
         $this->ownedProject($id);
 
-        [$done, $reason] = app(VesselDesignService::class)->reset($id);
+        [$done, $reason] = $this->design->reset($id);
 
         return $done
             ? back()->with('success', $reason === 'pending' ? self::CANCELLED : 'Đã reset — bấm Thiết kế tàu để chạy lại.')
@@ -58,7 +71,7 @@ final class DesignController extends VideoController
         $this->ownedProject($id);
 
         $data = $this->form->validate($request, 'ModelSheetRenderForm');
-        [$image, $reason] = app(ModelSheetService::class)->render($id, (string) auth()->user()?->name, [
+        [$image, $reason] = $this->sheets->render($id, (string) auth()->user()?->name, [
             'model' => (string) $data['model'],
             'quality' => (string) $data['quality'],
             'attempt' => (string) $data['attempt'],
@@ -90,7 +103,7 @@ final class DesignController extends VideoController
         $this->ownedProject($id);
 
         $data = $request->validate(['operation_id' => ['required', 'uuid']], ['operation_id.*' => 'Thiếu mã thao tác — tải lại trang.']);
-        [$stage, $reason] = app(ModelSheetService::class)->qa($id, $request->boolean('retry'), (string) $data['operation_id'], $this->requester());
+        [$stage, $reason] = $this->sheets->qa($id, $request->boolean('retry'), (string) $data['operation_id'], $this->requester());
 
         if ($stage !== null && $reason === 'queued') {
             return $this->queued($request, $id, $stage, 'QA model sheet', route('video-projects.anchor', $id).'#modelSheetPanel');
@@ -109,7 +122,7 @@ final class DesignController extends VideoController
     {
         $this->ownedProject($id);
 
-        [$done, $reason] = app(ModelSheetQaService::class)->reset($id);
+        [$done, $reason] = $this->sheetQa->reset($id);
 
         return $done
             ? back()->with('success', $reason === 'pending' ? self::CANCELLED : 'Đã reset lượt QA model sheet.')
@@ -121,7 +134,7 @@ final class DesignController extends VideoController
         $this->ownedProject($id);
 
         $data = $this->form->validate($request, 'AnchorApproveForm');
-        [$done, $reason] = app(ModelSheetService::class)->approve($id, (string) $data['artifact_id'], auth()->id());
+        [$done, $reason] = $this->sheets->approve($id, (string) $data['artifact_id'], auth()->id());
 
         if (! $done) {
             return back()->with('error', $reason);
@@ -135,7 +148,7 @@ final class DesignController extends VideoController
         $this->ownedProject($id);
 
         $data = $request->validate(['image_id' => ['required', 'uuid']], ['image_id.*' => 'Thiếu master cần từ chối.']);
-        [$done, $reason] = app(ModelSheetService::class)->reject($id, (string) $data['image_id']);
+        [$done, $reason] = $this->sheets->reject($id, (string) $data['image_id']);
 
         return $done ? back()->with('success', 'Đã từ chối cả master — render một master mới.') : back()->with('error', $reason);
     }
@@ -145,7 +158,7 @@ final class DesignController extends VideoController
         $this->ownedProject($id);
 
         $data = $request->validate(['image_id' => ['required', 'uuid']], ['image_id.*' => 'Thiếu master cần xử lý.']);
-        [$done, $reason] = app(ModelSheetService::class)->process($id, (string) $data['image_id']);
+        [$done, $reason] = $this->sheets->process($id, (string) $data['image_id']);
 
         return match (true) {
             ! $done => back()->with('error', $reason),

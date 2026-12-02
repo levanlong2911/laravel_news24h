@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Video\YachtDesign;
 
-use App\Services\Video\YachtDesignService;
+use App\Services\Video\Design\DesignService;
 use App\Video\Inspiration\PhaseOneEvidence;
 use App\Video\Llm\JsonAnswer;
 use App\Video\ModelSheet\ModelSheetFacts;
@@ -18,7 +18,7 @@ final class SuperyachtDesign implements DesignWorkflow
 
     public function execution(): string
     {
-        return YachtDesignService::EXECUTION;
+        return DesignService::EXECUTION;
     }
 
     public function checkVersion(): ?string

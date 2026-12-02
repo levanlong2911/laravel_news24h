@@ -300,6 +300,23 @@ interface VideoPlanningStageRepositoryInterface extends RepositoryInterface
     public function existsStageOfKind(string $projectId, PlanningStageName $stage): bool;
 
     /**
+     * @param  list<string>  $executions  the model-sheet executions a set may have been opened with
+     * @return ?VideoPlanningStage the newest succeeded model-sheet set of the project of one of those executions, not an orphan, read whole
+     */
+    public function findLatestModelSheetSet(string $projectId, array $executions): ?VideoPlanningStage;
+
+    /**
+     * @param  ?string  $exceptId  a row left out, such as the one a revision is being published in
+     * @return ?VideoPlanningStage the newest succeeded run of the step with a higher planning revision than $revision, not an orphan, without its snapshot
+     */
+    public function findNewerSucceededStage(string $projectId, PlanningStageName $stage, int $revision, ?string $exceptId): ?VideoPlanningStage;
+
+    /**
+     * @return Collection<int, VideoPlanningStage> the script runs of a project, newest first, with only the columns the list of runs shows and, read as JSON text, the verdict and model status of the check and the run a hand revision revises (listed_verdict, listed_model_status, listed_revision_of)
+     */
+    public function findListedScriptRuns(string $projectId): Collection;
+
+    /**
      * @param  array<string, mixed>  $attributes  fillable attributes, cast by the model
      * @return VideoPlanningStage the new stage with its generated id
      */

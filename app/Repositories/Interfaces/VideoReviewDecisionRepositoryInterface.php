@@ -21,6 +21,11 @@ interface VideoReviewDecisionRepositoryInterface extends RepositoryInterface
     public function maxRevisionFor(string $entityType, string $entityId): int;
 
     /**
+     * @return ?VideoReviewDecision the decision of the project and entity type that operation recorded, so the same click sent again finds it
+     */
+    public function findByOperation(string $projectId, string $entityType, string $operationId): ?VideoReviewDecision;
+
+    /**
      * @param  string  $projectId
      * @param  ?string  $decisionId  null still runs the lookup (id is null)
      * @param  string  $entityType

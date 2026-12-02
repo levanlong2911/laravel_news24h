@@ -23,7 +23,6 @@ use App\Video\Prompt\GeometryPromptAuthor;
 use App\Video\Prompt\TextCompletionClient;
 use App\Video\Concept\Claude\AnthropicStructuredOutputClient;
 use App\Video\Scene\ScenePlanAuthor;
-use App\Video\Screenplay\ScreenplayAuthor;
 use GuzzleHttp\Client;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
 use Illuminate\Contracts\Foundation\Application;
@@ -40,7 +39,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ImageProxyService::class, fn () => new ImageProxyService(new Client));
 
         // A hand revision of a design reads the design runs through the service that makes them.
-        $this->app->bind(\App\Services\Video\DesignRevisionRuns::class, \App\Services\Video\YachtDesignService::class);
+        $this->app->bind(\App\Services\Video\DesignRevisionRuns::class, \App\Services\Video\Design\DesignService::class);
 
         // A film request and an approval read the film plan through the service that compiles it.
         $this->app->bind(\App\Services\Video\MotoFilmPlans::class, \App\Services\Video\MotoFilmPlanService::class);
@@ -255,174 +254,6 @@ class AppServiceProvider extends ServiceProvider
                 );
             }
         );
-
-        $this->app->singleton(
-            'video.screenplay.design_author',
-            static function (Application $app): ScreenplayAuthor {
-                return new ScreenplayAuthor(
-                    client: new \App\Video\Concept\OpenAi\TextClientStructuredAdapter(
-                        new \App\Video\Prompt\OpenAiTextClient(
-                            http: $app->make(HttpFactory::class),
-                            apiKey: (string) config('canonical_concept.openai.api_key'),
-                            baseUrl: (string) config('canonical_concept.openai.base_url'),
-                            reasoningEffort: (string) config('video.screenplay.design.effort'),
-                            timeoutSeconds: (int) config('video.screenplay.design.timeout_seconds'),
-                            retryTimes: (int) config('video.screenplay.design.retry_times'),
-                            retrySleepMs: 0,
-                            stream: (bool) config('video.screenplay.design.stream'),
-                        ),
-                    ),
-                    promptDir: (string) config('video.screenplay.design.prompt_dir'),
-                    schemaPath: (string) config('video.screenplay.design.schema_path'),
-                    promptVersion: (string) config('video.screenplay.design.prompt_version'),
-                    model: (string) config('video.screenplay.design.model'),
-                    maxTokens: (int) config('video.screenplay.design.max_tokens'),
-                    contractVersion: (string) config('video.screenplay.design.contract_version'),
-                    exampleGuidance: [
-                        'A WORKED EXAMPLE',
-                        'Its subject is deliberately unlike yours. Copy the way the decisions',
-                        'were made. Never copy its vessel, its arrangement or its sentences.',
-                        'It shows how an abstract question from the inspiration becomes one',
-                        'whole design described precisely enough to build and draw.',
-                        'Its finish level follows its own subject. The finish level of your',
-                        'design, inside and out, follows your profile.',
-                    ],
-                    sourceKey: 'inspiration',
-                );
-            }
-        );
-
-        $this->app->singleton(
-            'video.screenplay.design_repair_author',
-            static function (Application $app): ScreenplayAuthor {
-                return new ScreenplayAuthor(
-                    client: new \App\Video\Concept\OpenAi\TextClientStructuredAdapter(
-                        new \App\Video\Prompt\OpenAiTextClient(
-                            http: $app->make(HttpFactory::class),
-                            apiKey: (string) config('canonical_concept.openai.api_key'),
-                            baseUrl: (string) config('canonical_concept.openai.base_url'),
-                            reasoningEffort: (string) config('video.screenplay.design.repair.effort'),
-                            timeoutSeconds: (int) config('video.screenplay.design.repair.timeout_seconds'),
-                            retryTimes: 1,
-                            retrySleepMs: 0,
-                            stream: (bool) config('video.screenplay.design.stream'),
-                        ),
-                    ),
-                    promptDir: (string) config('video.screenplay.design.prompt_dir'),
-                    schemaPath: (string) config('video.screenplay.design.schema_path'),
-                    promptVersion: (string) config('video.screenplay.design.prompt_version'),
-                    model: (string) config('video.screenplay.design.model'),
-                    maxTokens: (int) config('video.screenplay.design.repair.max_tokens'),
-                    contractVersion: (string) config('video.screenplay.design.contract_version'),
-                );
-            }
-        );
-
-        $this->app->singleton(
-            'video.screenplay.story_author',
-            static function (Application $app): ScreenplayAuthor {
-                return new ScreenplayAuthor(
-                    client: new AnthropicStructuredOutputClient(
-                        http: $app->make(HttpFactory::class),
-                        apiKey: (string) config('canonical_concept.anthropic.api_key'),
-                        baseUrl: (string) config('canonical_concept.anthropic.base_url'),
-                        apiVersion: (string) config('canonical_concept.anthropic.api_version'),
-                        timeoutSeconds: (int) config('video.screenplay.story.timeout_seconds'),
-                        retryTimes: (int) config('video.screenplay.story.retry_times'),
-                        retrySleepMs: 0,
-                        stream: (bool) config('video.screenplay.story.stream'),
-                        effort: config('video.screenplay.story.effort'),
-                    ),
-                    promptDir: (string) config('video.screenplay.story.prompt_dir'),
-                    schemaPath: (string) config('video.screenplay.story.schema_path'),
-                    promptVersion: (string) config('video.screenplay.story.prompt_version'),
-                    model: (string) config('video.screenplay.story.model'),
-                    maxTokens: (int) config('video.screenplay.story.max_tokens'),
-                    contractVersion: (string) config('video.screenplay.story.contract_version'),
-                    exampleGuidance: [
-                        'A WORKED EXAMPLE',
-                        'Its subject is deliberately unlike yours. Copy the way the decisions',
-                        'were made. Never copy its story, its people or its sentences.',
-                        'It shows how a fixed design is followed from the drawing to the life',
-                        'on board without changing any part of it.',
-                    ],
-                    sourceKey: 'design',
-                );
-            }
-        );
-
-        foreach (['location_author' => 'locations'] as $key => $step) {
-            $this->app->singleton(
-                'video.screenplay.'.$key,
-                static function (Application $app) use ($step): ScreenplayAuthor {
-                    return new ScreenplayAuthor(
-                        client: new \App\Video\Concept\OpenAi\TextClientStructuredAdapter(
-                            new \App\Video\Prompt\OpenAiTextClient(
-                                http: $app->make(HttpFactory::class),
-                                apiKey: (string) config('canonical_concept.openai.api_key'),
-                                baseUrl: (string) config('canonical_concept.openai.base_url'),
-                                reasoningEffort: (string) config("video.screenplay.{$step}.effort"),
-                                timeoutSeconds: (int) config("video.screenplay.{$step}.timeout_seconds"),
-                                retryTimes: (int) config("video.screenplay.{$step}.retry_times"),
-                                retrySleepMs: 0,
-                                stream: (bool) config("video.screenplay.{$step}.stream"),
-                            ),
-                        ),
-                        promptDir: (string) config("video.screenplay.{$step}.prompt_dir"),
-                        schemaPath: (string) config("video.screenplay.{$step}.schema_path"),
-                        promptVersion: (string) config("video.screenplay.{$step}.prompt_version"),
-                        model: (string) config("video.screenplay.{$step}.model"),
-                        maxTokens: (int) config("video.screenplay.{$step}.max_tokens"),
-                        contractVersion: (string) config("video.screenplay.{$step}.contract_version"),
-                        exampleGuidance: [
-                            'A WORKED EXAMPLE',
-                            'Its subject is deliberately unlike yours. Copy the way the decisions',
-                            'were made. Never copy its story, its characters, its locations or its',
-                            'sentences.',
-                            'It shows how a selected foundation yields the '.strtok($step, '_').' its scenes will need.',
-                        ],
-                        sourceKey: 'foundation',
-                    );
-                },
-            );
-        }
-
-        foreach (['scene_author' => 'scenes'] as $key => $step) {
-            $this->app->singleton(
-                'video.screenplay.'.$key,
-                static function (Application $app) use ($step): ScreenplayAuthor {
-                    return new ScreenplayAuthor(
-                        client: new AnthropicStructuredOutputClient(
-                            http: $app->make(HttpFactory::class),
-                            apiKey: (string) config('canonical_concept.anthropic.api_key'),
-                            baseUrl: (string) config('canonical_concept.anthropic.base_url'),
-                            apiVersion: (string) config('canonical_concept.anthropic.api_version'),
-                            timeoutSeconds: (int) config("video.screenplay.{$step}.timeout_seconds"),
-                            retryTimes: (int) config("video.screenplay.{$step}.retry_times"),
-                            retrySleepMs: 0,
-                            stream: (bool) config("video.screenplay.{$step}.stream"),
-                            effort: config("video.screenplay.{$step}.effort"),
-                        ),
-                        promptDir: (string) config("video.screenplay.{$step}.prompt_dir"),
-                        schemaPath: (string) config("video.screenplay.{$step}.schema_path"),
-                        promptVersion: (string) config("video.screenplay.{$step}.prompt_version"),
-                        model: (string) config("video.screenplay.{$step}.model"),
-                        maxTokens: (int) config("video.screenplay.{$step}.max_tokens"),
-                        contractVersion: (string) config("video.screenplay.{$step}.contract_version"),
-                        exampleGuidance: [
-                            'A WORKED EXAMPLE',
-                            'Its subject is deliberately unlike yours. Copy the way the decisions',
-                            'were made. Never copy its story, its characters, its locations or its',
-                            'sentences.',
-                            'It shows how a selected foundation becomes scenes without changing it,',
-                            'how coverage is accounted for, and how build state is written.',
-                            'Its scene count belongs to its own foundation and is not a target.',
-                        ],
-                        sourceKey: 'foundation',
-                    );
-                }
-            );
-        }
 
         $this->app->bind(
             'video.anchor_prompt.client',

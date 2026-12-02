@@ -13,8 +13,8 @@ use App\Services\Video\ReferenceWriterService;
 use App\Services\Video\SceneWriterService;
 use App\Services\Video\Social\SocialContentService;
 use App\Services\Video\ShotWriterService;
-use App\Services\Video\ScriptWriterService;
-use App\Services\Video\YachtDesignService;
+use App\Services\Video\Script\ScriptService;
+use App\Services\Video\Design\DesignService;
 use App\Video\Concept\Orchestration\CanonicalConceptInputBuilder;
 use App\Video\Concept\Support\Clock;
 use App\Video\Concept\Support\SystemClock;
@@ -58,7 +58,7 @@ final class CanonicalConceptServiceProvider extends ServiceProvider
             CanonicalConceptInputBuilder::class
         );
 
-        $this->app->when(ScriptWriterService::class)
+        $this->app->when(ScriptService::class)
             ->needs(LlmClient::class)
             ->give(static fn (Application $app): ClaudeStreamClient => $stream($app, 'video.superyacht.script.stream'));
 
@@ -90,7 +90,7 @@ final class CanonicalConceptServiceProvider extends ServiceProvider
             ->needs(LlmClient::class)
             ->give(static fn (Application $app): ClaudeStreamClient => $stream($app, 'video.superyacht.dna_stream'));
 
-        $this->app->when(YachtDesignService::class)
+        $this->app->when(DesignService::class)
             ->needs(LlmClient::class)
             ->give(static fn (Application $app): ClaudeStreamClient => $stream($app, 'video.superyacht.design_stream'));
 

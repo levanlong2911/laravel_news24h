@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Video\Moto;
 
-use App\Services\Video\ModelSheetQaService;
-use App\Services\Video\ModelSheetService;
+use App\Services\Video\ModelSheet\ModelSheetQaService;
+use App\Services\Video\ModelSheet\ModelSheetService;
 use App\Video\ModelSheet\ModelSheetMaster;
 
 final class MotoSheetPrompt

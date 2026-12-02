@@ -9,7 +9,7 @@ use App\Models\VideoPlanningStage;
 /**
  * What a hand revision of a design needs from the design runs: the run the project would make now,
  * the check a run of the model gets, the output it stores and whether a stored design was written
- * from a given input. YachtDesignService gives it; nothing here calls a model or writes a row.
+ * from a given input. Design\DesignService gives it; nothing here calls a model or writes a row.
  */
 interface DesignRevisionRuns
 {

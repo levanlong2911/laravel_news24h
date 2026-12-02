@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Video;
 
+use App\Services\Video\ModelSheet\ModelSheetService;
+use App\Services\Video\Design\DesignService;
 use App\Video\Moto\MotoCheckRules;
 use App\Enums\PlanningStageName;
 use App\Enums\VideoPlanningStageStatus;
@@ -18,7 +20,6 @@ use App\Video\Moto\MotoDesignCheck;
 use App\Video\Llm\JsonAnswer;
 use App\Video\Superyacht\Spec\PhaseResolver;
 use App\Video\YachtDesign\DesignRunPolicy;
-use App\Video\YachtDesign\YachtDesignCheck;
 
 /**
  * Whether the design of a project was approved with its model sheet, read from the rows alone.
@@ -188,8 +189,8 @@ final class DesignApprovalLock
         }
 
         try {
-            $adapter = YachtDesignService::adapter($workflow);
-            $modelSheet = YachtDesignService::modelSheet($adapter->modelSheetConfig($manifest));
+            $adapter = DesignService::adapter($workflow);
+            $modelSheet = DesignService::modelSheet($adapter->modelSheetConfig($manifest));
 
             if (($input['assembly_protocol'] ?? null) !== null) {
                 $modelSheet = $this->pinnedModelSheet($design);
@@ -200,7 +201,7 @@ final class DesignApprovalLock
 
                 $assembly = $adapter->assembly((string) $prompt->prompt_content, [
                     'project_id' => (string) $design->project_id,
-                    'prompt_version' => YachtDesignService::instructionVersion($prompt),
+                    'prompt_version' => DesignService::instructionVersion($prompt),
                     'dna' => $dna,
                     'model_sheet' => $modelSheet,
                     'schemas' => $this->resolver->fromManifest($manifest)->outputSchemas(),
@@ -217,7 +218,7 @@ final class DesignApprovalLock
 
             $check = $adapter->evaluate($raw, [
                 'project_id' => (string) $design->project_id,
-                'prompt_version' => YachtDesignService::instructionVersion($prompt),
+                'prompt_version' => DesignService::instructionVersion($prompt),
                 'dna' => $dna,
                 'assembly' => $input['assembly_protocol'] ?? null,
                 'source_identity' => [],
