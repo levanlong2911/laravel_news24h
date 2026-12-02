@@ -469,7 +469,7 @@ final class ModelSheetService implements QueuedImageService, QueuedStageService
      * @template T
      *
      * @param  \Closure(): T  $read  a chain of source checks that writes nothing
-     * @return T what the chain returns; while it runs every instance reads the design panel, the approved design and the approved sheet of a project once, and nothing is kept once it ends, also when it throws. A chain is one run of reads: what is decided after a write or under a lock taken later is read in a chain of its own
+     * @return T what the chain returns; while it runs every instance reuses the design panel, approved design, sheet and successful sourceOnce() checks. Nothing is kept once it ends, also when it throws. A chain is one run of reads: what is decided after a write or under a lock taken later is read in a chain of its own
      */
     public static function readOnce(\Closure $read): mixed
     {
@@ -484,6 +484,45 @@ final class ModelSheetService implements QueuedImageService, QueuedStageService
         } finally {
             self::$chain = null;
         }
+    }
+
+    /**
+     * Reuses a successful source check only inside readOnce(). The key includes the source service and project;
+     * failures are never kept. Callers must start a new read after a write or before a decision under a lock.
+     * Outside a read-only chain every call checks its sources again, including in long-lived workers.
+     *
+     * @template T
+     * @param \Closure(): T $read
+     * @return T
+     */
+    public static function sourceOnce(string $kind, string $projectId, \Closure $read): mixed
+    {
+        if (self::$chain === null) {
+            return $read();
+        }
+
+        return self::$chain['approved'][$kind][$projectId] ??= $read();
+    }
+
+    /**
+     * The reads one kind of caller shares inside readOnce(): a reference into the chain, so what one call has read the next call of
+     * the same chain reuses, and nothing is kept once the chain ends. Outside a chain every call gets an empty array of its own, so it
+     * reads everything again, as before. Only reads go in it: a caller writes nothing into a chain.
+     *
+     * @param  string  $kind  the caller and the project the reads are of, e.g. Video3DSourceService:read:<project>
+     * @return array<string, mixed> the shared reads, by reference
+     */
+    public static function &readBag(string $kind): array
+    {
+        if (self::$chain === null) {
+            $own = [];
+
+            return $own;
+        }
+
+        self::$chain['bags'][$kind] ??= [];
+
+        return self::$chain['bags'][$kind];
     }
 
     /** @return array{set_id: string, review_stage_id: string, design_stage_id: string, master_image_id: string, master_artifact_id: string, master_artifact_sha256: string} */

@@ -768,6 +768,11 @@ final class LocationSourceService
      */
     public function approvedSource(string $projectId): array
     {
+        return ModelSheetService::sourceOnce(self::class, $projectId, fn (): array => $this->readApprovedSource($projectId));
+    }
+
+    private function readApprovedSource(string $projectId): array
+    {
         $text = $this->approvedText($projectId);
 
         return $this->approvedSet($text, $this->manifest($text));

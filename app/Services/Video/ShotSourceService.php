@@ -253,6 +253,11 @@ final class ShotSourceService
      */
     public function approvedSource(string $projectId): array
     {
+        return ModelSheetService::sourceOnce(self::class, $projectId, fn (): array => $this->readApprovedSource($projectId));
+    }
+
+    private function readApprovedSource(string $projectId): array
+    {
         $flow = $this->workflowFor($projectId);
         $selection = $this->selection($projectId) ?? throw new RuntimeException('Dự án chưa có kế hoạch shot đã duyệt.');
         $stage = $this->shotStage($projectId, (string) ($selection['stage_id'] ?? '')) ?? throw new RuntimeException('Kế hoạch shot đã duyệt không còn hoặc không thuộc dự án.');

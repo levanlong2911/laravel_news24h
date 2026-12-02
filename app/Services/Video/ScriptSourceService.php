@@ -194,11 +194,18 @@ final class ScriptSourceService
     /**
      * @return array{stage_id: string, document: array<string, mixed>, answer: array<string, mixed>, derived: array<string, mixed>, validation: ?array<string, mixed>, token: array{version: string, stage_id: string, content_hash: string, selection_version: int, source_fingerprint: string, projection_hash?: string}} document is what the later steps read — the answer with the refs the run projected, when it projected any; answer is the document as the model wrote it
      *
-     * @param  ?VideoPlanningStage  $read  a run the page of the step has just read whole, in the same run of reads: when it is the selected run it is not read a second time. Only a page that writes nothing passes it; every step that acts on the script, and the approval, leave it out and the run is read here
+     * @param  ?VideoPlanningStage  $read  a run the page of the step has just read whole, in the same run of reads: when it is the selected run it is not read a second time. Only a page that writes nothing passes it; every step that acts on the script, and the approval, leave it out and the run is read here. A check given that run belongs to its caller and is never shared; without it the check is shared inside one chain of reads (ModelSheetService::sourceOnce())
      *
      * @throws RuntimeException when there is no usable approved script
      */
     public function approvedSource(string $projectId, ?VideoPlanningStage $read = null): array
+    {
+        return $read === null
+            ? ModelSheetService::sourceOnce(self::class, $projectId, fn (): array => $this->readApprovedSource($projectId))
+            : $this->readApprovedSource($projectId, $read);
+    }
+
+    private function readApprovedSource(string $projectId, ?VideoPlanningStage $read = null): array
     {
         $flow = $this->workflowFor($projectId);
         $project = $this->projects->findProjectOrFail($projectId);

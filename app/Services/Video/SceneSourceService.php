@@ -280,6 +280,11 @@ final class SceneSourceService
      */
     public function approvedSource(string $projectId): array
     {
+        return ModelSheetService::sourceOnce(self::class, $projectId, fn (): array => $this->readApprovedSource($projectId));
+    }
+
+    private function readApprovedSource(string $projectId): array
+    {
         $flow = $this->workflowFor($projectId);
         $selection = $this->selection($projectId) ?? throw new RuntimeException('Dự án chưa có bản chia scene đã duyệt.');
         $stage = $this->sceneStage($projectId, (string) ($selection['stage_id'] ?? '')) ?? throw new RuntimeException('Bản chia scene đã duyệt không còn hoặc không thuộc dự án.');
