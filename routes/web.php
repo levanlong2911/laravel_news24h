@@ -276,6 +276,23 @@ Route::group(
                 Route::post('/renders/{render}/cancel', [Video3DShotController::class, 'cancel'])->whereUuid('render')->name('video-projects.3d-shot-cancel');
                 Route::get('/renders/{render}/file', [Video3DShotController::class, 'file'])->whereUuid('render')->name('video-projects.3d-shot-file');
             });
+            /** Mô-đun 3D — khối "Dựng video 3D" trên màn Tham chiếu 3D: bản dựng (bản nháp, phiên bản), mẫu camera riêng và lượt render ra MP4. */
+            Route::group(['prefix' => '{id}/3d-studio'], function () {
+                Route::get('/', [\App\Http\Controllers\Video\Video3DStudioController::class, 'state'])->name('video-projects.3d-studio');
+                Route::post('/', [\App\Http\Controllers\Video\Video3DStudioController::class, 'create'])->name('video-projects.3d-studio-create');
+                Route::post('/compile', [\App\Http\Controllers\Video\Video3DStudioController::class, 'compile'])->name('video-projects.3d-studio-compile');
+                Route::post('/preview', [\App\Http\Controllers\Video\Video3DStudioController::class, 'preview'])->name('video-projects.3d-studio-preview');
+                Route::post('/presets', [\App\Http\Controllers\Video\Video3DStudioController::class, 'savePreset'])->name('video-projects.3d-studio-preset-save');
+                Route::delete('/presets/{preset}', [\App\Http\Controllers\Video\Video3DStudioController::class, 'deletePreset'])->whereUuid('preset')->name('video-projects.3d-studio-preset-delete');
+                Route::get('/{studio}', [\App\Http\Controllers\Video\Video3DStudioController::class, 'show'])->whereUuid('studio')->name('video-projects.3d-studio-show');
+                Route::put('/{studio}/draft', [\App\Http\Controllers\Video\Video3DStudioController::class, 'saveDraft'])->whereUuid('studio')->name('video-projects.3d-studio-draft');
+                Route::post('/{studio}/revisions', [\App\Http\Controllers\Video\Video3DStudioController::class, 'saveRevision'])->whereUuid('studio')->name('video-projects.3d-studio-revision');
+                Route::get('/{studio}/revisions/{revision}', [\App\Http\Controllers\Video\Video3DStudioController::class, 'revision'])->whereUuid('studio')->whereUuid('revision')->name('video-projects.3d-studio-revision-show');
+                Route::post('/{studio}/renders', [\App\Http\Controllers\Video\Video3DStudioController::class, 'requestRender'])->whereUuid('studio')->name('video-projects.3d-studio-render');
+                Route::get('/{studio}/renders/{render}', [\App\Http\Controllers\Video\Video3DStudioController::class, 'render'])->whereUuid('studio')->whereUuid('render')->name('video-projects.3d-studio-render-show');
+                Route::post('/{studio}/renders/{render}/cancel', [\App\Http\Controllers\Video\Video3DStudioController::class, 'cancel'])->whereUuid('studio')->whereUuid('render')->name('video-projects.3d-studio-cancel');
+                Route::get('/{studio}/renders/{render}/file', [\App\Http\Controllers\Video\Video3DStudioController::class, 'file'])->whereUuid('studio')->whereUuid('render')->name('video-projects.3d-studio-file');
+            });
             /** Mô-đun 3D — khối "Xem trước toàn timeline 3D" trên màn Tham chiếu 3D; file ghép toàn timeline chỉ là tham chiếu, không phải lượt render của shot nào. */
             Route::group(['prefix' => '{id}/3d-timeline'], function () {
                 Route::get('/', [Video3DTimelineController::class, 'panel'])->name('video-projects.3d-timeline');
@@ -426,6 +443,7 @@ Route::group(
     });
 
 Route::get('/video-projects/{id}/3d-capture/model/{model}', [\App\Http\Controllers\Video\Video3DCaptureController::class, 'model'])->whereUuid('id')->whereUuid('model')->middleware('signed:relative')->name('video-projects.3d-capture-model');
+Route::get('/video-projects/{id}/3d-capture/studio/{render}', [\App\Http\Controllers\Video\Video3DCaptureController::class, 'studio'])->whereUuid('id')->whereUuid('render')->middleware('signed:relative')->name('video-projects.3d-studio-capture');
 Route::get('/video-projects/{id}/3d-capture/sequence/{key}', [\App\Http\Controllers\Video\Video3DCaptureController::class, 'sequence'])->whereUuid('id')->where('key', '[a-f0-9]{64}')->middleware('signed:relative')->name('video-projects.3d-capture-sequence');
 Route::get('/video-projects/{id}/3d-capture/{render}', [\App\Http\Controllers\Video\Video3DCaptureController::class, 'shot'])->whereUuid('id')->whereUuid('render')->middleware('signed:relative')->name('video-projects.3d-capture');
 

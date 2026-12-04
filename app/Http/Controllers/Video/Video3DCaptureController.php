@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Video;
 
 use App\Http\Controllers\Controller;
 use App\Services\Video\Video3DRenderService;
+use App\Services\Video\Video3DStudioService;
 use App\Services\Video\Video3DTimelineService;
 use App\Video\Moto3D\Moto3DStructure;
 use Illuminate\Http\Request;
@@ -24,6 +25,20 @@ final class Video3DCaptureController extends Controller
 
         try {
             $input = $timelines->sequenceInput($id, $key);
+        } catch (RuntimeException) {
+            abort(404);
+        }
+
+        return $this->page($input);
+    }
+
+    /** The capture page of a render of the 3D animation studio: the shots of its revision, as Video3DStudioService pinned them. */
+    public function studio(Request $request, Video3DStudioService $studio, string $id, string $render)
+    {
+        abort_unless($request->hasValidRelativeSignature() && Str::isUuid($id) && Str::isUuid($render), 403);
+
+        try {
+            $input = $studio->captureInput($render);
         } catch (RuntimeException) {
             abort(404);
         }

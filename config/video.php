@@ -2990,6 +2990,8 @@ return [
 
     'moto3d' => [
         'enabled' => $moto3dEnabled,
+        // Khối "Dựng video 3D" (Video3DStudioService): tắt mặc định; bật bằng VIDEO_3D_STUDIO_ENABLED=true. Luồng tham chiếu 3D không đổi khi tắt.
+        'studio_enabled' => $moto3dEnabled && filter_var(env('VIDEO_3D_STUDIO_ENABLED', false), FILTER_VALIDATE_BOOL),
         'chrome_bin' => env('VIDEO_3D_CHROME_BIN', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'),
         'chrome_flags' => array_values(array_filter(array_map('trim', explode(',', (string) env('VIDEO_3D_CHROME_FLAGS', '--ignore-gpu-blocklist,--enable-unsafe-swiftshader'))))),
         'node_bin' => env('VIDEO_3D_NODE_BIN', 'node'),

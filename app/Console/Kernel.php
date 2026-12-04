@@ -53,6 +53,12 @@ class Kernel extends ConsoleKernel
             ->when(fn (): bool => (bool) config('video.moto3d.enabled'))
             ->onFailure(fn () => \Log::error('Scheduler: video:3d-film --recover failed'));
 
+        $schedule->command('video:3d-studio-recover')
+            ->everyMinute()
+            ->withoutOverlapping()
+            ->when(fn (): bool => (bool) config('video.moto3d.studio_enabled'))
+            ->onFailure(fn () => \Log::error('Scheduler: video:3d-studio-recover failed'));
+
         $schedule->command('video:recover-expired-planning-stages')
             ->everyMinute()
             ->withoutOverlapping()
