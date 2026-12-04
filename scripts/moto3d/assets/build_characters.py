@@ -29,7 +29,14 @@ from bl_ext.user_default.mpfb.services.targetservice import TargetService
 
 FINGERS = ("thumb", "index", "middle", "ring", "pinky")
 
-PART_ROLES = {"body": "skin", "hand_l": "skin", "hand_r": "skin", "eyes": "eyes", "clothes": "clothes", "shoes": "shoes"}
+PART_ROLES = {"body": "skin", "hand_l": "skin", "hand_r": "skin", "eyes": "eyes", "clothes": "clothes", "shoes": "shoes",
+              "hair": "hair", "eyebrows": "eyebrows", "eyelashes": "eyelashes"}
+
+# MPFB asset types of the head extras a textured build may add (config "head": {part: mhclo}).
+HEAD_ASSET_TYPES = {"hair": "Hair", "eyebrows": "Eyebrows", "eyelashes": "Eyelashes"}
+
+# Parts whose texture alpha cuts the shape (hair cards, brows, lashes): the runtime draws them alpha-tested, both sides.
+ALPHA_PARTS = ("hair", "eyebrows", "eyelashes")
 
 CALIBRATION = (
     ("shoulder_half_width", ("torso/measure-shoulder-dist",)),
@@ -424,8 +431,80 @@ def material_for(character_id, role, colours, cache):
     return cache[key]
 
 
-def export_options(path):
-    """The glTF exporter options of the build, limited to those the running exporter has."""
+def mhmat_textures(mhmat_path):
+    """The diffuse and normal map files a MakeHuman material names, as absolute paths (None when it names none)."""
+    found = {"diffuse": None, "normal": None}
+    folder = os.path.dirname(os.path.abspath(mhmat_path))
+    with open(mhmat_path, "r", encoding="utf-8") as handle:
+        for line in handle:
+            words = line.strip().split(None, 1)
+            if len(words) != 2:
+                continue
+            key = {"diffuseTexture": "diffuse", "normalmapTexture": "normal"}.get(words[0])
+            if key is not None:
+                path = os.path.join(folder, words[1].strip())
+                if not os.path.isfile(path):
+                    raise SystemExit("texture %s of %s is missing" % (words[1], mhmat_path))
+                found[key] = path
+    if found["diffuse"] is None:
+        raise SystemExit("material %s names no diffuse texture" % mhmat_path)
+    return found
+
+
+def mhclo_material(mhclo_path):
+    """The absolute path of the material (.mhmat) an .mhclo file names."""
+    with open(mhclo_path, "r", encoding="utf-8") as handle:
+        for line in handle:
+            words = line.strip().split(None, 1)
+            if len(words) == 2 and words[0] == "material":
+                return os.path.join(os.path.dirname(os.path.abspath(mhclo_path)), words[1].strip())
+    raise SystemExit("%s names no material" % mhclo_path)
+
+
+def texture_image(path, max_size, cache):
+    """A texture loaded once, scaled down (never up) so its longest side is at most max_size pixels."""
+    if path not in cache:
+        image = bpy.data.images.load(path, check_existing=False)
+        image.name = os.path.basename(path)
+        width, height = image.size
+        if max(width, height) > max_size:
+            factor = max_size / float(max(width, height))
+            image.scale(max(1, int(round(width * factor))), max(1, int(round(height * factor))))
+        cache[path] = image
+    return cache[path]
+
+
+def textured_material(name, role, mhmat_path, textured, images):
+    """A Principled material drawing the diffuse texture (and normal map) of a MakeHuman material, with the role the
+    runtime reads; alpha parts take the texture alpha. Linear colour data for normal maps."""
+    files = mhmat_textures(mhmat_path)
+    material = bpy.data.materials.new(name)
+    material.use_nodes = True
+    nodes = material.node_tree.nodes
+    links = material.node_tree.links
+    shader = nodes.get("Principled BSDF")
+    shader.inputs["Roughness"].default_value = textured["roughness"].get(role, 0.8)
+    shader.inputs["Metallic"].default_value = 0.0
+    diffuse = nodes.new("ShaderNodeTexImage")
+    diffuse.image = texture_image(files["diffuse"], textured["max_size"], images)
+    links.new(diffuse.outputs["Color"], shader.inputs["Base Color"])
+    if role in ALPHA_PARTS:
+        links.new(diffuse.outputs["Alpha"], shader.inputs["Alpha"])
+    if files["normal"] is not None and role not in ALPHA_PARTS:
+        normal = nodes.new("ShaderNodeTexImage")
+        normal.image = texture_image(files["normal"], textured["max_size"], images)
+        normal.image.colorspace_settings.name = "Non-Color"
+        mapping = nodes.new("ShaderNodeNormalMap")
+        links.new(normal.outputs["Color"], mapping.inputs["Color"])
+        links.new(mapping.outputs["Normal"], shader.inputs["Normal"])
+    material["moto3d_role"] = role
+    material["moto3d_texture"] = os.path.basename(files["diffuse"])
+    return material
+
+
+def export_options(path, textured=None):
+    """The glTF exporter options of the build, limited to those the running exporter has. A textured build exports UVs
+    and its images (JPEG, PNG where alpha is needed)."""
     wanted = {
         "filepath": path, "export_format": "GLB", "use_selection": True, "export_yup": True, "export_apply": False,
         "export_texcoords": False, "export_normals": True, "export_tangents": False, "export_materials": "EXPORT",
@@ -434,6 +513,9 @@ def export_options(path):
         "export_cameras": False, "export_lights": False, "export_attributes": False, "export_vertex_color": "NONE",
         "export_rest_position_armature": True, "export_leaf_bone": False,
     }
+    if textured is not None:
+        wanted.update({"export_texcoords": True, "export_image_format": "JPEG", "export_jpeg_quality": textured["jpeg_quality"],
+                       "export_image_quality": textured["jpeg_quality"]})
     known = set(bpy.ops.export_scene.gltf.get_rna_type().properties.keys())
     return {key: value for key, value in wanted.items() if key == "filepath" or key in known}
 
@@ -463,7 +545,11 @@ def build(config, character, data_dir, out_dir):
     for item in character["clothes"]:
         worn.append((item["part"], item["mhclo"], HumanService.add_mhclo_asset(
             os.path.join(data_dir, item["mhclo"]), body, asset_type="Clothes", subdiv_levels=0, material_type="MAKESKIN")))
-    meshes = [body, eyes] + [obj for _, _, obj in worn]
+    head = []
+    for part, mhclo in sorted(character.get("head", {}).items()):
+        head.append((part, mhclo, HumanService.add_mhclo_asset(
+            os.path.join(data_dir, mhclo), body, asset_type=HEAD_ASSET_TYPES[part], subdiv_levels=0, material_type="MAKESKIN")))
+    meshes = [body, eyes] + [obj for _, _, obj in worn] + [obj for _, _, obj in head]
     for obj in meshes:
         bake_shape_keys(obj)
         drop_modifiers(obj)
@@ -476,13 +562,25 @@ def build(config, character, data_dir, out_dir):
     sole_fit = fit_soles(rig, meshes, config["convention"])
     hands = split_hands(body, character_id)
     colours = config["materials"]
+    textured = config.get("textured")
     cache = {}
-    parts = [("body", body), ("hand_l", hands["l"]), ("hand_r", hands["r"]), ("eyes", eyes)] + [(part, obj) for part, _, obj in worn]
+    images = {}
+    sources = {"body": character.get("skin"), "hand_l": character.get("skin"), "hand_r": character.get("skin"), "eyes": config.get("eye_material")}
+    for part, mhclo, _ in worn + head:
+        sources[part] = os.path.relpath(mhclo_material(os.path.join(data_dir, mhclo)), data_dir).replace(os.sep, "/")
+    parts = [("body", body), ("hand_l", hands["l"]), ("hand_r", hands["r"]), ("eyes", eyes)] + [(part, obj) for part, _, obj in worn] \
+        + [(part, obj) for part, _, obj in head]
     for part, obj in parts:
         role = PART_ROLES[part]
         obj.name = obj.data.name = "%s.%s" % (character_id, part)
         obj.data.materials.clear()
-        obj.data.materials.append(material_for(character_id, role, colours, cache))
+        if textured is None:
+            obj.data.materials.append(material_for(character_id, role, colours, cache))
+        else:
+            key = (character_id, role)
+            if key not in cache:
+                cache[key] = textured_material("%s.%s" % (character_id, role), role, os.path.join(data_dir, sources[part]), textured, images)
+            obj.data.materials.append(cache[key])
         obj["moto3d_part"] = part
         obj["moto3d_character"] = character_id
     rig.name = rig.data.name = character_id
@@ -493,8 +591,9 @@ def build(config, character, data_dir, out_dir):
     for _, obj in parts:
         obj.select_set(True)
     bpy.context.view_layer.objects.active = rig
-    glb = os.path.join(out_dir, character_id + ".glb")
-    bpy.ops.export_scene.gltf(**export_options(glb))
+    output = character.get("output", character_id)
+    glb = os.path.join(out_dir, output + ".glb")
+    bpy.ops.export_scene.gltf(**export_options(glb, textured))
     world = rig.matrix_world
     bones = []
     for bone in rig.data.bones:
@@ -509,12 +608,17 @@ def build(config, character, data_dir, out_dir):
     bottom = min(entry["min_y"] for entry in vertices.values())
     ankle = round((world @ rig.data.bones["foot_l"].head_local).z, 6)
     convention_height = (top - ankle) / (1.0 - config["convention"]["ankle_height"])
+    extra = {}
+    if textured is not None:
+        extra = {"materials": "textured", "textures": {part: sources[part] for part, _ in parts if part in sources},
+                 "head": dict(sorted(character.get("head", {}).items())), "skin": character.get("skin")}
     return {
         "format": "moto3d-character-rig",
         "version": "1.0.0",
         "id": character_id,
         "asset_version": character["version"],
-        "file": character_id + ".glb",
+        "file": output + ".glb",
+        **extra,
         "sha256": sha256(glb),
         "units": "m",
         "up": "+Y",
@@ -558,7 +662,7 @@ def main():
     built = []
     for character in config["characters"]:
         rig = build(config, character, data_dir, out_dir)
-        with open(os.path.join(out_dir, character["id"] + ".rig.json"), "w", encoding="utf-8", newline="\n") as handle:
+        with open(os.path.join(out_dir, character.get("output", character["id"]) + ".rig.json"), "w", encoding="utf-8", newline="\n") as handle:
             json.dump(rig, handle, indent=1, sort_keys=False)
             handle.write("\n")
         built.append({"id": rig["id"], "sha256": rig["sha256"], "height_m": rig["height_m"], "parts": rig["parts"]})

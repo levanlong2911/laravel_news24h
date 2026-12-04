@@ -576,6 +576,328 @@
       "assumption": "Local code-authored base clips; contacts and root travel remain controlled by the approved timeline and IK. These are not captured human performances."
     },
     {
+      "id": "character.neutral_male_v2",
+      "version": "1.2.0",
+      "kind": "character",
+      "title": "Neutral male person 1.2.0, rigged and textured (MakeHuman CC0 via MPFB 2.0.18: skin, short hair, brows, lashes, shirt and jeans; game_engine skeleton with fingers, neutral_male_v2.glb)",
+      "media_type": "model/gltf-binary",
+      "path": "characters/neutral_male_v2.motion.glb",
+      "sha256": "sha256:7f837b1d6272a2171b0372997e8025f5bb3450a8da18bbbe3e0d8abb9ad8f42a",
+      "bytes": 3487916,
+      "source": {
+        "name": "MakeHuman base mesh, targets, game_engine rig and system assets (CC0), built headless with MPFB in Blender",
+        "author": "MakeHuman Community (Data Collection AB, Joel Palmius, Jonas Hauquier); built by scripts/moto3d/assets/build_characters.py",
+        "page_url": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
+        "file_url": null,
+        "archive": null,
+        "build": {
+          "script": "scripts/moto3d/assets/build_motion_clips.mjs",
+          "inputs": [
+            {
+              "name": "MPFB 2.0.18 (bundled base mesh hm08, targets, rig.game_engine + weights, CC0 data; GPL tool code not in the output)",
+              "url": "https://extensions.blender.org/download/sha256:c075b3e9b94b8e5556a5f03f4653602d02ea306de08126e8f55ed6dee28a2dad/add-on-mpfb-v2.0.18.zip?repository=%2Fapi%2Fv1%2Fextensions%2F&blender_version_min=4.2.0",
+              "sha256": "sha256:c075b3e9b94b8e5556a5f03f4653602d02ea306de08126e8f55ed6dee28a2dad",
+              "license": "CC0-1.0"
+            },
+            {
+              "name": "makehuman_system_assets_cc0.zip (skin, eye, clothes and shoe textures, hair, eyebrows, eyelashes, low-poly eyes)",
+              "url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+              "sha256": "sha256:b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107",
+              "license": "CC0-1.0"
+            },
+            {
+              "name": "Blender 4.5.17 portable (build tool only)",
+              "url": "https://download.blender.org/release/Blender4.5/blender-4.5.17-windows-x64.zip",
+              "sha256": "sha256:282b9bfc14065d6341c0d70d83992f80bde09d99e0099bff260c94bbec93803d",
+              "license": "GPL-3.0-or-later"
+            }
+          ]
+        },
+        "retrieved_on": "2026-12-04"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "file": "characters/LICENSE.txt",
+        "sha256": "sha256:338788f5a1326244764e255a9cb6e206476fdd947a2fcb889343acbe2e0faf14"
+      },
+      "dependencies": [],
+      "units": "m",
+      "axes": {
+        "up": "+Y",
+        "forward": "+Z"
+      },
+      "bounds": {
+        "min": [
+          -0.620283,
+          0.003909,
+          -0.124322
+        ],
+        "max": [
+          0.620283,
+          1.752434,
+          0.340621
+        ]
+      },
+      "nominal_size_m": [
+        1.240566,
+        1.748525,
+        0.464944
+      ],
+      "fit": "none",
+      "rig": {
+        "convention": "moto3d-mannequin-1",
+        "source_rig": "MPFB 2.0.18 game_engine (53 bones, three per finger), calibrated to character-rig.js characterDimensions",
+        "rest_pose": "A",
+        "root_bone": "Root",
+        "bones": 53,
+        "bone_map": {
+          "root": "Root",
+          "pelvis": "pelvis",
+          "spine": "spine_01",
+          "spine_1": "spine_02",
+          "chest": "spine_03",
+          "neck": "neck_01",
+          "head": "head",
+          "shoulder_l": "clavicle_l",
+          "upper_arm_l": "upperarm_l",
+          "lower_arm_l": "lowerarm_l",
+          "hand_l": "hand_l",
+          "shoulder_r": "clavicle_r",
+          "upper_arm_r": "upperarm_r",
+          "lower_arm_r": "lowerarm_r",
+          "hand_r": "hand_r",
+          "thigh_l": "thigh_l",
+          "shin_l": "calf_l",
+          "foot_l": "foot_l",
+          "toe_l": "ball_l",
+          "thigh_r": "thigh_r",
+          "shin_r": "calf_r",
+          "foot_r": "foot_r",
+          "toe_r": "ball_r",
+          "hand_l_thumb_0": "thumb_01_l",
+          "hand_l_thumb_1": "thumb_02_l",
+          "hand_l_thumb_2": "thumb_03_l",
+          "hand_l_index_0": "index_01_l",
+          "hand_l_index_1": "index_02_l",
+          "hand_l_index_2": "index_03_l",
+          "hand_l_middle_0": "middle_01_l",
+          "hand_l_middle_1": "middle_02_l",
+          "hand_l_middle_2": "middle_03_l",
+          "hand_l_ring_0": "ring_01_l",
+          "hand_l_ring_1": "ring_02_l",
+          "hand_l_ring_2": "ring_03_l",
+          "hand_l_little_0": "pinky_01_l",
+          "hand_l_little_1": "pinky_02_l",
+          "hand_l_little_2": "pinky_03_l",
+          "hand_r_thumb_0": "thumb_01_r",
+          "hand_r_thumb_1": "thumb_02_r",
+          "hand_r_thumb_2": "thumb_03_r",
+          "hand_r_index_0": "index_01_r",
+          "hand_r_index_1": "index_02_r",
+          "hand_r_index_2": "index_03_r",
+          "hand_r_middle_0": "middle_01_r",
+          "hand_r_middle_1": "middle_02_r",
+          "hand_r_middle_2": "middle_03_r",
+          "hand_r_ring_0": "ring_01_r",
+          "hand_r_ring_1": "ring_02_r",
+          "hand_r_ring_2": "ring_03_r",
+          "hand_r_little_0": "pinky_01_r",
+          "hand_r_little_1": "pinky_02_r",
+          "hand_r_little_2": "pinky_03_r"
+        },
+        "height_m": 1.733214
+      },
+      "points": [
+        {
+          "name": "tip_thumb_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.026711,
+            0
+          ],
+          "normal": null,
+          "bone": "thumb_03_l"
+        },
+        {
+          "name": "tip_index_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.025637,
+            0
+          ],
+          "normal": null,
+          "bone": "index_03_l"
+        },
+        {
+          "name": "tip_middle_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.025657,
+            0
+          ],
+          "normal": null,
+          "bone": "middle_03_l"
+        },
+        {
+          "name": "tip_ring_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.025361,
+            0
+          ],
+          "normal": null,
+          "bone": "ring_03_l"
+        },
+        {
+          "name": "tip_little_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.018859,
+            0
+          ],
+          "normal": null,
+          "bone": "pinky_03_l"
+        },
+        {
+          "name": "tip_thumb_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.026711,
+            0
+          ],
+          "normal": null,
+          "bone": "thumb_03_r"
+        },
+        {
+          "name": "tip_index_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.025637,
+            0
+          ],
+          "normal": null,
+          "bone": "index_03_r"
+        },
+        {
+          "name": "tip_middle_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.025657,
+            0
+          ],
+          "normal": null,
+          "bone": "middle_03_r"
+        },
+        {
+          "name": "tip_ring_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.025361,
+            0
+          ],
+          "normal": null,
+          "bone": "ring_03_r"
+        },
+        {
+          "name": "tip_little_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.018859,
+            0
+          ],
+          "normal": null,
+          "bone": "pinky_03_r"
+        },
+        {
+          "name": "sole_l",
+          "kind": "support",
+          "grip": null,
+          "position": [
+            -0.00366,
+            0.028241,
+            0.061303
+          ],
+          "normal": [
+            -0.054158,
+            0.417796,
+            0.906925
+          ],
+          "bone": "foot_l"
+        },
+        {
+          "name": "sole_r",
+          "kind": "support",
+          "grip": null,
+          "position": [
+            0.00366,
+            0.028241,
+            0.061303
+          ],
+          "normal": [
+            0.054158,
+            0.417796,
+            0.906925
+          ],
+          "bone": "foot_r"
+        }
+      ],
+      "joints": [],
+      "clips": [
+        {
+          "name": "idle",
+          "duration_ms": 2000,
+          "loop": true,
+          "root_motion": "removed"
+        },
+        {
+          "name": "walk",
+          "duration_ms": 1000,
+          "loop": true,
+          "root_motion": "removed"
+        },
+        {
+          "name": "sit_down",
+          "duration_ms": 1000,
+          "loop": false,
+          "root_motion": "removed"
+        },
+        {
+          "name": "stand_up",
+          "duration_ms": 1000,
+          "loop": false,
+          "root_motion": "removed"
+        },
+        {
+          "name": "seated_work",
+          "duration_ms": 2000,
+          "loop": true,
+          "root_motion": "removed"
+        }
+      ],
+      "assumption": "Local code-authored base clips; contacts and root travel remain controlled by the approved timeline and IK. These are not captured human performances."
+    },
+    {
       "id": "character.neutral_female",
       "version": "1.1.0",
       "kind": "character",
@@ -643,6 +965,328 @@
         1.116549,
         1.591765,
         0.396569
+      ],
+      "fit": "none",
+      "rig": {
+        "convention": "moto3d-mannequin-1",
+        "source_rig": "MPFB 2.0.18 game_engine (53 bones, three per finger), calibrated to character-rig.js characterDimensions",
+        "rest_pose": "A",
+        "root_bone": "Root",
+        "bones": 53,
+        "bone_map": {
+          "root": "Root",
+          "pelvis": "pelvis",
+          "spine": "spine_01",
+          "spine_1": "spine_02",
+          "chest": "spine_03",
+          "neck": "neck_01",
+          "head": "head",
+          "shoulder_l": "clavicle_l",
+          "upper_arm_l": "upperarm_l",
+          "lower_arm_l": "lowerarm_l",
+          "hand_l": "hand_l",
+          "shoulder_r": "clavicle_r",
+          "upper_arm_r": "upperarm_r",
+          "lower_arm_r": "lowerarm_r",
+          "hand_r": "hand_r",
+          "thigh_l": "thigh_l",
+          "shin_l": "calf_l",
+          "foot_l": "foot_l",
+          "toe_l": "ball_l",
+          "thigh_r": "thigh_r",
+          "shin_r": "calf_r",
+          "foot_r": "foot_r",
+          "toe_r": "ball_r",
+          "hand_l_thumb_0": "thumb_01_l",
+          "hand_l_thumb_1": "thumb_02_l",
+          "hand_l_thumb_2": "thumb_03_l",
+          "hand_l_index_0": "index_01_l",
+          "hand_l_index_1": "index_02_l",
+          "hand_l_index_2": "index_03_l",
+          "hand_l_middle_0": "middle_01_l",
+          "hand_l_middle_1": "middle_02_l",
+          "hand_l_middle_2": "middle_03_l",
+          "hand_l_ring_0": "ring_01_l",
+          "hand_l_ring_1": "ring_02_l",
+          "hand_l_ring_2": "ring_03_l",
+          "hand_l_little_0": "pinky_01_l",
+          "hand_l_little_1": "pinky_02_l",
+          "hand_l_little_2": "pinky_03_l",
+          "hand_r_thumb_0": "thumb_01_r",
+          "hand_r_thumb_1": "thumb_02_r",
+          "hand_r_thumb_2": "thumb_03_r",
+          "hand_r_index_0": "index_01_r",
+          "hand_r_index_1": "index_02_r",
+          "hand_r_index_2": "index_03_r",
+          "hand_r_middle_0": "middle_01_r",
+          "hand_r_middle_1": "middle_02_r",
+          "hand_r_middle_2": "middle_03_r",
+          "hand_r_ring_0": "ring_01_r",
+          "hand_r_ring_1": "ring_02_r",
+          "hand_r_ring_2": "ring_03_r",
+          "hand_r_little_0": "pinky_01_r",
+          "hand_r_little_1": "pinky_02_r",
+          "hand_r_little_2": "pinky_03_r"
+        },
+        "height_m": 1.591766
+      },
+      "points": [
+        {
+          "name": "tip_thumb_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.024881,
+            0
+          ],
+          "normal": null,
+          "bone": "thumb_03_l"
+        },
+        {
+          "name": "tip_index_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.023913,
+            0
+          ],
+          "normal": null,
+          "bone": "index_03_l"
+        },
+        {
+          "name": "tip_middle_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.023643,
+            0
+          ],
+          "normal": null,
+          "bone": "middle_03_l"
+        },
+        {
+          "name": "tip_ring_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.023402,
+            0
+          ],
+          "normal": null,
+          "bone": "ring_03_l"
+        },
+        {
+          "name": "tip_little_l",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.017349,
+            0
+          ],
+          "normal": null,
+          "bone": "pinky_03_l"
+        },
+        {
+          "name": "tip_thumb_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.024881,
+            0
+          ],
+          "normal": null,
+          "bone": "thumb_03_r"
+        },
+        {
+          "name": "tip_index_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.023913,
+            0
+          ],
+          "normal": null,
+          "bone": "index_03_r"
+        },
+        {
+          "name": "tip_middle_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.023643,
+            0
+          ],
+          "normal": null,
+          "bone": "middle_03_r"
+        },
+        {
+          "name": "tip_ring_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.023402,
+            0
+          ],
+          "normal": null,
+          "bone": "ring_03_r"
+        },
+        {
+          "name": "tip_little_r",
+          "kind": "contact",
+          "grip": null,
+          "position": [
+            0,
+            0.017349,
+            0
+          ],
+          "normal": null,
+          "bone": "pinky_03_r"
+        },
+        {
+          "name": "sole_l",
+          "kind": "support",
+          "grip": null,
+          "position": [
+            -0.010102,
+            0.027257,
+            0.054852
+          ],
+          "normal": [
+            -0.162739,
+            0.439066,
+            0.883593
+          ],
+          "bone": "foot_l"
+        },
+        {
+          "name": "sole_r",
+          "kind": "support",
+          "grip": null,
+          "position": [
+            0.010102,
+            0.027257,
+            0.054852
+          ],
+          "normal": [
+            0.162739,
+            0.439066,
+            0.883593
+          ],
+          "bone": "foot_r"
+        }
+      ],
+      "joints": [],
+      "clips": [
+        {
+          "name": "idle",
+          "duration_ms": 2000,
+          "loop": true,
+          "root_motion": "removed"
+        },
+        {
+          "name": "walk",
+          "duration_ms": 1000,
+          "loop": true,
+          "root_motion": "removed"
+        },
+        {
+          "name": "sit_down",
+          "duration_ms": 1000,
+          "loop": false,
+          "root_motion": "removed"
+        },
+        {
+          "name": "stand_up",
+          "duration_ms": 1000,
+          "loop": false,
+          "root_motion": "removed"
+        },
+        {
+          "name": "seated_work",
+          "duration_ms": 2000,
+          "loop": true,
+          "root_motion": "removed"
+        }
+      ],
+      "assumption": "Local code-authored base clips; contacts and root travel remain controlled by the approved timeline and IK. These are not captured human performances."
+    },
+    {
+      "id": "character.neutral_female_v2",
+      "version": "1.2.0",
+      "kind": "character",
+      "title": "Neutral female person 1.2.0, rigged and textured (MakeHuman CC0 via MPFB 2.0.18: skin, ponytail, brows, lashes, T-shirt and jeans; game_engine skeleton with fingers, neutral_female_v2.glb)",
+      "media_type": "model/gltf-binary",
+      "path": "characters/neutral_female_v2.motion.glb",
+      "sha256": "sha256:3e73e867326e2a0dc189bca9e1aa7e073332b31c1d5e96f9eb3ed77681e87865",
+      "bytes": 4277052,
+      "source": {
+        "name": "MakeHuman base mesh, targets, game_engine rig and system assets (CC0), built headless with MPFB in Blender",
+        "author": "MakeHuman Community (Data Collection AB, Joel Palmius, Jonas Hauquier); built by scripts/moto3d/assets/build_characters.py",
+        "page_url": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
+        "file_url": null,
+        "archive": null,
+        "build": {
+          "script": "scripts/moto3d/assets/build_motion_clips.mjs",
+          "inputs": [
+            {
+              "name": "MPFB 2.0.18 (bundled base mesh hm08, targets, rig.game_engine + weights, CC0 data; GPL tool code not in the output)",
+              "url": "https://extensions.blender.org/download/sha256:c075b3e9b94b8e5556a5f03f4653602d02ea306de08126e8f55ed6dee28a2dad/add-on-mpfb-v2.0.18.zip?repository=%2Fapi%2Fv1%2Fextensions%2F&blender_version_min=4.2.0",
+              "sha256": "sha256:c075b3e9b94b8e5556a5f03f4653602d02ea306de08126e8f55ed6dee28a2dad",
+              "license": "CC0-1.0"
+            },
+            {
+              "name": "makehuman_system_assets_cc0.zip (skin, eye, clothes and shoe textures, hair, eyebrows, eyelashes, low-poly eyes)",
+              "url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+              "sha256": "sha256:b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107",
+              "license": "CC0-1.0"
+            },
+            {
+              "name": "Blender 4.5.17 portable (build tool only)",
+              "url": "https://download.blender.org/release/Blender4.5/blender-4.5.17-windows-x64.zip",
+              "sha256": "sha256:282b9bfc14065d6341c0d70d83992f80bde09d99e0099bff260c94bbec93803d",
+              "license": "GPL-3.0-or-later"
+            }
+          ]
+        },
+        "retrieved_on": "2026-12-04"
+      },
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "file": "characters/LICENSE.txt",
+        "sha256": "sha256:338788f5a1326244764e255a9cb6e206476fdd947a2fcb889343acbe2e0faf14"
+      },
+      "dependencies": [],
+      "units": "m",
+      "axes": {
+        "up": "+Y",
+        "forward": "+Z"
+      },
+      "bounds": {
+        "min": [
+          -0.558275,
+          0.006156,
+          -0.117876
+        ],
+        "max": [
+          0.558275,
+          1.605103,
+          0.303481
+        ]
+      },
+      "nominal_size_m": [
+        1.116549,
+        1.598948,
+        0.421357
       ],
       "fit": "none",
       "rig": {

@@ -6,7 +6,9 @@ import { compileCamera, evaluateCamera, boxSamplePoints, openingDrivers, visible
 import { directionToAzimuth, extentToThreeBox, rotateByHeading } from './coordinates.js';
 import { STATE_PROPERTIES, environmentLayout, lastFrameMs, problem, unriggedWheels } from './contract.js';
 import { inputProblems } from './model-builder.js';
-import { applyExecutionVisuals, carrierOf, compileExecution, executionProblemsAt, executionStateAt, footLocksAt, heldOf, mechanismValue, pointLocalAt, resultFrames, resultShown, rideMatrix, runtimeProblem, toleranceOf, twoHandAt, twoHandOffsets, wornSlotOf } from './execution-runtime.js';
+import { applyExecutionVisuals, carrierOf, compileExecution, executionProblemsAt, executionStateAt, footLocksAt, heldOf, gripAt, mechanismValue, pointLocalAt, resultFrames, resultShown, rideMatrix, runtimeProblem, toleranceOf, twoHandAt, twoHandOffsets, wornSlotOf } from './execution-runtime.js';
+import { NEUTRAL_GRIP_PROFILE_ID, NEUTRAL_SURFACE_GRIP_PROFILE_ID } from './hand-rig.js';
+import { holdFrame, holdPrimitive } from './grip-fit.js';
 import { deformAll } from './deformation.js';
 import { workSupport, seatedWorkTargets } from './work-posture.js';
 
@@ -922,6 +924,69 @@ class EvalContext {
      * @param {{dims:object, root:THREE.Matrix4, lookAt:number[]|null, seated:number}} input
      * @return {{options:object, targets:object, hold:string|null}|null}
      */
+    /**
+     * A holding hand's pocket convention: execution 1.2.0 uses its palm; 1.3.0 uses the v1 neutral key pinch and
+     * 1.4.0 the surface-calibrated v2 pinch, with the palm for other grips. Execution 1.5.0 also applies typed hand
+     * orientation keys. Only attached hands are affected. Executions 1.0/1.1
+     * and plans without execution retain wrist targets, frame for frame.
+     * @param {object} character
+     * @return {{hand_l?:boolean|object, hand_r?:boolean|object}|null}
+     */
+    handPockets(character) {
+        const exec = this.compiled.exec;
+        if (!exec || !exec.execution || !['1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0'].includes(exec.execution.schema_version)) return null;
+        const out = {};
+        for (const [, entry] of this.table) {
+            const hand = /^hand:(CH\d+)\.(l|r)$/.exec(entry.parent || '');
+            if (hand && hand[1] === character.id) {
+                const key = `hand_${hand[2]}`;
+                const grip = gripAt(exec, `${character.id}.${key}`, this.t);
+                out[key] = ['1.3.0', '1.4.0', '1.5.0', '1.6.0'].includes(exec.execution.schema_version)
+                    ? { grip: grip.grip, profile: exec.execution.schema_version === '1.3.0' ? NEUTRAL_GRIP_PROFILE_ID : NEUTRAL_SURFACE_GRIP_PROFILE_ID,
+                        ...(grip.orientation_quaternion ? { orientation_quaternion: grip.orientation_quaternion, orientation_weight: grip.orientation_weight } : {}) }
+                    : true;
+            }
+        }
+        if (exec.execution.schema_version === '1.6.0') {
+            // A hand on a fitted hold (behavior 1.4.0) turns to the held part from the moment its grip starts, attached or not.
+            for (const key of ['hand_l', 'hand_r']) {
+                const grip = gripAt(exec, `${character.id}.${key}`, this.t);
+                const frame = grip.hold && grip.hold_weight > 0 ? this.holdFrameWorld(character, grip.hold) : null;
+                if (!frame) continue;
+                out[key] = { ...(typeof out[key] === 'object' ? out[key] : {}), grip: grip.hold.grip,
+                    hold: { frame: frame.toArray(), shape: grip.hold.shape, symmetric: grip.hold.symmetric, fit: grip.hold.fit, weight: grip.hold_weight } };
+            }
+        }
+        return Object.keys(out).length ? out : null;
+    }
+
+    /**
+     * World frame of a fitted hold at t (grip-fit.js holdFrame on the held prop); a prop in a hand of the person being
+     * solved is placed on that hand's provisional frame, so the hold never waits on the pose it shapes.
+     * @param {object} character
+     * @param {object} hold execution hand_actions[].hold
+     * @return {THREE.Matrix4|null}
+     */
+    holdFrameWorld(character, hold) {
+        const exec = this.compiled.exec;
+        const resource = (exec.execution.resources || []).find((row) => row.id === hold.resource);
+        const definition = exec.props?.props?.[hold.prop_id];
+        const entry = this.table.get(hold.resource);
+        if (!resource || !definition || !entry) return null;
+        const hand = /^hand:(CH\d+)\.(l|r)$/.exec(entry.parent || '');
+        let world;
+        if (hand && hand[1] === character.id) {
+            const parent = this.provisional.get(entry.parent);
+            if (!parent) return null;
+            world = parent.clone().multiply(this.local(hold.resource, entry));
+        } else {
+            world = this.nodeWorld(hold.resource);
+        }
+        if (!world) return null;
+        const primitive = holdPrimitive(definition, hold, Number(resource.scale) || 1);
+        return world.clone().multiply(holdFrame(primitive));
+    }
+
     executionOptions(character, targets, input) {
         const exec = this.compiled.exec;
         if (!exec) return null;
@@ -1179,12 +1244,14 @@ class EvalContext {
             const span = { since: entry.since ?? 0, until: entry.until ?? Infinity };
             const moved = mechanismValue(exec, `${key}.position`, this.t, span);
             const turned = mechanismValue(exec, `${key}.heading_deg`, this.t, span);
-            if (moved !== undefined || turned !== undefined) {
+            const rotation = mechanismValue(exec, `${key}.rotation_deg`, this.t, span);
+            if (moved !== undefined || turned !== undefined || rotation !== undefined) {
                 const position = new THREE.Vector3();
                 const quaternion = new THREE.Quaternion();
                 const scale = new THREE.Vector3();
                 entry.L.decompose(position, quaternion, scale);
                 if (Array.isArray(moved) && moved.length === 3) position.fromArray(moved);
+                if (Array.isArray(rotation) && rotation.length === 3) quaternion.setFromEuler(new THREE.Euler(...rotation.map((angle) => angle * Math.PI / 180), 'XYZ'));
                 if (typeof turned === 'number') quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (turned * Math.PI) / 180));
                 return new THREE.Matrix4().compose(position, quaternion, scale);
             }
@@ -1470,7 +1537,8 @@ class EvalContext {
                 targets = blendPoseTargets(targets, sit, w);
                 if (w > 0 && w < 1) targets.pelvis = [targets.pelvis[0], targets.pelvis[1] + 0.12 * dims.height * Math.sin(Math.PI * w), targets.pelvis[2]];
                 rootOut = lerpValue(rootPosition, [seat[0], seat[1] - dims.hip_height, seat[2]], w);
-                headingOut = heading + (vehicle.heading_deg - heading) * w;
+                const seatTurn = (((vehicle.heading_deg - heading + 180) % 360) + 360) % 360 - 180;
+                headingOut = heading + seatTurn * w;
             }
         }
         const blendedRoot = rootMatrix(rootOut, headingOut);
@@ -1478,7 +1546,7 @@ class EvalContext {
         const effectors = ['hand_l', 'hand_r', 'foot_l', 'foot_r'];
         const trackTarget = (effector) => {
             const track = compiled.tracks.get(`effector:${character.id}.${effector}|position`);
-            if (track && track.keys.length && t >= track.keys[0].t_ms && t <= track.keys[track.keys.length - 1].t_ms) {
+            if (effectorTrackAllowed(compiled, character.id, effector, 'position', t) && track && track.keys.length && t >= track.keys[0].t_ms && t <= track.keys[track.keys.length - 1].t_ms) {
                 return interpolateSorted(track.keys, t, track.interpolation);
             }
             return null;
@@ -1518,15 +1586,16 @@ class EvalContext {
         }
         let lookAt = null;
         const headTrack = compiled.tracks.get(`effector:${character.id}.head|look_at`) || compiled.tracks.get(`effector:${character.id}.head|position`);
-        if (headTrack && headTrack.keys.length && t >= headTrack.keys[0].t_ms && t <= headTrack.keys[headTrack.keys.length - 1].t_ms) {
+        if (effectorTrackAllowed(compiled, character.id, 'head', headTrack?.property || 'look_at', t) && headTrack && headTrack.keys.length && t >= headTrack.keys[0].t_ms && t <= headTrack.keys[headTrack.keys.length - 1].t_ms) {
             lookAt = interpolateSorted(headTrack.keys, t, headTrack.interpolation);
         } else if (lookObject && !withoutContacts) {
             lookAt = this.objectPoint(lookObject);
         }
         const extra = withoutContacts ? null : this.executionOptions(character, targets, { dims, root: blendedRoot, lookAt, seated: support ? (support.weight ?? 1) : seated });
+        const pockets = this.handPockets(character);
         const solved = extra
-            ? solveCharacter({ dims, root: blendedRoot, targets: extra.targets, lookAt }, extra.options)
-            : solveCharacter({ dims, root: blendedRoot, targets, lookAt });
+            ? solveCharacter({ dims, root: blendedRoot, targets: extra.targets, lookAt }, pockets ? { ...(extra.options || {}), pockets } : extra.options)
+            : solveCharacter({ dims, root: blendedRoot, targets, lookAt }, pockets ? { pockets } : undefined);
         if (extra && extra.hold && solved.two_hand) this.twoHandReports.set(extra.hold, solved.two_hand);
         let name = seated >= 1 ? 'sit_vehicle' : (actionPose && actionWeight > 0.5 ? actionPose : basePose);
         if (seated > 0 && seated < 1) name = 'mount';
@@ -1813,9 +1882,28 @@ function fixed(value, digits = 2) {
 export function crouchWrists(compiled, id, t) {
     const at = (effector) => {
         const track = compiled.tracks.get(`effector:${id}.${effector}|position`);
-        return track && track.keys.length && t >= track.keys[0].t_ms && t <= track.keys[track.keys.length - 1].t_ms ? interpolateSorted(track.keys, t, track.interpolation) : null;
+        return effectorTrackAllowed(compiled, id, effector, 'position', t) && track && track.keys.length && t >= track.keys[0].t_ms && t <= track.keys[track.keys.length - 1].t_ms ? interpolateSorted(track.keys, t, track.interpolation) : null;
     };
     return { l: at('hand_l'), r: at('hand_r') };
+}
+
+/**
+ * Presentation actors use binding-owned effectors. A previous point must not pull the wrist through an intervening
+ * crouch/walk toward the next touch. Actors without the new behavior keep the existing track-range convention.
+ * Crouch presentation lets the rig pose its hands; point/tap own only the selected hand.
+ */
+function effectorTrackAllowed(compiled, actor, effector, property, t) {
+    const bindings = compiled.exec?.bindings || [];
+    if (!bindings.some((b) => b.actor === actor && b.behavior_id === 'present_subject')) return true;
+    const key = `effector:${actor}.${effector}.${property}`;
+    return bindings.some((b) => {
+        const atEnd = t === b.end_ms && b.end_ms === compiled.exec.duration_ms;
+        if (b.actor !== actor || t < b.start_ms || t >= b.end_ms && !atEnd || !(b.writes || []).includes(key)) return false;
+        if (b.behavior_id === 'present_subject' && effector.startsWith('hand_')) {
+            return (b.parameters?.gesture || 'point') !== 'crouch_inspect' && effector === (b.parameters?.hand || 'hand_r');
+        }
+        return true;
+    });
 }
 
 /** @var {number} the furthest a seated rider leans forward to reach the grips, in degrees of spine pitch */

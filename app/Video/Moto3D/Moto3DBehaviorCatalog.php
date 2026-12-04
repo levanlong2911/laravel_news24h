@@ -18,6 +18,17 @@ final class Moto3DBehaviorCatalog
 {
     public const FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.0.0.json';
 
+    public const STUDIO_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.2.0.json';
+
+    public const PREVIOUS_STUDIO_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.1.0.json';
+
+    public const TOOL_STUDIO_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.2.0.json';
+
+    public const KEY_STROKE_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.3.0.json';
+
+    /** Studio 1.9.0: receive_object 2, carry_place 2 and fasten 4 take catalog props at their fitted holds (prop_holds). */
+    public const HOLD_FIT_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.4.0.json';
+
     public const FORMAT = 'moto-3d-behavior-catalog-v1';
 
     /** @var list<string> the stages a behavior may play */
@@ -47,55 +58,72 @@ final class Moto3DBehaviorCatalog
     /** @var string the placeholders a write template may hold, as the execution check expands them */
     private const PLACEHOLDER = '/\{([a-z_]+(?:\.[a-z0-9_]+)?)\}/';
 
-    /** @var ?array{json: string, document: array<string, mixed>, sha256: string, by_id: array<string, array<string, mixed>>} */
-    private static ?array $loaded = null;
+    /** @var array<string, array{json: string, document: array<string, mixed>, sha256: string, by_id: array<string, array<string, mixed>>}> */
+    private static array $loaded = [];
 
     /** @return string the file as released, line ends as LF */
-    public static function json(): string
+    public static function json(?string $sha256 = null): string
     {
-        return self::load()['json'];
+        return self::load($sha256)['json'];
     }
 
     /** @return array<string, mixed> */
-    public static function document(): array
+    public static function document(?string $sha256 = null): array
     {
-        return self::load()['document'];
+        return self::load($sha256)['document'];
     }
 
     /** @return \stdClass the catalogue as the JS runtime is handed it: the released JSON with its own empty objects kept */
-    public static function runtime(): \stdClass
+    public static function runtime(?string $sha256 = null): \stdClass
     {
-        return json_decode(self::json(), false, 512, JSON_THROW_ON_ERROR);
+        return json_decode(self::json($sha256), false, 512, JSON_THROW_ON_ERROR);
     }
 
     /** @return string "sha256:" and the hash of the file as released, which an execution pins as pins.behaviors.sha256 */
-    public static function sha256(): string
+    public static function sha256(?string $sha256 = null): string
     {
-        return self::load()['sha256'];
+        return self::load($sha256)['sha256'];
     }
 
     /** @return string the version of the file, which an execution pins as pins.behaviors.version */
-    public static function version(): string
+    public static function version(?string $sha256 = null): string
     {
-        return (string) self::document()['version'];
+        return (string) self::document($sha256)['version'];
     }
 
     /** @return array{version: string, sha256: string} the pin of the catalogue in an execution (pins.behaviors) */
-    public static function pin(): array
+    public static function pin(?string $sha256 = null): array
     {
-        return ['version' => self::version(), 'sha256' => self::sha256()];
+        return ['version' => self::version($sha256), 'sha256' => self::sha256($sha256)];
     }
 
     /** @return list<string> the ids of every behavior, in the order of the file */
-    public static function ids(): array
+    public static function ids(?string $sha256 = null): array
     {
-        return array_keys(self::load()['by_id']);
+        return array_keys(self::load($sha256)['by_id']);
     }
 
     /** @return ?array<string, mixed> the entry of a behavior, null when the catalogue has none of that id */
-    public static function behavior(string $id): ?array
+    public static function behavior(string $id, ?string $sha256 = null): ?array
     {
-        return self::load()['by_id'][$id] ?? null;
+        return self::load($sha256)['by_id'][$id] ?? null;
+    }
+
+    /**
+     * @return ?array<string, mixed> prop_holds of the pinned catalogue (how each catalog prop is picked up, carried and held,
+     *                               with the fit of the drawn hand), null for a release before 1.4.0
+     */
+    public static function propHolds(?string $sha256 = null): ?array
+    {
+        $holds = self::document($sha256)['prop_holds'] ?? null;
+
+        return is_array($holds) ? $holds : null;
+    }
+
+    /** Studio opts into this release; the default remains 1.0.0 for existing execution callers. */
+    public static function studioHash(): string
+    {
+        return self::loadFile(self::STUDIO_FILE)['sha256'];
     }
 
     /**
@@ -880,23 +908,38 @@ final class Moto3DBehaviorCatalog
      *
      * @throws RuntimeException when the file cannot be read or is not of its format
      */
-    private static function load(): array
+    private static function load(?string $sha256 = null): array
     {
-        if (self::$loaded !== null) {
-            return self::$loaded;
+        if ($sha256 === null) {
+            return self::loadFile(self::FILE);
+        }
+        foreach (array_unique([self::FILE, self::PREVIOUS_STUDIO_FILE, self::TOOL_STUDIO_FILE, self::STUDIO_FILE, self::KEY_STROKE_FILE, self::HOLD_FIT_FILE]) as $file) {
+            $released = self::loadFile($file);
+            if (hash_equals($released['sha256'], $sha256)) {
+                return $released;
+            }
         }
 
-        $content = file_get_contents(base_path(self::FILE));
+        throw new RuntimeException('Unknown pinned 3D behavior library: '.$sha256);
+    }
+
+    private static function loadFile(string $file): array
+    {
+        if (isset(self::$loaded[$file])) {
+            return self::$loaded[$file];
+        }
+
+        $content = file_get_contents(base_path($file));
 
         if ($content === false || trim($content) === '') {
-            throw new RuntimeException('Thư viện động tác 3D ('.self::FILE.') không đọc được.');
+            throw new RuntimeException('Thư viện động tác 3D ('.$file.') không đọc được.');
         }
 
         $json = str_replace("\r\n", "\n", $content);
         $document = json_decode($json, true, 64, JSON_THROW_ON_ERROR);
 
         if (($document['format'] ?? null) !== self::FORMAT) {
-            throw new RuntimeException('Thư viện động tác 3D ('.self::FILE.') không đúng format '.self::FORMAT.'.');
+            throw new RuntimeException('Thư viện động tác 3D ('.$file.') không đúng format '.self::FORMAT.'.');
         }
 
         $byId = [];
@@ -907,6 +950,6 @@ final class Moto3DBehaviorCatalog
             }
         }
 
-        return self::$loaded = ['json' => $json, 'document' => $document, 'sha256' => 'sha256:'.hash('sha256', $json), 'by_id' => $byId];
+        return self::$loaded[$file] = ['json' => $json, 'document' => $document, 'sha256' => 'sha256:'.hash('sha256', $json), 'by_id' => $byId];
     }
 }

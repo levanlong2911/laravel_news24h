@@ -4,10 +4,13 @@ import { EffectComposer } from '../../vendor/three/addons/postprocessing/EffectC
 import { RenderPass } from '../../vendor/three/addons/postprocessing/RenderPass.js';
 import { BokehPass } from '../../vendor/three/addons/postprocessing/BokehPass.js';
 import { OutputPass } from '../../vendor/three/addons/postprocessing/OutputPass.js';
+import { StudioEffectsPass } from './studio-effects-pass.js';
+import { effectsEnabled } from './studio-effects-policy.js';
 
 /**
  * Clay-look rendering: ACES tone mapping, sRGB output, hemisphere + directional light, a room environment map for
- * metal readability, optional depth of field (BokehPass) driven by camera focus_m + aperture (f-number) for rack focus.
+ * metal readability, optional depth of field (BokehPass) driven by camera focus_m + aperture (f-number) for rack focus,
+ * and catalog-pinned studio bloom/vignette before the final tone mapping and colour-space conversion.
  * The canvas keeps its drawing buffer so a frame can be read right after it is rendered.
  */
 
@@ -83,7 +86,7 @@ export function bokehAperture(camera, aspect) {
 }
 
 /**
- * Frame pipeline: plain render, or composer with depth of field when the camera state has focus_m and aperture.
+ * Frame pipeline: plain render, or one shared composer for depth of field and the scene's pinned studio effects.
  */
 export class FramePipeline {
     /**
@@ -101,6 +104,8 @@ export class FramePipeline {
         this.height = height;
         this.composer = null;
         this.bokeh = null;
+        this.effects = scene.userData.studio_effects || null;
+        this.effectsPass = null;
     }
 
     /**
@@ -112,10 +117,16 @@ export class FramePipeline {
         this.composer = new EffectComposer(this.renderer, target);
         this.composer.setPixelRatio(1);
         this.composer.setSize(this.width, this.height);
-        this.composer.addPass(new RenderPass(this.scene, this.camera));
+        this.renderPass = new RenderPass(this.scene, this.camera);
+        this.composer.addPass(this.renderPass);
         this.bokeh = new BokehPass(this.scene, this.camera, { focus: 2, aperture: 0.01, maxblur: 0.02 });
         this.composer.addPass(this.bokeh);
-        this.composer.addPass(new OutputPass());
+        if (effectsEnabled(this.effects)) {
+            this.effectsPass = new StudioEffectsPass(this.effects);
+            this.composer.addPass(this.effectsPass);
+        }
+        this.outputPass = new OutputPass();
+        this.composer.addPass(this.outputPass);
     }
 
     /**
@@ -137,17 +148,21 @@ export class FramePipeline {
      */
     render(cameraState, camera = null) {
         const useDof = !camera && cameraState && typeof cameraState.focus_m === 'number' && typeof cameraState.aperture === 'number' && cameraState.aperture > 0;
-        if (!useDof) {
+        if (!useDof && !effectsEnabled(this.effects)) {
             this.renderer.setRenderTarget(null);
             this.renderer.render(this.scene, camera || this.camera);
             return;
         }
         this.ensureComposer();
+        this.renderPass.camera = camera || this.camera;
+        this.bokeh.enabled = !!useDof;
         const aspect = this.width / this.height;
-        this.bokeh.uniforms.focus.value = cameraState.focus_m;
-        this.bokeh.uniforms.aperture.value = bokehAperture(cameraState, aspect);
-        this.bokeh.uniforms.maxblur.value = 0.02;
-        this.composer.render();
+        if (useDof) {
+            this.bokeh.uniforms.focus.value = cameraState.focus_m;
+            this.bokeh.uniforms.aperture.value = bokehAperture(cameraState, aspect);
+            this.bokeh.uniforms.maxblur.value = 0.02;
+        }
+        this.composer.render(0);
     }
 
     /**
@@ -158,6 +173,9 @@ export class FramePipeline {
             this.composer.renderTarget1.dispose();
             this.composer.renderTarget2.dispose();
             if (this.bokeh) this.bokeh.dispose();
+            if (this.effectsPass) this.effectsPass.dispose();
+            this.outputPass.dispose();
+            this.composer.copyPass.dispose();
         }
     }
 }

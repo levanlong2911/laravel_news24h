@@ -36,7 +36,7 @@ export function disposeCameraControls(camera) {
  * keeping the look direction it had when the function started when look_at is null;
  * orbit {center, radius_m, from_deg, to_deg, height_m}: world azimuth from_deg -> to_deg around center at radius_m
  * (horizontal), camera Y = height_m above the floor, looking at center;
- * tracking {target, offset}: camera = target point + offset (world axes), looking at the target point;
+ * tracking {target, offset, look_offset?}: camera = target point + offset (world axes), looking at target + look_offset;
  * follow {target, offset}: camera = target point + offset turned by the target heading, looking at the target point;
  * pov {rig, offset, look_offset}: camera and look point at offset / look_offset in the rig frame (vehicle space, the part
  * frame, or a character's root frame: ground under the pelvis, facing its heading);
@@ -249,8 +249,9 @@ export function evaluateCamera(compiled, t, resolve = null, upto = Infinity) {
                 const target = resolve(p.target, tc);
                 if (!target) break;
                 const offset = fn.kind === 'follow' ? rotateByHeading(p.offset, target.heading_deg || 0) : p.offset;
-                look = v3(target.position);
-                position = look.clone().add(v3(offset));
+                const lookOffset = fn.kind === 'follow' ? rotateByHeading(p.look_offset || [0, 0, 0], target.heading_deg || 0) : p.look_offset || [0, 0, 0];
+                look = v3(target.position).add(v3(lookOffset));
+                position = v3(target.position).add(v3(offset));
                 break;
             }
             case 'pov': {

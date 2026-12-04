@@ -74,6 +74,31 @@ export const GRIP_POSES = deepFreeze({
     glove_pull: { thumb: [36, 72, 48, 22, 14], index: [0, 45, 50, 20], middle: [0, 48, 52, 22], ring: [2, 72, 88, 48], little: [6, 78, 92, 52] },
 });
 
+/** Opt-in execution 1.3.0: calibrated on the two pinned neutral GLBs; legacy poses above stay unchanged. */
+export const NEUTRAL_GRIP_PROFILE_ID = 'neutral-key-v1';
+export const NEUTRAL_GRIP_PROFILE = deepFreeze({
+    key: { ...GRIP_POSES.key, thumb: [90, 89.8, -2.1, 17.9, 69.2] },
+});
+/** Execution 1.4.0: full finger-frame retarget and anchor calibrated against the posed mesh surface. */
+export const NEUTRAL_SURFACE_GRIP_PROFILE_ID = 'neutral-key-v2';
+export const NEUTRAL_SURFACE_GRIP_PROFILE = deepFreeze({
+    key: { ...GRIP_POSES.key, thumb: [86.5, 71.2, 26.8, 19.7, 80] },
+});
+
+export function handGripProfile(id) {
+    if (id === NEUTRAL_GRIP_PROFILE_ID) return NEUTRAL_GRIP_PROFILE;
+    if (id === NEUTRAL_SURFACE_GRIP_PROFILE_ID) return NEUTRAL_SURFACE_GRIP_PROFILE;
+    return null;
+}
+
+/** Centre between thumb/index pads for the key pinch, in the convention hand frame (metres). */
+export function neutralGripPocket(side, dims, grip, profile = NEUTRAL_GRIP_PROFILE_ID) {
+    if (grip !== 'key') return null;
+    const point = profile === NEUTRAL_SURFACE_GRIP_PROFILE_ID ? [0.030951722160083243, -0.04190537823941149, 0.01423940897913169]
+        : (profile === NEUTRAL_GRIP_PROFILE_ID ? [0.03297624798047105, -0.04189325807571158, 0.014255008406045353] : null);
+    return point ? [-sideSign(side) * point[0] * dims.height, point[1] * dims.height, point[2] * dims.height] : null;
+}
+
 /**
  * +1 for the left hand, -1 for the right hand.
  * @param {string} side 'l'|'r'|'hand_l'|'hand_r'|'left'|'right'
@@ -125,12 +150,15 @@ export function handDimensions(dims) {
  * @param {string|null} grip
  * @param {number} weight
  * @param {string|null} from
+ * @param {object|null} profile opt-in pose overrides; omitted grip names use the original poses
  * @return {{thumb:number[], index:number[], middle:number[], ring:number[], little:number[]}}
  * @throws {Error} when a grip name is not in GRIPS
  */
-export function gripAngles(grip, weight = 1, from = REST_GRIP) {
-    const target = GRIP_POSES[grip === null || grip === undefined ? REST_GRIP : grip];
-    const base = GRIP_POSES[from === null || from === undefined ? REST_GRIP : from];
+export function gripAngles(grip, weight = 1, from = REST_GRIP, profile = null) {
+    const targetKey = grip === null || grip === undefined ? REST_GRIP : grip;
+    const baseKey = from === null || from === undefined ? REST_GRIP : from;
+    const target = profile?.[targetKey] || GRIP_POSES[targetKey];
+    const base = profile?.[baseKey] || GRIP_POSES[baseKey];
     if (!target) throw new Error(`unknown grip: ${grip}`);
     if (!base) throw new Error(`unknown grip: ${from}`);
     const w = Number.isFinite(weight) ? Math.min(1, Math.max(0, weight)) : 0;
@@ -240,13 +268,14 @@ export function handFrame(mannequin, side) {
  * @param {string|null} grip
  * @param {number} weight
  * @param {string|null} from
+ * @param {object|null} profile opt-in pose overrides (the original poses remain the default)
  * @return {{palm:number[], joints:Object<string, number[][]>, tips:Object<string, number[]>}}
  */
-export function handPose(handBone, side, dims, grip = REST_GRIP, weight = 1, from = REST_GRIP) {
+export function handPose(handBone, side, dims, grip = REST_GRIP, weight = 1, from = REST_GRIP, profile = null) {
     const sign = sideSign(side);
     const hand = handDimensions(dims);
     const bone = matrixOf(handBone);
-    const angles = gripAngles(grip, weight, from);
+    const angles = gripAngles(grip, weight, from, profile);
     const joints = {};
     const tips = {};
     const unit = new THREE.Vector3(1, 1, 1);
@@ -271,12 +300,13 @@ export function handPose(handBone, side, dims, grip = REST_GRIP, weight = 1, fro
  * @param {{height:number}} dims
  * @param {number} weight
  * @param {string|null} from
+ * @param {object|null} profile opt-in pose overrides
  * @return {number[]}
  * @throws {Error} when the finger is not in FINGERS
  */
-export function fingerTip(grip, finger, side, dims, weight = 1, from = REST_GRIP) {
+export function fingerTip(grip, finger, side, dims, weight = 1, from = REST_GRIP, profile = null) {
     if (!FINGERS.includes(finger)) throw new Error(`unknown finger: ${finger}`);
-    const tip = handPose(new THREE.Matrix4(), side, dims, grip, weight, from).tips[finger];
+    const tip = handPose(new THREE.Matrix4(), side, dims, grip, weight, from, profile).tips[finger];
     return new THREE.Vector3().fromArray(tip).applyMatrix4(palmMatrix(side, dims).invert()).toArray();
 }
 
@@ -368,11 +398,12 @@ export function buildHand(side, dims, options = {}) {
  * @param {string|null} grip
  * @param {number} weight
  * @param {string|null} from
+ * @param {object|null} profile opt-in pose overrides
  * @return {{thumb:number[], index:number[], middle:number[], ring:number[], little:number[]}|null} the angles applied; null for a hand without fingers
  * @throws {Error} when a grip name is not in GRIPS
  */
-export function applyGrip(handObject, grip, weight = 1, from = REST_GRIP) {
-    const angles = gripAngles(grip, weight, from);
+export function applyGrip(handObject, grip, weight = 1, from = REST_GRIP, profile = null) {
+    const angles = gripAngles(grip, weight, from, profile);
     const rig = handObject ? handObject.handRig : null;
     if (!rig) return null;
     const hand = handDimensions(rig.dims);

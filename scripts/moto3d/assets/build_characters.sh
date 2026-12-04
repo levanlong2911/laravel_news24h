@@ -2,7 +2,7 @@
 # Rebuilds the neutral rigged characters of the moto3d asset store from the downloads and sha256 sums named in
 # characters.build.json. Tools never go into the repository: TOOLS is a folder outside it.
 #
-#   build_characters.sh <TOOLS> [OUT]
+#   build_characters.sh <TOOLS> [OUT] [CONFIG]   (CONFIG defaults to characters.build.json; characters.build-1.2.0.json builds the textured 1.2.0 people)
 #
 # TOOLS/dl/blender/blender-4.5.17-windows-x64.zip, TOOLS/dl/mpfb/add-on-mpfb-v2.0.18.zip and
 # TOOLS/dl/mh_system/makehuman_system_assets_cc0.zip must be there (download them from the URLs of the config, no
@@ -13,9 +13,9 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TOOLS="${1:?usage: build_characters.sh <TOOLS> [OUT]}"
+TOOLS="${1:?usage: build_characters.sh <TOOLS> [OUT] [CONFIG]}"
 OUT="${2:-$TOOLS/out/characters}"
-CONFIG="$HERE/characters.build.json"
+CONFIG="${3:-$HERE/characters.build.json}"
 BLENDER_ZIP="$TOOLS/dl/blender/blender-4.5.17-windows-x64.zip"
 MPFB_ZIP="$TOOLS/dl/mpfb/add-on-mpfb-v2.0.18.zip"
 ASSETS_ZIP="$TOOLS/dl/mh_system/makehuman_system_assets_cc0.zip"

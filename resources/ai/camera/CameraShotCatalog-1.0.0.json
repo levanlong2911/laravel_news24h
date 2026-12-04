@@ -1,0 +1,209 @@
+{
+  "format": "camera-shot-catalog",
+  "version": "1.0.0",
+  "description": "Reusable camera shots for any subject. A preset never holds coordinates: it frames the box of the subject or of one of its focus areas, from an azimuth and an elevation relative to the front of the subject, at the distance that makes the box fill the share of the frame its shot size names. public/assets/js/moto3d/camera-shots.js compiles a preset into the camera block (camera.start, camera.functions, camera tracks) of a Moto3DShotPlan@1.0.0, then samples it with the camera rig of the engine and checks floor, ceiling, allowed space, the inside of the subject, framing, speed and acceleration.",
+  "conventions": {
+    "space": "three.js world, metres, +Y up; the floor of the subject is the bottom of its box",
+    "azimuth": "degrees about +Y from the front of the subject (0 = in front, 90 = its left side when side is left, 180 = behind); side right mirrors every azimuth",
+    "elevation": "degrees above the horizontal through the centre of the aimed box",
+    "fill": "the largest share of the frame (both axes, edge to edge = 1) the projected box of the aim may take; capped by the safe area",
+    "time": "milliseconds; hold_in_ms and hold_out_ms keep the camera still at the start and the end of the shot"
+  },
+  "limits": {
+    "basis": "the camera entry of Moto3DTolerances-1.0.0 (speed, acceleration) and the safe area of Moto3DShotDraft",
+    "floor_clearance_m": 0.05,
+    "ceiling_clearance_m": 0.05,
+    "subject_clearance_m": 0.05,
+    "max_linear_speed_m_s": 3,
+    "max_linear_accel_m_s2": 6,
+    "max_angular_speed_deg_s": 90,
+    "sample_fps": 24,
+    "safe_area": { "x": 0.05, "y": 0.05, "w": 0.9, "h": 0.9 },
+    "max_fill": 0.9,
+    "auto_adjust": {
+      "distance_steps": [1.1, 1.2, 1.3],
+      "lens_steps": [0.85, 0.7, 0.55],
+      "max_duration_factor": 4,
+      "duration_margin": 1.03
+    }
+  },
+  "tempos": {
+    "standard": { "label": "Chuẩn", "duration_scale": 1, "hold_scale": 1, "travel_scale": 1 },
+    "luxury": { "label": "Sang trọng", "description": "Chậm, mềm, dừng lâu ở đầu và cuối.", "duration_scale": 1.3, "hold_scale": 1.5, "travel_scale": 0.85 },
+    "power": { "label": "Mạnh mẽ", "description": "Ngắn, dứt khoát, quãng di chuyển rộng hơn trong giới hạn tốc độ.", "duration_scale": 0.8, "hold_scale": 0.6, "travel_scale": 1.2 }
+  },
+  "shot_sizes": {
+    "wide": { "label": "Toàn", "fill": 0.6 },
+    "medium": { "label": "Trung", "fill": 0.82 },
+    "close": { "label": "Cận", "fill": 0.88 },
+    "detail": { "label": "Cận chi tiết", "fill": 0.88 }
+  },
+  "presets": [
+    {
+      "id": "establishing", "label": "Toàn cảnh mở đầu", "group": "intro",
+      "description": "Khung rộng giới thiệu chủ thể và không gian quanh nó; camera trôi vào rất nhẹ.",
+      "aim": "subject", "requires": [], "sizes": ["wide"], "default_size": "wide", "lens_mm": 28,
+      "duration_ms": 5000, "hold_in_ms": 600, "hold_out_ms": 600,
+      "motion": { "type": "push", "azimuth_deg": 30, "elevation_deg": 14, "distance_from": 1.08, "distance_to": 1 },
+      "framing": { "when": "always", "min_visible": 0.98 }
+    },
+    {
+      "id": "hero_three_quarter", "label": "Góc chủ đạo 3/4", "group": "intro",
+      "description": "Góc chéo phía trước làm rõ hình khối; camera tiến nhẹ vào chủ thể.",
+      "aim": "subject", "requires": [], "sizes": ["medium", "close"], "default_size": "medium", "lens_mm": 50,
+      "duration_ms": 4000, "hold_in_ms": 400, "hold_out_ms": 600,
+      "motion": { "type": "push", "azimuth_deg": 35, "elevation_deg": 8, "distance_from": 1.12, "distance_to": 1 },
+      "framing": { "when": "always", "min_visible": 0.98 }
+    },
+    {
+      "id": "low_angle_hero", "label": "Góc thấp mạnh mẽ", "group": "intro",
+      "description": "Camera đặt thấp sát sàn, nhìn lên chủ thể cho cảm giác đồ sộ; tiến nhẹ.",
+      "aim": "subject", "requires": [], "sizes": ["medium", "close"], "default_size": "medium", "lens_mm": 35,
+      "duration_ms": 4000, "hold_in_ms": 400, "hold_out_ms": 600,
+      "motion": { "type": "push", "azimuth_deg": 25, "camera_height": { "floor_share": 0.18, "min_m": 0.12 }, "distance_from": 1.1, "distance_to": 1 },
+      "framing": { "when": "always", "min_visible": 0.98 }
+    },
+    {
+      "id": "reveal", "label": "Hé lộ chủ thể", "group": "intro",
+      "description": "Cách hé lộ: bắt đầu sát sàn, nhìn xuống nền ngay trước chủ thể (chủ thể nằm ngoài khung phía trên); camera nâng lên, lùi ra và ngẩng dần cho tới khung giới thiệu 3/4.",
+      "aim": "subject", "requires": [], "sizes": ["medium"], "default_size": "medium", "lens_mm": 35,
+      "duration_ms": 5000, "hold_in_ms": 300, "hold_out_ms": 700,
+      "motion": { "type": "reveal", "start": { "azimuth_deg": 20, "camera_height": { "floor_share": 0.12, "min_m": 0.1 }, "distance": 0.6, "look_ground_share": 0.4 }, "end": { "azimuth_deg": 35, "elevation_deg": 10, "distance": 1 } },
+      "framing": { "when": "end", "min_visible": 0.98 }
+    },
+    {
+      "id": "orbit_arc", "label": "Vòng cung", "group": "explore",
+      "description": "Camera đi vòng cung quanh chủ thể (hoặc một điểm nhấn) theo góc chọn, luôn nhìn vào tâm.",
+      "aim": "subject_or_focus", "requires": [], "sizes": ["wide", "medium", "close"], "default_size": "medium", "lens_mm": 40,
+      "duration_ms": 6000, "hold_in_ms": 300, "hold_out_ms": 300,
+      "motion": { "type": "orbit", "azimuth_from_deg": 20, "azimuth_to_deg": 80, "elevation_deg": 10 },
+      "framing": { "when": "always", "min_visible": 0.98 }
+    },
+    {
+      "id": "orbit_full", "label": "Vòng quanh 360°", "group": "explore",
+      "description": "Camera đi trọn một vòng quanh chủ thể (chủ thể đứng yên, không tự xoay).",
+      "aim": "subject", "requires": ["room_full_circle"], "sizes": ["wide", "medium"], "default_size": "medium", "lens_mm": 35,
+      "duration_ms": 14000, "hold_in_ms": 0, "hold_out_ms": 0,
+      "motion": { "type": "orbit", "azimuth_from_deg": 0, "azimuth_to_deg": 360, "elevation_deg": 12 },
+      "framing": { "when": "always", "min_visible": 0.98 }
+    },
+    {
+      "id": "side_slide", "label": "Lướt ngang", "group": "explore",
+      "description": "Camera trượt song song dọc thân chủ thể từ sau ra trước, giữ hướng nhìn để tạo chiều sâu.",
+      "aim": "subject_or_focus", "requires": [], "sizes": ["medium", "close"], "default_size": "close", "lens_mm": 50,
+      "duration_ms": 5000, "hold_in_ms": 300, "hold_out_ms": 300,
+      "motion": { "type": "slide", "azimuth_deg": 90, "elevation_deg": 5, "along_from": -0.3, "along_to": 0.3 },
+      "framing": { "when": "always", "min_visible": 0.6 }
+    },
+    {
+      "id": "crane_rise", "label": "Nâng camera", "group": "explore",
+      "description": "Camera nâng thẳng từ thấp lên cao ở cùng khoảng cách ngang, luôn nhìn vào tâm chủ thể.",
+      "aim": "subject", "requires": [], "sizes": ["wide", "medium"], "default_size": "medium", "lens_mm": 35,
+      "duration_ms": 5000, "hold_in_ms": 300, "hold_out_ms": 500,
+      "motion": { "type": "crane", "azimuth_deg": 40, "elevation_from_deg": 2, "elevation_to_deg": 32 },
+      "framing": { "when": "always", "min_visible": 0.98 }
+    },
+    {
+      "id": "detail_push_in", "label": "Tiến gần chi tiết", "group": "detail",
+      "description": "Camera tiến chậm vào một điểm nhấn theo hướng quan sát ưu tiên của nó.",
+      "aim": "focus", "requires": ["focus"], "sizes": ["close", "detail"], "default_size": "detail", "lens_mm": 85,
+      "duration_ms": 4000, "hold_in_ms": 300, "hold_out_ms": 700,
+      "motion": { "type": "push", "azimuth_deg": "focus", "elevation_deg": "focus", "distance_from": 1.3, "distance_to": 1 },
+      "framing": { "when": "always", "min_visible": 0.95 }
+    },
+    {
+      "id": "detail_slide", "label": "Lướt qua chi tiết", "group": "detail",
+      "description": "Camera lướt sát dọc một điểm nhấn, giữ hướng nhìn, để thấy bề mặt và vật liệu.",
+      "aim": "focus", "requires": ["focus"], "sizes": ["detail"], "default_size": "detail", "lens_mm": 85,
+      "duration_ms": 4500, "hold_in_ms": 200, "hold_out_ms": 200,
+      "motion": { "type": "slide", "azimuth_deg": "focus", "elevation_deg": "focus", "along_from": -0.35, "along_to": 0.35 },
+      "framing": { "when": "always", "min_visible": 0.5 }
+    },
+    {
+      "id": "pull_back_reveal", "label": "Từ chi tiết ra toàn cảnh", "group": "detail",
+      "description": "Bắt đầu cận một điểm nhấn, camera lùi ra và điểm nhìn chuyển dần về tâm chủ thể cho tới khung toàn.",
+      "aim": "focus", "requires": ["focus"], "sizes": ["detail"], "default_size": "detail", "lens_mm": 50,
+      "duration_ms": 5000, "hold_in_ms": 500, "hold_out_ms": 600,
+      "motion": { "type": "pull_reveal", "azimuth_deg": "focus", "elevation_deg": "focus", "end_size": "medium" },
+      "framing": { "when": "end", "min_visible": 0.98 }
+    },
+    {
+      "id": "vertical_scan", "label": "Quét dọc", "group": "detail",
+      "description": "Camera đi dọc theo chiều cao chủ thể (hoặc điểm nhấn) từ dưới lên, giữ hướng nhìn ngang.",
+      "aim": "subject_or_focus", "requires": [], "sizes": ["close", "detail"], "default_size": "close", "lens_mm": 50,
+      "duration_ms": 5000, "hold_in_ms": 300, "hold_out_ms": 300,
+      "motion": { "type": "scan", "azimuth_deg": 20, "elevation_deg": 0, "slice_share": 0.35, "direction": "up" },
+      "framing": { "when": "always", "min_visible": 0.3 }
+    },
+    {
+      "id": "side_tracking", "label": "Theo ngang chủ thể", "group": "motion",
+      "description": "Camera chạy song song bên hông chủ thể đang chuyển động (hàm tracking của engine).",
+      "aim": "subject", "requires": ["moving"], "sizes": ["wide", "medium"], "default_size": "medium", "lens_mm": 50,
+      "duration_ms": 5000, "hold_in_ms": 0, "hold_out_ms": 0,
+      "motion": { "type": "track", "azimuth_deg": 90, "elevation_deg": 6 },
+      "framing": { "when": "plan_check", "min_visible": 0.95 }
+    },
+    {
+      "id": "follow_behind", "label": "Theo sau", "group": "motion",
+      "description": "Camera bám phía sau chủ thể đang chuyển động, quay theo hướng của nó (hàm follow của engine).",
+      "aim": "subject", "requires": ["moving"], "sizes": ["wide", "medium"], "default_size": "medium", "lens_mm": 40,
+      "duration_ms": 5000, "hold_in_ms": 0, "hold_out_ms": 0,
+      "motion": { "type": "follow", "azimuth_deg": 180, "elevation_deg": 12 },
+      "framing": { "when": "plan_check", "min_visible": 0.95 }
+    },
+    {
+      "id": "top_down", "label": "Nhìn từ trên xuống", "group": "high",
+      "description": "Camera đứng yên ngay trên tâm chủ thể, nhìn thẳng xuống; phía trước của chủ thể hướng lên trên khung hình.",
+      "aim": "subject", "requires": ["headroom"], "sizes": ["wide", "medium"], "default_size": "medium", "lens_mm": 35,
+      "duration_ms": 4000, "hold_in_ms": 0, "hold_out_ms": 0,
+      "motion": { "type": "top", "screen_up": "front" },
+      "framing": { "when": "always", "min_visible": 0.98 }
+    },
+    {
+      "id": "crane_to_top", "label": "Nâng lên nhìn xuống", "group": "high",
+      "description": "Từ góc chéo 3/4, camera đi theo cung tròn lên gần đỉnh, kết thúc nhìn xuống mà hướng khung hình vẫn liên tục.",
+      "aim": "subject", "requires": ["headroom"], "sizes": ["wide", "medium"], "default_size": "medium", "lens_mm": 35,
+      "duration_ms": 6000, "hold_in_ms": 300, "hold_out_ms": 600,
+      "motion": { "type": "arc", "azimuth_deg": 35, "elevation_from_deg": 12, "elevation_to_deg": 84, "step_deg": 3 },
+      "framing": { "when": "always", "min_visible": 0.98 }
+    }
+  ],
+  "subject_profiles": {
+    "motorcycle": {
+      "label": "Xe máy",
+      "front": "+Z of the vehicle frame (Moto3DCoordinates)",
+      "focus": [
+        { "id": "front_wheel_brake", "label": "Bánh và phanh trước", "primary": ["front_wheel", "front_brake"], "secondary": ["front_fender", "front_suspension"], "view_azimuth_deg": 70, "view_elevation_deg": 6 },
+        { "id": "engine", "label": "Động cơ", "primary": ["engine"], "secondary": ["transmission", "intake", "primary_drive", "exhaust"], "view_azimuth_deg": 100, "view_elevation_deg": 0 },
+        { "id": "body", "label": "Thân xe", "primary": ["fuel_tank", "seat", "side_panel"], "secondary": ["frame"], "view_azimuth_deg": -80, "view_elevation_deg": 35 },
+        { "id": "cockpit", "label": "Buồng lái", "primary": ["handlebar", "instruments"], "secondary": ["headlight", "mirror", "hand_controls"], "view_azimuth_deg": 160, "view_elevation_deg": 30 },
+        { "id": "tail", "label": "Đuôi xe", "primary": ["tail", "rear_fender", "taillight", "license_plate"], "secondary": [], "view_azimuth_deg": 150, "view_elevation_deg": 12 },
+        { "id": "rear_wheel", "label": "Bánh sau", "primary": ["rear_wheel", "rear_brake"], "secondary": ["swingarm", "final_drive"], "view_azimuth_deg": 110, "view_elevation_deg": 6 }
+      ]
+    }
+  },
+  "sequences": [
+    {
+      "id": "motorcycle_showcase", "label": "Trình diễn xe", "profile": "motorcycle", "transition": "cut",
+      "description": "Toàn xe → bánh và phanh trước → động cơ → thân xe → đuôi xe → trên nhìn xuống.",
+      "shots": [
+        { "preset": "hero_three_quarter", "aim": "subject", "size": "close" },
+        { "preset": "detail_push_in", "aim": "front_wheel_brake" },
+        { "preset": "detail_slide", "aim": "engine" },
+        { "preset": "side_slide", "aim": "body", "size": "close", "side": "right", "params": { "elevation_deg": 30 } },
+        { "preset": "orbit_arc", "aim": "tail", "size": "close", "params": { "azimuth_from_deg": 125, "azimuth_to_deg": 165 } },
+        { "preset": "crane_to_top", "aim": "subject", "params": { "azimuth_deg": 90 } }
+      ]
+    },
+    {
+      "id": "moving_vehicle", "label": "Xe chuyển động", "profile": "motorcycle", "transition": "cut", "requires": ["moving"],
+      "description": "Toàn cảnh xuất phát → theo ngang → theo sau → góc chủ đạo khi dừng.",
+      "shots": [
+        { "preset": "establishing", "aim": "subject" },
+        { "preset": "side_tracking", "aim": "subject" },
+        { "preset": "follow_behind", "aim": "subject" },
+        { "preset": "hero_three_quarter", "aim": "subject" }
+      ]
+    }
+  ]
+}

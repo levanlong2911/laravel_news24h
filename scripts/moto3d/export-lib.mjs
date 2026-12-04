@@ -23,7 +23,7 @@ export const REPORT_FILE = 'report.json';
 export const REPORT_FORMATS = Object.freeze(['moto-3d-shot-report-v1', 'moto-3d-sequence-report-v1']);
 
 /** @var {string[]} options that take no value */
-const FLAGS = ['watch-stdin', 'verify-existing'];
+const FLAGS = ['watch-stdin', 'verify-existing', 'local-origin-only'];
 
 /** @var {string[]} options that may repeat */
 const REPEATED = ['chrome-flag'];
@@ -126,10 +126,17 @@ export function readConfig(options) {
         errors.push('--url must be an http(s) URL');
     }
 
+    if (options['local-origin-only']) {
+        try {
+            if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(options.url).hostname)) errors.push('--local-origin-only requires a loopback URL');
+        } catch { errors.push('--local-origin-only requires a loopback URL'); }
+    }
+
     const config = {
         mode,
         verifySeek,
         verifyExisting: options['verify-existing'] === true,
+        localOriginOnly: options['local-origin-only'] === true,
         url: options.url ?? null,
         out: options.out ?? null,
         chrome: options.chrome ?? null,
@@ -154,6 +161,14 @@ export function readConfig(options) {
     }
 
     return { config: errors.length === 0 ? config : null, errors };
+}
+
+/** The local fixture renderer never needs an application API or an external host. */
+export function localCaptureRequestAllowed(url, origin) {
+    try {
+        const parsed = new URL(url);
+        return parsed.origin === origin || ['blob:', 'data:'].includes(parsed.protocol);
+    } catch { return false; }
 }
 
 /**

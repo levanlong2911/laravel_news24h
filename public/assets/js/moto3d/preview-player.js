@@ -249,7 +249,10 @@ export class Moto3DPreview {
         this.problems = this.plan ? planErrors(options.model, this.plan, { catalog: options.catalog || null, catalogSha256: options.catalogSha256 || null }) : [];
         if (this.execution) this.problems = [...this.problems, ...executionFrameReport(options.model, this.plan, this.execution, { props: options.props || null, tolerances: options.tolerances || null }).problems];
         this.problems = applyPolicy(this.problems, this.policy);
-        const extra = this.execution ? { execution: this.execution, props: options.props || null, tolerances: options.tolerances || null } : {};
+        const extra = {
+            ...(this.execution ? { execution: this.execution, props: options.props || null, tolerances: options.tolerances || null } : {}),
+            ...(this.plan && options.studio ? { studio: options.studio } : {}),
+        };
         this.stage = createStage({ model: options.model, plan: this.plan, mode: this.mode, catalog: options.catalog || null, loadedAssets: options.loadedAssets || null, ownsAssets: options.ownsAssets === true, diagnostic: options.diagnosticState || null, ...extra });
         if (this.policy.relaxed && this.plan) {
             this.stage.environment.cutaway(cutawayOf(options.model, this.plan, this.execution, { props: options.props || null, tolerances: options.tolerances || null, behaviors: options.behaviors || null, stateAt: (t) => this.stage.stateAt(t) }).hidden);

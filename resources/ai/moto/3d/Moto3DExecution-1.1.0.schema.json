@@ -1,0 +1,1367 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://superyacht.local/schemas/Moto3DExecution",
+    "title": "Moto 3D — execution of one approved shot (moto-3d-execution-v1), schema 1.0.0",
+    "description": "What a 3D shot plan (Moto3DShotPlan@1.0.0) cannot say and the engine needs to perform the shot: which behavior of the versioned behavior library each actor plays in each step of the approved action timeline (bindings), the props and the interaction points it uses, the continuous changes of geometry (deformations), the marks that appear on surfaces, the grips of the hands, the moving parts of props and set components (mechanisms), the conditions that must hold (constraints) and the results that must be seen (expected_results). It stands beside the plan and the model in what the runtime is handed: {model, plan, execution}. The plan keeps what it drives; a behavior compiles its core motion into the tracks, contacts, attachments and actions of the plan; the execution drives the rest. Units: metres, degrees, milliseconds from 0 to the duration of the shot (integers); vectors [x, y, z]; world space as in the plan (+Y up, heading 0 = +Z). A position is in the frame its item names. References: REF = vehicle | part:Pnn | object:XXnn | tool:<id> | character:CHnn | point:<id>; EFFECTOR = CHnn.(hand_l|hand_r|foot_l|foot_r|head); FRAME = world | vehicle | part:Pnn | object:XXnn | tool:<id> | hand:CHnn.(hand_l|hand_r). A prop is tool:<id> everywhere, with the ids of the attachments and actions of the plan; its geometry comes from the prop catalogue through resources[].prop_id. No code, expression or file path is ever a value. The execution hash is sha256 of CanonicalJson of the typed document, taken after pins.plan_id, pins.plan_sha256 and the model pins are set; the document never holds its own hash. Every key is required; null where a key says so. Version 1.1.0 adds parent-local XYZ rotation_deg mechanisms, interpolated by quaternion, for rigid props and set objects.",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+        "format",
+        "schema_version",
+        "project_id",
+        "shot_id",
+        "pins",
+        "bindings",
+        "resources",
+        "interaction_points",
+        "deformations",
+        "surface_events",
+        "hand_actions",
+        "mechanisms",
+        "constraints",
+        "expected_results",
+        "assumptions"
+    ],
+    "properties": {
+        "format": {
+            "const": "moto-3d-execution-v1"
+        },
+        "schema_version": {
+            "const": "1.1.0"
+        },
+        "project_id": {
+            "$ref": "#/$defs/uuid"
+        },
+        "shot_id": {
+            "type": "string",
+            "pattern": "^SC[0-9]+_SH[0-9]+$"
+        },
+        "pins": {
+            "description": "What the execution was made for and with. plan_id and plan_sha256 are null only in an AI answer or a draft before the server applies it; the server sets them, then the model pins, then takes the execution hash.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "plan_id",
+                "plan_sha256",
+                "model_id",
+                "model_sha256",
+                "source_fingerprint",
+                "behaviors",
+                "props",
+                "tolerances",
+                "compiler",
+                "checker"
+            ],
+            "properties": {
+                "plan_id": {
+                    "description": "The Video3DShotPlan row of the plan revision this execution belongs to; null before apply.",
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                },
+                "plan_sha256": {
+                    "description": "Moto3DShotDraft::hash() of that plan (the column plan_sha256 holds the same hex without the prefix); null before apply.",
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "model_id": {
+                    "$ref": "#/$defs/uuid"
+                },
+                "model_sha256": {
+                    "$ref": "#/$defs/fingerprint"
+                },
+                "source_fingerprint": {
+                    "description": "The source fingerprint of the approved shot the plan pins (Video3DSourceService).",
+                    "$ref": "#/$defs/text"
+                },
+                "behaviors": {
+                    "$ref": "#/$defs/library_pin"
+                },
+                "props": {
+                    "$ref": "#/$defs/library_pin"
+                },
+                "tolerances": {
+                    "$ref": "#/$defs/library_pin"
+                },
+                "compiler": {
+                    "description": "The behavior compiler that wrote the compiled parts: moto-3d-behavior-compiler-v1.",
+                    "type": "string",
+                    "pattern": "^moto-3d-behavior-compiler-v[0-9]+$"
+                },
+                "checker": {
+                    "description": "The execution check that passed it: moto-3d-execution-check-v1.",
+                    "type": "string",
+                    "pattern": "^moto-3d-execution-check-v[0-9]+$"
+                }
+            }
+        },
+        "bindings": {
+            "description": "Exactly one binding for each (step, actor) of the approved action timeline of the shot: one per person the step names; one of the vehicle for a step no person does. step_id, actor, event_ids, start_ms and end_ms are the step's own and never move.",
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/binding"
+            }
+        },
+        "resources": {
+            "description": "The props the shot really uses, each built from one entry of the prop catalogue.",
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/resource"
+            }
+        },
+        "interaction_points": {
+            "description": "The points a behavior grips, mounts, rests on or works at, each in the frame it names. A joint of the design keeps its id (point:J04); no point without a basis in the sources.",
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/point"
+            }
+        },
+        "deformations": {
+            "description": "Continuous changes of the geometry of a prop or a part. progress 0 is the rest geometry, 1 the final one; the geometry is always rebuilt from rest at the progress of the moment, never accumulated. Variants keep their meaning: a deformation is never told by variant.",
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/deformation"
+            }
+        },
+        "surface_events": {
+            "description": "Marks that appear on a surface as an action draws them: pen lines, signatures, stitches, grooves, torque marks, wipe sheen, measure marks, the model on a screen.",
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/surface"
+            }
+        },
+        "hand_actions": {
+            "description": "The grip of a hand over a span, blended in over blend_ms from the grip before it. Each writes hand:CHnn.<hand>.grip.",
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/hand"
+            }
+        },
+        "mechanisms": {
+            "description": "Moving parts of a prop or a set component (lift height, jig clamp, bender die angle, roller spin, stand position), driven by keys. Joint names come from the prop catalogue.",
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/mechanism"
+            }
+        },
+        "constraints": {
+            "description": "Conditions that hold over a span, each checked within the tolerance it names.",
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/constraint"
+            }
+        },
+        "expected_results": {
+            "description": "What must be seen in the exported frames once a binding has done its work. An event id that exists is never taken as its event done.",
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/result"
+            }
+        },
+        "assumptions": {
+            "description": "What was added without a number of the sources, by the JSON pointer of the value and its basis.",
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "path",
+                    "basis"
+                ],
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "pattern": "^/",
+                        "maxLength": 512
+                    },
+                    "basis": {
+                        "$ref": "#/$defs/text"
+                    }
+                }
+            }
+        }
+    },
+    "$defs": {
+        "text": {
+            "type": "string",
+            "pattern": "\\S",
+            "maxLength": 2000
+        },
+        "uuid": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        },
+        "ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 600000
+        },
+        "progress": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+        },
+        "fingerprint": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "color": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "vec3": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+                "type": "number"
+            }
+        },
+        "item_id": {
+            "description": "The id of an item of the execution, unique in its list.",
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_.:-]*$",
+            "maxLength": 128
+        },
+        "binding_id": {
+            "description": "<step_id>.<actor>",
+            "type": "string",
+            "pattern": "^STEP[0-9]{2,3}\\.(CH[0-9]{2}|vehicle)$"
+        },
+        "event_id": {
+            "type": "string",
+            "pattern": "^EV[0-9]{2,3}$"
+        },
+        "tool": {
+            "type": "string",
+            "pattern": "^tool:[a-z][a-z0-9_]*$"
+        },
+        "ref": {
+            "description": "REF: the vehicle, a part of the model, a component of the set, a prop, a person of the shot or an interaction point.",
+            "type": "string",
+            "pattern": "^(vehicle|part:P[0-9]{2,3}|object:[A-Z]{2}[0-9]{2,3}|tool:[a-z][a-z0-9_]*|character:CH[0-9]{2}|point:[A-Za-z0-9_]+)$"
+        },
+        "effector": {
+            "description": "EFFECTOR: an end of the body of a person of the shot.",
+            "type": "string",
+            "pattern": "^CH[0-9]{2}\\.(hand_l|hand_r|foot_l|foot_r|head)$"
+        },
+        "effector_or_ref": {
+            "type": "string",
+            "pattern": "^(CH[0-9]{2}\\.(hand_l|hand_r|foot_l|foot_r|head)|vehicle|part:P[0-9]{2,3}|object:[A-Z]{2}[0-9]{2,3}|tool:[a-z][a-z0-9_]*|character:CH[0-9]{2}|point:[A-Za-z0-9_]+)$"
+        },
+        "frame": {
+            "description": "FRAME: the frame a position is in — the world, the vehicle, a part, a set component (the centre of its footprint turned by its heading), a prop, or the palm of a hand.",
+            "type": "string",
+            "pattern": "^(world|vehicle|part:P[0-9]{2,3}|object:[A-Z]{2}[0-9]{2,3}|tool:[a-z][a-z0-9_]*|hand:CH[0-9]{2}\\.(hand_l|hand_r))$"
+        },
+        "parent": {
+            "description": "What a prop hangs on at 0 ms, in the parent grammar of the plan: the vehicle, the world, a part, a hand (hand:CHnn.l|r) or a set component.",
+            "type": "string",
+            "pattern": "^(vehicle|world|part:P[0-9]{2,3}|hand:CH[0-9]{2}\\.(l|r)|object:[A-Z]{2}[0-9]{2,3})$"
+        },
+        "property_key": {
+            "description": "A property one source drives: effector:CHnn.<effector>.position, effector:CHnn.head.look_at, character:CHnn.(position|heading_deg|visible), part:Pnn.(position|rotation_deg|visible|variant|light|parent), tool:<id>.(parent|position|heading_deg|joint:<name>), object:XXnn.(position|heading_deg|joint:<name>), joint:Pnn.<joint>.value, vehicle.(position|heading_deg|engine), camera.(position|look_at|focal_mm|focus_m|aperture), hand:CHnn.<hand>.grip, deformation:<target>, surface:<target>, wear:CHnn.<slot>.",
+            "type": "string",
+            "pattern": "^(effector:CH[0-9]{2}\\.(hand_l|hand_r|foot_l|foot_r|head)\\.position|effector:CH[0-9]{2}\\.head\\.look_at|character:CH[0-9]{2}\\.(position|rotation_deg|heading_deg|visible)|part:P[0-9]{2,3}\\.(position|rotation_deg|visible|variant|light|parent)|tool:[a-z][a-z0-9_]*\\.(parent|position|rotation_deg|heading_deg|joint:[a-z][a-z0-9_]*)|object:[A-Z]{2}[0-9]{2,3}\\.(position|rotation_deg|heading_deg|joint:[a-z][a-z0-9_]*)|joint:P[0-9]{2,3}\\.[a-z][a-z0-9_]*\\.value|vehicle\\.(position|rotation_deg|heading_deg|engine)|camera\\.(position|look_at|focal_mm|focus_m|aperture)|hand:CH[0-9]{2}\\.(hand_l|hand_r)\\.grip|deformation:(tool:[a-z][a-z0-9_]*|part:P[0-9]{2,3})|surface:(part:P[0-9]{2,3}|tool:[a-z][a-z0-9_]*|object:[A-Z]{2}[0-9]{2,3})|wear:CH[0-9]{2}\\.(head|hand_l|hand_r))$"
+        },
+        "library_pin": {
+            "description": "A versioned library the execution was made with: its version and the sha256 of the file as released.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "version",
+                "sha256"
+            ],
+            "properties": {
+                "version": {
+                    "type": "string",
+                    "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+                },
+                "sha256": {
+                    "$ref": "#/$defs/fingerprint"
+                }
+            }
+        },
+        "evidence": {
+            "description": "Where in the approved sources the choice comes from: the source, a JSON pointer or an id path into it, and the value found there (null when the pointer names an object or a list).",
+            "type": "array",
+            "minItems": 1,
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "source",
+                    "pointer",
+                    "value"
+                ],
+                "properties": {
+                    "source": {
+                        "enum": [
+                            "shot",
+                            "scene",
+                            "work_item",
+                            "design",
+                            "location",
+                            "environment"
+                        ]
+                    },
+                    "pointer": {
+                        "type": "string",
+                        "pattern": "\\S",
+                        "maxLength": 512
+                    },
+                    "value": {
+                        "type": [
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
+                        ]
+                    }
+                }
+            }
+        },
+        "control_params": {
+            "description": "Numbers, flags, vectors and ids only: no sentence ever carries control here.",
+            "type": "object",
+            "propertyNames": {
+                "pattern": "^[a-z][a-z0-9_]*$"
+            },
+            "additionalProperties": {
+                "type": [
+                    "number",
+                    "boolean",
+                    "null",
+                    "string",
+                    "array"
+                ],
+                "pattern": "^[A-Za-z0-9_.:#-]*$",
+                "items": {
+                    "type": "number"
+                },
+                "maxItems": 3
+            }
+        },
+        "binding": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "binding_id",
+                "step_id",
+                "actor",
+                "event_ids",
+                "behavior_id",
+                "behavior_version",
+                "start_ms",
+                "end_ms",
+                "phase",
+                "objects",
+                "parameters",
+                "segments",
+                "writes",
+                "evidence",
+                "continues"
+            ],
+            "properties": {
+                "binding_id": {
+                    "$ref": "#/$defs/binding_id"
+                },
+                "step_id": {
+                    "type": "string",
+                    "pattern": "^STEP[0-9]{2,3}$"
+                },
+                "actor": {
+                    "type": "string",
+                    "pattern": "^(CH[0-9]{2}|vehicle)$"
+                },
+                "event_ids": {
+                    "description": "Exactly the events of the step, in its order.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/event_id"
+                    }
+                },
+                "behavior_id": {
+                    "description": "An id of the behavior catalogue.",
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*$",
+                    "maxLength": 64
+                },
+                "behavior_version": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "start_ms": {
+                    "$ref": "#/$defs/ms"
+                },
+                "end_ms": {
+                    "$ref": "#/$defs/ms"
+                },
+                "phase": {
+                    "description": "Which part of its event the binding performs, unique per event across the film (place_seat, fasten_seat).",
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*$",
+                    "maxLength": 64
+                },
+                "objects": {
+                    "description": "The objects of the behavior by role, each a REF.",
+                    "type": "object",
+                    "propertyNames": {
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                    },
+                    "additionalProperties": {
+                        "$ref": "#/$defs/ref"
+                    }
+                },
+                "parameters": {
+                    "description": "Checked against the parameter schema of the behavior.",
+                    "type": "object"
+                },
+                "segments": {
+                    "description": "The stages of the behavior, contiguous and in an order the behavior allows, inside [start_ms, end_ms]. Written by the compiler.",
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                            "stage",
+                            "start_ms",
+                            "end_ms"
+                        ],
+                        "properties": {
+                            "stage": {
+                                "enum": [
+                                    "approach",
+                                    "grasp",
+                                    "operate",
+                                    "finish",
+                                    "release",
+                                    "hold",
+                                    "travel"
+                                ]
+                            },
+                            "start_ms": {
+                                "$ref": "#/$defs/ms"
+                            },
+                            "end_ms": {
+                                "$ref": "#/$defs/ms"
+                            }
+                        }
+                    }
+                },
+                "writes": {
+                    "description": "The property keys the binding drives, from the write templates of the behavior. Written by the compiler.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/property_key"
+                    }
+                },
+                "evidence": {
+                    "$ref": "#/$defs/evidence"
+                },
+                "continues": {
+                    "description": "The binding of the next shot that carries this action on (same event and actor), with the progress it takes over at; null when the action ends in this shot.",
+                    "type": [
+                        "object",
+                        "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                        "shot_id",
+                        "binding_id",
+                        "progress_from"
+                    ],
+                    "properties": {
+                        "shot_id": {
+                            "type": "string",
+                            "pattern": "^SC[0-9]+_SH[0-9]+$"
+                        },
+                        "binding_id": {
+                            "$ref": "#/$defs/binding_id"
+                        },
+                        "progress_from": {
+                            "$ref": "#/$defs/progress"
+                        }
+                    }
+                }
+            }
+        },
+        "resource": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "id",
+                "prop_id",
+                "parent_at_start",
+                "position",
+                "rotation_deg",
+                "scale",
+                "evidence",
+                "assumption"
+            ],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/tool"
+                },
+                "prop_id": {
+                    "description": "An id of the prop catalogue.",
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*$",
+                    "maxLength": 64
+                },
+                "parent_at_start": {
+                    "$ref": "#/$defs/parent"
+                },
+                "position": {
+                    "description": "In the frame of parent_at_start.",
+                    "$ref": "#/$defs/vec3"
+                },
+                "rotation_deg": {
+                    "description": "Euler [x, y, z] in degrees, intrinsic XYZ, in the frame of parent_at_start.",
+                    "$ref": "#/$defs/vec3"
+                },
+                "scale": {
+                    "description": "1 unless the catalogue entry of the prop allows a scale.",
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100
+                },
+                "evidence": {
+                    "$ref": "#/$defs/evidence"
+                },
+                "assumption": {
+                    "description": "What was assumed of a prop the sources name without a detailed shape; null when nothing was.",
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "pattern": "\\S",
+                    "maxLength": 2000
+                }
+            }
+        },
+        "point": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "id",
+                "frame",
+                "position",
+                "normal",
+                "kind",
+                "evidence"
+            ],
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "pattern": "^point:[A-Za-z0-9_]+$",
+                    "maxLength": 128
+                },
+                "frame": {
+                    "$ref": "#/$defs/frame"
+                },
+                "position": {
+                    "$ref": "#/$defs/vec3"
+                },
+                "normal": {
+                    "description": "A direction in the same frame; null when the point has none.",
+                    "type": [
+                        "array",
+                        "null"
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "kind": {
+                    "enum": [
+                        "grip",
+                        "mount",
+                        "support",
+                        "pivot",
+                        "contact",
+                        "socket",
+                        "tool_tip",
+                        "surface",
+                        "seat",
+                        "foot_rest"
+                    ]
+                },
+                "evidence": {
+                    "$ref": "#/$defs/evidence"
+                }
+            }
+        },
+        "deformation": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "id",
+                "binding_id",
+                "target",
+                "kind",
+                "params",
+                "keys",
+                "writes"
+            ],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/item_id"
+                },
+                "binding_id": {
+                    "$ref": "#/$defs/binding_id"
+                },
+                "target": {
+                    "type": "string",
+                    "pattern": "^(tool:[a-z][a-z0-9_]*|part:P[0-9]{2,3})$"
+                },
+                "kind": {
+                    "enum": [
+                        "tube_bend",
+                        "sheet_curve"
+                    ]
+                },
+                "params": {
+                    "description": "tube_bend: bend_start_m, radius_m, angle_deg, plane_normal, in the frame of the target, the tube running along its local +X from its start. sheet_curve: axis (x or z), radius_m, direction (1 or -1).",
+                    "type": "object"
+                },
+                "keys": {
+                    "description": "Progress keys in rising t_ms, linear between keys, held before the first and after the last.",
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 512,
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                            "t_ms",
+                            "progress"
+                        ],
+                        "properties": {
+                            "t_ms": {
+                                "$ref": "#/$defs/ms"
+                            },
+                            "progress": {
+                                "$ref": "#/$defs/progress"
+                            }
+                        }
+                    }
+                },
+                "writes": {
+                    "description": "deformation:<target>",
+                    "type": "string",
+                    "pattern": "^deformation:(tool:[a-z][a-z0-9_]*|part:P[0-9]{2,3})$"
+                }
+            },
+            "allOf": [
+                {
+                    "if": {
+                        "required": [
+                            "kind"
+                        ],
+                        "properties": {
+                            "kind": {
+                                "const": "tube_bend"
+                            }
+                        }
+                    },
+                    "then": {
+                        "properties": {
+                            "params": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                    "bend_start_m",
+                                    "radius_m",
+                                    "angle_deg",
+                                    "plane_normal"
+                                ],
+                                "properties": {
+                                    "bend_start_m": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 20
+                                    },
+                                    "radius_m": {
+                                        "type": "number",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 20
+                                    },
+                                    "angle_deg": {
+                                        "type": "number",
+                                        "minimum": -360,
+                                        "maximum": 360
+                                    },
+                                    "plane_normal": {
+                                        "$ref": "#/$defs/vec3"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "if": {
+                        "required": [
+                            "kind"
+                        ],
+                        "properties": {
+                            "kind": {
+                                "const": "sheet_curve"
+                            }
+                        }
+                    },
+                    "then": {
+                        "properties": {
+                            "params": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                    "axis",
+                                    "radius_m",
+                                    "direction"
+                                ],
+                                "properties": {
+                                    "axis": {
+                                        "enum": [
+                                            "x",
+                                            "z"
+                                        ]
+                                    },
+                                    "radius_m": {
+                                        "type": "number",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 100
+                                    },
+                                    "direction": {
+                                        "enum": [
+                                            1,
+                                            -1
+                                        ]
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "surface": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "id",
+                "binding_id",
+                "target",
+                "kind",
+                "path",
+                "width_m",
+                "depth_m",
+                "color",
+                "start_ms",
+                "end_ms",
+                "reveal",
+                "drawn_by",
+                "params"
+            ],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/item_id"
+                },
+                "binding_id": {
+                    "$ref": "#/$defs/binding_id"
+                },
+                "target": {
+                    "type": "string",
+                    "pattern": "^(part:P[0-9]{2,3}|tool:[a-z][a-z0-9_]*|object:[A-Z]{2}[0-9]{2,3})$"
+                },
+                "kind": {
+                    "enum": [
+                        "stroke",
+                        "signature",
+                        "stitch",
+                        "groove",
+                        "torque_mark",
+                        "wipe_sheen",
+                        "measure_mark",
+                        "screen_model"
+                    ]
+                },
+                "path": {
+                    "description": "Points in the frame of the target; at least two, except for screen_model, which may have none.",
+                    "type": "array",
+                    "maxItems": 2048,
+                    "items": {
+                        "$ref": "#/$defs/vec3"
+                    }
+                },
+                "width_m": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1
+                },
+                "depth_m": {
+                    "description": "How deep a groove or a stitch sinks; null for a mark without depth.",
+                    "type": [
+                        "number",
+                        "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 0.1
+                },
+                "color": {
+                    "$ref": "#/$defs/color"
+                },
+                "start_ms": {
+                    "$ref": "#/$defs/ms"
+                },
+                "end_ms": {
+                    "$ref": "#/$defs/ms"
+                },
+                "reveal": {
+                    "description": "How the mark appears: along_path (its head at the path point at arc length p·L), fade (whole, its opacity p), at_end (whole at end_ms). p(t) = clamp((t − start_ms) / (end_ms − start_ms), 0, 1).",
+                    "enum": [
+                        "along_path",
+                        "fade",
+                        "at_end"
+                    ]
+                },
+                "drawn_by": {
+                    "description": "The effector or the prop whose tip draws the head of an along_path mark, within tolerance tool_tip; null when nothing draws it.",
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "pattern": "^(CH[0-9]{2}\\.(hand_l|hand_r|foot_l|foot_r|head)|tool:[a-z][a-z0-9_]*)$"
+                },
+                "params": {
+                    "description": "screen_model: yaw_from_deg, yaw_to_deg, show_centres, measure ({from, to} or null). stitch: spacing_m. groove: rings. Every other kind: {}.",
+                    "type": "object"
+                }
+            },
+            "allOf": [
+                {
+                    "if": {
+                        "required": [
+                            "kind"
+                        ],
+                        "properties": {
+                            "kind": {
+                                "const": "screen_model"
+                            }
+                        }
+                    },
+                    "then": {
+                        "properties": {
+                            "params": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                    "yaw_from_deg",
+                                    "yaw_to_deg",
+                                    "show_centres",
+                                    "measure"
+                                ],
+                                "properties": {
+                                    "yaw_from_deg": {
+                                        "type": "number"
+                                    },
+                                    "yaw_to_deg": {
+                                        "type": "number"
+                                    },
+                                    "show_centres": {
+                                        "type": "boolean"
+                                    },
+                                    "measure": {
+                                        "type": [
+                                            "object",
+                                            "null"
+                                        ],
+                                        "additionalProperties": false,
+                                        "required": [
+                                            "from",
+                                            "to"
+                                        ],
+                                        "properties": {
+                                            "from": {
+                                                "$ref": "#/$defs/vec3"
+                                            },
+                                            "to": {
+                                                "$ref": "#/$defs/vec3"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "else": {
+                        "properties": {
+                            "path": {
+                                "minItems": 2
+                            }
+                        }
+                    }
+                },
+                {
+                    "if": {
+                        "required": [
+                            "kind"
+                        ],
+                        "properties": {
+                            "kind": {
+                                "const": "stitch"
+                            }
+                        }
+                    },
+                    "then": {
+                        "properties": {
+                            "params": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                    "spacing_m"
+                                ],
+                                "properties": {
+                                    "spacing_m": {
+                                        "type": "number",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 1
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "if": {
+                        "required": [
+                            "kind"
+                        ],
+                        "properties": {
+                            "kind": {
+                                "const": "groove"
+                            }
+                        }
+                    },
+                    "then": {
+                        "properties": {
+                            "params": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                    "rings"
+                                ],
+                                "properties": {
+                                    "rings": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 64
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "if": {
+                        "required": [
+                            "kind"
+                        ],
+                        "properties": {
+                            "kind": {
+                                "enum": [
+                                    "stroke",
+                                    "signature",
+                                    "torque_mark",
+                                    "wipe_sheen",
+                                    "measure_mark"
+                                ]
+                            }
+                        }
+                    },
+                    "then": {
+                        "properties": {
+                            "params": {
+                                "type": "object",
+                                "additionalProperties": false
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "hand": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "id",
+                "binding_id",
+                "actor",
+                "hand",
+                "grip",
+                "start_ms",
+                "end_ms",
+                "blend_ms",
+                "holds"
+            ],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/item_id"
+                },
+                "binding_id": {
+                    "$ref": "#/$defs/binding_id"
+                },
+                "actor": {
+                    "type": "string",
+                    "pattern": "^CH[0-9]{2}$"
+                },
+                "hand": {
+                    "enum": [
+                        "hand_l",
+                        "hand_r"
+                    ]
+                },
+                "grip": {
+                    "enum": [
+                        "open",
+                        "relaxed",
+                        "point",
+                        "pinch",
+                        "pen",
+                        "power",
+                        "cylinder",
+                        "flat",
+                        "push",
+                        "key",
+                        "button",
+                        "hook",
+                        "glove_pull"
+                    ]
+                },
+                "start_ms": {
+                    "$ref": "#/$defs/ms"
+                },
+                "end_ms": {
+                    "$ref": "#/$defs/ms"
+                },
+                "blend_ms": {
+                    "description": "How long the grip blends in from the one before, from start_ms on.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                },
+                "holds": {
+                    "description": "What the hand holds over the span; null when it holds nothing.",
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "pattern": "^(vehicle|part:P[0-9]{2,3}|object:[A-Z]{2}[0-9]{2,3}|tool:[a-z][a-z0-9_]*|character:CH[0-9]{2}|point:[A-Za-z0-9_]+)$"
+                }
+            }
+        },
+        "mechanism": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "id",
+                "binding_id",
+                "target",
+                "property",
+                "interpolation",
+                "keys",
+                "writes"
+            ],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/item_id"
+                },
+                "binding_id": {
+                    "$ref": "#/$defs/binding_id"
+                },
+                "target": {
+                    "type": "string",
+                    "pattern": "^(object:[A-Z]{2}[0-9]{2,3}|tool:[a-z][a-z0-9_]*)$"
+                },
+                "property": {
+                    "description": "joint:<name> (a joint of the catalogue entry, in its unit), position ([x, y, z] in the frame of the parent of the target) or heading_deg. rotation_deg is an absolute parent-local Euler XYZ orientation in degrees; interpolate orientations on the shortest quaternion arc between adjacent keys.",
+                    "type": "string",
+                    "pattern": "^(joint:[a-z][a-z0-9_]*|position|rotation_deg|heading_deg)$"
+                },
+                "interpolation": {
+                    "enum": [
+                        "step",
+                        "linear",
+                        "smooth"
+                    ]
+                },
+                "keys": {
+                    "description": "Keys in rising t_ms; held before the first and after the last.",
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 512,
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                            "t_ms",
+                            "value"
+                        ],
+                        "properties": {
+                            "t_ms": {
+                                "$ref": "#/$defs/ms"
+                            },
+                            "value": {
+                                "type": [
+                                    "number",
+                                    "array"
+                                ],
+                                "minItems": 3,
+                                "maxItems": 3,
+                                "items": {
+                                    "type": "number"
+                                }
+                            }
+                        }
+                    }
+                },
+                "writes": {
+                    "description": "<target>.<property>",
+                    "type": "string",
+                    "pattern": "^(object:[A-Z]{2}[0-9]{2,3}|tool:[a-z][a-z0-9_]*)\\.(joint:[a-z][a-z0-9_]*|position|rotation_deg|heading_deg)$"
+                }
+            },
+            "allOf": [
+                {
+                    "if": {
+                        "required": [
+                            "property"
+                        ],
+                        "properties": {
+                            "property": {
+                                "enum": [
+                                    "position",
+                                    "rotation_deg"
+                                ]
+                            }
+                        }
+                    },
+                    "then": {
+                        "properties": {
+                            "keys": {
+                                "items": {
+                                    "properties": {
+                                        "value": {
+                                            "type": "array"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "else": {
+                        "properties": {
+                            "keys": {
+                                "items": {
+                                    "properties": {
+                                        "value": {
+                                            "type": "number"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "constraint": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "id",
+                "binding_id",
+                "kind",
+                "start_ms",
+                "end_ms",
+                "subject",
+                "target",
+                "tolerance",
+                "params"
+            ],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/item_id"
+                },
+                "binding_id": {
+                    "$ref": "#/$defs/binding_id"
+                },
+                "kind": {
+                    "enum": [
+                        "contact",
+                        "support",
+                        "foot_lock",
+                        "two_hand_hold",
+                        "wear",
+                        "handover",
+                        "joint_limit",
+                        "keep_clear"
+                    ]
+                },
+                "start_ms": {
+                    "$ref": "#/$defs/ms"
+                },
+                "end_ms": {
+                    "$ref": "#/$defs/ms"
+                },
+                "subject": {
+                    "$ref": "#/$defs/effector_or_ref"
+                },
+                "target": {
+                    "description": "A REF; null when the constraint has no second thing (foot_lock on the floor point it locks at, wear).",
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "pattern": "^(vehicle|part:P[0-9]{2,3}|object:[A-Z]{2}[0-9]{2,3}|tool:[a-z][a-z0-9_]*|character:CH[0-9]{2}|point:[A-Za-z0-9_]+)$"
+                },
+                "tolerance": {
+                    "description": "A key of the tolerances library (mechanical_contact, hand_grip, tool_tip, foot_support, two_hand_hold…).",
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*$",
+                    "maxLength": 64
+                },
+                "params": {
+                    "description": "wear: slot (head, hand_l, hand_r) and item (tool:<id>). Other kinds: numbers, flags, vectors and ids only.",
+                    "$ref": "#/$defs/control_params"
+                }
+            },
+            "allOf": [
+                {
+                    "if": {
+                        "required": [
+                            "kind"
+                        ],
+                        "properties": {
+                            "kind": {
+                                "const": "wear"
+                            }
+                        }
+                    },
+                    "then": {
+                        "properties": {
+                            "params": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                    "slot",
+                                    "item"
+                                ],
+                                "properties": {
+                                    "slot": {
+                                        "enum": [
+                                            "head",
+                                            "hand_l",
+                                            "hand_r"
+                                        ]
+                                    },
+                                    "item": {
+                                        "$ref": "#/$defs/tool"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "result": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "id",
+                "binding_id",
+                "event_ids",
+                "kind",
+                "subject",
+                "value",
+                "visible_from_ms",
+                "visible_until_ms",
+                "min_frames",
+                "check",
+                "evidence"
+            ],
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/item_id"
+                },
+                "binding_id": {
+                    "$ref": "#/$defs/binding_id"
+                },
+                "event_ids": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/event_id"
+                    }
+                },
+                "kind": {
+                    "enum": [
+                        "part_at",
+                        "part_attached",
+                        "deformation_reached",
+                        "surface_visible",
+                        "engine_state",
+                        "light_state",
+                        "joint_value",
+                        "actor_pose",
+                        "object_state",
+                        "held_by",
+                        "worn"
+                    ]
+                },
+                "subject": {
+                    "$ref": "#/$defs/effector_or_ref"
+                },
+                "value": {
+                    "description": "What the subject shows, by kind: part_at a parent ref or [x, y, z]; part_attached a parent ref; deformation_reached a progress; surface_visible a surface id or a progress; engine_state on/off; light_state true/false; joint_value a number; actor_pose a pose; object_state a mechanism value; held_by an effector or a hand; worn a tool ref."
+                },
+                "visible_from_ms": {
+                    "$ref": "#/$defs/ms"
+                },
+                "visible_until_ms": {
+                    "description": "null: seen to the end of the shot.",
+                    "type": [
+                        "integer",
+                        "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 600000
+                },
+                "min_frames": {
+                    "description": "The exported frames inside the step that must show it: tolerances result.min_frames unless the behavior asks more.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1440
+                },
+                "check": {
+                    "enum": [
+                        "state",
+                        "state+render"
+                    ]
+                },
+                "evidence": {
+                    "$ref": "#/$defs/evidence"
+                }
+            }
+        }
+    }
+}

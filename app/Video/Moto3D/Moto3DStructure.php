@@ -33,7 +33,7 @@ final class Moto3DStructure
     /** @var int how every document of the 3D module is written as JSON when it leaves PHP: text and slashes as they are, 1.0 kept 1.0, a value JSON cannot hold is an error */
     public const JSON = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR;
 
-    /** @var int how deep a schema is followed through $ref, allOf, oneOf and if without taking a step into the value */
+    /** @var int how deep a schema is followed through, allOf, oneOf and if without taking a step into the value */
     private const SCHEMA_DEPTH = 24;
 
     /** @var array<string, array<string, mixed>> the released schema files read in this process, by file */
@@ -75,13 +75,20 @@ final class Moto3DStructure
     /** @var string the internal schema of the execution that goes with a 3D plan revision (format moto-3d-execution-v1, contract moto/Moto3DExecution@1.0.0) */
     public const EXECUTION_SCHEMA_FILE = 'resources/ai/moto/3d/Moto3DExecution-1.0.0.schema.json';
 
-    /** @var string the $id of that schema */
+    /** @var string the of that schema */
     public const EXECUTION_SCHEMA_ID = 'https://superyacht.local/schemas/Moto3DExecution';
 
     /** @return mixed the execution of a 3D plan revision (Moto3DExecution@1.0.0) typed by its schema, see typed() */
     public static function execution(mixed $execution): mixed
     {
-        return self::typed($execution, self::EXECUTION_SCHEMA_FILE);
+        $version = is_array($execution) ? ($execution['schema_version'] ?? null) : ($execution->schema_version ?? null);
+
+        return self::typed($execution, match ($version) {
+            '1.1.0' => 'resources/ai/moto/3d/Moto3DExecution-1.1.0.schema.json',
+            '1.2.0' => 'resources/ai/moto/3d/Moto3DExecution-1.2.0.schema.json',
+            '1.6.0' => 'resources/ai/moto/3d/Moto3DExecution-1.6.0.schema.json',
+            default => self::EXECUTION_SCHEMA_FILE,
+        });
     }
 
     /**

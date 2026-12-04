@@ -46,7 +46,9 @@ export function createCharacterIK(skin) {
             const inverseRoot = skin.root.matrixWorld.clone().invert();
             report = [];
             for (const row of rows) {
-                const goal = pose.effectors?.[row.effector] || pose.joints?.[JOINTS[row.effector]];
+                // CCD moves the anatomical end bone. A palm-pocket pose reports a separate logical grip
+                // point in effectors; pulling the wrist there would undo the solved palm placement.
+                const goal = pose.joints?.[JOINTS[row.effector]] || pose.effectors?.[row.effector];
                 if (!Array.isArray(goal) || goal.length !== 3 || !goal.every(Number.isFinite)) continue;
                 const target = new THREE.Vector3(...goal);
                 row.target.position.copy(target).applyMatrix4(inverseRoot);

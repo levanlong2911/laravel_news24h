@@ -1,7 +1,8 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { characterColor, characterDimensions } from './character-rig.js';
-import { FINGERS, REST_GRIP, handPose } from './hand-rig.js';
+import { FINGERS, REST_GRIP, handPose, handGripProfile, NEUTRAL_SURFACE_GRIP_PROFILE_ID } from './hand-rig.js';
 import { createCharacterIK } from './character-ik.js';
+import { holdProfile } from './grip-fit.js';
 
 /**
  * Skinned characters driven by OUR solved pose. A character asset of the store (Moto3DAssetCatalog, kind character) is
@@ -35,7 +36,33 @@ export const SOLE_TOLERANCE_M = 1e-3;
 export const SKIN_MOTION = 'procedural';
 
 /** @var {Object<string, string>} the material role of each part of a character GLB (node <id>.<part>) */
-export const PART_ROLES = Object.freeze({ body: 'skin', hand_l: 'skin', hand_r: 'skin', eyes: 'eyes', clothes: 'clothes', shoes: 'shoes' });
+export const PART_ROLES = Object.freeze({ body: 'skin', hand_l: 'skin', hand_r: 'skin', eyes: 'eyes', clothes: 'clothes', shoes: 'shoes', hair: 'hair', eyebrows: 'eyebrows', eyelashes: 'eyelashes' });
+
+/** @var {string[]} roles whose texture alpha cuts the shape (hair cards, brows, lashes of the textured 1.2.0 people): drawn alpha-tested, both sides */
+const ALPHA_ROLES = Object.freeze(['hair', 'eyebrows', 'eyelashes']);
+
+/** @var {Object<string, number>} roughness of the textured roles (the asset's own textures carry the colour) */
+const TEXTURED_ROUGHNESS = Object.freeze({ skin: 0.6, eyes: 0.25, clothes: 0.86, shoes: 0.55, hair: 0.7, eyebrows: 0.8, eyelashes: 0.8 });
+
+/**
+ * The material of one role of a textured asset: its own diffuse texture (and normal map), white unless the person is
+ * given a colour of that role, alpha-tested for hair, brows and lashes. Null when the asset draws that role untextured.
+ * @param {object} template
+ * @param {string} role
+ * @param {string} id
+ * @param {object} given colours given to the person, or null
+ * @return {THREE.MeshStandardMaterial|null}
+ */
+function texturedRoleMaterial(template, role, id, given) {
+    const source = template.parts.find((part) => part.role === role && part.material && part.material.map)?.material;
+    if (!source) return null;
+    const alpha = ALPHA_ROLES.includes(role);
+    return new THREE.MeshStandardMaterial({
+        name: `${id}-${role}`, map: source.map, normalMap: alpha ? null : (source.normalMap || null),
+        color: given && typeof given[role] === 'string' ? given[role] : '#ffffff', roughness: TEXTURED_ROUGHNESS[role] ?? 0.8, metalness: 0,
+        ...(alpha ? { alphaTest: 0.5, transparent: false, side: THREE.DoubleSide } : {}),
+    });
+}
 
 /** @var {Object<string, string>} the convention key that drives the hint of a limb frame */
 const LIMB_HINTS = Object.freeze({
@@ -327,8 +354,14 @@ export function createCharacterSkin(template, spec) {
     }
     const colors = skinColors(template, spec);
     const materials = {};
+    const given = spec.colors && typeof spec.colors === 'object' ? spec.colors : null;
     for (const role of ['skin', 'eyes', 'clothes', 'shoes', 'glove']) {
-        materials[role] = new THREE.MeshStandardMaterial({ color: colors[role], roughness: role === 'glove' ? 0.9 : 0.78, metalness: 0, name: `${spec.id}-${role}` });
+        materials[role] = texturedRoleMaterial(template, role, spec.id, given)
+            || new THREE.MeshStandardMaterial({ color: colors[role], roughness: role === 'glove' ? 0.9 : 0.78, metalness: 0, name: `${spec.id}-${role}` });
+    }
+    for (const role of ALPHA_ROLES) {
+        const material = texturedRoleMaterial(template, role, spec.id, given);
+        if (material) materials[role] = material;
     }
     const meshes = new Map();
     for (const part of template.parts) {
@@ -380,7 +413,7 @@ function skinColors(template, spec) {
  * against another.
  * @param {object} skin createCharacterSkin()
  * @param {{position:number[], heading_deg:number, height_m:number, bones:Object<string, number[]>, joints:Object<string, number[]>}} pose
- * @param {{hand_l?:{grip:string|null, weight?:number, from?:string|null}, hand_r?:object}} grips
+ * @param {{hand_l?:{grip:string|null, weight?:number, from?:string|null, profile?:object, rotation_basis?:string, rotation_weight?:number}, hand_r?:object}} grips
  * @return {{worlds:Map<string, THREE.Matrix4>, scale:number}}
  */
 export function skinPose(skin, pose, grips = {}) {
@@ -400,7 +433,7 @@ export function skinPose(skin, pose, grips = {}) {
     const fingerFrames = {};
     for (const side of ['hand_l', 'hand_r']) {
         const grip = grips[side] || { grip: REST_GRIP, weight: 1, from: REST_GRIP };
-        fingerFrames[side] = handPose(pose.bones[side], side, dims, grip.grip ?? REST_GRIP, grip.weight ?? 1, grip.from || REST_GRIP);
+        fingerFrames[side] = handPose(pose.bones[side], side, dims, grip.grip ?? REST_GRIP, grip.weight ?? 1, grip.from || REST_GRIP, grip.profile || null);
     }
     const compose = (position, quaternion) => new THREE.Matrix4().compose(position, quaternion, unit);
     const restLocal = (name) => template.restWorld.get(template.parentOf.get(name)).clone().invert().multiply(template.restWorld.get(name));
@@ -421,7 +454,24 @@ export function skinPose(skin, pose, grips = {}) {
         } else if (key && LIMB_HINTS[key] && offset) {
             const origin = LIMB_JOINTS[key] ? vec(pose.joints[LIMB_JOINTS[key]]) : new THREE.Vector3().setFromMatrixPosition(chained(name, new THREE.Quaternion()));
             const end = vec(pose.joints[LIMB_JOINTS[LIMB_ENDS[key]]]);
-            world = compose(origin, limbRotation(end.sub(origin), hints[LIMB_HINTS[key]]).multiply(offset));
+            const direction = end.sub(origin);
+            const rotation = limbRotation(direction, hints[LIMB_HINTS[key]]);
+            const side = key.endsWith('_l') ? 'hand_l' : 'hand_r';
+            const grip = grips[side];
+            if ((key.startsWith('lower_arm') || key.startsWith('upper_arm')) && grip?.arm_twist_weight > 0 && grip.reference_rotation) {
+                // Distribute pronation through the arm rather than twisting all wrist seam weights at once.
+                // Track relative to the first authored hand frame, so a 120-degree stroke stays continuous
+                // even when its absolute heading crosses 180 degrees.
+                const referenceHint = new THREE.Vector3(0, 0, 1).applyQuaternion(new THREE.Quaternion().fromArray(grip.reference_rotation));
+                const currentHint = new THREE.Vector3(0, 0, 1).applyQuaternion(solvedRotation(side));
+                const reference = limbRotation(direction, referenceHint);
+                const current = limbRotation(direction, currentHint);
+                const share = key.startsWith('lower_arm') ? 0.85 : 0.35;
+                const target = reference.clone().slerp(current, share);
+                if (key.startsWith('upper_arm')) rotation.slerp(target, 0.35 * grip.arm_twist_weight);
+                else rotation.slerp(target, grip.arm_twist_weight);
+            }
+            world = compose(origin, rotation.multiply(offset));
         } else if ((key === 'hand_l' || key === 'hand_r') && offset) {
             world = compose(vec(pose.joints[LIMB_JOINTS[key]]), solvedRotation(key).multiply(offset));
         } else if (key === 'foot_l' || key === 'foot_r') {
@@ -433,7 +483,13 @@ export function skinPose(skin, pose, grips = {}) {
             const from = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(frames.joints[digit][j]));
             const to = j < 2 ? new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(frames.joints[digit][j + 1])) : vec(frames.tips[digit]);
             const thumb = new THREE.Vector3(0, 0, 1).applyQuaternion(solvedRotation(hand));
-            world = chained(name, handRotation(to.sub(from), thumb).multiply(offset));
+            const rotation = handRotation(to.sub(from), thumb);
+            if (grips[hand]?.rotation_basis === 'joint') {
+                // Preserve authored opposition/twist, with a continuous blend when entering/leaving the key pose.
+                const full = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().fromArray(frames.joints[digit][j]));
+                rotation.slerp(full, Math.max(0, Math.min(1, grips[hand].rotation_weight ?? 1)));
+            }
+            world = chained(name, rotation.multiply(offset));
         } else if (template.parentOf.get(name) !== null) {
             world = worlds.get(template.parentOf.get(name)).clone().multiply(restLocal(name));
         } else {
@@ -497,11 +553,21 @@ export function applySkinState(skin, pose, state = null, gloves = {}) {
     }
     skin.root.visible = pose.visible !== false;
     const execution = state && state.execution ? state.execution : null;
+    const profile = handGripProfile(execution?.hand_profile);
     const grips = {};
     for (const side of ['hand_l', 'hand_r']) {
         const key = `${skin.id}.${side}`;
         const grip = execution && execution.hands ? execution.hands[key] : null;
         grips[side] = grip ? { grip: grip.grip ?? REST_GRIP, weight: grip.weight ?? 1, from: grip.from || REST_GRIP } : { grip: REST_GRIP, weight: 1, from: REST_GRIP };
+        // Execution 1.6.0: a hand on a fitted hold closes to the angles measured for that hold (grip-fit.js).
+        const held = grip && grip.hold ? holdProfile(grip.hold, side) : null;
+        if (profile || held) grips[side].profile = { ...(profile || {}), ...(held || {}) };
+        if (execution?.hand_profile === NEUTRAL_SURFACE_GRIP_PROFILE_ID && !held) {
+            const entry = grips[side];
+            const keyWeight = entry.grip === 'key' ? entry.weight : (entry.from === 'key' ? 1 - entry.weight : 0);
+            if (keyWeight > 0) Object.assign(entry, { rotation_basis: 'joint', rotation_weight: keyWeight });
+            if (grip?.orientation_reference_quaternion) Object.assign(entry, { arm_twist_weight: grip.orientation_weight ?? 1, reference_rotation: grip.orientation_reference_quaternion });
+        }
         const worn = execution && execution.wear && Object.prototype.hasOwnProperty.call(execution.wear, key) ? Boolean(execution.wear[key]) : Boolean(gloves[side]);
         setSkinGloves(skin, side, worn);
     }

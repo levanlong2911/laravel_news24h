@@ -14,6 +14,17 @@
  * floor(d * fps / 1000) frames.
  */
 
+import { EXECUTION_SCHEMA_1_1 } from './execution-schema-1.1.js';
+import { EXECUTION_SCHEMA_1_5 } from './execution-schema-1.5.js';
+import { EXECUTION_SCHEMA_1_6 } from './execution-schema-1.6.js';
+export { EXECUTION_SCHEMA_1_5 };
+
+/** @var {object} execution schema 1.2.0: the structure of 1.1.0; held things sit in the palm pocket of the rendered hand (character-rig.js pockets) */
+const EXECUTION_SCHEMA_1_2 = { ...EXECUTION_SCHEMA_1_1, properties: { ...EXECUTION_SCHEMA_1_1.properties, schema_version: { ...EXECUTION_SCHEMA_1_1.properties.schema_version, const: '1.2.0' } } };
+const EXECUTION_SCHEMA_1_3 = { ...EXECUTION_SCHEMA_1_1, properties: { ...EXECUTION_SCHEMA_1_1.properties, schema_version: { ...EXECUTION_SCHEMA_1_1.properties.schema_version, const: '1.3.0' } } };
+const EXECUTION_SCHEMA_1_4 = { ...EXECUTION_SCHEMA_1_1, properties: { ...EXECUTION_SCHEMA_1_1.properties, schema_version: { ...EXECUTION_SCHEMA_1_1.properties.schema_version, const: '1.4.0' } } };
+export { EXECUTION_SCHEMA_1_1 };
+
 /** @var {string} */
 export const FORMAT = 'moto-3d-execution-v1';
 
@@ -233,8 +244,8 @@ function schemaTypeMatches(value, allowed) {
  * @param {string} ref
  * @return {*} the schema a $ref of the execution schema points at
  */
-function resolveRef(ref) {
-    let node = EXECUTION_SCHEMA;
+function resolveRef(ref, rootSchema) {
+    let node = rootSchema;
     for (const part of String(ref).replace(/^#\/?/, '').split('/').filter((piece) => piece !== '')) {
         node = isObject(node) ? node[part.replace(/~1/g, '/').replace(/~0/g, '~')] : undefined;
     }
@@ -253,7 +264,7 @@ function resolveRef(ref) {
  * @param {Array<{path:string, message:string}>} out
  * @return {boolean} whether the value holds
  */
-function schemaNode(value, schema, path, out) {
+function schemaNode(value, schema, path, out, rootSchema = EXECUTION_SCHEMA) {
     if (schema === true || schema === undefined) return true;
     if (schema === false) {
         out.push({ path, message: 'không được có giá trị này' });
@@ -291,7 +302,7 @@ function schemaNode(value, schema, path, out) {
         if (schema.items !== undefined) {
             let held = true;
             value.forEach((item, index) => {
-                held = schemaNode(item, schema.items, `${path}/${index}`, out) && held;
+                held = schemaNode(item, schema.items, `${path}/${index}`, out, rootSchema) && held;
             });
             if (!held) return false;
         }
@@ -302,34 +313,34 @@ function schemaNode(value, schema, path, out) {
             if (missing.length > 0) return fail(`thiếu trường bắt buộc ${missing.join(', ')}`);
         }
         if (schema.propertyNames !== undefined) {
-            const bad = Object.keys(value).find((key) => !schemaNode(key, schema.propertyNames, path, []));
+            const bad = Object.keys(value).find((key) => !schemaNode(key, schema.propertyNames, path, [], rootSchema));
             if (bad !== undefined) return fail(`tên khoá ${show(bad)} không hợp lệ`);
         }
         const properties = isObject(schema.properties) ? schema.properties : {};
         let held = true;
         for (const [key, inner] of Object.entries(properties)) {
-            if (Object.prototype.hasOwnProperty.call(value, key)) held = schemaNode(value[key], inner, `${path}/${step(key)}`, out) && held;
+            if (Object.prototype.hasOwnProperty.call(value, key)) held = schemaNode(value[key], inner, `${path}/${step(key)}`, out, rootSchema) && held;
         }
         if (!held) return false;
         if (schema.additionalProperties !== undefined) {
             const extra = Object.keys(value).filter((key) => !Object.prototype.hasOwnProperty.call(properties, key));
             if (schema.additionalProperties === false && extra.length > 0) return fail(`không nhận trường ${extra.join(', ')}`);
             if (isObject(schema.additionalProperties)) {
-                for (const key of extra) held = schemaNode(value[key], schema.additionalProperties, `${path}/${step(key)}`, out) && held;
+                for (const key of extra) held = schemaNode(value[key], schema.additionalProperties, `${path}/${step(key)}`, out, rootSchema) && held;
                 if (!held) return false;
             }
         }
     }
     if (schema.if !== undefined) {
-        const branch = schemaNode(value, schema.if, path, []) ? schema.then : schema.else;
-        if (branch !== undefined && !schemaNode(value, branch, path, out)) return false;
+        const branch = schemaNode(value, schema.if, path, [], rootSchema) ? schema.then : schema.else;
+        if (branch !== undefined && !schemaNode(value, branch, path, out, rootSchema)) return false;
     }
     if (Array.isArray(schema.allOf)) {
-        for (const inner of schema.allOf) if (!schemaNode(value, inner, path, out)) return false;
+        for (const inner of schema.allOf) if (!schemaNode(value, inner, path, out, rootSchema)) return false;
     }
-    if (Array.isArray(schema.anyOf) && !schema.anyOf.some((inner) => schemaNode(value, inner, path, []))) return fail('không khớp dạng nào được phép');
-    if (Array.isArray(schema.oneOf) && schema.oneOf.filter((inner) => schemaNode(value, inner, path, [])).length !== 1) return fail('phải khớp đúng một dạng được phép');
-    if (typeof schema.$ref === 'string' && !schemaNode(value, resolveRef(schema.$ref), path, out)) return false;
+    if (Array.isArray(schema.anyOf) && !schema.anyOf.some((inner) => schemaNode(value, inner, path, [], rootSchema))) return fail('không khớp dạng nào được phép');
+    if (Array.isArray(schema.oneOf) && schema.oneOf.filter((inner) => schemaNode(value, inner, path, [], rootSchema)).length !== 1) return fail('phải khớp đúng một dạng được phép');
+    if (typeof schema.$ref === 'string' && !schemaNode(value, resolveRef(schema.$ref, rootSchema), path, out, rootSchema)) return false;
     return true;
 }
 
@@ -341,7 +352,8 @@ function schemaNode(value, schema, path, out) {
  */
 export function schemaProblems(execution, shotId = null) {
     const out = [];
-    schemaNode(execution, EXECUTION_SCHEMA, '', out);
+    const rootSchema = ({ '1.1.0': EXECUTION_SCHEMA_1_1, '1.2.0': EXECUTION_SCHEMA_1_2, '1.3.0': EXECUTION_SCHEMA_1_3, '1.4.0': EXECUTION_SCHEMA_1_4, '1.5.0': EXECUTION_SCHEMA_1_5, '1.6.0': EXECUTION_SCHEMA_1_6 })[execution?.schema_version] || EXECUTION_SCHEMA;
+    schemaNode(execution, rootSchema, '', out, rootSchema);
     return out.slice(0, MAX_SCHEMA_ERRORS).map((error) => executionProblem({ code: 'execution.schema', shot_id: shotId, path: error.path, message: `Sai schema execution: ${error.message}` }));
 }
 
@@ -873,6 +885,15 @@ function timeProblems(execution, w, index) {
             else if (list === 'surface_events' && item.start_ms === item.end_ms && item.reveal !== 'at_end') why = [`${at}/end_ms`, `dấu bề mặt ${item.id} hiện dần (${item.reveal}) cần thời lượng lớn hơn 0.`];
             else if (list === 'hand_actions' && item.blend_ms > item.end_ms - item.start_ms) why = [`${at}/blend_ms`, `dáng tay ${item.id} chuyển dáng lâu hơn chính khoảng của nó.`];
             if (why !== null) order(fields, why[0], item.start_ms, why[1]);
+            if (list === 'hand_actions' && Array.isArray(item.rotation_keys)) {
+                let before = null;
+                item.rotation_keys.forEach((key, j) => {
+                    if (key.t_ms < item.start_ms || key.t_ms > item.end_ms - item.blend_ms || (before !== null && key.t_ms <= before)) {
+                        order(fields, `${at}/rotation_keys/${j}/t_ms`, key.t_ms, 'Khóa hướng tay phải tăng dần trong khoảng dáng tay, chừa blend_ms ở cuối để trả hướng tự nhiên.');
+                    }
+                    before = key.t_ms;
+                });
+            }
         });
     }
     return out;
