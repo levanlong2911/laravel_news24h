@@ -307,6 +307,10 @@ final class ClipPromptWriterService extends ShotPromptWriterService
         $keyframe = null;
         $sourceVideo = $video3d ? $this->sourceVideo($shotId, $input, $pins) : null;
 
+        if ($sourceVideo !== null && \App\Video\Moto\MotoShotFilmSource::isShot($shot)) {
+            $sourceVideo += array_intersect_key((array) ($input['video_3d']['reference'] ?? []), array_flip(['reference_kind', 'unperformed']));
+        }
+
         if ($references && ($input['blocked'] ?? null) !== null) {
             throw new RuntimeException((string) $input['blocked']['message']);
         }
@@ -407,6 +411,8 @@ final class ClipPromptWriterService extends ShotPromptWriterService
     private function executionChoice(string $projectId, string $shotId, array $source, array $input): array
     {
         $policy = $this->clips->execution($projectId) ?? throw new RuntimeException('Bản phát hành của dự án không khai chính sách thực thi clip mà đầu vào '.MotoContract::CLIP_PROMPT_INPUT_V12.' cần — không gọi model.');
+        $shot = collect($source['plan']['shots'])->firstWhere('id', $shotId) ?? throw new RuntimeException('Shot không thuộc kế hoạch đã duyệt.');
+        $policy = \App\Video\Moto\MotoShotFilmSource::execution($policy, $shot);
         $settings = (array) ($input['settings'] ?? []);
 
         if (is_string($settings['problem'] ?? null)) {

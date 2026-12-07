@@ -60,8 +60,13 @@ final class MotoFilmSourceService
      */
     public function source(string $projectId): array
     {
-        $manifest = $this->selection->manifest($projectId);
         $shots = $this->shots->source($projectId);
+
+        if (\App\Video\Moto\MotoShotFilmSource::isPlan($shots['plan'])) {
+            throw new RuntimeException('Bộ ghép phim Phase 11 hiện chưa đọc timeline frame và overlay theo beat của moto-shots-v4 — không bỏ chữ nguồn hoặc ép về card/checkpoint cũ; chưa tạo lượt render phim. Shot, Reference, keyframe, clip và nguồn 3D vẫn đọc qua handoff v4.');
+        }
+
+        $manifest = $this->selection->manifest($projectId);
         $blockers = [];
 
         if ($manifest['source']['token'] != $shots['token']) {

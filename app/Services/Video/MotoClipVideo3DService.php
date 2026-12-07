@@ -81,6 +81,7 @@ final class MotoClipVideo3DService
         }
 
         $stored = (array) ($render->artifact_manifest['artifacts'][0] ?? []);
+        $request = json_decode((string) $render->render_request_json, true);
 
         return ['reference' => [
             'render_id' => (string) $render->id,
@@ -93,6 +94,8 @@ final class MotoClipVideo3DService
             'height' => $render->height === null ? null : (int) $render->height,
             'fps' => is_int($pins['fps'] ?? null) ? $pins['fps'] : (is_int($stored['fps'] ?? null) ? $stored['fps'] : null),
             'frames' => is_int($pins['frames'] ?? null) ? $pins['frames'] : (is_int($stored['frames'] ?? null) ? $stored['frames'] : null),
+            'reference_kind' => $request['reference_kind'] ?? null,
+            'unperformed' => array_values(array_filter((array) ($request['unperformed'] ?? []), 'is_string')),
         ], 'blocked' => null];
     }
 
