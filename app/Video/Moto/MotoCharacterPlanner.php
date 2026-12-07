@@ -103,6 +103,23 @@ final class MotoCharacterPlanner
      */
     public static function plan(array $shots, array $characters, array $settings, array $scriptOutfit = [], array $lapsedOutfit = []): array
     {
+        if (isset($shots[0]) && MotoShotFilmSource::isShot($shots[0])) {
+            $cells = [];
+            $bindings = [];
+
+            foreach ($characters as $id => $description) {
+                if (is_string($description) && trim($description) !== '') {
+                    $cells = [...$cells, ...self::identityCells((string) $id, $description, $settings)];
+                }
+            }
+
+            foreach ($shots as $shot) {
+                $bindings[$shot['id']] = array_map(static fn (array $person): array => ['type' => 'identity_master', 'character' => $person['character'], 'view' => $person['view']], MotoShotFilmSource::people($shot));
+            }
+
+            return ['version' => self::VERSION, 'prompt_version' => self::PROMPT_VERSION, 'cells' => $cells, 'bindings' => $bindings, 'problems' => []];
+        }
+
         $byId = array_column($shots, null, 'id');
         $found = [];
         $bindings = [];

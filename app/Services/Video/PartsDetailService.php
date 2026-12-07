@@ -110,7 +110,8 @@ class PartsDetailService implements QueuedImageService
             $sources = ModelSheetService::readOnce(fn (): array => $this->sources($projectId, $shots));
             $pinned = $this->pinnedCameras($projectId);
             $plan = MotoReferencePlanner::partPlan($sources['shots'], $sources['design'], $sources['finished'], $sources['views'], (array) config('video.moto.reference'), $sources['manifest'], $pinned['cameras']);
-            $schema = json_decode((string) file_get_contents(base_path(self::SCHEMA_FILE)));
+            $schemaFile = ($plan['version'] ?? null) === MotoReferencePlanner::FILM_VERSION ? 'resources/ai/moto/schemas/MotoReferenceFilmPlan.schema.json' : self::SCHEMA_FILE;
+            $schema = json_decode((string) file_get_contents(base_path($schemaFile)));
 
             if (! (new Validator)->validate(json_decode((string) json_encode($plan, JSON_THROW_ON_ERROR)), $schema)->isValid()) {
                 throw new RuntimeException('Kế hoạch Reference không đạt schema '.MotoReferencePlanner::PART_SCHEMA.'.');
@@ -818,7 +819,7 @@ class PartsDetailService implements QueuedImageService
                 'model_sheet' => ['candidate' => ['source' => (string) $binding['source'], 'artifact_id' => $views[$binding['source']]['artifact_id'] ?? null], 'problem' => null],
                 'reference' => match (true) {
                     ($state[$binding['source']]['crop'] ?? null) === null => ['candidate' => null, 'problem' => 'chờ ảnh Reference '.$references[$binding['source']]['key'].' ('.(self::STATUS_LABELS[$state[$binding['source']]['status']][1] ?? $state[$binding['source']]['status']).')'],
-                    $binding['rule'] === 'part_finished' => ['candidate' => ['source' => (string) $references[$binding['source']]['key'], 'artifact_id' => (string) $state[$binding['source']]['crop']['id']], 'problem' => null],
+                    $binding['rule'] === 'part_finished' || (isset($shots[0]) && \App\Video\Moto\MotoShotFilmSource::isShot($shots[0])) => ['candidate' => ['source' => (string) $references[$binding['source']]['key'], 'artifact_id' => (string) $state[$binding['source']]['crop']['id']], 'problem' => null],
                     default => ['candidate' => null, 'problem' => 'đã có ảnh part '.$references[$binding['source']]['part'].'; chờ bước keyframe xử lý trạng thái của shot'],
                 },
                 default => ['candidate' => null, 'problem' => match ($binding['rule']) {
@@ -990,7 +991,10 @@ class PartsDetailService implements QueuedImageService
         $designStage = $this->stages->findStageForProjectOrFail($projectId, $sheet['design_stage_id']);
         $raw = (string) $designStage->raw_response;
         // A legacy design is read as it is; a v3 design by its checkpoints, the way every later step reads the states.
-        $design = \App\Video\Moto\MotoDesignStates::normalize(json_decode($raw, true, 512, JSON_THROW_ON_ERROR));
+        $answer = \App\Video\Moto\MotoDesign::decodedRows($raw, is_array($designStage->input_json) ? $designStage->input_json : []) ?? json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+        $design = ($answer['format'] ?? null) === \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4
+            ? (array) $answer['data']
+            : \App\Video\Moto\MotoDesignStates::normalize($answer);
         $review = $this->stages->findStageForProjectOrFail($projectId, $sheet['review_stage_id']);
         $crops = [];
 

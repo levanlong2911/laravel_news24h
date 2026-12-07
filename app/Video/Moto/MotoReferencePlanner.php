@@ -29,6 +29,10 @@ final class MotoReferencePlanner
     /** @var string how the plan finds the parts that need a cell and binds them to shots; it stays out of the fingerprint of a cell, which follows the content of its image only */
     public const PART_USAGE_VERSION = 'moto-reference-usage-shot-parts-v1';
 
+    public const FILM_VERSION = 'moto-reference-film-plan-v1';
+
+    public const FILM_SCHEMA = 'MotoReferencePlan@3.0.0';
+
     /** @var list<string> the sections of a cell in the order the prompt gives them */
     public const SECTIONS = ['must_show', 'moment', 'framing', 'shape', 'surface', 'exclude'];
 
@@ -49,6 +53,10 @@ final class MotoReferencePlanner
      */
     public static function partPlan(array $shots, array $design, array $finished, array $views, array $settings, array $manifest, array $pinned = []): array
     {
+        if (isset($shots[0]) && MotoShotFilmSource::isShot($shots[0])) {
+            return self::filmPlan($shots, $design, $views, $settings, $manifest, $pinned);
+        }
+
         $parts = array_column((array) ($design['parts'] ?? []), null, 'id');
         $states = array_column((array) ($design['build_states'] ?? []), null, 'id');
         $order = self::workOrder($shots);
@@ -158,6 +166,50 @@ final class MotoReferencePlanner
             'dependencies' => self::dependencies($references, $manifest),
             'source_manifest' => $manifest,
         ];
+    }
+
+    /** Geometry references for v4: no build-state or checkpoint is inferred from the finished design. */
+    private static function filmPlan(array $shots, array $design, array $views, array $settings, array $manifest, array $pinned): array
+    {
+        $parts = array_column((array) ($design['parts'] ?? []), null, 'id');
+        $needs = [];
+        $bindings = [];
+        $usage = [];
+
+        foreach ($shots as $shot) {
+            foreach (MotoShotFilmSource::needs($shot) as $index => $need) {
+                $id = $need['kind'] === 'design' ? self::partNeedId($shot['id'], $need['target']) : $shot['id'].'#'.($index + 1);
+                $needs[] = ['id' => $id, 'shot_id' => $shot['id'], 'index' => $index, 'state' => null, 'placement' => $shot['states']['before']['placements']['part:'.($need['target'] ?? '')] ?? null, 'checkpoint' => null, 'camera' => $shot['camera']] + $need;
+
+                if ($need['kind'] === 'design') {
+                    $part = $need['target'];
+
+                    if (! isset($parts[$part])) {
+                        throw new RuntimeException("{$shot['id']}: part {$part} không có trong thiết kế đã ghim.");
+                    }
+
+                    $usage[$part]['needs'][] = $id;
+                    $usage[$part]['shots'][] = $shot['id'];
+                    $usage[$part]['purposes'][] = $need['purpose'];
+                    $usage[$part]['cameras'][] = $shot['camera'];
+                    $bindings[] = ['need_id' => $id, 'type' => 'reference', 'source' => self::partCellId($part), 'rule' => 'part_geometry'];
+                } elseif ($need['kind'] === 'identity') {
+                    $view = array_key_first($views);
+                    $bindings[] = ['need_id' => $id, 'type' => $view === null ? 'none' : 'model_sheet', 'source' => $view, 'rule' => $view === null ? 'model_sheet_missing' : 'geometry_only'];
+                } else {
+                    $bindings[] = ['need_id' => $id, 'type' => $need['kind'], 'source' => $need['target'], 'rule' => $need['kind'] === 'environment' ? 'plate' : 'previous_shot'];
+                }
+            }
+        }
+
+        uksort($usage, 'strnatcmp');
+        $references = [];
+
+        foreach ($usage as $id => $use) {
+            $references[] = self::partReference((string) $id, $use, $design, $parts, $views, $settings, $manifest, $pinned[$id] ?? null);
+        }
+
+        return ['version' => self::FILM_VERSION, 'schema' => self::FILM_SCHEMA, 'needs' => $needs, 'references' => $references, 'bindings' => $bindings, 'dependencies' => self::dependencies($references, $manifest), 'source_manifest' => $manifest];
     }
 
     /**
@@ -404,7 +456,7 @@ final class MotoReferencePlanner
 
             foreach ($pool as $view) {
                 $faces = count(MotoSheetPrompt::facesSeen($part, (array) $views[$view]['camera'], false));
-                $near = count(array_filter($cameras, static fn (array $camera): bool => is_numeric($camera['azimuth_deg'] ?? null) && is_numeric($views[$view]['camera']['azimuth_deg'] ?? null) && self::turn((float) $camera['azimuth_deg'], (float) $views[$view]['camera']['azimuth_deg']) <= 45.0));
+                $near = count(array_filter($cameras, static fn (array $camera): bool => (! array_key_exists('pose_mode', $camera) || ($camera['frame_ref'] ?? null) === 'vehicle') && is_numeric($camera['azimuth_deg'] ?? null) && is_numeric($views[$view]['camera']['azimuth_deg'] ?? null) && self::turn((float) $camera['azimuth_deg'], (float) $views[$view]['camera']['azimuth_deg']) <= 45.0));
 
                 if ($best === null || $faces > $bestFaces || ($faces === $bestFaces && $near > $bestNear)) {
                     [$best, $bestFaces, $bestNear] = [$view, $faces, $near];
