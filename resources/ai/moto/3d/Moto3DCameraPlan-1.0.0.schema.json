@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://superyacht.local/schemas/Moto3DCameraPlan",
+  "title": "Moto3DCameraPlan",
+  "description": "moto/Moto3DCameraPlan@1.0.0 — the camera of one shot of moto-shots-handoff-v2 compiled into numbers by Moto3DCameraCompiler (moto-3d-camera-compiler-v1). SOURCE: what the shot plan decided and this document only carries (technique, direction, easing, join, framing_ref of a segment; pins.camera_intent_hash). DERIVED: what the compiler solved from the source and the bindings (opening pose, the geometry of every segment, the slopes of its progress, lens, focus and handheld windows on the frames of the shot, joins). RUNTIME: what the bindings gave (tracks), read at the frame that is evaluated. Time is counted in frames of the shot: frame n is shown n / fps seconds after the shot opens.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "version", "shot", "fps", "frame_count", "seed", "film_gauge_mm", "pins", "tracks", "opening", "segments", "lens", "focus", "handheld", "joins"],
+  "properties": {
+    "contract": { "const": "moto/Moto3DCameraPlan@1.0.0" },
+    "version": { "const": "moto-3d-camera-plan-v1" },
+    "shot": { "type": "string", "minLength": 1 },
+    "fps": { "enum": [24, 30] },
+    "frame_count": { "type": "integer", "minimum": 1 },
+    "seed": { "type": "integer", "minimum": 0 },
+    "film_gauge_mm": { "type": "number", "exclusiveMinimum": 0 },
+    "pins": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["camera_intent_hash", "camera_catalog", "compiler", "curve", "handheld_envelope", "profile"],
+      "properties": {
+        "camera_intent_hash": { "$ref": "#/$defs/hash" },
+        "camera_catalog": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["format", "version", "sha256"],
+          "properties": {
+            "format": { "const": "moto-camera-catalog-v1" },
+            "version": { "type": "string", "minLength": 1 },
+            "sha256": { "$ref": "#/$defs/hash" }
+          }
+        },
+        "compiler": { "const": "moto-3d-camera-compiler-v1" },
+        "curve": { "type": "string", "minLength": 1 },
+        "handheld_envelope": { "type": "string", "minLength": 1 },
+        "profile": { "type": "string", "minLength": 1 }
+      }
+    },
+    "tracks": {
+      "description": "RUNTIME. By reference: where the reference is on the frames of the shot. One sample for what stands still.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["radius_m", "samples"],
+        "properties": {
+          "radius_m": { "type": ["number", "null"], "minimum": 0 },
+          "samples": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["frame", "position", "heading_deg", "forward"],
+              "properties": {
+                "frame": { "type": "number" },
+                "position": { "$ref": "#/$defs/vector" },
+                "heading_deg": { "type": ["number", "null"] },
+                "forward": { "oneOf": [{ "$ref": "#/$defs/vector" }, { "type": "null" }] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "opening": {
+      "description": "DERIVED. The camera on the first frame of the shot.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pose_mode", "position", "direction", "reach_m", "focal_mm", "focus_ref", "aperture_f"],
+      "properties": {
+        "pose_mode": { "enum": ["spherical", "rig"] },
+        "position": { "$ref": "#/$defs/vector" },
+        "direction": { "$ref": "#/$defs/vector" },
+        "reach_m": { "type": "number", "exclusiveMinimum": 0 },
+        "focal_mm": { "type": "number", "minimum": 8, "maximum": 400 },
+        "focus_ref": { "type": ["string", "null"] },
+        "aperture_f": { "type": ["number", "null"] }
+      }
+    },
+    "segments": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "technique", "direction", "start_frame", "end_frame", "easing", "join", "framing_ref", "time", "position", "look", "length_m", "sweep_deg"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^SEG[0-9]{2}$" },
+          "technique": { "enum": ["static", "pan", "tilt", "dolly", "truck", "pedestal", "orbit", "tracking", "crane", "follow", "pov", "macro_slide", "rack_focus", "handheld", "zoom", "drone"] },
+          "direction": { "enum": ["none", "left", "right", "in", "out", "up", "down", "clockwise", "counterclockwise", "forward", "backward"] },
+          "start_frame": { "type": "integer", "minimum": 0 },
+          "end_frame": { "type": "integer", "minimum": 1 },
+          "easing": { "enum": ["linear", "smooth"] },
+          "join": { "enum": ["continue", "settle", "cut"] },
+          "framing_ref": { "type": ["string", "null"] },
+          "time": {
+            "description": "DERIVED. hermite: the progress along the path is the cubic that runs from 0 to 1 with slope m0 at the start and m1 at the end (1 and 1 is one speed). source: the target is read at the frame itself.",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["mode", "m0", "m1"],
+                "properties": { "mode": { "const": "hermite" }, "m0": { "type": "number", "minimum": 0, "maximum": 3 }, "m1": { "type": "number", "minimum": 0, "maximum": 3 } }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["mode"],
+                "properties": { "mode": { "const": "source" } }
+              }
+            ]
+          },
+          "position": {
+            "description": "DERIVED. Where the base camera is along the segment.",
+            "oneOf": [
+              { "type": "object", "additionalProperties": false, "required": ["kind", "at"], "properties": { "kind": { "const": "hold" }, "at": { "$ref": "#/$defs/vector" } } },
+              { "type": "object", "additionalProperties": false, "required": ["kind", "from", "to"], "properties": { "kind": { "const": "line" }, "from": { "$ref": "#/$defs/vector" }, "to": { "$ref": "#/$defs/vector" } } },
+              { "type": "object", "additionalProperties": false, "required": ["kind", "p0", "p1", "p2", "arc"], "properties": { "kind": { "const": "bezier" }, "p0": { "$ref": "#/$defs/vector" }, "p1": { "$ref": "#/$defs/vector" }, "p2": { "$ref": "#/$defs/vector" }, "arc": { "type": "array", "minItems": 2, "items": { "type": "number", "minimum": 0 } } } },
+              { "type": "object", "additionalProperties": false, "required": ["kind", "centre_ref", "offset", "angle_deg"], "properties": { "kind": { "const": "orbit" }, "centre_ref": { "type": "string" }, "offset": { "$ref": "#/$defs/vector" }, "angle_deg": { "type": "number", "minimum": -360, "maximum": 360 } } },
+              { "type": "object", "additionalProperties": false, "required": ["kind", "target_ref", "offset"], "properties": { "kind": { "enum": ["world_offset", "heading_offset"] }, "target_ref": { "type": "string" }, "offset": { "$ref": "#/$defs/vector" } } },
+              { "type": "object", "additionalProperties": false, "required": ["kind", "rig_ref"], "properties": { "kind": { "const": "rig" }, "rig_ref": { "type": "string" } } }
+            ]
+          },
+          "look": {
+            "description": "DERIVED. The line of sight of the base camera along the segment.",
+            "oneOf": [
+              { "type": "object", "additionalProperties": false, "required": ["kind", "direction"], "properties": { "kind": { "const": "fixed" }, "direction": { "$ref": "#/$defs/vector" } } },
+              { "type": "object", "additionalProperties": false, "required": ["kind", "ref", "fallback"], "properties": { "kind": { "const": "lock" }, "ref": { "type": "string" }, "fallback": { "$ref": "#/$defs/vector" } } },
+              { "type": "object", "additionalProperties": false, "required": ["kind", "axis", "azimuth_deg", "pitch_deg", "angle_deg"], "properties": { "kind": { "const": "sweep" }, "axis": { "enum": ["yaw", "pitch"] }, "azimuth_deg": { "type": "number" }, "pitch_deg": { "type": "number", "minimum": -90, "maximum": 90 }, "angle_deg": { "type": "number", "minimum": -360, "maximum": 360 } } },
+              { "type": "object", "additionalProperties": false, "required": ["kind", "from", "to"], "properties": { "kind": { "const": "turn" }, "from": { "$ref": "#/$defs/vector" }, "to": { "$ref": "#/$defs/vector" } } },
+              { "type": "object", "additionalProperties": false, "required": ["kind", "rig_ref"], "properties": { "kind": { "const": "rig" }, "rig_ref": { "type": "string" } } }
+            ]
+          },
+          "length_m": { "type": "number", "minimum": 0 },
+          "sweep_deg": { "type": "number", "minimum": 0 }
+        }
+      }
+    },
+    "lens": {
+      "description": "DERIVED. What writes the focal length; a window starts from the focal length in force and its end value holds.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["by", "start_frame", "end_frame", "easing", "from_mm", "to_mm"],
+        "properties": {
+          "by": { "$ref": "#/$defs/writer" },
+          "start_frame": { "type": "integer", "minimum": 0 },
+          "end_frame": { "type": "integer", "minimum": 1 },
+          "easing": { "enum": ["linear", "smooth"] },
+          "from_mm": { "type": "number", "minimum": 8, "maximum": 400 },
+          "to_mm": { "type": "number", "minimum": 8, "maximum": 400 }
+        }
+      }
+    },
+    "focus": {
+      "description": "DERIVED. What writes the focus distance; a window shifts the focus from one bound reference to another and the focus stays on the second.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["by", "start_frame", "end_frame", "easing", "from_ref", "to_ref"],
+        "properties": {
+          "by": { "$ref": "#/$defs/writer" },
+          "start_frame": { "type": "integer", "minimum": 0 },
+          "end_frame": { "type": "integer", "minimum": 1 },
+          "easing": { "enum": ["linear", "smooth"] },
+          "from_ref": { "type": "string" },
+          "to_ref": { "type": "string" }
+        }
+      }
+    },
+    "handheld": {
+      "description": "DERIVED. The sway added after the base camera, the lens and the focus; its weight rises over edge_frames and falls back to zero over edge_frames.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["by", "start_frame", "end_frame", "amplitude_m", "amplitude_deg", "frequency_hz", "seed", "edge_frames"],
+        "properties": {
+          "by": { "$ref": "#/$defs/writer" },
+          "start_frame": { "type": "integer", "minimum": 0 },
+          "end_frame": { "type": "integer", "minimum": 1 },
+          "amplitude_m": { "type": "number", "minimum": 0, "maximum": 0.05 },
+          "amplitude_deg": { "type": "number", "minimum": 0, "maximum": 3 },
+          "frequency_hz": { "type": "number", "minimum": 0.1, "maximum": 10 },
+          "seed": { "type": "integer", "minimum": 0 },
+          "edge_frames": { "type": "number", "exclusiveMinimum": 0 }
+        }
+      }
+    },
+    "joins": {
+      "description": "DERIVED. What the compiler measured where the shot opens and at the end of every segment.",
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["at", "frame", "after", "before", "join", "position_gap_m", "look_gap_deg", "linear_velocity_gap_m_s", "angular_velocity_gap_deg_s"],
+        "properties": {
+          "at": { "enum": ["open", "join"] },
+          "frame": { "type": "integer", "minimum": 0 },
+          "after": { "type": ["string", "null"] },
+          "before": { "type": ["string", "null"] },
+          "join": { "enum": ["open", "continue", "settle", "cut"] },
+          "position_gap_m": { "type": "number", "minimum": 0 },
+          "look_gap_deg": { "type": "number", "minimum": 0 },
+          "linear_velocity_gap_m_s": { "type": ["number", "null"], "minimum": 0 },
+          "angular_velocity_gap_deg_s": { "type": ["number", "null"], "minimum": 0 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "vector": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+    "writer": { "type": "string", "pattern": "^(SEG|EFF)[0-9]{2}$" }
+  }
+}

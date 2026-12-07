@@ -2,6 +2,7 @@ import * as THREE from '../../vendor/three/three.module.js';
 import { cameraFromState } from './camera-rig.js';
 import { compilePlan, frameCount, frameTimeMs, stateAt, targetSamplePoints } from './timeline-evaluator.js';
 import { environmentLayout } from './contract.js';
+import { cameraPlanMotion } from './camera-plan.js';
 import { extentToThreeBox, rotateByHeading } from './coordinates.js';
 import { executionProblem, framesInside } from './execution-contract.js';
 import { markNormal, displayOf } from './execution-runtime.js';
@@ -37,7 +38,10 @@ import { grooveRingPoints, screenContentPoints, revealProgress } from './surface
  *   and the lens is hidden no more than occluded_frac (`expected.measure` lit_point). Every other result keeps detail_px.
  * - `camera.speed` (linear_speed_m_s, angular_speed_deg_s) and `camera.jerk` (linear_accel_m_s2): finite differences on
  *   absolute frame times. While a tracking, follow or pov function carries the camera on its target over the frames
- *   compared, the motion is the one of the camera relative to its look point (the offset it rides on).
+ *   compared, the motion is the one of the camera relative to its look point (the offset it rides on). A plan that
+ *   carries a compiled camera (plan.camera.plan, moto-3d-camera-plan-v1) is measured on the camera it shows — the base
+ *   camera with its effects and handheld sway — relative to the target or the rig it rides on (cameraPlanMotion(), the
+ *   measure of Moto3DCameraCompiler): `camera.motion_limit` once per measure, at its worst frame, with its segment.
  * Consecutive failing samples of one rule and subject are one problem, at the first frame of the run, with the run and
  * the worst value under `actual`; `path` points at what places the camera then (a camera track, the function of an
  * approved path segment, camera.start) or at the subject / result held. Without a tolerances document the initial values
@@ -1775,7 +1779,7 @@ export function cameraProblems(model, plan, execution = null, options = {}) {
                 : `${what} chỉ đọc được ở ${counted}: ${record.window === 0 ? 'không có khung xuất nào trong khoảng đó' : `nhỏ nhất ${fixed(smallest, 0)} px (cần ${values.min_detail_px} px), ${record.fails.framing} khung không đủ nửa trong khung hình`} — sửa ${sourceText(driver)} hoặc thời lượng step trong nguồn, không tự dời camera`,
         }));
     });
-    const motion = cameraMotion(model, plan, execution, {
+    const motion = plan.camera && plan.camera.plan ? [] : cameraMotion(model, plan, execution, {
         stateAt: (t) => {
             const n = Math.round((t * fps) / 1000);
             return Math.abs(frameTimeMs(n, fps) - t) < 1e-9 ? state(n) : evaluate(t);
@@ -1820,7 +1824,39 @@ export function cameraProblems(model, plan, execution = null, options = {}) {
             }));
         }
     }
+    if (plan.camera && plan.camera.plan) problems.push(...cameraPlanMotionProblems(plan, entry, fps));
     problems.push(...faceProblems(plan, frames, state, aspect, Array.isArray(options.people) ? options.people : [], options.tolerances));
+    return problems;
+}
+
+/**
+ * @param {object} plan a plan of Moto3DShotPlan@1.1.0 with its compiled camera (plan.camera.plan)
+ * @param {object} entry the camera tolerances entry
+ * @param {number} fps
+ * @return {object[]} camera.motion_limit for each measure the camera the shot shows — after its effects, against the target or rig it keeps pace with (cameraPlanMotion()) — exceeds, at its worst frame, with the segment of that frame
+ */
+function cameraPlanMotionProblems(plan, entry, fps) {
+    const measures = { linear_speed_m_s: 'speed_m_s', angular_speed_deg_s: 'angular_deg_s', linear_accel_m_s2: 'accel_m_s2' };
+    const motion = cameraPlanMotion(plan.camera.plan);
+    const segments = plan.camera.plan.segments.map((segment) => segment.id);
+    const problems = [];
+    for (const [measure, field] of Object.entries(measures)) {
+        let worst = null;
+        for (const row of motion) {
+            if (row[field] !== null && cameraFails(entry, measure, row[field]) && (worst === null || row[field] > worst[field])) worst = row;
+        }
+        if (worst === null) continue;
+        const { limit, bound } = cameraLimit(entry, measure);
+        problems.push(cameraProblem(plan, {
+            code: 'camera.motion_limit',
+            t_ms: frameTimeMs(worst.frame, fps),
+            frame: worst.frame,
+            path: `/camera/plan/segments/${segments.indexOf(worst.segment)}`,
+            expected: { measure, [limit]: bound },
+            actual: { [measure]: worst[field], worst_frame: worst.frame, segment: worst.segment, relative: worst.relative },
+            message: `camera sau hiệu ứng vượt ${measure} ${fixed(worst[field], 2)} (tối đa ${fixed(bound, 2)}) ở khung ${worst.frame}, đoạn ${worst.segment} — sửa kỹ thuật, biên độ hoặc thời lượng của đoạn/hiệu ứng trong kế hoạch shot, không tự đổi camera`,
+        }));
+    }
     return problems;
 }
 

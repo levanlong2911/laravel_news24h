@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Services\Video;
 
 use App\Models\Video3DModel;
+use App\Models\VideoPlanningStage;
 use App\Repositories\Interfaces\Video3DModelRepositoryInterface;
 use App\Repositories\Interfaces\VideoDesignImageRepositoryInterface;
 use App\Services\Video\ModelSheet\ModelSheetService;
 use App\Services\Video\Script\ScriptSourceService;
+use App\Video\Moto\MotoDesign;
 use App\Video\Moto3D\Moto3DCoordinates;
 use App\Video\Superyacht\Support\CanonicalJson;
 use RuntimeException;
@@ -75,7 +77,7 @@ class Video3DSourceService
 
             try {
                 [$stage, $canonicalHash] = $this->sheets->approvedSource($projectId);
-                $data = (array) ($stage->output_json['design']['data'] ?? []);
+                $data = self::designData($stage);
 
                 if (array_filter((array) ($data['parts'] ?? []), 'is_array') === []) {
                     $missing[] = 'Thiết kế đã duyệt không có part nào — không dựng được mô hình 3D.';
@@ -236,6 +238,16 @@ class Video3DSourceService
      */
     private function executionInputs(string $projectId, array $sources, array &$read): array
     {
+        if (is_array($sources['shot']) && \App\Video\Moto\MotoShotFilmSource::isShot($sources['shot'])) {
+            if (! $sources['ready']) {
+                return [null, $sources['missing']];
+            }
+
+            $approved = $this->chain($projectId, self::CHAIN_SHOTS, $read);
+
+            return [\App\Video\Moto3D\Moto3DFilmShotSource::inputs($sources['shot'], $approved['plan'], (string) $sources['source_fingerprint'], (array) ($sources['assets'] ?? []), (array) ($sources['requirements'] ?? []), array_intersect_key($sources, array_flip(['semantic_fingerprint', 'asset_fingerprint']))), []];
+        }
+
         if (! $sources['ready'] || ! is_array($sources['shot']) || ! is_array($sources['model'])) {
             return [null, array_values((array) $sources['missing'])];
         }
@@ -291,6 +303,10 @@ class Video3DSourceService
             }
         } catch (RuntimeException $e) {
             $missing[] = 'Chưa có kế hoạch shot đã duyệt: '.$e->getMessage();
+        }
+
+        if (is_array($shot) && \App\Video\Moto\MotoShotFilmSource::isShot($shot)) {
+            return $this->filmShotSources($projectId, $shot, $approved, $read);
         }
 
         [$scene, $sceneToken, $sceneProblem] = $this->scene($projectId, $shot, $read);
@@ -350,6 +366,174 @@ class Video3DSourceService
                 'model' => ['id' => $model['id'], 'sha256' => $model['sha256']],
             ]) : null,
         ];
+    }
+
+    private function filmShotSources(string $projectId, array $shot, array $approved, array &$read): array
+    {
+        $plan = $approved['plan'];
+        $source = \App\Video\Moto3D\Moto3DFilmShotSource::class;
+        $requirements = $source::requirements($shot, $plan);
+        [$model, $modelProblem] = $this->chain($projectId, self::CHAIN_MODEL, $read);
+        $assets = [];
+        $stale = false;
+
+        if (is_array($model)) {
+            $designSource = collect((array) ($model['manifest']['sources'] ?? []))->firstWhere('kind', 'design');
+            $stale = ($designSource['id'] ?? null) !== ($plan['sources']['design']['design_stage_id'] ?? null);
+        }
+
+        $requirements[] = match (true) {
+            ! is_array($model) => $source::requirement('model', 'vehicle', 'layout', 'missing', (string) ($modelProblem ?? 'Chưa có Mô hình Moto 3D đã duyệt.')),
+            $stale => $source::requirement('model', 'vehicle', 'layout', 'stale', 'Mô hình 3D không dựng từ bản thiết kế mà kế hoạch shot đã ghim.'),
+            default => $source::requirement('model', 'vehicle', 'layout', 'ready', 'Mô hình Moto 3D đã duyệt, dựng từ bản thiết kế kế hoạch shot ghim.'),
+        };
+
+        if (is_array($model) && ! $stale) {
+            $assets[] = ['kind' => 'model', 'semantic_ref' => 'vehicle', 'model_id' => (string) $model['id'], 'sha256' => (string) $model['sha256'], 'pin' => ['lock_version' => $model['lock_version'] ?? null, 'design_stage_id' => $plan['sources']['design']['design_stage_id'] ?? null], 'role' => 'vehicle_geometry'];
+            $nodes = array_column(array_filter((array) ($model['manifest']['parts'] ?? []), 'is_array'), null, 'part_id');
+
+            foreach ((array) $shot['in_frame'] as $ref) {
+                if (! str_starts_with((string) $ref, 'part:')) {
+                    continue;
+                }
+
+                $node = $nodes[substr((string) $ref, 5)] ?? null;
+                $requirements[] = $source::requirement('part_node', (string) $ref, 'layout', $node === null ? 'missing' : 'ready', $node === null ? "{$ref} không có node trong Mô hình Moto 3D đang dùng." : "{$ref} có node trong Mô hình Moto 3D đang dùng.");
+
+                if ($node !== null) {
+                    $assets[] = ['kind' => 'part_node', 'semantic_ref' => (string) $ref, 'model_id' => (string) $model['id'], 'sha256' => (string) $model['sha256'], 'node' => (string) $node['part_id'], 'pin' => ['lock_version' => $model['lock_version'] ?? null], 'role' => 'part_geometry'];
+                }
+            }
+        }
+
+        [$plates, $plateRequirements] = $this->filmPlates($projectId, $shot, $read);
+        [$people, $peopleRequirements] = $this->filmPeople($projectId, $shot, $read);
+        $assets = [...$assets, ...$plates, ...$people];
+        $requirements = [...$requirements, ...$plateRequirements, ...$peopleRequirements];
+        $open = array_values(array_filter($requirements, static fn (array $row): bool => $row['state'] !== 'ready'));
+        $missing = array_values(array_column(array_filter($open, static fn (array $row): bool => in_array($row['code'], ['film_profile', 'model'], true)), 'message'));
+        $gaps = array_values(array_column(array_filter($open, static fn (array $row): bool => ! in_array($row['code'], ['film_profile', 'model'], true)), 'message'));
+        $scene = collect($plan['content']['scene_plan']['scenes'])->firstWhere('id', $shot['scene']);
+        $environment = CanonicalJson::hash($shot['environment']);
+        $characters = array_values(array_map(static fn (array $asset): array => ['id' => substr($asset['semantic_ref'], 10), 'artifact_id' => $asset['artifact_id'], 'sha256' => $asset['sha256'], 'code' => $asset['image_code']], $people));
+        $text = ['shot_token' => $approved['token'], 'scene_token' => $plan['sources']['scenes'] ?? null, 'environment_fingerprint' => $environment, 'location_id' => $shot['location']];
+        $sources = $text + ['characters' => array_map(static fn (array $row): array => array_diff_key($row, ['code' => true]), $characters)];
+        $prints = $source::fingerprints($shot, $text, $assets, is_array($model) ? $model : null);
+        $opening = $shot['uses'][0]['background'] ?? null;
+        $plate = collect($plates)->firstWhere('semantic_ref', $opening);
+
+        return [
+            'ready' => $missing === [], 'missing' => $missing, 'gaps' => $gaps, 'shot' => $shot, 'shot_token' => $approved['token'],
+            'scene' => $scene, 'scene_token' => $plan['sources']['scenes'] ?? null, 'location' => $shot['environment']['place'], 'location_id' => $shot['location'],
+            'environment_fingerprint' => $environment,
+            'plate' => is_array($plate) ? ['background' => (string) $plate['semantic_ref'], 'image_id' => (string) $plate['image_id'], 'artifact_id' => (string) $plate['artifact_id'], 'sha256' => (string) $plate['sha256'], 'code' => (string) $plate['image_code']] : null,
+            'characters' => $characters, 'script' => $plan['content']['beats'], 'script_characters' => $plan['content']['characters'],
+            'model' => $model, 'sources' => $sources,
+            'images' => array_values(array_map(static fn (array $asset, int $position): array => ['position' => $position + 1, 'kind' => 'plate', 'artifact_id' => (string) $asset['artifact_id'], 'sha256' => (string) $asset['sha256'], 'image_code' => (string) $asset['image_code'], 'parts' => []], $plates, array_keys($plates))),
+            'assets' => $assets, 'requirements' => $requirements, 'capability' => $source::level($requirements),
+            'semantic_fingerprint' => $prints['semantic_fingerprint'], 'asset_fingerprint' => $prints['asset_fingerprint'],
+            'source_fingerprint' => $missing === [] ? CanonicalJson::hash($prints) : null,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $shot  a shot of the film handoff
+     * @param  array<string, array{value?: mixed, error?: RuntimeException}>  $read  shotSources()
+     * @return array{0: list<array<string, mixed>>, 1: list<array{code: string, ref: string, required_for: string, state: string, message: string}>} for every background a use of the shot plays on, the chosen image of the approved set with its file hash and the uses it serves, read through the check of the approved set; a background with no valid image is a missing requirement of the full execution, never an empty list that reads as complete
+     */
+    private function filmPlates(string $projectId, array $shot, array &$read): array
+    {
+        $uses = [];
+
+        foreach ((array) $shot['uses'] as $use) {
+            if (is_string($use['background'] ?? null) && $use['background'] !== '') {
+                $uses[$use['background']][] = (string) $use['use_id'];
+            }
+        }
+
+        if ($uses === []) {
+            return [[], []];
+        }
+
+        $source = \App\Video\Moto3D\Moto3DFilmShotSource::class;
+
+        try {
+            $set = $this->chain($projectId, self::CHAIN_SET, $read);
+        } catch (RuntimeException $e) {
+            return [[], array_map(static fn (string $background): array => $source::requirement('background_plate', $background, 'full', 'missing', "Ảnh nền {$background} chưa dùng được: bộ bối cảnh chưa duyệt đủ — ".$e->getMessage()), array_map('strval', array_keys($uses)))];
+        }
+
+        $assets = [];
+        $requirements = [];
+
+        foreach ($uses as $background => $useIds) {
+            $row = collect((array) $set['manifest'])->firstWhere('background', $background);
+
+            if (! is_array($row) || ! is_string($row['artifact_id'] ?? null) || ! is_string($row['sha256'] ?? null)) {
+                $requirements[] = $source::requirement('background_plate', (string) $background, 'full', 'missing', "Ảnh nền {$background} chưa có ảnh đã chọn hợp lệ — bố cục chỉ theo số liệu địa điểm.");
+
+                continue;
+            }
+
+            $assets[] = [
+                'kind' => 'background', 'semantic_ref' => (string) $background, 'use_ids' => $useIds, 'image_id' => (string) ($row['image_id'] ?? ''), 'artifact_id' => (string) $row['artifact_id'], 'sha256' => (string) $row['sha256'],
+                'image_code' => (string) $this->chain($projectId, self::CHAIN_IMAGE_CODE.($row['image_id'] ?? ''), $read), 'pin' => ['set_fingerprint' => $set['token']['source_fingerprint'] ?? null], 'role' => 'environment_plate',
+            ];
+            $requirements[] = $source::requirement('background_plate', (string) $background, 'full', 'ready', "Ảnh nền {$background} đã chọn và còn đúng hash.");
+        }
+
+        return [$assets, $requirements];
+    }
+
+    /**
+     * @param  array<string, mixed>  $shot  a shot of the film handoff
+     * @param  array<string, array{value?: mixed, error?: RuntimeException}>  $read  shotSources()
+     * @return array{0: list<array<string, mixed>>, 1: list<array{code: string, ref: string, required_for: string, state: string, message: string}>} for every character the shot shows or an action of it names, the approved reference master with its hash and the cell it answers; a character with none is a missing requirement of the full execution
+     */
+    private function filmPeople(string $projectId, array $shot, array &$read): array
+    {
+        $refs = [];
+
+        foreach ([...(array) $shot['in_frame'], ...array_merge([], ...array_map(static fn (array $action): array => array_values((array) ($action['actor_refs'] ?? [])), array_values((array) $shot['actions'])))] as $ref) {
+            if (is_string($ref) && str_starts_with($ref, 'character:')) {
+                $refs[$ref] = substr($ref, 10);
+            }
+        }
+
+        if ($refs === []) {
+            return [[], []];
+        }
+
+        $source = \App\Video\Moto3D\Moto3DFilmShotSource::class;
+
+        try {
+            ['cells' => $cells, 'held' => $held] = $this->chain($projectId, self::CHAIN_CHARACTERS, $read);
+        } catch (RuntimeException $e) {
+            return [[], array_values(array_map(static fn (string $ref): array => $source::requirement('character_reference', $ref, 'full', 'missing', "Chưa đọc được ảnh tham chiếu đã duyệt của {$ref}: ".$e->getMessage()), array_keys($refs)))];
+        }
+
+        $assets = [];
+        $requirements = [];
+
+        foreach ($refs as $ref => $character) {
+            $found = null;
+
+            foreach ($held as $cellId => $entry) {
+                if (($cells[$cellId]['character'] ?? null) === $character) {
+                    $found = ['kind' => 'character', 'semantic_ref' => $ref, 'artifact_id' => (string) $entry['master_artifact_id'], 'sha256' => (string) $entry['master_sha256'], 'image_code' => (string) $entry['master_code'], 'pin' => ['cell_id' => (string) $cellId, 'decision_id' => $entry['decision_id'] ?? null], 'role' => 'character_reference'];
+
+                    break;
+                }
+            }
+
+            $requirements[] = $source::requirement('character_reference', $ref, 'full', $found === null ? 'missing' : 'ready', $found === null ? "{$ref} chưa có ảnh tham chiếu đã duyệt — người nộm 3D dựng theo số đo chung." : "{$ref} có ảnh tham chiếu đã duyệt.");
+
+            if ($found !== null) {
+                $assets[] = $found;
+            }
+        }
+
+        return [$assets, $requirements];
     }
 
     /**
@@ -631,6 +815,18 @@ class Video3DSourceService
      *
      * @throws RuntimeException when the chain is not approved or whole
      */
+    /**
+     * @return array<string, mixed> the data of a stored design: a moto-design-v4 design decoded with the fixed values its own run pinned, any other design as its run stored it
+     *
+     * @throws RuntimeException when a moto-design-v4 design cannot be read
+     */
+    private static function designData(VideoPlanningStage $stage): array
+    {
+        $rows = MotoDesign::decodedRows((string) $stage->raw_response, is_array($stage->input_json) ? $stage->input_json : []);
+
+        return (array) ($rows === null ? ($stage->output_json['design']['data'] ?? []) : $rows['data']);
+    }
+
     protected function readChain(string $projectId, string $name): mixed
     {
         if (str_starts_with($name, self::CHAIN_IMAGE_CODE)) {
@@ -641,7 +837,7 @@ class Video3DSourceService
 
         if ($name === self::CHAIN_DESIGN) {
             [$stage, $canonicalHash] = $this->sheets->approvedSource($projectId);
-            $data = (array) ($stage->output_json['design']['data'] ?? []);
+            $data = self::designData($stage);
 
             return [
                 'stage_id' => (string) $stage->id,

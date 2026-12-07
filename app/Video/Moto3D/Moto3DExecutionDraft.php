@@ -36,6 +36,8 @@ final class Moto3DExecutionDraft
      */
     public static function build(array $shot, array $planDraft, array $model, array $sources): array
     {
+        $shot = Moto3DFilmShotAdapter::shot($shot, $model);
+
         $plan = (array) $planDraft['document'];
         $shotId = (string) $shot['id'];
         $gaps = [];
@@ -45,7 +47,7 @@ final class Moto3DExecutionDraft
             $gaps[] = "Nguồn của shot {$shotId} chưa đủ để có source fingerprint — execution chưa ghim được nguồn.";
         }
 
-        $design = is_array($sources['design'] ?? null) ? $sources['design'] : null;
+        $design = is_array($sources['design'] ?? null) ? $sources['design'] : (is_array($sources['resources'] ?? null) ? $sources['resources'] : null);
         $points = $design === null ? [] : Moto3DInteractionPoints::fromDesign($design, (array) $model['manifest']);
         $gaps = [...$gaps, ...($design === null ? ['Không có thiết kế đã duyệt — không có điểm tương tác của xe.'] : Moto3DInteractionPoints::gaps($design, (array) $model['manifest']))];
         $bindings = [];
@@ -71,7 +73,7 @@ final class Moto3DExecutionDraft
                     'segments' => [],
                     'writes' => [],
                     'evidence' => [],
-                    'continues' => self::continues($shot, $step, $actor, (array) ($sources['timeline'] ?? [])),
+                    'continues' => self::continues($shot, $step, $actor, (array) ($sources['timeline'] ?? $sources['timeline_index'] ?? [])),
                 ];
                 $bindings[] = $binding;
                 $coverage[] = [

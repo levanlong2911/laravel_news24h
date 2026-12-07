@@ -32,6 +32,11 @@
         $issueName = ['conflict' => 'Mâu thuẫn', 'gap' => 'Thiếu dữ kiện'];
         $short = static fn (?string $value, int $length = 12): string => $value === null || $value === '' ? '—' : substr((string) preg_replace('/^sha256:/', '', $value), 0, $length);
         $size = static fn (int $bytes): string => $bytes >= 1048576 ? number_format($bytes / 1048576, 1).' MB' : number_format($bytes / 1024, 0).' KB';
+        $seekText = static fn (?array $seek): string => match ($seek['status'] ?? null) {
+            'passed' => 'Kiểm tua: đạt — '.(int) ($seek['reverse'] ?? 0).' khung tua ngược và '.(int) ($seek['shuffled'] ?? 0).' khung tua xáo trộn trùng khớp lượt xuất tuần tự ('.(($seek['scope'] ?? '') === 'all_frames' ? 'mọi khung' : 'khung chính và mẫu rải đều').').',
+            'failed' => 'Kiểm tua: thất bại — '.($seek['message'] ?? 'khung tua lại khác lượt xuất tuần tự').'.',
+            default => 'Kiểm tua: chưa kiểm ở lượt này.',
+        };
         $at = static fn (?string $time): string => $time === null || $time === '' ? '—' : \Illuminate\Support\Carbon::parse($time)->timezone(config('app.timezone'))->format('Y-m-d H:i:s');
         $json = static fn (mixed $value): string => is_string($value) ? $value : (string) json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $tag = static fn (array $view): string => '<span class="va-tag '.e($statusNames[$view['status']][0] ?? 'mute').'">'.e($statusNames[$view['status']][1] ?? $view['status']).'</span>'
@@ -184,6 +189,7 @@
                         </div>
                         @if($export['status'] === 'succeeded' && $file !== null)
                             <div class="m3d-line dim">{{ $file['width'] }}×{{ $file['height'] }} · {{ $file['fps'] }} fps · {{ $file['frames'] }} khung · {{ $file['duration_ms'] }} ms · {{ $size((int) $file['bytes']) }} · sha256 {{ $short($file['sha256']) }}</div>
+                            <div class="m3d-line {{ ($export['seek_check']['status'] ?? null) === 'passed' ? 'dim' : 'warn' }}" data-m3d-seek-check>{{ $seekText($export['seek_check'] ?? null) }}</div>
                             <video class="m3d-video" controls playsinline preload="none" src="{{ $fileUrl($export['render_id']) }}"></video>
                             <div class="vk-actions">
                                 <a class="vp-btn sm" href="{{ $fileUrl($export['render_id']) }}?download=1">⬇ Tải về</a>
@@ -196,6 +202,9 @@
                             @endif
                         @elseif($export['status'] === 'failed')
                             <div class="m3d-line bad">{{ $export['error']['message'] ?? $export['message'] }}{{ ($export['error']['code'] ?? '') !== '' ? ' ('.$export['error']['code'].')' : '' }}</div>
+                            @if(($export['seek_check']['status'] ?? null) === 'failed')
+                                <div class="m3d-line bad" data-m3d-seek-check>{{ $seekText($export['seek_check']) }}</div>
+                            @endif
                         @else
                             <div class="m3d-line dim">{{ $export['message'] }}</div>
                         @endif

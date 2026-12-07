@@ -4,6 +4,7 @@ namespace App\Services\Video;
 
 use App\Repositories\Interfaces\VideoProjectRepositoryInterface;
 use App\Services\Video\ModelSheet\ModelSheetService;
+use App\Video\Moto3D\Moto3DShotDraft;
 use RuntimeException;
 
 /**
@@ -138,7 +139,7 @@ final class MotionReferenceScreenService
         }
 
         $withVideo = count(array_filter($shots, static fn (array $shot): bool => in_array($shot['state'], self::WITH_VIDEO, true)));
-        $preset = (array) config('video.moto3d.preset');
+        $preset = Video3DTaskSupport::preset((int) ($timeline['shots'][0]['plan']['fps'] ?? Moto3DShotDraft::FPS));
 
         return [
             'project' => ['id' => $projectId, 'title' => (string) ($this->videoProjectRepository->findProject($projectId)?->title ?? '')],

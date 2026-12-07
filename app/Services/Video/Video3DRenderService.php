@@ -48,6 +48,7 @@ use App\Video\Render\Video\VideoRenderExecutionService;
 use App\Video\Render\VideoProviderCheckpointService;
 use App\Video\Superyacht\Support\CanonicalJson;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -98,6 +99,9 @@ final class Video3DRenderService implements MotionReferenceApprovals
 
     /** @var string failure code of a capture whose checks of the execution failed: nothing is encoded */
     public const CHECKS_FAILED = 'execution.checks_failed';
+
+    /** @var string failure code of a capture that pinned a seek check and finished without its whole result (Moto3DExportRunner::seekCheck failed): nothing is encoded */
+    public const SEEK_CHECK_FAILED = 'export.seek_check_failed';
 
     /** @var string the set of the asset store an export pins the assets of (Moto3DAssetCatalog) */
     public const ASSET_SET = Moto3DAssetCatalog::MOTO_SET;
@@ -571,6 +575,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
                 'height' => (int) $output['height'],
                 'frames' => $frames,
                 'state_at_ms' => (int) $output['state_at_ms'],
+                'verify_seek' => $output['verify_seek'] ?? null,
             ], function (array $event) use ($renderId, $token, &$watch): bool {
                 if ($event['event'] === 'stage') {
                     $watch['stage'] = (string) $event['stage'];
@@ -590,6 +595,8 @@ final class Video3DRenderService implements MotionReferenceApprovals
                 return $this->stopped($renderId, $token, $watch);
             }
 
+            $watch['seek_check'] = Moto3DExportRunner::seekCheck($dir, $output['verify_seek'] ?? null, $result, $frames);
+            $this->writeProgress($renderId, $token, $watch, true);
             $report = self::reportOf($result, $dir, $renderId);
             $pinsExecution = is_array($spec['execution'] ?? null);
 
@@ -620,6 +627,10 @@ final class Video3DRenderService implements MotionReferenceApprovals
 
             if ($report !== null && ($failed = self::failedLayers($report)) !== []) {
                 return $this->fail($renderId, $token, RenderFailureClass::ARTIFACT_INTEGRITY, self::CHECKS_FAILED, Str::limit('Báo cáo kiểm của lượt này có lớp không đạt — '.implode(' | ', $failed).' — không ghép video.', 1000));
+            }
+
+            if ($watch['seek_check']['status'] === 'failed') {
+                return $this->fail($renderId, $token, RenderFailureClass::ARTIFACT_INTEGRITY, self::SEEK_CHECK_FAILED, 'Kiểm tua không trọn: '.($watch['seek_check']['message'] ?? '').' — không ghép video.');
             }
 
             for ($index = 0; $index < $frames; $index++) {
@@ -728,6 +739,18 @@ final class Video3DRenderService implements MotionReferenceApprovals
                 $artifacts[] = ['kind' => 'shot_report', 'format' => self::REPORT, 'disk' => $disk, 'path' => 'video/'.$renderId.'/report.json', 'sha256' => hash('sha256', $json), 'bytes' => strlen($json)];
             }
 
+            $seekStored = self::storeSeekCheck($filesystem, $disk, $dir, $renderId, $watch['seek_check']);
+
+            if ($seekStored['problem'] !== null) {
+                $filesystem->deleteDirectory('video/'.$renderId);
+
+                return $this->fail($renderId, $token, RenderFailureClass::ARTIFACT_INTEGRITY, 'artifact_write_failed', $seekStored['problem']);
+            }
+
+            if ($seekStored['artifact'] !== null) {
+                $artifacts[] = $seekStored['artifact'];
+            }
+
             $recorded = $this->renders->recordArtifactIfLeaseHeld($renderId, $token, self::WORKER, $this->clock->now(), [
                 'artifact_path' => $path,
                 'artifact_dir' => dirname($path),
@@ -750,7 +773,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
                 claimToken: $token,
                 requestHash: $claim->requestHash,
                 providerRequestId: null,
-                artifactManifest: ['render_id' => $renderId, 'request_hash' => $claim->requestHash, 'canonical_hash' => (string) $render->canonical_hash, 'label' => self::LABEL, 'purpose' => SceneClipDispatchService::PURPOSE_MOTION_REFERENCE, 'runtime' => ['chrome' => $watch['chrome'], 'chrome_flags' => array_values((array) config('video.moto3d.chrome_flags')), 'renderer' => $renderer], 'artifacts' => $artifacts] + ($report === null ? [] : ['report' => $report])
+                artifactManifest: ['render_id' => $renderId, 'request_hash' => $claim->requestHash, 'canonical_hash' => (string) $render->canonical_hash, 'label' => self::LABEL, 'purpose' => SceneClipDispatchService::PURPOSE_MOTION_REFERENCE, 'runtime' => ['chrome' => $watch['chrome'], 'chrome_flags' => array_values((array) config('video.moto3d.chrome_flags')), 'renderer' => $renderer], 'artifacts' => $artifacts, 'seek_check' => $watch['seek_check']] + ($report === null ? [] : ['report' => $report])
                     + (is_array($spec['assets'] ?? null) ? ['assets' => ['set' => $spec['assets']['set'] ?? null, 'sha256' => (string) $spec['assets']['sha256'], 'files' => array_map(static fn (array $record): array => ['id' => (string) $record['id'], 'version' => (string) $record['version'], 'sha256' => (string) $record['sha256'], 'license' => (string) $record['license']['spdx']], (array) $spec['assets']['assets'])]] : []),
                 usage: new RenderAttemptUsage(null, null, null, null, null),
             );
@@ -1118,6 +1141,62 @@ final class Video3DRenderService implements MotionReferenceApprovals
     }
 
     /**
+     * Keeps seek-check.json of a run whose seek check passed beside its video, as the evidence of that check.
+     *
+     * @param  Filesystem  $filesystem  the disk the video of the run is stored on
+     * @param  string  $disk  the name of that disk
+     * @param  string  $dir  the folder of the run
+     * @param  array<string, mixed>  $seekCheck  Moto3DExportRunner::seekCheck() of the run
+     * @return array{artifact: ?array<string, mixed>, problem: ?string} the artifact of the stored file (null when the check did not pass, so there is nothing to keep), or why the run may not end as a success: the file of a passed check is missing from the run, the disk refused it, or what the disk holds afterwards is not that file
+     */
+    public static function storeSeekCheck(Filesystem $filesystem, string $disk, string $dir, string $renderId, array $seekCheck): array
+    {
+        if (($seekCheck['status'] ?? null) !== 'passed') {
+            return ['artifact' => null, 'problem' => null];
+        }
+
+        $local = $dir.DIRECTORY_SEPARATOR.Moto3DExportRunner::SEEK_CHECK_FILE;
+
+        if (! is_file($local)) {
+            return ['artifact' => null, 'problem' => 'Kiểm tua đạt nhưng thư mục lượt xuất thiếu '.Moto3DExportRunner::SEEK_CHECK_FILE.' — không lưu được bằng chứng kiểm, không ghép video.'];
+        }
+
+        $content = (string) file_get_contents($local);
+        $sha256 = hash('sha256', $content);
+        $path = 'video/'.$renderId.'/'.Moto3DExportRunner::SEEK_CHECK_FILE;
+
+        if ($filesystem->put($path, $content) !== true) {
+            return ['artifact' => null, 'problem' => 'Không ghi được '.Moto3DExportRunner::SEEK_CHECK_FILE.' lên đĩa '.$disk.' — lượt xuất không tính là đạt.'];
+        }
+
+        $stored = $filesystem->exists($path) ? (string) $filesystem->get($path) : null;
+
+        if ($stored === null || ! hash_equals($sha256, hash('sha256', $stored))) {
+            return ['artifact' => null, 'problem' => Moto3DExportRunner::SEEK_CHECK_FILE.' trên đĩa '.$disk.' không khớp file của lượt xuất sau khi ghi — lượt xuất không tính là đạt.'];
+        }
+
+        return ['artifact' => ['kind' => 'seek_check', 'mode' => $seekCheck['mode'] ?? null, 'disk' => $disk, 'path' => $path, 'sha256' => $sha256, 'bytes' => strlen($content)], 'problem' => null];
+    }
+
+    /**
+     * @return ?string the seek check a new export pins (video.moto3d.verify_seek, VIDEO_3D_VERIFY_SEEK), for one shot and for the whole timeline: keyframes, true (every frame; the setting may be the boolean true Laravel reads from "true", or "1", "all"), or null when the setting turns the check off (false, "0", "off", empty)
+     *
+     * @throws RuntimeException when the setting is none of these, so a mistyped value never turns the check off silently
+     */
+    public static function verifySeekMode(): ?string
+    {
+        $configured = config('video.moto3d.verify_seek');
+        $normalized = is_bool($configured) ? ($configured ? 'true' : 'false') : strtolower(trim((string) $configured));
+
+        return match ($normalized) {
+            'keyframes' => 'keyframes',
+            'true', '1', 'all' => 'true',
+            'false', '0', 'off', '' => null,
+            default => throw new RuntimeException('VIDEO_3D_VERIFY_SEEK = '.json_encode($configured, JSON_UNESCAPED_UNICODE).' không hợp lệ — dùng keyframes (khung chính và mẫu rải đều), true (mọi khung) hoặc false (tắt kiểm tua).'),
+        };
+    }
+
+    /**
      * @return array{version: string, three: string, files: int, sha256: string, supports: list<string>} the renderer a frame depends on: every JS module of the engine (public/assets/js/moto3d/*.js), the executor scripts, the capture view, the three.js revision and what it plays beyond a plan (SUPPORTS), all under its hash
      */
     public static function rendererVersion(): array
@@ -1212,7 +1291,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
         $subject = 'Kế hoạch 3D của shot '.$plan->shot_id.' (bản '.$plan->revision.')';
         $document = is_array($plan->plan_json) ? $plan->plan_json : [];
         $output = (array) ($document['output'] ?? []);
-        $preset = (array) config('video.moto3d.preset');
+        $preset = Video3DTaskSupport::preset(is_int($output['fps'] ?? null) ? $output['fps'] : Moto3DShotDraft::FPS);
         $duration = $output['duration_ms'] ?? null;
 
         return match (true) {
@@ -1497,7 +1576,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
      */
     private function request(string $projectId, Video3DShotPlan $plan, Video3DModel $model, ?array $assets = null, array $people = []): array
     {
-        $preset = (array) config('video.moto3d.preset');
+        $preset = Video3DTaskSupport::preset((int) ($plan->plan_json['output']['fps'] ?? Moto3DShotDraft::FPS));
         $fps = (int) $preset['fps'];
         $duration = (int) $plan->plan_json['output']['duration_ms'];
         $frames = self::frameCount($duration, $fps);
@@ -1513,7 +1592,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
             'plan' => ['id' => (string) $plan->id, 'revision' => (int) $plan->revision, 'sha256' => (string) $plan->plan_sha256, 'document' => Moto3DStructure::plan($plan->plan_json)],
             'model' => ['id' => (string) $model->id, 'revision' => (int) $model->revision, 'sha256' => (string) $model->model_sha256, 'document' => Moto3DStructure::model($model->manifest_json)],
             'preset' => $preset,
-            'output' => ['width' => (int) $preset['width'], 'height' => (int) $preset['height'], 'fps' => $fps, 'duration_ms' => $duration, 'frames' => $frames, 'file_duration_ms' => $fileMs, 'state_at_ms' => $duration, 'seed' => $plan->plan_json['output']['seed'] ?? null],
+            'output' => ['width' => (int) $preset['width'], 'height' => (int) $preset['height'], 'fps' => $fps, 'duration_ms' => $duration, 'frames' => $frames, 'file_duration_ms' => $fileMs, 'state_at_ms' => $duration, 'seed' => $plan->plan_json['output']['seed'] ?? null, 'verify_seek' => self::verifySeekMode()],
             'renderer' => self::rendererVersion(),
             'catalog_sha256' => $plan->plan_json['environment']['catalog_sha256'],
             'media_policy' => [
@@ -1786,12 +1865,13 @@ final class Video3DRenderService implements MotionReferenceApprovals
 
     /**
      * @param  array<string, mixed>  $watch
-     * @return array{version: string, stage: string, frame: int, frames: int, at: string, log: list<string>, report?: array<string, mixed>} with the check report of the capture once it gave one, so a run that fails keeps its problems on its row
+     * @return array{version: string, stage: string, frame: int, frames: int, at: string, log: list<string>, report?: array<string, mixed>, seek_check?: array<string, mixed>} with the check report of the capture once it gave one and the result of its seek check once the capture ended, so a run that fails keeps its problems on its row
      */
     private static function progressDocument(array $watch): array
     {
         return ['version' => self::PROGRESS, 'stage' => (string) $watch['stage'], 'frame' => (int) $watch['frame'], 'frames' => (int) $watch['frames'], 'at' => date(DATE_ATOM), 'log' => array_values((array) ($watch['log'] ?? []))]
-            + (is_array($watch['report'] ?? null) ? ['report' => $watch['report']] : []);
+            + (is_array($watch['report'] ?? null) ? ['report' => $watch['report']] : [])
+            + (is_array($watch['seek_check'] ?? null) ? ['seek_check' => $watch['seek_check']] : []);
     }
 
     /**
@@ -1895,6 +1975,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
             'execution' => is_array($spec['execution'] ?? null) ? ['plan_id' => (string) ($spec['execution']['plan_id'] ?? ''), 'sha256' => (string) ($spec['execution']['sha256'] ?? '')] : null,
             'reference' => ($spec['reference_kind'] ?? null) === Video3DShotService::LAYOUT_ONLY ? ['kind' => Video3DShotService::LAYOUT_ONLY, 'unperformed' => array_values((array) ($spec['unperformed'] ?? []))] : null,
             'report' => is_array($render->artifact_manifest['report'] ?? null) ? $render->artifact_manifest['report'] : (is_array($stored['report'] ?? null) ? $stored['report'] : null),
+            'seek_check' => is_array($render->artifact_manifest['seek_check'] ?? null) ? $render->artifact_manifest['seek_check'] : (is_array($stored['seek_check'] ?? null) ? $stored['seek_check'] : null),
             'status' => $status,
             'execution_status' => $state->value,
             'stage' => $stage,

@@ -17,6 +17,7 @@ use App\Video\Moto3D\Moto3DBehaviorCatalog;
 use App\Video\Moto3D\Moto3DEnvironmentCatalog;
 use App\Video\Moto3D\Moto3DExportRunner;
 use App\Video\Moto3D\Moto3DPropCatalog;
+use App\Video\Moto3D\Moto3DShotDraft;
 use App\Video\Moto3D\Moto3DShotSource;
 use App\Video\Moto3D\Moto3DStructure;
 use App\Video\Moto3D\Moto3DTolerances;
@@ -234,7 +235,7 @@ final class Video3DTimelineService
             throw new RuntimeException('Đĩa lưu video 3D không phải đĩa cục bộ — chưa dựng được '.self::LABEL.' trên máy này.', self::FAILED);
         }
 
-        $tolerance = (int) config('video.moto3d.preset.duration_tolerance_ms');
+        $tolerance = (int) self::presetOf($timeline)['duration_tolerance_ms'];
         $whole = true;
 
         foreach ($timeline['shots'] as $index => $shot) {
@@ -243,7 +244,8 @@ final class Video3DTimelineService
         }
 
         $method = $whole ? self::METHOD_STREAM_COPY : self::METHOD_SEQUENCE;
-        $key = self::filmKey($projectId, $timeline, $children, $method);
+        $verifySeek = $method === self::METHOD_SEQUENCE ? Video3DRenderService::verifySeekMode() : null;
+        $key = self::filmKey($projectId, $timeline, $children, $method, $verifySeek);
         $stored = $this->stored($projectId, $key, $key);
 
         if ($stored !== null) {
@@ -261,8 +263,8 @@ final class Video3DTimelineService
 
         try {
             $made = $method === self::METHOD_STREAM_COPY
-                ? $this->joinFiles($children, $work)
-                : $this->renderSequence($projectId, $key, $timeline, $children, $work, $options);
+                ? $this->joinFiles($children, $work, self::presetOf($timeline))
+                : $this->renderSequence($projectId, $key, $timeline, $children, $work, $options, $verifySeek);
 
             if (! $made['ok']) {
                 return ['ok' => false, 'file' => null, 'manifest' => null, 'problems' => $made['problems'], 'reused' => false];
@@ -279,6 +281,14 @@ final class Video3DTimelineService
 
             if (! @rename($made['mp4'], $video)) {
                 throw new RuntimeException('Không lưu được '.self::LABEL.' vào thư mục 3D của dự án.', self::FAILED);
+            }
+
+            $seekProblem = self::keepSeekCheck($work, $directory, is_array($made['seek_check'] ?? null) ? $made['seek_check'] : []);
+
+            if ($seekProblem !== null) {
+                @unlink($video);
+
+                throw new RuntimeException($seekProblem, self::FAILED);
             }
 
             File::put($directory.DIRECTORY_SEPARATOR.self::MANIFEST, (string) json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
@@ -425,7 +435,7 @@ final class Video3DTimelineService
                 throw $refuse(self::INVALID, 'file video của '.$named.' đã khác bản lượt xuất ghi (sha256 lệch) — xuất lại shot này.');
             }
 
-            $children[] = ['shot_id' => $shotId, 'render_id' => $renderId, 'artifact' => $artifact, 'file' => $file, 'frozen' => json_decode($json, false), 'execution_sha256' => $pinned];
+            $children[] = ['shot_id' => $shotId, 'render_id' => $renderId, 'artifact' => $artifact, 'file' => $file, 'frozen' => json_decode($json, false), 'execution_sha256' => $pinned, 'seek_check' => is_array($render->artifact_manifest['seek_check'] ?? null) ? $render->artifact_manifest['seek_check'] : ['status' => 'not_checked', 'mode' => null]];
         }
 
         return $children;
@@ -434,9 +444,10 @@ final class Video3DTimelineService
     /**
      * @param  array<string, mixed>  $timeline  read()
      * @param  list<array<string, mixed>>  $children  children()
-     * @return string the key of a composition: the composer, the method, the approved shot plan, every child export with the hash of its file, every used range and transition, and — for a render of the frames — the renderer, the preset and the environment catalogue
+     * @param  ?string  $verifySeek  the seek check a render of the frames pins (Video3DRenderService::verifySeekMode()), null for a stream copy or none
+     * @return string the key of a composition: the composer, the method, the approved shot plan, every child export with the hash of its file, every used range and transition, and — for a render of the frames — the renderer, the preset, the environment catalogue and the seek check, so a stored film made under another check is never served for this one
      */
-    private static function filmKey(string $projectId, array $timeline, array $children, string $method): string
+    private static function filmKey(string $projectId, array $timeline, array $children, string $method, ?string $verifySeek): string
     {
         $rows = [];
 
@@ -445,7 +456,7 @@ final class Video3DTimelineService
             $rows[] = [$shot['shot_id'], $children[$index]['render_id'], (string) $children[$index]['artifact']['sha256'], $shot['used_start_ms'], $shot['used_duration_ms'], $in === null ? null : [$in['effect'], $in['each_side_ms'], $in['colour']]];
         }
 
-        $engine = $method === self::METHOD_SEQUENCE ? [Video3DRenderService::rendererVersion()['sha256'], (string) config('video.moto3d.preset.id'), Moto3DEnvironmentCatalog::sha256()] : null;
+        $engine = $method === self::METHOD_SEQUENCE ? [Video3DRenderService::rendererVersion()['sha256'], (string) self::presetOf($timeline)['id'], Moto3DEnvironmentCatalog::sha256(), $verifySeek] : null;
 
         return hash('sha256', (string) json_encode([self::FILM_FORMAT, self::COMPOSER, $method, $projectId, $timeline['source']['stage_id'] ?? null, $timeline['source']['content_hash'] ?? null, $rows, $engine]));
     }
@@ -455,11 +466,12 @@ final class Video3DTimelineService
      * exports recorded.
      *
      * @param  list<array<string, mixed>>  $children
+     * @param  array<string, mixed>  $preset  presetOf() of the timeline
      * @return array{ok: true, problems: list<array<string, mixed>>, mp4: string, frames: int, check: array<string, mixed>, report: null}
      *
      * @throws RuntimeException with code FAILED when FFmpeg refuses or the file fails its check
      */
-    private function joinFiles(array $children, string $work): array
+    private function joinFiles(array $children, string $work, array $preset): array
     {
         $mp4 = $work.DIRECTORY_SEPARATOR.'timeline.mp4';
         $files = array_column($children, 'file');
@@ -477,7 +489,7 @@ final class Video3DTimelineService
             }
         }
 
-        return ['ok' => true, 'problems' => [], 'mp4' => $mp4, 'frames' => $frames, 'check' => $this->checkFile($mp4, $frames), 'report' => null];
+        return ['ok' => true, 'problems' => [], 'mp4' => $mp4, 'frames' => $frames, 'check' => $this->checkFile($mp4, $frames, $preset), 'report' => null];
     }
 
     /**
@@ -487,13 +499,14 @@ final class Video3DTimelineService
      * @param  array<string, mixed>  $timeline  read()
      * @param  list<array<string, mixed>>  $children
      * @param  array{on_tick?: callable(): bool, on_event?: callable(array<string, mixed>): bool, base_url?: ?string}  $options
-     * @return array{ok: bool, problems: list<array<string, mixed>>, mp4?: string, frames?: int, check?: array<string, mixed>, report?: array<string, mixed>} not ok, with every error of the failing check layers, when the page refused the sequence on its checks
+     * @param  ?string  $verifySeek  the seek check compose() pinned in the key of this composition
+     * @return array{ok: bool, problems: list<array<string, mixed>>, mp4?: string, frames?: int, check?: array<string, mixed>, report?: array<string, mixed>, seek_check?: array<string, mixed>} not ok, with every error of the failing check layers, when the page refused the sequence on its checks; seek_check is Moto3DExportRunner::seekCheck() of the run, with the name, sha256 and size of seek-check.json once it passed
      *
      * @throws RuntimeException with code INVALID when the timeline has no frame or another rate, FAILED when the executor, FFmpeg or the file check fails or the run was stopped
      */
-    private function renderSequence(string $projectId, string $key, array $timeline, array $children, string $work, array $options): array
+    private function renderSequence(string $projectId, string $key, array $timeline, array $children, string $work, array $options, ?string $verifySeek): array
     {
-        $preset = (array) config('video.moto3d.preset');
+        $preset = self::presetOf($timeline);
         $fps = (int) $preset['fps'];
         $total = (int) $timeline['total_ms'];
         $frames = intdiv($total * $fps, 1000);
@@ -522,12 +535,19 @@ final class Video3DTimelineService
             'height' => (int) $preset['height'],
             'frames' => $frames,
             'total_seconds' => $seconds,
+            'verify_seek' => $verifySeek,
         ], $event, $tick);
 
         if ($capture['stopped']) {
             throw new RuntimeException('Đã dừng dựng '.self::LABEL.' theo yêu cầu — không có file nào được dùng.', self::FAILED);
         }
 
+        $seekCheck = Moto3DExportRunner::seekCheck($work, $verifySeek, $capture, $frames);
+        $seekFile = $work.DIRECTORY_SEPARATOR.Moto3DExportRunner::SEEK_CHECK_FILE;
+
+        if ($seekCheck['status'] === 'passed') {
+            $seekCheck['file'] = ['name' => Moto3DExportRunner::SEEK_CHECK_FILE, 'sha256' => (string) hash_file('sha256', $seekFile), 'bytes' => (int) filesize($seekFile)];
+        }
         $read = Moto3DExportRunner::report($work, $frames, (int) $preset['width'], (int) $preset['height']);
 
         if (! $capture['ok']) {
@@ -542,6 +562,10 @@ final class Video3DTimelineService
 
         if ($read['problem'] !== null || $read['report'] === null || ($read['report']['format'] ?? null) !== Moto3DExportRunner::REPORT_FORMATS[1]) {
             throw new RuntimeException('Báo cáo kiểm của lượt dựng '.self::LABEL.' không đọc được: '.($read['problem'] ?? 'thiếu báo cáo toàn timeline').'.', self::FAILED);
+        }
+
+        if ($seekCheck['status'] === 'failed') {
+            throw new RuntimeException('Kiểm tua của lượt dựng '.self::LABEL.' không trọn: '.($seekCheck['message'] ?? '').' — không ghép video.', self::FAILED);
         }
 
         for ($index = 0; $index < $frames; $index++) {
@@ -562,7 +586,7 @@ final class Video3DTimelineService
             throw new RuntimeException('FFmpeg không ghép được '.$frames.' khung của '.self::LABEL.' thành MP4: '.$encoded['message'], self::FAILED);
         }
 
-        return ['ok' => true, 'problems' => [], 'mp4' => $mp4, 'frames' => $frames, 'check' => $this->checkFile($mp4, $frames), 'report' => $read['report']];
+        return ['ok' => true, 'problems' => [], 'mp4' => $mp4, 'frames' => $frames, 'check' => $this->checkFile($mp4, $frames, $preset), 'report' => $read['report'], 'seek_check' => $seekCheck];
     }
 
     /**
@@ -600,7 +624,7 @@ final class Video3DTimelineService
      */
     private function writeSequenceInput(string $projectId, string $key, array $timeline, array $children, int $frames): void
     {
-        $preset = (array) config('video.moto3d.preset');
+        $preset = self::presetOf($timeline);
         $pins = ['props' => [], 'tolerances' => [], 'behaviors' => []];
         $shots = [];
 
@@ -667,16 +691,25 @@ final class Video3DTimelineService
     }
 
     /**
+     * @param  array<string, mixed>  $timeline  read()
+     * @return array<string, mixed> the render preset of the rate the timeline is made at (Video3DTaskSupport::preset()): the rate the 3D plan of its first shot exports at, which renderSequence() holds every other shot to; the preset of config for a timeline whose first shot has no plan
+     */
+    private static function presetOf(array $timeline): array
+    {
+        return Video3DTaskSupport::preset((int) ($timeline['shots'][0]['plan']['fps'] ?? Moto3DShotDraft::FPS));
+    }
+
+    /**
      * Checks a whole-timeline file like the file of a shot export (ffprobe and a full decode): exactly the frames, the size,
      * the rate, the codec, the pixel format and the pixel shape of the preset, a length of frames × 1000 / fps ms, no sound.
      *
+     * @param  array<string, mixed>  $preset  presetOf() of the timeline
      * @return array<string, mixed> the media check (VideoRenderExecutionService::checkClipFile())
      *
      * @throws RuntimeException with code FAILED when it does not pass
      */
-    private function checkFile(string $mp4, int $frames): array
+    private function checkFile(string $mp4, int $frames, array $preset): array
     {
-        $preset = (array) config('video.moto3d.preset');
         $fps = (int) $preset['fps'];
         $fileMs = intdiv($frames * 1000, $fps);
         $policy = [
@@ -711,7 +744,7 @@ final class Video3DTimelineService
      */
     private function filmManifest(string $projectId, string $key, string $method, array $timeline, array $children, array $made, ?string $requesterId): array
     {
-        $preset = (array) config('video.moto3d.preset');
+        $preset = self::presetOf($timeline);
         $fps = (int) $preset['fps'];
         $measured = (array) $made['check']['measured'];
         $mp4 = (string) $made['mp4'];
@@ -769,6 +802,9 @@ final class Video3DTimelineService
             'renderer' => $method === self::METHOD_SEQUENCE ? Video3DRenderService::rendererVersion() : null,
             'shots' => $parts,
             'report' => $report,
+            'seek_check' => $method === self::METHOD_SEQUENCE
+                ? (is_array($made['seek_check'] ?? null) ? $made['seek_check'] : ['status' => 'not_checked', 'mode' => null])
+                : ['status' => 'per_shot', 'mode' => null, 'shots' => array_map(static fn (array $child): array => ['shot_id' => $child['shot_id'], 'render_id' => $child['render_id'], 'seek_check' => $child['seek_check']], $children)],
             'file' => $file,
             'created_at' => now()->format(DATE_ATOM),
             'created_by' => $requesterId,
@@ -1027,12 +1063,18 @@ final class Video3DTimelineService
             return self::unsupported('Chưa có kế hoạch shot đã duyệt để dựng timeline: '.$e->getMessage());
         }
 
+        $film = \App\Video\Moto\MotoShotFilmSource::isPlan($approved['plan']);
+
+        if ($film && ($profileProblem = \App\Video\Moto3D\Moto3DFilmShotSource::profileProblem($approved['plan'])) !== null) {
+            return self::unsupported($profileProblem);
+        }
+
         $rows = array_values(array_filter((array) ($approved['plan']['shots'] ?? []), 'is_array'));
         $token = (array) $approved['token'];
         $selected = $this->plans->selectedShotPlansOfProject($projectId)->keyBy(static fn (Video3DShotPlan $plan): string => (string) $plan->shot_id);
         $histories = $this->renders->historyOfShots($projectId, array_map(static fn (array $row): string => (string) ($row['id'] ?? ''), $rows));
         $policy = $this->transitionPolicy($projectId);
-        $tolerance = (int) config('video.moto3d.preset.duration_tolerance_ms');
+        $tolerance = (int) Video3DTaskSupport::preset((int) ($rows[0]['timeline']['fps'] ?? Moto3DShotDraft::FPS))['duration_tolerance_ms'];
         $models = [];
         $shots = [];
         $documents = [];
@@ -1045,11 +1087,11 @@ final class Video3DTimelineService
 
         foreach ($rows as $index => $row) {
             $shotId = (string) ($row['id'] ?? '');
-            $render = self::ms($row['render_duration_ms'] ?? null);
+            $render = $film ? (int) ceil($row['timeline']['frame_count'] * 1000 / (int) ($row['timeline']['fps'] ?? Moto3DShotDraft::FPS)) : self::ms($row['render_duration_ms'] ?? null);
             $usedStart = self::ms($row['used_start_ms'] ?? null) ?? 0;
-            $used = self::ms($row['used_duration_ms'] ?? null) ?? $render;
-            $in = self::ms($row['tl_in_ms'] ?? null);
-            $out = self::ms($row['tl_out_ms'] ?? null);
+            $used = $film ? (int) $row['timeline']['duration_ms'] : (self::ms($row['used_duration_ms'] ?? null) ?? $render);
+            $in = $film ? (int) $row['timeline']['film_start_ms'] : self::ms($row['tl_in_ms'] ?? null);
+            $out = $film ? (int) $row['timeline']['film_end_ms'] : self::ms($row['tl_out_ms'] ?? null);
 
             if ($used === null || $used <= 0) {
                 $problems[] = self::problem('duration_unknown', $shotId, "Kế hoạch shot không ghi thời lượng của {$shotId} (render_duration_ms, used_duration_ms) — không đặt được shot lên timeline.");
@@ -1082,6 +1124,10 @@ final class Video3DTimelineService
                 $records[$shotId] = [$plan, $model];
                 $manifests[(string) $model->id] = (array) $model->manifest_json;
                 $exports = self::exportsOf($plan, $histories[$shotId] ?? []);
+
+                if ($film && is_array($exports['export']) && (int) ($exports['export']['frames'] ?? 0) !== $row['timeline']['frame_count']) {
+                    $problems[] = self::problem('frame_count_mismatch', $shotId, 'Video 3D không có đúng '.$row['timeline']['frame_count'].' frame mà handoff đã phân bổ.');
+                }
             } else {
                 $missing[] = ['shot_id' => $shotId] + $reason;
             }
@@ -1162,7 +1208,7 @@ final class Video3DTimelineService
         }
 
         $ready = $missing === [] && $problems === [];
-        $planTotal = self::ms($approved['plan']['total_ms'] ?? null);
+        $planTotal = self::ms($approved['plan']['film']['total_ms'] ?? $approved['plan']['total_ms'] ?? null);
 
         if ($planTotal !== null && $planTotal !== $cursor && ! in_array('duration_unknown', array_column($problems, 'code'), true)) {
             $problems[] = self::problem('total_mismatch', 'timeline', "Các shot cộng lại {$cursor} ms, kế hoạch shot ghi {$planTotal} ms.");
@@ -1556,7 +1602,73 @@ final class Video3DTimelineService
             return null;
         }
 
+        if (self::storedSeekCheckProblem($directory, $manifest) !== null) {
+            return null;
+        }
+
         return self::describe($manifest, $currentKey);
+    }
+
+    /**
+     * Keeps seek-check.json of a render of the frames whose seek check passed beside the stored film.
+     *
+     * @param  string  $work  the working folder of the run
+     * @param  string  $directory  the folder the film is stored in
+     * @param  array<string, mixed>  $seekCheck  the seek_check of renderSequence(), with the name, sha256 and size of the file once it passed
+     * @return ?string why the film may not be stored: the file of a passed check is missing from the run, cannot be copied, or the copy is not that file; null when it is kept or the check did not pass
+     */
+    public static function keepSeekCheck(string $work, string $directory, array $seekCheck): ?string
+    {
+        if (($seekCheck['status'] ?? null) !== 'passed') {
+            return null;
+        }
+
+        $source = $work.DIRECTORY_SEPARATOR.Moto3DExportRunner::SEEK_CHECK_FILE;
+        $target = $directory.DIRECTORY_SEPARATOR.Moto3DExportRunner::SEEK_CHECK_FILE;
+        $expected = (string) ($seekCheck['file']['sha256'] ?? '');
+
+        if (! is_file($source)) {
+            return 'Kiểm tua của '.self::LABEL.' đạt nhưng thư mục làm việc thiếu '.Moto3DExportRunner::SEEK_CHECK_FILE.' — không lưu được bằng chứng kiểm.';
+        }
+
+        if (! @copy($source, $target)) {
+            return 'Không lưu được '.Moto3DExportRunner::SEEK_CHECK_FILE.' của '.self::LABEL.' vào thư mục 3D của dự án.';
+        }
+
+        if ($expected === '' || ! hash_equals($expected, (string) hash_file('sha256', $target))) {
+            @unlink($target);
+
+            return Moto3DExportRunner::SEEK_CHECK_FILE.' chép vào thư mục 3D của dự án không khớp file của lượt dựng '.self::LABEL.'.';
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  string  $directory  the folder of a stored composition
+     * @param  array<string, mixed>  $manifest  its manifest
+     * @return ?string why a stored composition whose seek check passed may not be served again: the seek-check.json its manifest names is gone or holds another content; null when it is there or the composition carries no passed check of its own
+     */
+    public static function storedSeekCheckProblem(string $directory, array $manifest): ?string
+    {
+        $seekCheck = is_array($manifest['seek_check'] ?? null) ? $manifest['seek_check'] : [];
+
+        if (($seekCheck['status'] ?? null) !== 'passed') {
+            return null;
+        }
+
+        $file = $directory.DIRECTORY_SEPARATOR.Moto3DExportRunner::SEEK_CHECK_FILE;
+        $expected = (string) ($seekCheck['file']['sha256'] ?? '');
+
+        if (! is_file($file)) {
+            return 'thiếu '.Moto3DExportRunner::SEEK_CHECK_FILE.'.';
+        }
+
+        if ($expected === '' || ! hash_equals($expected, (string) hash_file('sha256', $file))) {
+            return Moto3DExportRunner::SEEK_CHECK_FILE.' không khớp hash manifest ghi.';
+        }
+
+        return null;
     }
 
     /**

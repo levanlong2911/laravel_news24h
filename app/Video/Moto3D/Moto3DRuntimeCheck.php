@@ -131,7 +131,7 @@ final class Moto3DRuntimeCheck
      * @param  list<array<string, mixed>>  $people  check()
      * @return array<string, mixed> the runtime input of the shot (CONTRACT §2) for the node check, with the libraries in use and the people of the shot when it has any
      */
-    private static function input(array $plan, array $execution, array $manifest, array $steps, array $people = [], array $context = []): array
+    public static function input(array $plan, array $execution, array $manifest, array $steps, array $people = [], array $context = []): array
     {
         return [
             'mode' => 'shot',

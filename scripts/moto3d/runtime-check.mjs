@@ -54,9 +54,14 @@ export function runtimeCheck(input, options = {}) {
 }
 
 let registered = false;
-/** The CLI and layout solver evaluate the same pinned clips as browser preview/capture. No GPU or network needed. */
-export async function runtimeCheckWithAssets(input) {
-    if (!input.assets) return runtimeCheck(input);
+/**
+ * The CLI and layout solver evaluate the same pinned clips as browser preview/capture. No GPU or network needed.
+ * @param {object} input the runtime input of a shot
+ * @param {function(object, object=): object} run what reads the shot with its pinned people and clips: the runtime check, or the camera bindings of camera-bindings.mjs
+ * @return {Promise<object>} what `run` returns, or a failed runtime check when the pinned assets cannot be used
+ */
+export async function runtimeCheckWithAssets(input, run = runtimeCheck) {
+    if (!input.assets) return run(input);
     if (!registered) {
         const three = new URL('../../public/assets/vendor/three/three.module.js', import.meta.url).href;
         register(`data:text/javascript,${encodeURIComponent(`export function resolve(s,c,n){return s==='three'?{url:${JSON.stringify(three)},shortCircuit:true}:n(s,c);}`)}`, import.meta.url);
@@ -73,7 +78,7 @@ export async function runtimeCheckWithAssets(input) {
     try {
         if (!loaded.ok) throw Object.assign(new Error('Tài nguyên animation không dùng được'), { problems: loaded.problems });
         animations = characterAnimations(loaded);
-        return runtimeCheck({ ...input, plan: pinnedPeoplePlan(input.plan, loaded.pins) }, { characterAnimations: animations });
+        return run({ ...input, plan: pinnedPeoplePlan(input.plan, loaded.pins) }, { characterAnimations: animations });
     } catch (error) {
         return { format: RUNTIME_CHECK_FORMAT, ok: false, frames: 0,
             layers: { data: { ok: false, skipped: false } },
