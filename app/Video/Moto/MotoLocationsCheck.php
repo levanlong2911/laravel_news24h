@@ -8,6 +8,11 @@ final class MotoLocationsCheck
 {
     public const VERSION = 'moto-locations-check-v7';
 
+    /** @var string the check of the locations of a film (moto-locations-v5): the structure, the ids and their convention, the references between them, the beats of the script and the order of their portions — nothing of meaning, size or fit; a run of any earlier format keeps VERSION */
+    public const FILM_VERSION = 'moto-locations-check-v8';
+
+    public const COMPACT_VERSION = 'moto-locations-check-v9';
+
     /** @var string the numbers a place and its subjects state agree */
     public const FITS = 'fits';
 
@@ -36,6 +41,10 @@ final class MotoLocationsCheck
      */
     public static function evaluate(?array $response, array $context, array $schema): array
     {
+        if (in_array($context['format'] ?? null, [MotoContract::LOCATIONS_FORMAT_V5, MotoContract::LOCATIONS_FORMAT_V6], true)) {
+            return ['format' => $context['format']] + self::film($response, $context, $schema);
+        }
+
         $format = in_array($context['format'] ?? null, [MotoContract::LOCATIONS_FORMAT_V2, MotoContract::LOCATIONS_FORMAT_V3, MotoContract::LOCATIONS_FORMAT_V4], true) ? (string) $context['format'] : MotoContract::LOCATIONS_FORMAT;
 
         return ['format' => $format] + self::scored($response, $context, $schema, $format);
@@ -152,6 +161,237 @@ final class MotoLocationsCheck
         $warnings = $conflictWarnings;
 
         return self::result($issues === [] ? self::PASS : self::FAIL, $status, null, [], $issues, $warnings);
+    }
+
+    /**
+     * @param  ?array<string, mixed>  $response
+     * @param  array<string, mixed>  $context  the check context of a run of moto-locations-v5: the format and the beats of the script in their order
+     * @param  list<array{code: string, path: string, message: string}>  $schema
+     * @return array{version: string, format: string, verdict: string, status: ?string, error: ?string, schema: list<string>, issues: list<string>, warnings: list<string>, judge: string}
+     */
+    private static function film(?array $response, array $context, array $schema): array
+    {
+        $format = (string) $context['format'];
+        $version = $format === MotoContract::LOCATIONS_FORMAT_V6 ? self::COMPACT_VERSION : self::FILM_VERSION;
+        if ($response === null) {
+            return self::result(self::UNSCORED, null, 'Phản hồi không đọc được JSON.', version: $version);
+        }
+
+        if (($response['format'] ?? null) !== $format) {
+            return self::result(self::UNSCORED, null, 'Phản hồi không theo định dạng '.$format.'.', version: $version);
+        }
+
+        $status = is_string($response['status'] ?? null) ? $response['status'] : null;
+        $schemaLines = array_map(static fn (array $v): string => trim($v['path'].' '.$v['message']), $schema);
+
+        if ($schemaLines !== []) {
+            return self::result(self::FAIL, $status, null, $schemaLines, version: $version);
+        }
+
+        if ($status === 'fail') {
+            return self::result(self::FAIL, $status, 'Model trả status fail: '.implode('; ', (array) ($response['flags'] ?? [])), version: $version);
+        }
+
+        try {
+            $data = $format === MotoContract::LOCATIONS_FORMAT_V6 ? MotoLocationPlanner::compactData($response['data']) : $response['data'];
+        } catch (\InvalidArgumentException $e) {
+            return self::result(self::FAIL, $status, null, [$e->getMessage()], version: $version);
+        }
+        $issues = self::filmIssues((array) $data, array_values(array_map('strval', array_column((array) ($context['beats'] ?? []), 'id'))));
+
+        return self::result($issues === [] ? self::PASS : self::FAIL, $status, null, [], $issues, [], $version);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data  the data of a moto-locations-v5 answer that passed its schema
+     * @param  list<string>  $beats  the beat ids of the script, in its order
+     * @return list<Finding> what the code that plans, shows and renders the set needs of its structure: ids by their convention and once in their scope (a location and a background in the answer, a zone and an object in their location, an object in the visible objects and in the state changes of a background), every reference to an existing record of the right owner, every beat of the answer a beat of the script, every beat of the script mapped, and the portions of each beat named, each name with one number and each number with one name, numbered 1, 2, … in order and each declared once by a background; several backgrounds may serve the same portion from different views
+     */
+    private static function filmIssues(array $data, array $beats): array
+    {
+        $issues = [];
+        $need = static function (string $code, string $message) use (&$issues): void {
+            $issues[] = Finding::requirement("MotoLocationsCheck.film.{$code}", $message);
+        };
+        $places = [];
+
+        foreach ((array) $data['locations'] as $place) {
+            $id = (string) $place['id'];
+
+            if (preg_match('/^LOC\d{2,}$/', $id) !== 1) {
+                $need('1', "Địa điểm \"{$id}\" không theo quy ước LOC01, LOC02, ….");
+            }
+
+            if (isset($places[$id])) {
+                $need('2', "{$id} khai hai lần.");
+            }
+
+            $zones = [];
+
+            foreach ((array) $place['zones'] as $zone) {
+                $zoneId = (string) $zone['id'];
+
+                if (preg_match('/^Z\d{2,}$/', $zoneId) !== 1) {
+                    $need('3', "{$id}: vùng \"{$zoneId}\" không theo quy ước Z01, Z02, ….");
+                }
+
+                if (isset($zones[$zoneId])) {
+                    $need('4', "{$id}: vùng {$zoneId} khai hai lần.");
+                }
+
+                $zones[$zoneId] = true;
+            }
+
+            $objects = [];
+
+            foreach ((array) $place['set_design']['objects'] as $object) {
+                $objectId = (string) $object['id'];
+
+                if (trim($objectId) === '') {
+                    $need('5', "{$id}: vật thể \"{$object['name']}\" không có id.");
+                } elseif (isset($objects[$objectId])) {
+                    $need('6', "{$id}: vật thể {$objectId} khai hai lần.");
+                }
+
+                $objects[$objectId] = true;
+
+                if ($object['zone'] !== '' && ! isset($zones[$object['zone']])) {
+                    $need('7', "{$id}.{$objectId} đứng ở vùng {$object['zone']}, không có trong zones của {$id}.");
+                }
+            }
+
+            $places[$id] ??= ['zones' => $zones, 'objects' => $objects];
+        }
+
+        $backgrounds = [];
+        $portions = [];
+
+        foreach ((array) $data['backgrounds'] as $background) {
+            $id = (string) $background['id'];
+            $location = (string) $background['location'];
+            $place = $places[$location] ?? null;
+
+            if (preg_match('/^BG\d{2,}$/', $id) !== 1) {
+                $need('8', "Ảnh nền \"{$id}\" không theo quy ước BG01, BG02, ….");
+            }
+
+            if (isset($backgrounds[$id])) {
+                $need('9', "{$id} khai hai lần.");
+            }
+
+            $backgrounds[$id] = true;
+
+            if ($place === null) {
+                $need('10', "{$id} đứng trên {$location}, không có trong locations.");
+            }
+
+            $declared = [];
+
+            foreach ((array) $background['uses'] as $use) {
+                if (! in_array($use['beat'], $beats, true)) {
+                    $need('11', "{$id} dùng cho {$use['beat']}, không có trong kịch bản.");
+                }
+
+                if ($place !== null && ! isset($place['zones'][$use['zone']])) {
+                    $need('12', "{$id}: {$use['beat']} phần \"{$use['part']}\" ở vùng {$use['zone']}, không có trong zones của {$location}.");
+                }
+
+                if (isset($declared[$use['beat']][$use['part']])) {
+                    $need('20', "{$id} khai hai lần phần \"{$use['part']}\" của {$use['beat']}.");
+                }
+
+                $declared[$use['beat']][$use['part']] = true;
+                $portions[$use['beat']][] = ['part' => (string) $use['part'], 'sequence' => (int) $use['sequence'], 'where' => $id];
+            }
+
+            $visible = [];
+
+            foreach ((array) $background['visible_objects'] as $ref) {
+                if ($place !== null && ! isset($place['objects'][$ref])) {
+                    $need('13', "{$id}.visible_objects nhắc {$ref}, không phải vật thể của {$location}.");
+                }
+
+                if (isset($visible[$ref])) {
+                    $need('24', "{$id}.visible_objects nhắc {$ref} hai lần.");
+                }
+
+                $visible[$ref] = true;
+            }
+
+            $changed = [];
+
+            foreach ((array) $background['set_state']['changes'] as $change) {
+                if ($place !== null && ! isset($place['objects'][$change['ref']])) {
+                    $need('14', "{$id}.set_state nhắc {$change['ref']}, không phải vật thể của {$location}.");
+                }
+
+                if ($place !== null && $change['zone'] !== '' && ! isset($place['zones'][$change['zone']])) {
+                    $need('15', "{$id}.set_state: {$change['ref']} đứng ở vùng {$change['zone']}, không có trong zones của {$location}.");
+                }
+
+                if (isset($changed[$change['ref']])) {
+                    $need('25', "{$id}.set_state đổi {$change['ref']} hai lần.");
+                }
+
+                $changed[$change['ref']] = true;
+            }
+        }
+
+        foreach ((array) $data['continuity'] as $entry) {
+            foreach ((array) $entry['backgrounds'] as $ref) {
+                if (! isset($backgrounds[$ref])) {
+                    $need('16', "continuity nhắc {$ref}, không có trong backgrounds.");
+                }
+            }
+        }
+
+        foreach ((array) $data['unplated'] as $entry) {
+            if (! in_array($entry['beat'], $beats, true)) {
+                $need('17', "unplated nhắc {$entry['beat']}, không có trong kịch bản.");
+            }
+
+            $portions[$entry['beat']][] = ['part' => (string) $entry['part'], 'sequence' => (int) $entry['sequence'], 'where' => 'unplated'];
+        }
+
+        foreach ($beats as $beat) {
+            if (! isset($portions[$beat])) {
+                $need('18', "{$beat} không đứng trên ảnh nền nào và không có trong unplated.");
+            }
+        }
+
+        foreach ($portions as $beat => $list) {
+            $parts = [];
+            $sequences = [];
+
+            foreach ($list as $portion) {
+                $part = $portion['part'];
+                $sequence = $portion['sequence'];
+
+                if (trim($part) === '') {
+                    $need('19', "{$beat}: một phần ở {$portion['where']} không có tên.");
+                }
+
+                if (isset($parts[$part]) && $parts[$part]['sequence'] !== $sequence) {
+                    $need('21', "{$beat}: phần \"{$part}\" mang thứ tự {$parts[$part]['sequence']} ở {$parts[$part]['where']} và {$sequence} ở {$portion['where']}.");
+                }
+
+                if (isset($sequences[$sequence]) && $sequences[$sequence]['part'] !== $part) {
+                    $need('23', "{$beat}: thứ tự {$sequence} là phần \"{$sequences[$sequence]['part']}\" ở {$sequences[$sequence]['where']} và phần \"{$part}\" ở {$portion['where']}.");
+                }
+
+                $parts[$part] ??= ['sequence' => $sequence, 'where' => $portion['where']];
+                $sequences[$sequence] ??= ['part' => $part, 'where' => $portion['where']];
+            }
+
+            $order = array_keys($sequences);
+            sort($order);
+
+            if ($order !== range(1, count($order))) {
+                $need('22', "{$beat}: thứ tự các phần là ".implode(', ', $order).'; cần liên tục từ 1.');
+            }
+        }
+
+        return $issues;
     }
 
     /**
@@ -1421,12 +1661,13 @@ final class MotoLocationsCheck
      * @param  list<string>  $schema
      * @param  list<string>  $issues
      * @param  list<string>  $warnings
+     * @param  string  $version  the version of the check that judged the answer: FILM_VERSION for moto-locations-v5, VERSION for every earlier format
      * @return array{version: string, format: string, verdict: string, status: ?string, error: ?string, schema: list<string>, issues: list<string>, warnings: list<string>, judge: string}
      */
-    private static function result(string $verdict, ?string $status, ?string $error, array $schema = [], array $issues = [], array $warnings = []): array
+    private static function result(string $verdict, ?string $status, ?string $error, array $schema = [], array $issues = [], array $warnings = [], string $version = self::VERSION): array
     {
         return [
-            'version' => self::VERSION,
+            'version' => $version,
             'format' => MotoContract::LOCATIONS_FORMAT,
             'verdict' => $verdict,
             'status' => $status,

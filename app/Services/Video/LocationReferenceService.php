@@ -154,10 +154,6 @@ final class LocationReferenceService implements QueuedImageService
             return [null, "Bối cảnh {$requestId} còn xung đột kịch bản / thiết kế chưa giải quyết — không render."];
         }
 
-        if (in_array($requestId, $text['stale'], true)) {
-            return [null, "Prompt của {$requestId} đã đổi sau lần render này — bấm Render Plate để render với prompt mới."];
-        }
-
         if (($spec['prompt_sha256'] ?? null) !== ($text['prompts']['images'][$requestId]['sha256'] ?? null)) {
             return [null, "Ô này mang prompt cũ của {$requestId} — không gửi lại ô cũ. Bấm Render Plate ở {$requestId} để dựng với prompt hiện tại; ô cũ vẫn được giữ."];
         }
@@ -213,13 +209,17 @@ final class LocationReferenceService implements QueuedImageService
     /**
      * @param  array<string, mixed>  $text  approvedText() of the set in use
      * @param  array<string, mixed>  $reference  LocationSourceService::referenceOf() of a variant plate
-     * @return string the words sent before the approved prompt of the plate: the fixed sentences of the mechanism with what the dossier lets change between the standard plate of the place and this plate (MotoLocationImagePlan::instruction)
+     * @return string the words sent before the approved prompt of the plate: the fixed sentences of the mechanism for the format of this set with what the dossier lets change between the standard plate of the place and this plate (MotoLocationImagePlan::instruction)
      *
      * @throws RuntimeException when the configuration of the mechanism is not complete
      */
     private function instruction(array $text, array $reference, string $requestId): string
     {
-        return MotoLocationImagePlan::instruction(MotoLocations::sharedReference(), (array) ($text['evaluation']['document']['data'] ?? []), (string) $reference['standard_plate'], $requestId);
+        $format = (string) ($text['evaluation']['document']['format'] ?? '');
+        $words = MotoLocations::sharedReference($format);
+        $data = (array) ($text['evaluation']['document']['data'] ?? []);
+
+        return MotoLocationImagePlan::instruction($words, $data, (string) $reference['standard_plate'], $requestId);
     }
 
     /** @return array{0: ?VideoDesignImage, 1: string} */
@@ -247,10 +247,6 @@ final class LocationReferenceService implements QueuedImageService
 
         if ($request['blocked']) {
             throw new RuntimeException("Bối cảnh {$requestId} còn xung đột kịch bản / thiết kế chưa giải quyết — không render.");
-        }
-
-        if (in_array($requestId, $text['stale'], true)) {
-            throw new RuntimeException("Prompt của {$requestId} đã đổi so với prompt đang dùng (bộ ghép hoặc cấu hình đổi) — tải lại trang rồi bấm Render Plate.");
         }
 
         $approved = $text['prompts']['images'][$requestId] ?? throw new RuntimeException("Chưa có prompt đang dùng cho {$requestId} — tải lại trang rồi bấm Render Plate.");

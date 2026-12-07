@@ -13,10 +13,13 @@ use App\Models\VideoPlanningStage;
 use App\Models\VideoProject;
 use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
 use App\Services\Admin\ClaudeWriterService;
+use App\Services\Video\ModelSheet\ModelSheetService;
 use App\Video\Llm\LlmClient;
 use App\Video\Locations\LocationReferencePrompt;
 use App\Video\Media\MediaModelRegistry;
+use App\Video\Moto\MotoContract;
 use App\Video\Moto\MotoLocationImagePlan;
+use App\Video\Moto\MotoPipelineRelease;
 use App\Video\Script\ScriptEvaluation;
 use App\Video\Superyacht\Spec\PhaseResolver;
 use Illuminate\Support\Facades\DB;
@@ -90,17 +93,29 @@ final class LocationWriterService implements QueuedStageService
 
     /**
      * @param  ?string  $viewStageId  a run picked on the page
-     * @return array<string, mixed>
+     * @return array<string, mixed> the Phase 5 panel, read in one chain of reads (ModelSheetService::readOnce()), so the approved script and every other approved source is checked once however many parts of the page ask for it
      */
     public function panel(string $projectId, ?string $viewStageId = null): array
+    {
+        return ModelSheetService::readOnce(fn (): array => $this->readPanel($projectId, $viewStageId));
+    }
+
+    /**
+     * @param  ?string  $viewStageId  a run picked on the page
+     * @return array<string, mixed>
+     */
+    private function readPanel(string $projectId, ?string $viewStageId): array
     {
         $run = null;
         $runError = null;
         $supported = true;
         $workflow = null;
+        $format = null;
 
         try {
-            $workflow = $this->sources->workflowFor($projectId)['workflow'];
+            $flow = $this->sources->workflowFor($projectId);
+            $workflow = $flow['workflow'];
+            $format = $flow['adapter']->format();
         } catch (RuntimeException $e) {
             $supported = false;
             $runError = $e->getMessage();
@@ -143,7 +158,6 @@ final class LocationWriterService implements QueuedStageService
                 'evaluation' => $evaluation,
                 'selection' => ['images' => [], LocationSourceService::RELEASED_KEY => []] + $selection,
                 'prompts' => ['images' => array_column(array_map(static fn (array $row): array => ['id' => $row['request']['id'], 'sha256' => $row['sha256']], $preview['rows']), null, 'id')],
-                'stale' => [],
             ]),
         };
         $source = null;
@@ -161,6 +175,7 @@ final class LocationWriterService implements QueuedStageService
         return [
             'supported' => $supported,
             'workflow' => $workflow,
+            'format' => $format,
             'run_error' => $runError,
             'can_run' => $run !== null && $served === null,
             'can_rewrite' => $run !== null && $served !== null,
@@ -196,7 +211,7 @@ final class LocationWriterService implements QueuedStageService
                 'stored_check' => array_intersect_key((array) ($shown->output_json['check'] ?? []), array_flip(['verdict', 'version', 'technical_schema'])),
                 'answer_preparation' => $evaluation['answer_preparation'] ?? null,
                 'legacy' => $legacy,
-                'locations' => $readable ? array_values(array_filter((array) ($document['data']['locations'] ?? []), 'is_array')) : [],
+                'locations' => $readable ? array_values(array_filter((array) (($document['format'] ?? null) === MotoContract::LOCATIONS_FORMAT_V6 ? ($plan['locations'] ?? []) : ($document['data']['locations'] ?? [])), 'is_array')) : [],
                 'flags' => array_values(array_filter(is_array($document['flags'] ?? null) ? $document['flags'] : [], 'is_string')),
                 'plan' => $plan,
                 'images' => $preview['rows'],
@@ -208,7 +223,6 @@ final class LocationWriterService implements QueuedStageService
                 'image_plan' => ($shownPlan['mechanism'] ?? null) === null ? null : $shownPlan,
                 'renderable' => $legacy === null && $check !== null && MotoCheckRules::usable($check) && in_array($check['status'], ['ok', 'partial'], true) && $preview['error'] === null && $preview['rows'] !== [] && $sourceProblem === null,
                 'text_approved' => $approvedShown,
-                'stale' => $approvedShown ? $text['stale'] : [],
                 'tokens' => ['in' => (int) $shown->tokens_in, 'out' => (int) $shown->tokens_out],
                 'cost_usd' => $shown->cost_usd === null ? null : (float) $shown->cost_usd,
             ],
@@ -273,11 +287,10 @@ final class LocationWriterService implements QueuedStageService
 
         foreach ($manifest as $row) {
             $id = (string) $row['request']['id'];
-            $stale = in_array($id, $text['stale'], true);
 
             $rows[] = $row + [
                 'cells' => $cells->get($id, collect())->values()->all(),
-                'can_render' => ! $stale && ! $row['request']['blocked'] && $row['prompt'] !== '' && ($planned[$id]['can_render'] ?? true),
+                'can_render' => ! $row['request']['blocked'] && $row['prompt'] !== '' && ($planned[$id]['can_render'] ?? true),
             ];
         }
 
@@ -352,17 +365,20 @@ final class LocationWriterService implements QueuedStageService
         $project =VideoProject::query()->with('article.category')->findOrFail($projectId);
         $inputs = $adapter->inputs($project, (string) $phase->prompt_content);
         $promptVersion = "{$flow['workflow']}/{$phase->phase_code}@rev{$phase->revision}";
-        $payload = (string) json_encode(['project_id' => $projectId, 'prompt_version' => $promptVersion] + $inputs['payload'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $apiOutput = MotoContract::is($flow['workflow']) ? MotoPipelineRelease::structuredOutput($project, $flow['action'], $bundle, (string) $settings['model']) : null;
+        $outputSchema = $apiOutput === null ? null : self::singleSchema($apiOutput, $bundle->outputSchemas(), $phase);
+        $payload = (string) json_encode(($apiOutput === null ? ['project_id' => $projectId, 'prompt_version' => $promptVersion] : []) + $inputs['payload'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $context = ['project_id' => $projectId, 'prompt_version' => $promptVersion] + $inputs['context'];
 
         return [
             'adapter' => $adapter,
             'phase' => $phase,
-            'system' => $adapter->systemText(array_column($bundle->parts(), 'content'), $bundle->outputSchemas()),
+            'system' => $adapter->systemText(array_column($bundle->parts(), 'content'), $apiOutput === null ? $bundle->outputSchemas() : []),
             'payload' => $payload,
             'prompt_version' => $promptVersion,
             'settings' => $settings,
-            'input' => [
+            'output_schema' => $outputSchema,
+            'input' => ($apiOutput === null ? [] : StageQueue::apiOutputInput($apiOutput, (string) $outputSchema)) + [
                 'execution' => $settings['execution'],
                 'workflow' => $flow['workflow'],
                 'category_id' => $flow['category_id'],
@@ -384,8 +400,26 @@ final class LocationWriterService implements QueuedStageService
                 'source' => $inputs['source'],
                 'context' => $context,
                 'payload' => $payload,
-            ],
+            ] + ($apiOutput === null ? [] : ['payload_bytes' => strlen($payload)]),
         ];
+    }
+
+    /**
+     * @param  array{id: string, label: string, json_schema_id: string, sha256: string, content: string}  $apiOutput  the schema the phase links as api_output_template
+     * @param  list<array{label: string, json_schema_id: string, sha256: string, content: string}>  $outputSchemas  the schemas the phase checks its answer against
+     * @return string the schema a run answered through the API sends in output_config.format: the one schema PHP checks the answer against, as it is pinned, never changed at run time
+     *
+     * @throws RuntimeException when the phase checks against more than one schema, or the schema it sends is not the schema it checks by label, hash and content: no model is called
+     */
+    private static function singleSchema(array $apiOutput, array $outputSchemas, AiPhase $phase): string
+    {
+        $checked = $outputSchemas[0] ?? null;
+
+        if (count($outputSchemas) !== 1 || $checked['label'] !== $apiOutput['label'] || ! hash_equals((string) $checked['sha256'], (string) $apiOutput['sha256']) || $checked['content'] !== $apiOutput['content']) {
+            throw new RuntimeException("Schema gửi API {$apiOutput['label']} không phải đúng schema PHP kiểm (".implode(', ', array_column($outputSchemas, 'label')).") của {$phase->phase_code} revision {$phase->revision} — địa điểm và bối cảnh trả qua API dùng một schema duy nhất cho API và PHP, không gọi model.");
+        }
+
+        return $apiOutput['content'];
     }
 
     /**
