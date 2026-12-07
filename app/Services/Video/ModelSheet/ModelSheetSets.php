@@ -13,6 +13,7 @@ use App\Services\Video\PlanningStageStore;
 use App\Video\Llm\JsonAnswer;
 use App\Video\ModelSheet\ModelSheetMaster;
 use App\Video\Moto\MotoContract;
+use App\Video\Moto\MotoDesign;
 use App\Video\Moto\MotoDesignCheck;
 use App\Video\Moto\MotoSheetPrompt;
 use App\Video\Superyacht\Support\CanonicalJson;
@@ -181,7 +182,16 @@ final class ModelSheetSets
         }
 
         $design = $this->stages->findStageForProject((string) $set->project_id, $set->input_json['design_stage_id'] ?? null);
-        $data = JsonAnswer::object((string) ($design?->raw_response ?? ''))['data'] ?? null;
+        $raw = (string) ($design?->raw_response ?? '');
+        $designInput = is_array($design?->input_json) ? $design->input_json : [];
+
+        try {
+            $answer = MotoDesign::decodedRows($raw, $designInput) ?? JsonAnswer::object($raw);
+        } catch (RuntimeException $exception) {
+            return ['Không đọc được bản thiết kế nguồn của bộ model sheet này: '.$exception->getMessage()];
+        }
+
+        $data = $answer['data'] ?? null;
 
         if (! is_array($data)) {
             return ['Không đọc được bản thiết kế nguồn của bộ model sheet này.'];

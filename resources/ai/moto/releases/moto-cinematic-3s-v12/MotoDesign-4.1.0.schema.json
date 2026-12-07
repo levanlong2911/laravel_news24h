@@ -1,0 +1,324 @@
+{
+    "title": "MotoDesign 4.1.0 (format moto-design-v4) - the finished custom motorcycle: the motorcycle and its operational limits as objects with named fields, every other value as rows by kind",
+    "description": "One Phase 3 design of the finished motorcycle. The API holds the answer to this schema and PHP checks the answer against this same schema, then the declared constraints of the fields and columns, the ids and the references; the answer is stored as it is. The motorcycle and each operational limit are objects with named fields, each field holding only its own value: a text is a string, a list a list of strings, static_display a boolean, applies_to_id null for an activity and a condition value a number. Every other value sits in a cell of a row: a list of strings, [] for null or an absent optional value, [value] for one value, [a, b, ...] for a list. Numbers and booleans in a cell are strings (\"1625\", \"-12.5\", \"true\", \"false\"). Lengths and coordinates are millimetres: x rearward from the front axle centre (-800 to 3500), y from the centreline, positive to the rider's left (-800 to 800), z above the ground (0 to 2200). PHP fills the fixed values from the pinned input of the run: the base identity, the rider, the name, kind and visibility at rest of each feature, the role names, the units and the pinned cameras. The design has no build stage, checkpoint or part lifespan. Rules of the design, which PHP checks after this structure, each failure named by its path, its value and its rule: (1) Fields and cells: a text field and a text cell hold a non-blank text; a cell that allows [] holds [] or a non-blank text; a number cell reads as a finite number, a boolean cell as true or false; every field and column holds a value listed for it. (2) Ids: part P01–P999 (P plus 2–3 digits); configuration and light the id of their own part plus -K or -L and 2 digits; system S plus 2 digits; line the id of its own system plus -W and 2 digits; connection J plus 2–3 digits; feature F1–F3; mode the id of its own feature plus -M and 2 digits; limit L plus 2–3 digits; moment M plus digits; colour C1, C2…; source issue SI plus 2–3 digits; rule upper-case groups joined by hyphens, such as KEEP-TANK; point keys, measure keys, procedures and limit features snake_case; hex #RRGGBB. Every id is declared once within its kind. Every reference names an id this answer declares, of a kind its field or column takes; the parts named by a system, a connection, a moment or a view are present parts; a part is not its own parent; a connection joins two different parts; a moment and a mode set at most one configuration of each part. No text, key or cell holds a stage or checkpoint id (BS01, BS01-CP01). (3) Numbers: x from -800 to 3500, y from -800 to 800, z from 0 to 2200; a spec value and a measure value are numbers above 0, a tyre value a text; a spec value or a clearance is [] exactly when its basis is UNKNOWN; an element count is a whole number from 1; a condition value is not below 0, and above 0 when its comparator is <. (4) The whole design: name 2 to 30 characters; the specs wheelbase, rake, trail, seat_height, ground_clearance, dry_weight, displacement, fuel_capacity, front_wheel_diameter, rear_wheel_diameter, front_tyre and rear_tyre are always written, each spec key once; a justification names a spec key; at least 12 profile points, 1 colour, 2 materials, 18 parts, 6 systems, 6 connections, 3 contact points and 1 identity rule; 2 to 4 moments, at least one with hero true; a departure, a feature and a system name at least one part, a mode at least one configuration, the lighting at least one light; a present part of each kind frame, front_suspension, front_wheel, rear_wheel, front_brake, rear_brake, engine, final_drive, intake, exhaust, fuel_tank, seat, handlebar, hand_controls, foot_controls, headlight, taillight and side_stand; a part, present or not, of each kind rear_suspension, swingarm, front_fender, rear_fender, mirror, instruments, turn_signal and license_plate; the x of each profile point is above the x of the point before; seat_height = the z of the seat point; ground_clearance = the lowest z_min of the present parts other than front_wheel, rear_wheel and side_stand. (5) Parts: a present part has an extent of six numbers, each lower bound below its upper bound; an absent part (present false) has extent [] and no configuration or light; every point of a part lies inside the extent of that part; the extent of the present front wheel contains x = 0 (the front axle) and the extent of the present rear wheel contains x = the wheelbase spec (the rear axle); each present wheel has the point axle, at x = 0 on the front wheel and at x = the wheelbase spec on the rear wheel, and its extent has z_min 0; a part with configurations has exactly one with default true; the present side stand has exactly two configurations, named up and down; the faces of the present parts together describe left, right, front, rear and top (both_sides counts as left and right). (6) Rider: each grip and each peg has a y, above 0 on the left and below 0 on the right; the seat point lies inside the extent of a present seat part, each grip inside a present handlebar or hand_controls part, each peg inside a present foot_controls part; passenger parts are [] when passenger_allowed is false. (7) Limits: a limit of an activity has applies_to_id null and governs []; a limit of a part governs only configurations of that part; its otherwise_configurations belong to the parts it governs; requires holds each value once, never engine_off together with engine_running, and a limit with static_display true never requires engine_running. (8) Identity rules: a description of at most 240 characters that does not start with Do not, No or Not; scope holds MOTORCYCLE or part ids, each once. (9) Source issues: each names at least one path; status ok has no blocking source issue, status partial at least one. (10) Model sheet: the display row names exactly one configuration of every present part that has configurations and none of an absent part; within a view an id stands in only one of visible, partial and uncertain; the texts the model-sheet prompt is composed from meet the pinned model-sheet rules of the run. (11) From the pinned input of the run: the roles are ROLE01, ROLE02 and ROLE03 in this order; the features are exactly the feature ids of the input; the departures exactly the departures of the input; dna_coverage has one entry for every coverage key of the input and names identity rules of this answer; the views are exactly MS1–MS8.",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+        "format",
+        "status",
+        "data",
+        "flags",
+        "dna_coverage"
+    ],
+    "properties": {
+        "format": {
+            "enum": [
+                "moto-design-v4"
+            ]
+        },
+        "status": {
+            "enum": [
+                "ok",
+                "partial",
+                "fail"
+            ],
+            "description": "ok: no blocking source issue; partial: a design with at least one blocking source issue; fail: no usable design, every text of the motorcycle is an empty string, its lists and every list of data are [] and flags names the input fault"
+        },
+        "data": {
+            "$ref": "#/$defs/data"
+        },
+        "flags": {
+            "type": "array",
+            "items": {
+                "type": "string"
+            }
+        },
+        "dna_coverage": {
+            "description": "One entry for every coverage key of the input, naming the identity rules of this answer that carry that DNA item.",
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": [
+                    "source",
+                    "rules"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                    "source": {
+                        "type": "string"
+                    },
+                    "rules": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "$defs": {
+        "row": {
+            "type": "array",
+            "items": {
+                "type": "array",
+                "items": {
+                    "type": "string"
+                }
+            }
+        },
+        "rows": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/row"
+            }
+        },
+        "strings": {
+            "type": "array",
+            "items": {
+                "type": "string"
+            }
+        },
+        "data": {
+            "type": "object",
+            "required": [
+                "motorcycle",
+                "parts",
+                "features",
+                "limits",
+                "rows"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "motorcycle": {
+                    "$ref": "#/$defs/motorcycle"
+                },
+                "parts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/part"
+                    }
+                },
+                "features": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/feature"
+                    }
+                },
+                "limits": {
+                    "description": "Every operational limit of the design, each with its conditions.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/limit"
+                    }
+                },
+                "rows": {
+                    "description": "Every other row of the design. Each row starts with its kind cell, then the columns of that kind in this order. Columns by kind — role: id (ROLE01, ROLE02 or ROLE03, in this order), description; moment: id (M1, M2…), description, time_light ([] or text), hero (true or false), parts (list of part ids), configurations (list of configuration ids), limits (list of limit ids); spec: key (wheelbase, rake, trail, seat_height, ground_clearance, dry_weight, displacement, fuel_capacity, front_wheel_diameter, rear_wheel_diameter, front_tyre, rear_tyre, power, torque), value ([] for null, else one number; a tyre size as text), basis (CONCEPT_ASSUMPTION, DERIVED, BASE_NOMINAL or UNKNOWN; a tyre CONCEPT_ASSUMPTION or UNKNOWN); justification: key (a spec key), text; profile: values (the x and z of one point of the profile curve); color: id (C1, C2…), role (primary, secondary or accent), name, hex (#RRGGBB), finish, applied_to; material: element, material, finish; marking: part (part id), kind (graphic, engraving, inlay, surface_pattern, lettering or number), description, technique, placement, coverage, color_ids (list of colour ids), shown_in_model_sheet (true or false); system: id (S01…), kind (powertrain, drivetrain, front_suspension, rear_suspension, steering, brakes, wheels, fuel, oil, cooling, electrical, lighting, intake, exhaust or controls), name, function, service_access, parts (list of part ids); line: system (system id), id (S01-W01…), kind (cable, hose, wire or pipe), function, from (part or connection id), to (part or connection id), routing, exposure (hidden, partial or exposed); rider: riding_position, controls_use, heat, passenger_allowed (true or false), passenger_parts (list of part ids), lean_angle_left ([] or degrees), lean_angle_left_basis, lean_angle_right ([] or degrees), lean_angle_right_basis, steering_lock ([] or degrees), steering_lock_basis; rider_point: key (seat, grip_left, grip_right, peg_left or peg_right), x, y, z; contact: part (part id), contact (hands, feet, seat, knees or legs), description; connection: id (J01…), kind (mount, rubber_mount, pivot, hinge, clamp, bolted_joint, weld, quick_release or interface), description, between (two part ids), x, y, z; rule: id (such as KEEP-TANK), kind (must_keep or must_not), description, scope (list of MOTORCYCLE or part ids), refs (list of part, feature or system ids); issue: id (SI01…), problem, impact, blocking (true or false), paths (list); display: configurations (list of configuration ids); view: id (MS1…MS8), target, visible (list), partial (list), uncertain (list), issues (list of source issue ids), camera ([] for MS1–MS7; for MS8 azimuth_deg and elevation_deg).",
+                    "$ref": "#/$defs/rows"
+                }
+            }
+        },
+        "motorcycle": {
+            "description": "The motorcycle as a whole, each field holding only its own value.",
+            "type": "object",
+            "required": [
+                "name",
+                "concept",
+                "symmetry",
+                "silhouette",
+                "engineering_notes",
+                "base_engine",
+                "lighting_text",
+                "lighting_sources",
+                "departures"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "concept": {
+                    "type": "string"
+                },
+                "symmetry": {
+                    "type": "string"
+                },
+                "silhouette": {
+                    "type": "string"
+                },
+                "engineering_notes": {
+                    "type": "string"
+                },
+                "base_engine": {
+                    "type": "string"
+                },
+                "lighting_text": {
+                    "type": "string"
+                },
+                "lighting_sources": {
+                    "description": "Light ids.",
+                    "$ref": "#/$defs/strings"
+                },
+                "departures": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": [
+                            "departure",
+                            "refs",
+                            "note"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                            "departure": {
+                                "type": "string"
+                            },
+                            "refs": {
+                                "type": "array",
+                                "minItems": 1,
+                                "items": {
+                                    "type": "string"
+                                }
+                            },
+                            "note": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "limit": {
+            "description": "One operational limit, each field holding only its own value.",
+            "type": "object",
+            "required": [
+                "id",
+                "feature",
+                "otherwise",
+                "basis",
+                "applies_to_kind",
+                "applies_to_id",
+                "requires",
+                "procedures",
+                "governs",
+                "otherwise_configurations",
+                "static_display",
+                "conditions"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "description": "L01…",
+                    "type": "string"
+                },
+                "feature": {
+                    "description": "snake_case name",
+                    "type": "string"
+                },
+                "otherwise": {
+                    "type": "string"
+                },
+                "basis": {
+                    "type": "string"
+                },
+                "applies_to_kind": {
+                    "description": "feature, part, system or activity",
+                    "type": "string"
+                },
+                "applies_to_id": {
+                    "description": "null for an activity, else the feature, part or system id",
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "requires": {
+                    "description": "Any of stationary, engine_off, engine_running, side_stand_down, dry_road.",
+                    "$ref": "#/$defs/strings"
+                },
+                "procedures": {
+                    "description": "snake_case names.",
+                    "$ref": "#/$defs/strings"
+                },
+                "governs": {
+                    "description": "Configuration ids.",
+                    "$ref": "#/$defs/strings"
+                },
+                "otherwise_configurations": {
+                    "description": "Configuration ids.",
+                    "$ref": "#/$defs/strings"
+                },
+                "static_display": {
+                    "type": "boolean"
+                },
+                "conditions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": [
+                            "quantity",
+                            "comparator",
+                            "value"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                            "quantity": {
+                                "description": "speed or lean_angle",
+                                "type": "string"
+                            },
+                            "comparator": {
+                                "description": "< or <=",
+                                "type": "string"
+                            },
+                            "value": {
+                                "description": "km/h or degrees, not below 0",
+                                "type": "number"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "part": {
+            "type": "object",
+            "required": [
+                "row",
+                "rows"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "row": {
+                    "description": "Columns — id (P01…), kind (frame, front_suspension, rear_suspension, swingarm, front_wheel, rear_wheel, front_brake, rear_brake, engine, primary_drive, transmission, final_drive, intake, exhaust, fuel_tank, oil_tank, seat, front_fender, rear_fender, side_panel, tail, fairing, bags, handlebar, hand_controls, foot_controls, instruments, headlight, taillight, turn_signal, mirror, license_plate, side_stand, electrics, cover or equipment), name, origin (base, modified or new), parent ([] or a part id), description, present (true or false), extent ([] for an absent part, else x_from, x_to, y_min, y_max, z_min, z_max).",
+                    "$ref": "#/$defs/row"
+                },
+                "rows": {
+                    "description": "The details of the part. Each row starts with its kind cell, then the columns of that kind in this order. Columns by kind — face: facing (left, right, both_sides, front, rear, top or bottom), description; surface: element, color_id ([] or a colour id), material, finish; relation: type (covers, overhangs, adjoins or contains), target (part id), note; element: count (whole number from 1), element, arrangement, size ([] or text); configuration: id (P07-K01…), name, description, default (true or false); light: id (P07-L01…), source, position, serves; point: key (snake_case), x, y ([] when the point has no y), z.",
+                    "$ref": "#/$defs/rows"
+                }
+            }
+        },
+        "feature": {
+            "type": "object",
+            "required": [
+                "id",
+                "row",
+                "rows"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "row": {
+                    "description": "Columns — purpose, principle, visible_expression, effect ([] or text), parts (list of part ids), use_sequence (list), risks (list).",
+                    "$ref": "#/$defs/row"
+                },
+                "rows": {
+                    "description": "The modes and measures of the feature. Each row starts with its kind cell, then the columns of that kind in this order. Columns by kind — mode: id (F1-M01…), name, effect ([] or text), configurations (list of configuration ids); measure: key (snake_case), value (a number above 0), unit (mm, deg, kg, l or cc), basis (CONCEPT_ASSUMPTION, DERIVED or BASE_NOMINAL).",
+                    "$ref": "#/$defs/rows"
+                }
+            }
+        }
+    }
+}

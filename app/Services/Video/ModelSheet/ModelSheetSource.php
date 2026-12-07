@@ -19,6 +19,7 @@ use App\Video\ModelSheet\ModelSheetMaster;
 use App\Video\ModelSheet\ModelSheetQaSchema;
 use App\Video\Moto\MotoCheckRules;
 use App\Video\Moto\MotoContract;
+use App\Video\Moto\MotoDesign;
 use App\Video\Moto\MotoSheetPrompt;
 use App\Video\YachtDesign\DesignRunPolicy;
 use RuntimeException;
@@ -82,7 +83,7 @@ final class ModelSheetSource
         }
 
         $raw = (string) $stage->raw_response;
-        $design = JsonAnswer::object($raw);
+        $design = MotoDesign::decodedRows($raw, is_array($stage->input_json) ? $stage->input_json : []) ?? JsonAnswer::object($raw);
         $canonicalHash = ModelSheetService::designHash($stage, $workflow);
 
         if ($design === null || ! is_string($canonicalHash) || $canonicalHash === '') {
@@ -201,8 +202,8 @@ final class ModelSheetSource
      */
     private static function motoSource(VideoPlanningStage $stage, array $design, string $designHash, AiPhase $designPhase): array
     {
-        // A design of seven stages (moto-design-v3) is themed like moto-design-v2; its model sheet reads no build state.
-        $themed = in_array(self::at($design, 'format'), [MotoContract::DESIGN_FORMAT_V2, MotoContract::DESIGN_FORMAT_V3], true);
+        // A design of seven stages (moto-design-v3) or of the finished motorcycle alone (moto-design-v4) is themed like moto-design-v2; its model sheet reads no build state.
+        $themed = in_array(self::at($design, 'format'), [MotoContract::DESIGN_FORMAT_V2, MotoContract::DESIGN_FORMAT_V3, MotoContract::DESIGN_FORMAT_V4], true);
         $config = MotoSheetPrompt::config($themed);
         $master = ModelSheetMasters::master(MotoContract::WORKFLOW);
         $data = (array) self::at($design, 'data');

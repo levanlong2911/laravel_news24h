@@ -22,6 +22,7 @@ use App\Video\Llm\JsonAnswer;
 use App\Video\Llm\LlmClient;
 use App\Video\ModelSheet\ModelSheetMaster;
 use App\Video\Moto\MotoContract;
+use App\Video\Moto\MotoDesign;
 use App\Video\YachtDesign\DesignProse;
 use App\Video\YachtDesign\DesignRunPolicy;
 use App\Video\YachtDesign\DesignWorkflow;
@@ -254,10 +255,20 @@ final class DesignService implements DesignRevisionRuns, QueuedStageService
         [$filled, $check] = $current
             ? ($decision['evaluated'] ?? $this->answers->evaluate((string) ($stored['raw_text'] ?? ''), $run, DesignAnswer::manifestOf($shown)))
             : [null, $succeeded ? ($this->approval->checkOf($shown) ?: null) : null];
-        $data = is_object($filled)
-            ? json_decode((string) json_encode($filled->data ?? null), true)
-            : (is_array($stored['design']['data'] ?? null) ? $stored['design']['data'] : null);
         [, $parseError] = $succeeded ? JsonAnswer::parse((string) ($stored['raw_text'] ?? '')) : [null, null];
+
+        try {
+            $rows = $succeeded ? MotoDesign::decodedRows((string) ($stored['raw_text'] ?? ''), is_array($shown->input_json) ? $shown->input_json : []) : null;
+        } catch (\Throwable $e) {
+            $rows = ['data' => null];
+            $parseError ??= $e->getMessage();
+        }
+
+        $data = match (true) {
+            $rows !== null => is_array($rows['data']) && $rows['data'] !== [] ? $rows['data'] : null,
+            is_object($filled) => json_decode((string) json_encode($filled->data ?? null), true),
+            default => is_array($stored['design']['data'] ?? null) ? $stored['design']['data'] : null,
+        };
 
         return $base + [
             'stage_id' => $succeeded ? (string) $shown->id : null,

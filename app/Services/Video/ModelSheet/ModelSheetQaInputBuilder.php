@@ -11,6 +11,7 @@ use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
 use App\Video\Concept\Claude\AnthropicStructuredOutputClient;
 use App\Video\Llm\JsonAnswer;
 use App\Video\ModelSheet\ModelSheetQaSchema;
+use App\Video\Moto\MotoDesign;
 use RuntimeException;
 
 /**
@@ -92,7 +93,9 @@ final class ModelSheetQaInputBuilder
             throw new RuntimeException('Bản thiết kế nguồn đã khác bản bộ model sheet chốt.');
         }
 
-        return JsonAnswer::object($raw) ?? throw new RuntimeException('Không đọc được JSON bản thiết kế nguồn.');
+        return MotoDesign::decodedRows($raw, is_array($designStage->input_json) ? $designStage->input_json : [])
+            ?? JsonAnswer::object($raw)
+            ?? throw new RuntimeException('Không đọc được JSON bản thiết kế nguồn.');
     }
 
     private function phase(VideoPlanningStage $set): AiPhase
