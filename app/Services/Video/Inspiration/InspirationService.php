@@ -14,10 +14,10 @@ use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
 use App\Repositories\Interfaces\VideoProjectRepositoryInterface;
 use App\Services\Video\PlanningStageStore;
 use App\Services\Video\QueuedStageService;
+use App\Services\Video\StageAnswerRejected;
 use App\Services\Video\StageQueue;
 use App\Video\Concept\Orchestration\CanonicalConceptInputBuilder;
 use App\Video\Inspiration\ClaudeInspirationAnalyst;
-use App\Video\Inspiration\InspirationResult;
 use App\Video\Inspiration\PhaseOneEvidence;
 use App\Video\Inspiration\SourceCheck;
 use App\Video\Llm\JsonAnswer;
@@ -245,10 +245,11 @@ final class InspirationService implements QueuedStageService
      *
      * 1. Gọi model với system và payload đã ghim, ghi stream từng phần vào lượt.
      * 2. Phản hồi rỗng: lượt lỗi, giữ usage.
-     * 3. Dựng kết quả lưu (kiểm theo hợp đồng đã ghim), kết thúc lượt bằng đúng claim token.
-     * 4. Mất claim trong lúc chờ model: giữ phản hồi và chi phí thành một lượt riêng, không ghi đè lượt khác.
-     * 5. Nhà cung cấp giới hạn tốc độ trước khi tính tiền (chỉ khi worker chạy): xếp hàng lại.
-     * 6. Lỗi khác: lượt lỗi, giữ phần phản hồi và chi phí đã phát sinh.
+     * 3. Lượt ghim converter: đổi phản hồi API thành bản ghi moto-evidence-v1, giữ phản hồi gốc trong api_output; không đổi được thì lượt lỗi, giữ phản hồi và usage.
+     * 4. Dựng kết quả lưu từ bản ghi (kiểm theo hợp đồng đã ghim), kết thúc lượt bằng đúng claim token.
+     * 5. Mất claim trong lúc chờ model: giữ phản hồi và chi phí thành một lượt riêng, không ghi đè lượt khác.
+     * 6. Nhà cung cấp giới hạn tốc độ trước khi tính tiền (chỉ khi worker chạy): xếp hàng lại.
+     * 7. Lỗi khác: lượt lỗi, giữ phần phản hồi và chi phí đã phát sinh.
      *
      * @param  array<string, mixed>  $run  the run as it was prepared and pinned
      * @param  ?Closure(\Throwable): ?array  $rateLimited  queues a rate-limited run again; null in the web request
@@ -260,16 +261,25 @@ final class InspirationService implements QueuedStageService
         $result = null;
 
         try {
-            $result = $this->concept->buildInspiration($run['prompt'], $run['payload'], fn (array $state): bool => $this->stageStore->recordStream($stageId, $token, $state), $run['system']);
+            $result = $this->concept->buildInspiration($run['prompt'], $run['payload'], fn (array $state): bool => $this->stageStore->recordStream($stageId, $token, $state), $run['system'], StageQueue::outputSchemaOf($run));
 
             if (trim($result->rawResponse) === '') {
-                return $this->failRun($stageId, $token, 'Haiku trả về phản hồi rỗng', $result->rawResponse, $result->usage);
+                return $this->failRun($stage, $token, $run['input'], 'Haiku trả về phản hồi rỗng', $result->rawResponse, $result->usage);
             }
 
-            $output = $this->outputOf($run['input'], $result->rawResponse, $run['payload'], $run['metadata']['manifest']);
+            $record = self::recordOf($run['input'], $result->rawResponse);
+            $output = $this->outputOf($run['input'], $record, $run['payload'], $run['metadata']['manifest']) + StageQueue::apiOutputRecord($run['input'], $result->usage);
 
-            if (! $this->stageStore->finishSucceeded($stageId, $token, $result->rawResponse, $output, $result->usage)) {
-                return $this->claimLost((string) $stage->project_id, $run['input'], $stageId, $token, $result, $output);
+            if (($run['input']['output_converter'] ?? null) !== null) {
+                $output['api_output'] = ($output['api_output'] ?? []) + [
+                    'provider_raw_text' => $result->rawResponse,
+                    'provider_sha256' => hash('sha256', $result->rawResponse),
+                    'converted_sha256' => hash('sha256', $record),
+                ];
+            }
+
+            if (! $this->stageStore->finishSucceeded($stageId, $token, $record, $output, $result->usage)) {
+                return $this->claimLost((string) $stage->project_id, $run['input'], $stageId, $token, 'claim_lost', $result->usage, $result->rawResponse, $output);
             }
 
             return [$this->stages->findStage($stageId), 'ok'];
@@ -284,13 +294,36 @@ final class InspirationService implements QueuedStageService
             $billed = $e instanceof LlmUnavailable ? $e->billed : null;
 
             return $this->failRun(
-                $stageId,
+                $stage,
                 $token,
+                $run['input'],
                 StageQueue::failure($e),
                 $result?->rawResponse ?? $billed?->text ?? '',
                 $result?->usage ?? ($billed === null ? [] : ClaudeInspirationAnalyst::usageOf($billed, (string) $run['prompt_version'])),
             );
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $input  the input the run pinned
+     * @param  string  $answer  the answer of the model as the API returned it
+     * @return string the record the run stores and checks: the answer itself, or the record moto-evidence-v1 the converter the run pinned turns it into
+     *
+     * @throws StageAnswerRejected when the run pins a converter the code does not have, or the answer cannot be turned into the record
+     */
+    private static function recordOf(array $input, string $answer): string
+    {
+        $converter = $input['output_converter'] ?? null;
+
+        if ($converter === null) {
+            return $answer;
+        }
+
+        if ($converter !== MotoContract::EVIDENCE_API_CONVERTER) {
+            throw new StageAnswerRejected('Lượt chạy khai converter '.json_encode($converter, JSON_UNESCAPED_UNICODE).' mà code không có — không đọc phản hồi.');
+        }
+
+        return MotoContract::evidenceFromApiEntries($answer);
     }
 
     /**
@@ -411,17 +444,22 @@ final class InspirationService implements QueuedStageService
     }
 
     /**
-     * @param  array<string, mixed>  $input
-     * @param  array<string, mixed>  $output
-     * @return array{0: null, 1: string}
+     * @param  array<string, mixed>  $input  the input the run was sent with
+     * @param  string  $error  why the call ended: claim_lost for an answer that could not be saved, or the failure of the call
+     * @param  array<string, mixed>  $usage  what the call is known to have cost
+     * @param  string  $rawResponse  what the model returned, or the part of it received before the call stopped
+     * @param  array<string, mixed>  $output  the checked output of an answer, empty for a call that failed
+     * @return array{0: null, 1: string} what the user is told: the call was kept as an attempt of its own under the run and the claim that were lost, so the run now held by another claim is not written over
      */
     private function claimLost(
         string $projectId,
         array $input,
         string $stageId,
         string $lostToken,
-        InspirationResult $result,
-        array $output,
+        string $error,
+        array $usage,
+        string $rawResponse,
+        array $output = [],
     ): array {
         $orphaned = false;
 
@@ -433,9 +471,9 @@ final class InspirationService implements QueuedStageService
                 [],
                 $stageId,
                 $lostToken,
-                'claim_lost',
-                $result->usage,
-                $result->rawResponse,
+                $error,
+                $usage,
+                $rawResponse,
                 $output,
             );
         } catch (\Throwable $e) {
@@ -452,28 +490,31 @@ final class InspirationService implements QueuedStageService
     }
 
     /**
+     * @param  array<string, mixed>  $input  the input the run was sent with
      * @param  array<string, mixed>  $usage
-     * @return array{0: null, 1: string}
+     * @return array{0: null, 1: string} the failure; when the run no longer holds its claim, the call is kept as an attempt of its own instead (claimLost())
      */
     private function failRun(
-        string $stageId,
+        VideoPlanningStage $stage,
         string $claimToken,
+        array $input,
         string $reason,
         string $rawResponse = '',
         array $usage = [],
     ): array {
-        $this->stageStore->finishFailed(
-            $stageId,
-            $claimToken,
-            $reason,
-            $usage !== [] ? $usage : [
-                'model' => ClaudeInspirationAnalyst::MODEL,
-                'instruction_version' => ClaudeInspirationAnalyst::EXECUTION,
-            ],
-            $rawResponse,
-        );
+        $stageId = (string) $stage->id;
+        $spent = $usage !== [] ? $usage : [
+            'model' => ClaudeInspirationAnalyst::MODEL,
+            'instruction_version' => ClaudeInspirationAnalyst::EXECUTION,
+        ];
 
-        return [null, $reason];
+        if ($this->stageStore->finishFailed($stageId, $claimToken, $reason, $spent, $rawResponse)) {
+            return [null, $reason];
+        }
+
+        [, $lost] = $this->claimLost((string) $stage->project_id, $input, $stageId, $claimToken, $reason, $spent, $rawResponse);
+
+        return [null, $reason.' — '.$lost];
     }
 
     /** @return array<string, mixed> */

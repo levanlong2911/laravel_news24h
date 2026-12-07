@@ -8,11 +8,13 @@ use App\Models\AiPhase;
 use App\Models\Article;
 use App\Models\VideoProject;
 use App\Repositories\Interfaces\VideoProjectRepositoryInterface;
+use App\Services\Video\StageQueue;
 use App\Video\Article\RawArticle;
 use App\Video\Concept\Orchestration\CanonicalConceptInputBuilder;
 use App\Video\Inspiration\ClaudeInspirationAnalyst;
 use App\Video\Inspiration\PhaseOneEvidence;
 use App\Video\Moto\MotoContract;
+use App\Video\Moto\MotoPipelineRelease;
 use App\Video\Superyacht\Spec\PhaseResolver;
 use RuntimeException;
 
@@ -23,6 +25,9 @@ use RuntimeException;
  */
 final class InspirationInputBuilder
 {
+    /** @var list<string> the columns of the article the Phase 1 block is built from, the ones every stored run pinned the hash of: a project read with more columns builds the very same block */
+    private const ARTICLE_COLUMNS = ['id', 'title', 'content', 'source_url', 'source_name'];
+
     public function __construct(
         private readonly VideoProjectRepositoryInterface $projects,
         private readonly CanonicalConceptInputBuilder $concept,
@@ -41,8 +46,8 @@ final class InspirationInputBuilder
         // 1. The project, with the article the run reads.
         $project = $this->projects->getById($projectId) ?? throw new RuntimeException('Không tìm thấy dự án.');
 
-        // 2-4. The article block and the contract of spec.inspiration the run pins.
-        [$prompt, $articleBlock, $input, $system, $manifest] = $this->request($project);
+        // 2-4. The article block and the contract of spec.inspiration the run pins, with the JSON Schema the API holds the answer to when the release asks for it.
+        [$prompt, $articleBlock, $input, $system, $manifest, $outputSchema] = $this->request($project);
 
         // 5. What StageQueue sends and stores.
         return [
@@ -53,6 +58,7 @@ final class InspirationInputBuilder
             'settings' => $this->concept->inspirationSettings() + ['timeout_seconds' => ClaudeInspirationAnalyst::TIMEOUT_SECONDS, 'attempts' => ClaudeInspirationAnalyst::MAX_ATTEMPTS],
             'input' => $input,
             'metadata' => ['manifest' => $manifest],
+            'output_schema' => $outputSchema,
         ];
     }
 
@@ -60,7 +66,9 @@ final class InspirationInputBuilder
      * Mot luot Phase 1 moi: system prompt va JSON Schema tu bundle DB cua spec.inspiration, ghim manifest.
      *
      * @param  ?string  $articleBlock  the article block a caller already built for this project, so it is not built again
-     * @return array{0: AiPhase, 1: string, 2: array<string, mixed>, 3: string, 4: array<string, mixed>} [$prompt, $articleBlock, $input, $system, $manifest]
+     * @return array{0: AiPhase, 1: string, 2: array<string, mixed>, 3: string, 4: array<string, mixed>, 5: ?string} [$prompt, $articleBlock, $input, $system, $manifest, $outputSchema]: the last is the JSON Schema the API holds the answer to, null when the run sends the prompt alone; $system ends with the output schemas the record is checked against, or with that API schema itself when the run turns the answer into the record through a converter
+     *
+     * @throws RuntimeException when the contract, the prompt or the JSON Schema the release asks the API to hold is not there: no model is called
      */
     public function request(VideoProject $project, ?string $articleBlock = null): array
     {
@@ -93,12 +101,16 @@ final class InspirationInputBuilder
             }
         }
 
+        $apiOutput = $moto ? MotoPipelineRelease::structuredOutput($project, ClaudeInspirationAnalyst::ACTION, $bundle, (string) $this->concept->inspirationSettings()['model']) : null;
+        $converter = $apiOutput === null ? null : MotoContract::evidenceApiConverter($apiOutput['label']);
+        $apiOutputInput = $apiOutput === null ? [] : StageQueue::apiOutputInput($apiOutput, $apiOutput['content'], $converter);
+        $shownSchemas = $converter === null ? $bundle->outputSchemas() : [$apiOutput];
         $schemas = array_map(
             static fn (array $schema): string => '## '.ClaudeInspirationAnalyst::SCHEMA_HEADING." — {$schema['label']}\n\n```json\n".trim($schema['content'])."\n```",
-            $bundle->outputSchemas(),
+            $shownSchemas,
         );
 
-        return [$prompt, $articleBlock, [
+        return [$prompt, $articleBlock, $apiOutputInput + [
             'execution' => $moto ? MotoContract::EVIDENCE_EXECUTION : ClaudeInspirationAnalyst::EXECUTION_V2,
             'article_id' => (string) $project->article->id,
             'category_id' => (string) $category->id,
@@ -108,7 +120,7 @@ final class InspirationInputBuilder
             'phase_revision' => (int) $prompt->revision,
             'prompt_sha256' => (string) $prompt->content_sha256,
             'article_sha256' => hash('sha256', $articleBlock),
-        ] + $this->concept->inspirationSettings(), implode("\n\n", [...array_column($bundle->parts(), 'content'), ...$schemas]), $manifest];
+        ] + $this->concept->inspirationSettings(), implode("\n\n", [...array_column($bundle->parts(), 'content'), ...$schemas]), $manifest, $apiOutput['content'] ?? null];
     }
 
     /** @return string the article of the project as the block the model reads */
@@ -119,17 +131,22 @@ final class InspirationInputBuilder
         return $this->concept->articleBlock($this->rawArticle($article));
     }
 
+    /** @throws RuntimeException when the article was read without a column the block is built from: no model is called */
     private function rawArticle(Article $article): RawArticle
     {
+        $missing = array_diff(self::ARTICLE_COLUMNS, array_keys($article->getAttributes()));
+
+        if ($missing !== []) {
+            throw new RuntimeException('Bài viết của dự án được đọc thiếu cột '.implode(', ', $missing).' — không dựng được nguồn Phase 1, không gọi model.');
+        }
+
         return new RawArticle(
             id: (string) $article->id,
             title: (string) $article->title,
             html: (string) $article->content,
             metadata: array_filter([
                 'source_url' => $article->source_url,
-                'source_title' => $article->source_title,
                 'source_name' => $article->source_name,
-                'published_at' => $article->published_at?->toIso8601String(),
             ], static fn (mixed $value): bool => is_scalar($value) && trim((string) $value) !== ''),
         );
     }

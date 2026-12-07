@@ -76,8 +76,9 @@ final class ClaudeInspirationAnalyst
     /**
      * @param  ?\Closure(array<string, mixed>): (bool|null)  $onProgress
      * @param  ?string  $system  the system instruction built from the pinned bundle (prompt and output schema); the prompt alone when null
+     * @param  ?string  $outputSchema  the JSON Schema the run pinned for the API to hold the answer to; null sends the prompt alone
      */
-    public function request(AiPhase $prompt, string $articleBlock, ?\Closure $onProgress = null, ?string $system = null): LlmRequest
+    public function request(AiPhase $prompt, string $articleBlock, ?\Closure $onProgress = null, ?string $system = null, ?string $outputSchema = null): LlmRequest
     {
         return new LlmRequest(
             $system ?? (string) $prompt->prompt_content,
@@ -90,16 +91,19 @@ final class ClaudeInspirationAnalyst
             self::TIMEOUT_SECONDS,
             self::MAX_ATTEMPTS,
             $onProgress,
+            [],
+            $outputSchema,
         );
     }
 
     /**
      * @param  ?\Closure(array<string, mixed>): (bool|null)  $onProgress
      * @param  ?string  $system  the system instruction built from the pinned bundle
+     * @param  ?string  $outputSchema  the JSON Schema the run pinned for the API to hold the answer to; null sends the prompt alone
      */
-    public function analyze(AiPhase $prompt, string $articleBlock, ?\Closure $onProgress = null, ?string $system = null): InspirationResult
+    public function analyze(AiPhase $prompt, string $articleBlock, ?\Closure $onProgress = null, ?string $system = null, ?string $outputSchema = null): InspirationResult
     {
-        $request = $this->request($prompt, $articleBlock, $onProgress, $system);
+        $request = $this->request($prompt, $articleBlock, $onProgress, $system, $outputSchema);
         $response = $this->llm->complete($request);
 
         return new InspirationResult($response->text, self::usageOf($response, $request->instructionVersion));
@@ -116,6 +120,7 @@ final class ClaudeInspirationAnalyst
             'tokens_out' => $response->tokensOut,
             'thinking_tokens' => $response->thinkingTokens,
             'cost_usd' => $response->costUsd,
+            'stop_reason' => $response->stopReason,
         ];
     }
 }

@@ -1,0 +1,266 @@
+{
+    "title": "MotoEvidenceApiOutput 1.0.0 — the Phase 1 answer (moto-evidence-v1) in the JSON Schema subset of structured outputs",
+    "description": "The same fields as MotoEvidence 1.0.0. The API holds the shape; PHP checks the answer against MotoEvidence 1.0.0 for every rule the API cannot hold: the status rules of subject, the eight self-checks in their order, the counts, the id and field patterns and the issues that open checks and an ambiguous subject require.",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["format", "subject", "inspiration", "issues", "self_check"],
+    "properties": {
+        "format": {"const": "moto-evidence-v1"},
+        "subject": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["article_kind", "status", "primary", "platform", "basis", "others"],
+            "properties": {
+                "article_kind": {"enum": ["single_bike", "multiple_bikes", "product_line", "not_a_motorcycle"]},
+                "status": {"enum": ["identified", "ambiguous", "none"]},
+                "primary": {"type": ["string", "null"], "description": "The name of the subject when status is identified; null when it is ambiguous or none."},
+                "platform": {"enum": ["harley_davidson", "other", "unknown"]},
+                "basis": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+                "others": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["name", "relation", "evidence"],
+                        "properties": {
+                            "name": {"$ref": "#/$defs/nonEmpty"},
+                            "relation": {"enum": ["donor", "base_model", "earlier_build", "sister", "comparison", "other"]},
+                            "evidence": {"$ref": "#/$defs/evidenceList"}
+                        }
+                    }
+                }
+            }
+        },
+        "inspiration": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["source_identity", "base", "styling", "chassis", "powertrain", "technology", "specs", "intent", "visuals", "claims"],
+            "properties": {
+                "source_identity": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "builder", "designers", "style", "silhouette", "colors", "signatures"],
+                    "properties": {
+                        "name": {"$ref": "#/$defs/quoted"},
+                        "builder": {"$ref": "#/$defs/quoted"},
+                        "designers": {"$ref": "#/$defs/quotedList"},
+                        "style": {"$ref": "#/$defs/quoted"},
+                        "silhouette": {"$ref": "#/$defs/quoted"},
+                        "colors": {"$ref": "#/$defs/quoted"},
+                        "signatures": {"type": "array", "items": {"$ref": "#/$defs/signature"}}
+                    }
+                },
+                "base": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["make", "model", "model_year", "engine_family", "engine"],
+                    "properties": {
+                        "make": {"$ref": "#/$defs/quoted"},
+                        "model": {"$ref": "#/$defs/quoted"},
+                        "model_year": {"$ref": "#/$defs/quoted"},
+                        "engine_family": {"$ref": "#/$defs/quoted"},
+                        "engine": {"$ref": "#/$defs/quoted"}
+                    }
+                },
+                "styling": {"type": "array", "items": {"$ref": "#/$defs/styling"}},
+                "chassis": {"type": "array", "items": {"$ref": "#/$defs/chassis"}},
+                "powertrain": {"type": "array", "items": {"$ref": "#/$defs/powertrain"}},
+                "technology": {"type": "array", "items": {"$ref": "#/$defs/technology"}},
+                "specs": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["id", "quantity", "value", "applies_to", "evidence"],
+                        "properties": {
+                            "id": {"type": "string", "pattern": "^M[0-9][0-9]+$"},
+                            "quantity": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+                            "value": {"$ref": "#/$defs/nonEmpty"},
+                            "applies_to": {"$ref": "#/$defs/scope"},
+                            "evidence": {"$ref": "#/$defs/evidenceList"}
+                        }
+                    }
+                },
+                "intent": {
+                    "anyOf": [
+                        {"type": "null"},
+                        {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["text", "evidence"],
+                            "properties": {
+                                "text": {"$ref": "#/$defs/nonEmpty"},
+                                "evidence": {"$ref": "#/$defs/evidenceList"}
+                            }
+                        }
+                    ]
+                },
+                "visuals": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["id", "description", "evidence"],
+                        "properties": {
+                            "id": {"type": "string", "pattern": "^V[0-9][0-9]+$"},
+                            "description": {"$ref": "#/$defs/nonEmpty"},
+                            "evidence": {
+                                "type": "array",
+                                "minItems": 1,
+                                "items": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": ["quote", "source"],
+                                    "properties": {
+                                        "quote": {"$ref": "#/$defs/nonEmpty"},
+                                        "source": {"const": "caption"}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "claims": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["id", "claim", "evidence"],
+                        "properties": {
+                            "id": {"type": "string", "pattern": "^C[0-9][0-9]+$"},
+                            "claim": {"$ref": "#/$defs/nonEmpty"},
+                            "evidence": {"$ref": "#/$defs/evidenceList"}
+                        }
+                    }
+                }
+            }
+        },
+        "issues": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["kind", "field", "message", "evidence"],
+                "properties": {
+                    "kind": {"enum": ["missing", "ambiguous", "conflict"]},
+                    "field": {"type": "string", "description": "The path of the field the issue is about, as MotoEvidence 1.0.0 lists them: subject or subject.<key>, inspiration.intent, inspiration.base.<key>, inspiration.source_identity.<key> or signatures.<S id>, or inspiration.<list> with an optional item id."},
+                    "message": {"$ref": "#/$defs/nonEmpty"},
+                    "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}}
+                }
+            }
+        },
+        "self_check": {
+            "type": "array",
+            "minItems": 1,
+            "description": "The eight checks in this order: subject, evidence, completeness, no_inference, no_duplicates, measurements, captions, contract.",
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["check", "result", "note"],
+                "properties": {
+                    "check": {"enum": ["subject", "evidence", "completeness", "no_inference", "no_duplicates", "measurements", "captions", "contract"]},
+                    "result": {"enum": ["passed", "open"]},
+                    "note": {"type": "string"}
+                }
+            }
+        }
+    },
+    "$defs": {
+        "nonEmpty": {"type": "string", "description": "Text that is not empty."},
+        "source": {"enum": ["headline", "body", "caption", "table", "metadata"]},
+        "scope": {"enum": ["primary", "base", "product_line"]},
+        "evidence": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["quote", "source"],
+            "properties": {
+                "quote": {"$ref": "#/$defs/nonEmpty"},
+                "source": {"$ref": "#/$defs/source"}
+            }
+        },
+        "evidenceList": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidence"}},
+        "quoted": {
+            "anyOf": [
+                {"type": "null"},
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["value", "evidence"],
+                    "properties": {
+                        "value": {"$ref": "#/$defs/nonEmpty"},
+                        "evidence": {"$ref": "#/$defs/evidenceList"}
+                    }
+                }
+            ]
+        },
+        "quotedList": {
+            "anyOf": [
+                {"type": "null"},
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["value", "evidence"],
+                    "properties": {
+                        "value": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/nonEmpty"}},
+                        "evidence": {"$ref": "#/$defs/evidenceList"}
+                    }
+                }
+            ]
+        },
+        "signature": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "feature", "applies_to", "evidence"],
+            "properties": {
+                "id": {"type": "string", "pattern": "^S[0-9][0-9]+$"},
+                "feature": {"$ref": "#/$defs/nonEmpty"},
+                "applies_to": {"$ref": "#/$defs/scope"},
+                "evidence": {"$ref": "#/$defs/evidenceList"}
+            }
+        },
+        "styling": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "feature", "applies_to", "evidence"],
+            "properties": {
+                "id": {"type": "string", "pattern": "^X[0-9][0-9]+$"},
+                "feature": {"$ref": "#/$defs/nonEmpty"},
+                "applies_to": {"$ref": "#/$defs/scope"},
+                "evidence": {"$ref": "#/$defs/evidenceList"}
+            }
+        },
+        "chassis": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "feature", "applies_to", "evidence"],
+            "properties": {
+                "id": {"type": "string", "pattern": "^K[0-9][0-9]+$"},
+                "feature": {"$ref": "#/$defs/nonEmpty"},
+                "applies_to": {"$ref": "#/$defs/scope"},
+                "evidence": {"$ref": "#/$defs/evidenceList"}
+            }
+        },
+        "powertrain": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "feature", "applies_to", "evidence"],
+            "properties": {
+                "id": {"type": "string", "pattern": "^P[0-9][0-9]+$"},
+                "feature": {"$ref": "#/$defs/nonEmpty"},
+                "applies_to": {"$ref": "#/$defs/scope"},
+                "evidence": {"$ref": "#/$defs/evidenceList"}
+            }
+        },
+        "technology": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "feature", "applies_to", "evidence"],
+            "properties": {
+                "id": {"type": "string", "pattern": "^T[0-9][0-9]+$"},
+                "feature": {"$ref": "#/$defs/nonEmpty"},
+                "applies_to": {"$ref": "#/$defs/scope"},
+                "evidence": {"$ref": "#/$defs/evidenceList"}
+            }
+        }
+    }
+}
