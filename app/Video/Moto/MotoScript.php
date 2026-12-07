@@ -15,6 +15,7 @@ use App\Video\Script\ProjectsScriptDocument;
 use App\Video\Script\ScriptWorkflow;
 use App\Video\Script\StructureChecked;
 use App\Video\Superyacht\Spec\ResolvedPhase;
+use App\Video\Superyacht\Support\CanonicalJson;
 use RuntimeException;
 
 final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWorkflow, StructureChecked
@@ -34,6 +35,13 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
      */
     public function schemaViolations(object $decoded, ResolvedPhase $bundle, string $projectId): array
     {
+        $apiOutput = $bundle->apiOutputSchema();
+        $checkedSchemas = $this->answerSchemas($bundle);
+
+        if ($apiOutput !== null && (count($checkedSchemas) !== 1 || ! hash_equals((string) ($checkedSchemas[0]['sha256'] ?? ''), $apiOutput['sha256']))) {
+            return [['code' => StructureChecked::CONFIG_FAULT, 'path' => '', 'message' => "Schema gửi API {$apiOutput['label']} không phải schema duy nhất PHP kiểm câu trả lời của lượt này (".implode(', ', array_column($checkedSchemas, 'label')).').']];
+        }
+
         $violations = $this->structureViolations($decoded, $bundle, $projectId);
         $schema = json_decode((string) ($this->answerSchemas($bundle)[0]['content'] ?? ''), true);
         $declared = is_array($schema) ? ($schema['$defs']['beat']['properties']['act']['enum'] ?? null) : null;
@@ -64,8 +72,29 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
 
     public const SHOT_DURATION_MS = 3000;
 
+    /** @var string the projection of a moto-script-v4 answer: each beat with the milliseconds it starts and ends at in the edited film, the totals of the film and of its two halves, and the beats whose motion Three.js gives */
+    public const FILM_STORY_PROJECTION_VERSION = 'moto-script-film-timeline-v1';
+
+    /** @var string the version of the code that selects the film subject of a moto-script-v4 run from the approved moto-design-v4 design, pinned with every run it prepares */
+    public const FILM_SUBJECT_VERSION = 'moto-film-subject-v1';
+
+    /** @var string the frame a moto-script-v4 story is written for; another frame is made by the edit step */
+    public const FILM_STORY_ASPECT_RATIO = '9:16';
+
+    /** @var string the scope an identity rule names for the whole motorcycle rather than a part */
+    private const WHOLE_MOTORCYCLE_SCOPE = 'MOTORCYCLE';
+
+    /** @var list<string> the roles a moto-design-v4 design and a moto-script-v4 story have, in their order */
+    private const FILM_STORY_ROLE_IDS = ['ROLE01', 'ROLE02', 'ROLE03'];
+
     /** @var bool whether the project tells its story as events, with screen time set by the shot plan */
     private bool $eventful = false;
+
+    /** @var ?array<string, int|string> the film of a release whose script is moto-script-v4 (MotoPipelineRelease::storyFilm): its fixed lengths, or its longest length and shares (duration_mode maximum); null for a release of another script format */
+    private ?array $storyFilm = null;
+
+    /** @var ?array{ideas: array<string, mixed>, writer: array<string, mixed>} the two calls of a release whose Phase 4 runs in two steps (MotoPipelineRelease::scriptSteps); null for a release whose Phase 4 is one call */
+    private ?array $scriptSteps = null;
 
     /** @var bool whether the release designs seven stages with checkpoints, so the beats name the checkpoints they run through */
     private bool $checkpointed = false;
@@ -99,11 +128,34 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
         $this->checkpointed = $this->eventful && MotoPipelineRelease::checkpointed($project);
         $this->releasePolicy = MotoPipelineRelease::policy($project, 'script');
         $this->film = $this->eventful ? MotoPipelineRelease::filmLimits($project) : null;
+        $this->storyFilm = $this->eventful ? MotoPipelineRelease::storyFilm($project) : null;
+        $this->scriptSteps = $this->storyFilm !== null ? MotoPipelineRelease::scriptSteps($project) : null;
+    }
+
+    /** @return bool whether the release of the project writes its script in two steps: three ideas from one model, then the script from one of them by another */
+    public function twoStep(): bool
+    {
+        return $this->scriptSteps !== null;
+    }
+
+    /**
+     * @return array{execution: string, model: string, effort: ?string, max_tokens: int, timeout_seconds: int, estimate_output_tokens: int, brief: array<string, mixed>, brief_options: array<string, mixed>, history_enabled: bool} the settings of the step that proposes the ideas, in the shape of settings()
+     *
+     * @throws RuntimeException when the release of the project writes its script in one call
+     */
+    public function ideasSettings(): array
+    {
+        if ($this->scriptSteps === null) {
+            throw new RuntimeException('Bản phát hành của dự án viết kịch bản trong một lượt — không có bước đề xuất ý tưởng.');
+        }
+
+        return array_replace($this->settings(), $this->scriptSteps['ideas']);
     }
 
     public function format(): string
     {
         return match (true) {
+            $this->storyFilm !== null => MotoContract::SCRIPT_FORMAT_V4,
             $this->checkpointed => MotoContract::SCRIPT_FORMAT_V3,
             $this->eventful => MotoContract::SCRIPT_FORMAT_V2,
             default => MotoContract::SCRIPT_FORMAT,
@@ -112,12 +164,21 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
 
     public function checkVersion(): string
     {
-        return MotoScriptCheck::VERSION;
+        return match (true) {
+            $this->storyFilm !== null && array_key_exists('duration_mode', $this->storyFilm) => MotoScriptCheck::FILM_STORY_MAXIMUM_VERSION,
+            $this->scriptSteps !== null => MotoScriptCheck::FILM_STORY_IDEA_VERSION,
+            $this->storyFilm !== null => MotoScriptCheck::FILM_STORY_VERSION,
+            default => MotoScriptCheck::VERSION,
+        };
     }
 
     public function projectionVersion(): string
     {
-        return $this->eventful ? self::EVENT_PROJECTION_VERSION : self::PROJECTION_VERSION;
+        return match (true) {
+            $this->storyFilm !== null => self::FILM_STORY_PROJECTION_VERSION,
+            $this->eventful => self::EVENT_PROJECTION_VERSION,
+            default => self::PROJECTION_VERSION,
+        };
     }
 
     public function settings(): array
@@ -128,7 +189,7 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
             $config['brief_options'] = array_replace((array) $config['brief_options'], (array) $config['eventful_brief_options']);
         }
 
-        return [
+        $settings = [
             'execution' => (string) $config['execution'],
             'model' => (string) $config['model'],
             'effort' => (string) $config['effort'],
@@ -138,10 +199,16 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
             'brief_options' => (array) $config['brief_options'],
             'history_enabled' => (bool) $config['history']['enabled'],
         ];
+
+        return $this->scriptSteps === null ? $settings : array_replace($settings, $this->scriptSteps['writer']);
     }
 
     public function inputs(VideoProject $project, array $brief, array $history, string $prompt): array
     {
+        if ($this->storyFilm !== null) {
+            return $this->filmStoryInputs($project, $brief, $this->storyFilm);
+        }
+
         $projectId = (string) $project->id;
         // One chain of source reads: the approved sheet is found from the approved design, which is then read once for its hash.
         [$sheet, $designHash] = ModelSheetService::readOnce(fn (): array => [$this->sheets->approvedSheet($projectId, true), $this->sheets->approvedSource($projectId)[1]]);
@@ -153,7 +220,13 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
             default => MotoContract::DESIGN_FORMAT,
         };
 
-        if ((JsonAnswer::object((string) $design->raw_response)['format'] ?? null) !== $designFormat) {
+        $writtenFormat = JsonAnswer::object((string) $design->raw_response)['format'] ?? null;
+
+        if ($writtenFormat === MotoContract::DESIGN_FORMAT_V4) {
+            throw new RuntimeException('Kịch bản (Phase 4) chưa hỗ trợ Design '.MotoContract::DESIGN_FORMAT_V4.' (thiết kế xe hoàn chỉnh, không có giai đoạn hay checkpoint) — không viết kịch bản moto từ bản thiết kế này.');
+        }
+
+        if ($writtenFormat !== $designFormat) {
             throw new RuntimeException('Bản thiết kế đã duyệt không theo định dạng '.$designFormat.' — không viết kịch bản moto từ nó.');
         }
 
@@ -217,6 +290,11 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
                 return 'Bản thiết kế nguồn đã đổi so với lúc viết kịch bản này.';
             }
 
+            if (array_key_exists('model_sheet_set_id', $source)
+                && ($sheet['set_id'] !== $source['model_sheet_set_id'] || $sheet['master_image_id'] !== ($source['model_sheet_master_image_id'] ?? null) || ! hash_equals($sheet['master_artifact_sha256'], (string) ($source['model_sheet_master_sha256'] ?? '')))) {
+                return 'Model sheet đã duyệt của bản thiết kế đã đổi so với lúc viết kịch bản này.';
+            }
+
             try {
                 [, , $rawSha256] = $this->pinnedDesign($projectId, $sheet);
                 [, $designHash] = $this->sheets->approvedSource($projectId);
@@ -226,6 +304,18 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
 
             if (! hash_equals((string) ($source['design_raw_sha256'] ?? ''), $rawSha256) || $designHash !== ($source['design_hash'] ?? null)) {
                 return 'Bản thiết kế nguồn đã ghim không còn nguyên vẹn.';
+            }
+
+            if (array_key_exists('script_ideas_stage_id', $source)) {
+                $ideas = $this->stages->findSucceededStageOfKind($projectId, (string) $source['script_ideas_stage_id'], PlanningStageName::SCRIPT_IDEAS);
+
+                if ($ideas === null) {
+                    return 'Lượt đề xuất ý tưởng mà kịch bản này viết từ đó không còn.';
+                }
+
+                if (! hash_equals((string) ($source['script_ideas_raw_sha256'] ?? ''), hash('sha256', (string) $ideas->raw_response))) {
+                    return 'Bộ ý tưởng mà kịch bản này viết từ đó không còn nguyên vẹn.';
+                }
             }
 
             return null;
@@ -239,6 +329,10 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
 
     public function derive(array $document, array $context): array
     {
+        if (($context['format'] ?? null) === MotoContract::SCRIPT_FORMAT_V4) {
+            return self::filmStoryTimeline($document);
+        }
+
         if (in_array($context['format'] ?? null, [MotoContract::SCRIPT_FORMAT_V2, MotoContract::SCRIPT_FORMAT_V3], true)) {
             $derived = [
                 'version' => self::EVENT_PROJECTION_VERSION,
@@ -323,6 +417,267 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
     }
 
     /**
+     * @param  array{video_length: int, aspect_ratio: string, platform: string, tone_notes: string}  $brief
+     * @param  array<string, int|string>  $film  the film of the release (MotoPipelineRelease::storyFilm), sent as variables.film and pinned in the context the check reads
+     * @return array{payload: array<string, mixed>, source: array<string, mixed>, context: array<string, mixed>} the input of a moto-script-v4 run: variables, the film subject selected from the approved design and the style reference of the release; the run pins the design, its model sheet and the hashes of what it sends
+     *
+     * @throws RuntimeException when the approved design is not moto-design-v4, its film subject lacks the visual data a story needs, or the release pins no readable style reference: no model is called
+     */
+    private function filmStoryInputs(VideoProject $project, array $brief, array $film): array
+    {
+        $projectId = (string) $project->id;
+        [$sheet, $designHash] = ModelSheetService::readOnce(fn (): array => [$this->sheets->approvedSheet($projectId, true), $this->sheets->approvedSource($projectId)[1]]);
+        [$design, $data, $rawSha256] = $this->pinnedDesign($projectId, $sheet);
+        $writtenFormat = JsonAnswer::object((string) $design->raw_response)['format'] ?? null;
+
+        if ($writtenFormat !== MotoContract::DESIGN_FORMAT_V4) {
+            throw new RuntimeException('Kịch bản '.MotoContract::SCRIPT_FORMAT_V4.' chỉ viết từ bản thiết kế '.MotoContract::DESIGN_FORMAT_V4.'; bản thiết kế đã duyệt theo định dạng '.json_encode($writtenFormat).' — không gọi model.');
+        }
+
+        $filmSubject = self::filmSubjectV4($data);
+        $missing = self::filmSubjectProblems($filmSubject);
+
+        if ($missing !== []) {
+            throw new RuntimeException('Bản thiết kế đã duyệt thiếu dữ liệu hình ảnh để viết kịch bản: '.implode('; ', $missing).' — không gọi model.');
+        }
+
+        $styleReference = MotoPipelineRelease::storyStyleReference($project);
+        $designInput = is_array($design->input_json) ? $design->input_json : [];
+
+        return [
+            'payload' => [
+                'variables' => [
+                    'film' => $film,
+                    'aspect_ratio' => self::FILM_STORY_ASPECT_RATIO,
+                    'platform' => $brief['platform'],
+                    'tone_notes' => $brief['tone_notes'],
+                ],
+                'film_subject' => $filmSubject,
+                'style_reference' => $styleReference['content'],
+            ],
+            'source' => [
+                'design_stage_id' => (string) $design->id,
+                'design_raw_sha256' => $rawSha256,
+                'design_hash' => (string) $designHash,
+                'design_schema_label' => (string) ($designInput['output_schema_label'] ?? ''),
+                'model_sheet_set_id' => $sheet['set_id'],
+                'model_sheet_master_image_id' => $sheet['master_image_id'],
+                'model_sheet_master_sha256' => $sheet['master_artifact_sha256'],
+            ],
+            'context' => [
+                'format' => MotoContract::SCRIPT_FORMAT_V4,
+                'release' => MotoPipelineRelease::of($project),
+                'film' => $film,
+                'film_subject' => [
+                    'extractor' => self::FILM_SUBJECT_VERSION,
+                    'sha256' => CanonicalJson::hash($filmSubject),
+                    'part_ids' => array_column($filmSubject['part_index'], 'id'),
+                    'feature_ids' => array_column($filmSubject['visual_features'], 'id'),
+                ],
+                'style_reference' => ['version' => $styleReference['version'], 'sha256' => $styleReference['sha256']],
+                'policy' => ['film' => $film],
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $design  the data block of an approved moto-design-v4 design, decoded in the schema version its run pinned
+     * @return array{name: string, silhouette: string, palette: list<array{id: string, name: string, hex: string}>, visual_features: list<array{id: string, name: string, visible_expression: string, parts: list<string>}>, signature_parts: list<array{id: string, name: string, kind: string, description: string, faces: list<array{facing: string, description: string}>, surfaces: list<array{element: mixed, color_id: mixed, material: mixed, finish: mixed}>}>, markings: list<array<string, mixed>>, lighting_signature: array{text: string}, visual_rules: list<array{id: string, kind: string, scope: list<string>, description: string}>, part_index: list<array{id: string, kind: string, name: string}>, roles: list<array{id: string, name: string}>} the visual subject of the film, built field by field from the design and nothing else of it: the signature parts are the parts of the features and the parts a must_keep rule scopes, present on the motorcycle, once each in the order of the design; the visual rules are those of the whole motorcycle or of a signature part, without their refs; the id of a part that is not on the motorcycle is never sent
+     */
+    private static function filmSubjectV4(array $design): array
+    {
+        $motorcycle = (array) ($design['motorcycle'] ?? []);
+        $presentParts = [];
+
+        foreach ((array) ($design['parts'] ?? []) as $part) {
+            if (is_array($part) && is_string($part['id'] ?? null) && ($part['present'] ?? null) === true) {
+                $presentParts[$part['id']] = $part;
+            }
+        }
+
+        $features = array_values(array_filter((array) ($design['features'] ?? []), 'is_array'));
+        $rules = array_values(array_filter((array) ($design['identity_rules'] ?? []), 'is_array'));
+        $namedParts = [];
+
+        foreach ($features as $feature) {
+            foreach ((array) ($feature['parts'] ?? []) as $partId) {
+                $namedParts[(string) $partId] = true;
+            }
+        }
+
+        foreach ($rules as $rule) {
+            if (($rule['kind'] ?? null) === 'must_keep') {
+                foreach ((array) ($rule['scope'] ?? []) as $partId) {
+                    $namedParts[(string) $partId] = true;
+                }
+            }
+        }
+
+        $signatureParts = [];
+
+        foreach ($presentParts as $partId => $part) {
+            if (! isset($namedParts[$partId])) {
+                continue;
+            }
+
+            $signatureParts[] = [
+                'id' => $partId,
+                'name' => (string) ($part['name'] ?? ''),
+                'kind' => (string) ($part['kind'] ?? ''),
+                'description' => (string) ($part['description'] ?? ''),
+                'faces' => array_map(static fn (array $face): array => [
+                    'facing' => (string) ($face['facing'] ?? ''),
+                    'description' => (string) ($face['description'] ?? ''),
+                ], array_values(array_filter((array) ($part['faces'] ?? []), 'is_array'))),
+                'surfaces' => array_map(static fn (array $surface): array => [
+                    'element' => $surface['element'] ?? null,
+                    'color_id' => $surface['color_id'] ?? null,
+                    'material' => $surface['material'] ?? null,
+                    'finish' => $surface['finish'] ?? null,
+                ], array_values(array_filter((array) ($part['surfaces'] ?? []), 'is_array'))),
+            ];
+        }
+
+        $signatureIds = array_column($signatureParts, 'id');
+        $visualRules = [];
+
+        foreach ($rules as $rule) {
+            $scope = array_values(array_map('strval', (array) ($rule['scope'] ?? [])));
+
+            if (! in_array(self::WHOLE_MOTORCYCLE_SCOPE, $scope, true) && array_intersect($scope, $signatureIds) === []) {
+                continue;
+            }
+
+            $visualRules[] = [
+                'id' => (string) ($rule['id'] ?? ''),
+                'kind' => (string) ($rule['kind'] ?? ''),
+                'scope' => array_values(array_filter($scope, static fn (string $partId): bool => $partId === self::WHOLE_MOTORCYCLE_SCOPE || isset($presentParts[$partId]))),
+                'description' => (string) ($rule['description'] ?? ''),
+            ];
+        }
+
+        $markings = [];
+
+        foreach ((array) ($motorcycle['markings'] ?? []) as $marking) {
+            if (! is_array($marking) || ! in_array($marking['part'] ?? null, $signatureIds, true)) {
+                continue;
+            }
+
+            $markings[] = [
+                'part' => (string) $marking['part'],
+                'kind' => $marking['kind'] ?? null,
+                'description' => $marking['description'] ?? null,
+                'technique' => $marking['technique'] ?? null,
+                'placement' => $marking['placement'] ?? null,
+                'coverage' => $marking['coverage'] ?? null,
+                'color_ids' => array_values((array) ($marking['color_ids'] ?? [])),
+            ];
+        }
+
+        return [
+            'name' => (string) ($motorcycle['name'] ?? ''),
+            'silhouette' => (string) ($motorcycle['silhouette'] ?? ''),
+            'palette' => array_map(static fn (array $color): array => [
+                'id' => (string) ($color['id'] ?? ''),
+                'name' => (string) ($color['name'] ?? ''),
+                'hex' => (string) ($color['hex'] ?? ''),
+            ], array_values(array_filter((array) ($motorcycle['palette'] ?? []), 'is_array'))),
+            'visual_features' => array_map(static fn (array $feature): array => [
+                'id' => (string) ($feature['id'] ?? ''),
+                'name' => (string) ($feature['name'] ?? ''),
+                'visible_expression' => (string) ($feature['visible_expression'] ?? ''),
+                'parts' => array_values(array_filter(array_map('strval', (array) ($feature['parts'] ?? [])), static fn (string $partId): bool => isset($presentParts[$partId]))),
+            ], $features),
+            'signature_parts' => $signatureParts,
+            'markings' => $markings,
+            'lighting_signature' => ['text' => (string) ($motorcycle['lighting_signature']['text'] ?? '')],
+            'visual_rules' => $visualRules,
+            'part_index' => array_map(static fn (array $part): array => [
+                'id' => (string) $part['id'],
+                'kind' => (string) ($part['kind'] ?? ''),
+                'name' => (string) ($part['name'] ?? ''),
+            ], array_values($presentParts)),
+            'roles' => array_map(static fn (array $role): array => [
+                'id' => (string) ($role['id'] ?? ''),
+                'name' => (string) ($role['name'] ?? ''),
+            ], array_values(array_filter((array) ($design['participant_roles'] ?? []), 'is_array'))),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $filmSubject  what filmSubjectV4() selected
+     * @return list<string> the visual data a story needs that the film subject lacks: the name and silhouette of the motorcycle, a colour, a signature part and the three roles; empty when it holds them all
+     */
+    private static function filmSubjectProblems(array $filmSubject): array
+    {
+        $problems = [];
+
+        if (trim((string) $filmSubject['name']) === '') {
+            $problems[] = 'không có tên xe (motorcycle.name)';
+        }
+
+        if (trim((string) $filmSubject['silhouette']) === '') {
+            $problems[] = 'không có dáng xe (motorcycle.silhouette)';
+        }
+
+        if ($filmSubject['palette'] === []) {
+            $problems[] = 'không có màu nào trong palette';
+        }
+
+        if ($filmSubject['signature_parts'] === []) {
+            $problems[] = 'không có bộ phận nhận diện nào (bộ phận của feature hoặc của luật must_keep, có mặt trên xe)';
+        }
+
+        if (array_column($filmSubject['roles'], 'id') !== self::FILM_STORY_ROLE_IDS) {
+            $problems[] = 'vai không phải đúng '.implode(', ', self::FILM_STORY_ROLE_IDS).' (đang có '.implode(', ', array_column($filmSubject['roles'], 'id')).')';
+        }
+
+        return $problems;
+    }
+
+    /**
+     * @param  array<string, mixed>  $document  a moto-script-v4 answer whose structure holds
+     * @return array{version: string, hero_beat: string, total_duration_ms: int, design_assembly_total_ms: int, reveal_ride_total_ms: int, beats: list<array{id: string, act: string, start_ms: int, end_ms: int, motion_source: ?string}>} each beat with where it starts and ends in the edited film, the totals of the film and of its two halves, and the input of the clip of each assembly beat: the motion Three.js gives
+     */
+    private static function filmStoryTimeline(array $document): array
+    {
+        $startMs = 0;
+        $designAssemblyMs = 0;
+        $revealRideMs = 0;
+        $beats = [];
+
+        foreach ((array) ($document['data']['beats'] ?? []) as $beat) {
+            $durationMs = (int) $beat['duration_ms'];
+            $act = (string) $beat['act'];
+            $endMs = $startMs + $durationMs;
+            $beats[] = [
+                'id' => (string) $beat['id'],
+                'act' => $act,
+                'start_ms' => $startMs,
+                'end_ms' => $endMs,
+                'motion_source' => $act === 'assembly' ? MotoContract::INPUT_VIDEO_3D : null,
+            ];
+
+            if (in_array($act, ['design', 'assembly'], true)) {
+                $designAssemblyMs += $durationMs;
+            } else {
+                $revealRideMs += $durationMs;
+            }
+
+            $startMs = $endMs;
+        }
+
+        return [
+            'version' => self::FILM_STORY_PROJECTION_VERSION,
+            'hero_beat' => (string) ($document['data']['story']['hero_beat'] ?? ''),
+            'total_duration_ms' => $startMs,
+            'design_assembly_total_ms' => $designAssemblyMs,
+            'reveal_ride_total_ms' => $revealRideMs,
+            'beats' => $beats,
+        ];
+    }
+
+    /**
      * @param  array<string, mixed>  $identity
      * @return list<string> the names of the source motorcycle, its builder and its designers, as Phase 1 recorded them
      */
@@ -355,7 +710,8 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
             throw new RuntimeException('Phản hồi gốc của bản thiết kế không khớp sha256 mà bộ model sheet đã duyệt ghim — nguồn đã duyệt bị hỏng.');
         }
 
-        $data = JsonAnswer::object((string) $design->raw_response)['data'] ?? null;
+        $answer = MotoDesign::decodedRows((string) $design->raw_response, is_array($design->input_json) ? $design->input_json : []) ?? JsonAnswer::object((string) $design->raw_response);
+        $data = $answer['data'] ?? null;
 
         if (! is_array($data) || ! is_array($data['motorcycle'] ?? null) || ! is_array($data['parts'] ?? null)) {
             throw new RuntimeException('Phản hồi gốc của bản thiết kế không có data.motorcycle và data.parts.');

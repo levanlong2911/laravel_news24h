@@ -8,6 +8,24 @@ final class MotoScriptCheck
 {
     public const VERSION = 'moto-script-check-v4';
 
+    /** @var string the check of a moto-script-v4 answer: its film in milliseconds and two halves, its four acts in order, its three characters by role and its refs against the film subject the run sent; no build state, inventory or operating rule */
+    public const FILM_STORY_VERSION = 'moto-script-film-check-v1';
+
+    /** @var string the check of a moto-script-v4 answer written from the ideas of a script_ideas run: the first check, and the chosen idea is one of the ideas the run pinned */
+    public const FILM_STORY_IDEA_VERSION = 'moto-script-film-check-v2';
+
+    /** @var string the check of a moto-script-v4 answer whose run pinned a film of duration_mode maximum: the second check, with the actual length not above the longest length and design with assembly taking its share of that actual length, in place of fixed lengths */
+    public const FILM_STORY_MAXIMUM_VERSION = 'moto-script-film-check-v3';
+
+    /** @var array<string, string> the character of each role in a moto-script-v4 story */
+    private const FILM_STORY_CHARACTERS = ['CH01' => 'ROLE01', 'CH02' => 'ROLE02', 'CH03' => 'ROLE03'];
+
+    /** @var list<string> the acts of a moto-script-v4 story, in their order */
+    private const FILM_STORY_ACTS = ['design', 'assembly', 'reveal', 'ride'];
+
+    /** @var list<string> the acts of the first half of a moto-script-v4 film */
+    private const FILM_STORY_FIRST_HALF = ['design', 'assembly'];
+
     /** @var string the code of a violation MotoScript::schemaViolations() reports beside the structure: a beat whose act the pinned schema does not declare. It is a requirement of this check (actIssues.1), never a schema failure */
     public const UNDECLARED_ACT = 'ACT';
 
@@ -55,6 +73,16 @@ final class MotoScriptCheck
      */
     public static function evaluate(?array $response, array $context, array $schema, array $policy): array
     {
+        if (($context['format'] ?? null) === MotoContract::SCRIPT_FORMAT_V4) {
+            $version = match (true) {
+                array_key_exists('duration_mode', (array) ($context['film'] ?? [])) => self::FILM_STORY_MAXIMUM_VERSION,
+                is_array($context['script_ideas'] ?? null) => self::FILM_STORY_IDEA_VERSION,
+                default => self::FILM_STORY_VERSION,
+            };
+
+            return ['version' => $version, 'format' => MotoContract::SCRIPT_FORMAT_V4] + self::filmStory($response, $context, $schema);
+        }
+
         $format = in_array($context['format'] ?? null, [MotoContract::SCRIPT_FORMAT_V2, MotoContract::SCRIPT_FORMAT_V3], true) ? (string) $context['format'] : MotoContract::SCRIPT_FORMAT;
 
         return ['format' => $format] + self::scored($response, $context, $schema, $policy, $format);
@@ -162,6 +190,201 @@ final class MotoScriptCheck
         }
 
         return self::result($issues === [] ? self::PASS : self::FAIL, $status, null, [], $issues, $warnings);
+    }
+
+    /**
+     * @param  ?array<string, mixed>  $response
+     * @param  array<string, mixed>  $context  the context a moto-script-v4 run pinned: its film and the ids of the film subject it sent
+     * @param  list<array{code: string, path: string, message: string}>  $schema  the violations of the structure against the one schema the run sent and pinned
+     * @return array<string, mixed> unscored for an answer that is not a moto-script-v4 object, a failure for a schema violation or a status fail; otherwise each condition the later steps need that the answer misses, as a requirement with the path it is at
+     */
+    private static function filmStory(?array $response, array $context, array $schema): array
+    {
+        if ($response === null) {
+            return self::result(self::UNSCORED, null, 'Phản hồi không đọc được JSON.');
+        }
+
+        if (($response['format'] ?? null) !== MotoContract::SCRIPT_FORMAT_V4) {
+            return self::result(self::UNSCORED, null, 'Phản hồi không theo định dạng '.MotoContract::SCRIPT_FORMAT_V4.'.');
+        }
+
+        $status = is_string($response['status'] ?? null) ? $response['status'] : null;
+        $schemaLines = array_map(static fn (array $violation): string => trim($violation['path'].' '.$violation['message']), $schema);
+
+        if ($schemaLines !== []) {
+            return self::result(self::FAIL, $status, null, $schemaLines);
+        }
+
+        if ($status === 'fail') {
+            return self::result(self::FAIL, $status, 'Model trả status fail: '.implode('; ', (array) ($response['flags'] ?? [])));
+        }
+
+        $data = (array) $response['data'];
+        $story = (array) $data['story'];
+        $film = (array) ($context['film'] ?? []);
+        $partIds = array_values((array) ($context['film_subject']['part_ids'] ?? []));
+        $featureIds = array_values((array) ($context['film_subject']['feature_ids'] ?? []));
+        $issues = [];
+
+        if ((array) $response['flags'] !== []) {
+            $issues[] = Finding::requirement('MotoScriptCheck.filmStory.flags', 'flags: status ok nhưng flags không rỗng ('.implode('; ', (array) $response['flags']).').');
+        }
+
+        foreach (['main_idea', 'logline', 'final_payoff'] as $field) {
+            if (trim((string) $story[$field]) === '') {
+                $issues[] = Finding::requirement('MotoScriptCheck.filmStory.story', "data.story.{$field}: rỗng.");
+            }
+        }
+
+        if (is_array($context['script_ideas'] ?? null)) {
+            $selectedIdeaId = (string) ($story['selected_idea_id'] ?? '');
+            $pinnedIdeaIds = array_values(array_map('strval', (array) ($context['script_ideas']['idea_ids'] ?? [])));
+
+            if (! in_array($selectedIdeaId, $pinnedIdeaIds, true)) {
+                $issues[] = Finding::blocking('MotoScriptCheck.filmStory.selectedIdea', 'data.story.selected_idea_id: '.json_encode($selectedIdeaId).' không phải ý tưởng nào của bộ ý tưởng lượt viết này đã ghim ('.implode(', ', $pinnedIdeaIds).').');
+            }
+        }
+
+        if (trim((string) $data['music_brief']) === '') {
+            $issues[] = Finding::requirement('MotoScriptCheck.filmStory.music', 'data.music_brief: rỗng.');
+        }
+
+        $roles = [];
+
+        foreach (array_values((array) $data['characters']) as $index => $character) {
+            $characterId = (string) $character['id'];
+
+            if (isset($roles[$characterId])) {
+                $issues[] = Finding::requirement('MotoScriptCheck.filmStory.characters', "data.characters[{$index}].id: {$characterId} lặp lại.");
+            }
+
+            $roles[$characterId] = (string) $character['role_id'];
+
+            if (trim((string) $character['description']) === '') {
+                $issues[] = Finding::requirement('MotoScriptCheck.filmStory.characters', "data.characters[{$index}].description: rỗng.");
+            }
+        }
+
+        if (count((array) $data['characters']) !== count(self::FILM_STORY_CHARACTERS) || $roles != self::FILM_STORY_CHARACTERS) {
+            $written = implode(', ', array_map(static fn (string $characterId, string $roleId): string => "{$characterId}/{$roleId}", array_keys($roles), $roles));
+            $expected = implode(', ', array_map(static fn (string $characterId, string $roleId): string => "{$characterId}/{$roleId}", array_keys(self::FILM_STORY_CHARACTERS), self::FILM_STORY_CHARACTERS));
+            $issues[] = Finding::requirement('MotoScriptCheck.filmStory.characters', "data.characters: phải đúng ba nhân vật {$expected}; đang có ".($written === '' ? 'không nhân vật nào' : $written).'.');
+        }
+
+        $actOfBeat = [];
+        $latestAct = -1;
+        $actDurations = array_fill_keys(self::FILM_STORY_ACTS, 0);
+        $beatsByAct = array_fill_keys(self::FILM_STORY_ACTS, 0);
+
+        foreach (array_values((array) $data['beats']) as $index => $beat) {
+            $path = "data.beats[{$index}]";
+            $beatId = (string) $beat['id'];
+            $act = (string) $beat['act'];
+            $order = array_search($act, self::FILM_STORY_ACTS, true);
+
+            if ($beatId === '') {
+                $issues[] = Finding::requirement('MotoScriptCheck.filmStory.beatId', "{$path}.id: rỗng.");
+            } elseif (isset($actOfBeat[$beatId])) {
+                $issues[] = Finding::requirement('MotoScriptCheck.filmStory.beatId', "{$path}.id: {$beatId} lặp lại.");
+            } else {
+                $actOfBeat[$beatId] = $act;
+            }
+
+            if ($order !== false) {
+                if ($order < $latestAct) {
+                    $issues[] = Finding::requirement('MotoScriptCheck.filmStory.actOrder', "{$path}.act: {$act} đứng sau ".self::FILM_STORY_ACTS[$latestAct].' — các act phải theo thứ tự '.implode(', ', self::FILM_STORY_ACTS).'.');
+                }
+
+                $latestAct = max($latestAct, $order);
+                $beatsByAct[$act]++;
+            }
+
+            if (! is_int($beat['duration_ms']) || $beat['duration_ms'] < 1) {
+                $issues[] = Finding::requirement('MotoScriptCheck.filmStory.duration', "{$path}.duration_ms: phải là số nguyên dương, đang là ".json_encode($beat['duration_ms']).'.');
+            } elseif ($order !== false) {
+                $actDurations[$act] += $beat['duration_ms'];
+            }
+
+            foreach (['purpose', 'visual_intent', 'action', 'result', 'sound_intent'] as $field) {
+                if (trim((string) $beat[$field]) === '') {
+                    $issues[] = Finding::requirement('MotoScriptCheck.filmStory.beatText', "{$path}.{$field}: rỗng.");
+                }
+            }
+
+            foreach ([
+                'character_ids' => [array_keys($roles), 'không phải nhân vật của câu trả lời'],
+                'part_refs' => [$partIds, 'không có trong film_subject đã gửi'],
+                'feature_refs' => [$featureIds, 'không có trong film_subject đã gửi'],
+            ] as $field => [$known, $why]) {
+                $unknown = array_values(array_diff(array_map('strval', (array) $beat[$field]), $known));
+
+                if ($unknown !== []) {
+                    $issues[] = Finding::requirement('MotoScriptCheck.filmStory.refs', "{$path}.{$field}: ".implode(', ', $unknown)." {$why}.");
+                }
+            }
+        }
+
+        foreach ($beatsByAct as $act => $count) {
+            if ($count === 0) {
+                $issues[] = Finding::requirement('MotoScriptCheck.filmStory.acts', "data.beats: không có beat nào ở act {$act} — mỗi act cần ít nhất một beat.");
+            }
+        }
+
+        $heroBeat = (string) $story['hero_beat'];
+
+        if (($actOfBeat[$heroBeat] ?? null) !== 'reveal') {
+            $issues[] = Finding::requirement('MotoScriptCheck.filmStory.hero', "data.story.hero_beat: {$heroBeat} không phải id của một beat act reveal.");
+        }
+
+        $firstHalf = array_sum(array_intersect_key($actDurations, array_flip(self::FILM_STORY_FIRST_HALF)));
+        $secondHalf = array_sum(array_diff_key($actDurations, array_flip(self::FILM_STORY_FIRST_HALF)));
+
+        if (array_key_exists('duration_mode', $film)) {
+            $issues = [...$issues, ...self::maximumFilmIssues($film, $firstHalf, $secondHalf)];
+
+            return self::result($issues === [] ? self::PASS : self::FAIL, $status, null, [], $issues);
+        }
+
+        foreach ([
+            ['design + assembly', $firstHalf, $film['design_assembly_duration_ms'] ?? null],
+            ['reveal + ride', $secondHalf, $film['reveal_ride_duration_ms'] ?? null],
+            ['Cả phim', $firstHalf + $secondHalf, $film['total_duration_ms'] ?? null],
+        ] as [$what, $written, $expected]) {
+            if ($written !== $expected) {
+                $issues[] = Finding::requirement('MotoScriptCheck.filmStory.film', "data.beats: {$what} dài {$written} ms; bản phát hành của lượt này đặt đúng ".json_encode($expected).' ms.');
+            }
+        }
+
+        return self::result($issues === [] ? self::PASS : self::FAIL, $status, null, [], $issues);
+    }
+
+    /**
+     * @param  array<string, mixed>  $film  the film policy the run pinned, of duration_mode maximum
+     * @param  int  $firstHalf  the milliseconds of the design and assembly beats
+     * @param  int  $secondHalf  the milliseconds of the reveal and ride beats
+     * @return list<Finding> the actual length above zero and not above the longest length the run pinned, and design with assembly taking exactly its share of that actual length; a policy of another mode, or one whose numbers cannot be read, is reported, never checked by another rule
+     */
+    private static function maximumFilmIssues(array $film, int $firstHalf, int $secondHalf): array
+    {
+        $maximum = $film['max_total_duration_ms'] ?? null;
+        $share = $film['design_assembly_share_percent'] ?? null;
+
+        if (($film['duration_mode'] ?? null) !== MotoPipelineRelease::DURATION_MODE_MAXIMUM || ! is_int($maximum) || $maximum < 1 || ! is_int($share) || $share < 1 || $share > 99) {
+            return [Finding::requirement('MotoScriptCheck.filmStory.film', 'Chính sách thời lượng mà lượt này ghim không đọc được ('.json_encode($film).') — không kiểm thay bằng luật khác.')];
+        }
+
+        $total = $firstHalf + $secondHalf;
+        $issues = [];
+
+        if ($total < 1 || $total > $maximum) {
+            $issues[] = Finding::requirement('MotoScriptCheck.filmStory.film', "data.beats: cả phim dài {$total} ms; bản phát hành của lượt này đặt tối đa {$maximum} ms.");
+        }
+
+        if ($firstHalf * 100 !== $total * $share) {
+            $issues[] = Finding::requirement('MotoScriptCheck.filmStory.share', "data.beats: design + assembly dài {$firstHalf} ms, reveal + ride dài {$secondHalf} ms; bản phát hành của lượt này đặt design + assembly đúng {$share}% thời lượng thực ({$total} ms).");
+        }
+
+        return $issues;
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Video;
 
+use App\Enums\PlanningStageName;
 use App\Services\Video\ProjectOwnershipService;
 use App\Services\Video\Script\ScriptApproval;
 use App\Services\Video\Script\ScriptService;
@@ -22,13 +23,23 @@ final class ScriptController extends OwnedProjectController
     {
         // Quyền trên dự án được kiểm trước khi đọc input hay tạo lượt nào.
         $this->ownedProject($id);
-        $data = $request->validate(['operation_id' => ['required', 'uuid']], ['operation_id.*' => 'Thiếu mã thao tác — tải lại trang.']);
+        $data = $request->validate([
+            'operation_id' => ['required', 'uuid'],
+            'mode' => ['nullable', 'string', 'in:'.implode(',', ScriptService::MODES)],
+            'ideas_stage_id' => ['nullable', 'uuid', 'required_if:mode,'.ScriptService::MODE_REWRITE_SCRIPT],
+        ], [
+            'operation_id.*' => 'Thiếu mã thao tác — tải lại trang.',
+            'mode.*' => 'Thao tác kịch bản không hợp lệ — tải lại trang.',
+            'ideas_stage_id.*' => 'Thiếu hoặc sai bộ ý tưởng cần viết lại — tải lại trang.',
+        ]);
 
         [$stage, $reason] = $this->scripts->run(
             projectId: $id,
             regenerate: $request->boolean('rewrite'),
             operationId: (string) $data['operation_id'],
             requester: $this->requester(),
+            mode: (string) ($data['mode'] ?? ScriptService::MODE_CREATE),
+            ideasStageId: isset($data['ideas_stage_id']) ? (string) $data['ideas_stage_id'] : null,
         );
 
         if ($stage === null) {
@@ -36,7 +47,7 @@ final class ScriptController extends OwnedProjectController
         }
 
         if ($reason === 'queued') {
-            return $this->queued($request, $id, $stage, 'viết kịch bản', route('video-projects.anchor', $id).'#scriptPanel');
+            return $this->queued($request, $id, $stage, $stage->stage === PlanningStageName::SCRIPT_IDEAS->value ? 'đề xuất ý tưởng kịch bản' : 'viết kịch bản', route('video-projects.anchor', $id).'#scriptPanel');
         }
 
         $panel = redirect()->to(route('video-projects.anchor', ['id' => $id, 'script' => $stage->id]).'#scriptPanel');

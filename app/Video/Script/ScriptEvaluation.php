@@ -52,7 +52,7 @@ final class ScriptEvaluation
         }
 
         $check = self::checkOf($document, $context, $schema, $adapter);
-        $derived = $document !== null && $check['schema'] === [] && $check['status'] !== 'fail' && $check['verdict'] !== 'UNSCORED'
+        $derived = $document !== null && $check['schema'] === [] && $check['status'] !== 'fail' && $check['verdict'] !== 'UNSCORED' && ($check['derivable'] ?? true) !== false
             ? $adapter->derive($document, $context)
             : null;
 
