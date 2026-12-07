@@ -88,6 +88,8 @@ final class VideoTaskService
             'progress' => null,
             'error' => $failed ? Str::limit((string) $image->render_error, 500) : null,
             'result_url' => $task !== null ? null : match (true) {
+                $image->image_type === PartsDetailService::MASTER => route('video-projects.reference', $id).'#motoMasterPanel',
+                $image->image_type === MotoCharacterReferenceService::MASTER => route('video-projects.reference', $id).'#motoCharacters',
                 $image->image_type === DesignImageStore::LOCATION_REFERENCE_TYPE => route('video-projects.locations', $id).'#ref_'.(((array) $image->prompt_spec_json)['request_id'] ?? ''),
                 is_string(((array) $image->prompt_spec_json)['shot_id'] ?? null) => route('video-projects.keyframes', $id).'#shot-'.((array) $image->prompt_spec_json)['shot_id'],
                 default => route('video-projects.anchor', $id).'#modelSheetPanel',
@@ -133,6 +135,7 @@ final class VideoTaskService
                 : route('video-projects.scene', $succeeded ? ['id' => $id, 'shots' => $row->id] : ['id' => $id]),
             PlanningStageName::YACHT_DESIGN->value => route('video-projects.anchor', $id).($succeeded && MotoCheckRules::usable((array) ($row->output_json['check'] ?? [])) ? '#modelSheetPanel' : ''),
             PlanningStageName::MODEL_SHEET_PROMPT->value => route('video-projects.anchor', $id).'#modelSheetPanel',
+            PlanningStageName::REFERENCE_REVIEW->value => route('video-projects.reference', $id),
             PlanningStageName::CLIP_PROMPT->value => route('video-projects.render-video', $id).'#clip-'.($row->input_json['shot_id'] ?? ''),
             default => route('video-projects.anchor', $id),
         };
