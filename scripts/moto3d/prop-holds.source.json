@@ -1,0 +1,73 @@
+{
+    "format": "moto3d-prop-holds-source",
+    "version": "1.0.0",
+    "description": "How a person picks up and carries each prop of Moto3DPropCatalog-1.0.0 (receive_object, carry_place) and holds the tools fasten uses: the hold point (prop-local, unscaled; a catalog point or an explicit position), the grip, the primitive the fingers close on (a cylinder part, the box parts as one slab, or a sphere part) and its axis (its sign points to the working end of a tool). 'one' lists the one-hand holds (the one on the side of the hand is taken), 'two' the left and right holds of a two-hand carry; 'refuse' gives the reason a prop is not carried. scripts/moto3d/fit-prop-grips.mjs measures the fit of every hold on the neutral GLB hands and writes resources/ai/moto/3d/Moto3DPropHolds-1.0.0.json.",
+    "props": {
+        "pencil": { "one": [{ "name": "grip", "point": "grip", "grip": "pen", "shape": "cylinder", "part": "body", "axis": [-1, 0, 0] }] },
+        "pen": { "one": [{ "name": "grip", "point": "grip", "grip": "pen", "shape": "cylinder", "part": "grip_band", "axis": [-1, 0, 0] }] },
+        "paint_pen": { "one": [{ "name": "grip", "point": "grip", "grip": "pen", "shape": "cylinder", "part": "barrel", "axis": [-1, 0, 0] }] },
+        "paper_sheet": {
+            "one": [{ "name": "edge_near", "point": "edge_near", "grip": "pinch", "shape": "slab", "axis": [1, 0, 0] }],
+            "two": [
+                { "name": "edge_left", "position": [-0.21, 0.0002, 0], "grip": "pinch", "shape": "slab", "axis": [0, 0, 1] },
+                { "name": "edge_right", "position": [0.21, 0.0002, 0], "grip": "pinch", "shape": "slab", "axis": [0, 0, -1] }
+            ]
+        },
+        "document_folder": {
+            "one": [
+                { "name": "edge_left", "point": "edge_left", "grip": "pinch", "shape": "slab", "axis": [0, 0, 1] },
+                { "name": "edge_right", "point": "edge_right", "grip": "pinch", "shape": "slab", "axis": [0, 0, -1] }
+            ],
+            "two": [
+                { "name": "edge_left", "point": "edge_left", "grip": "pinch", "shape": "slab", "axis": [0, 0, 1] },
+                { "name": "edge_right", "point": "edge_right", "grip": "pinch", "shape": "slab", "axis": [0, 0, -1] }
+            ]
+        },
+        "sheet_metal_blank": {
+            "one": [
+                { "name": "edge_left", "point": "edge_left", "grip": "pinch", "shape": "slab", "axis": [0, 0, 1] },
+                { "name": "edge_right", "point": "edge_right", "grip": "pinch", "shape": "slab", "axis": [0, 0, -1] }
+            ],
+            "two": [
+                { "name": "edge_left", "point": "edge_left", "grip": "pinch", "shape": "slab", "axis": [0, 0, 1] },
+                { "name": "edge_right", "point": "edge_right", "grip": "pinch", "shape": "slab", "axis": [0, 0, -1] }
+            ]
+        },
+        "roller_set": { "refuse": "Bộ con lăn là đầu máy lắp trên máy uốn — không cầm mang bằng tay." },
+        "bending_die": { "refuse": "Khuôn uốn là đầu máy lắp trên máy — không cầm mang bằng tay (tay quay của nó dùng động tác uốn ống)." },
+        "tube_stock": {
+            "one": [{ "name": "middle", "position": [0.6, 0, 0], "grip": "power", "shape": "cylinder", "part": "tube", "axis": [1, 0, 0], "symmetric": true }],
+            "two": [
+                { "name": "grip_start", "point": "grip_start", "grip": "power", "shape": "cylinder", "part": "tube", "axis": [1, 0, 0], "symmetric": true },
+                { "name": "grip_end", "point": "grip_end", "grip": "power", "shape": "cylinder", "part": "tube", "axis": [1, 0, 0], "symmetric": true }
+            ]
+        },
+        "lathe_chuck": { "refuse": "Mâm cặp là đầu máy tiện — không cầm mang bằng tay." },
+        "lathe_tool": { "refuse": "Bàn dao là đầu máy tiện — không cầm mang bằng tay (vô lăng của nó dùng động tác tiện)." },
+        "hex_key": { "one": [{ "name": "grip", "point": "grip", "grip": "key", "shape": "cylinder", "part": "long_arm", "axis": [-1, 0, 0] }] },
+        "bolt_driver": { "one": [{ "name": "grip", "point": "grip", "grip": "power", "shape": "cylinder", "part": "handle", "axis": [-1, 0, 0] }] },
+        "torque_wrench": { "one": [{ "name": "grip", "point": "grip", "grip": "power", "shape": "cylinder", "part": "grip", "axis": [-1, 0, 0] }] },
+        "hex_bolt": { "one": [{ "name": "head", "position": [0, 0.003, 0], "grip": "pinch", "shape": "cylinder", "part": "head", "axis": [0, 1, 0], "symmetric": true }] },
+        "hex_nut": { "one": [{ "name": "rim", "position": [0, 0.008, 0], "grip": "pinch", "shape": "cylinder", "part": "nut", "axis": [0, 1, 0], "symmetric": true }] },
+        "buffing_cloth": { "one": [{ "name": "palm", "point": "palm", "grip": "flat", "shape": "slab", "part": "pad", "axis": [1, 0, 0], "normal": [0, 1, 0] }] },
+        "needle_thread": { "one": [{ "name": "grip", "point": "grip", "grip": "pinch", "shape": "cylinder", "part": "needle_shaft", "axis": [-1, 0, 0] }] },
+        "harness_connector": { "one": [{ "name": "grip", "point": "grip", "grip": "pinch", "shape": "slab", "part": "housing", "axis": [1, 0, 0] }] },
+        "test_lead": { "one": [{ "name": "grip", "point": "grip", "grip": "pinch", "shape": "slab", "part": "clip", "axis": [1, 0, 0] }] },
+        "switch_panel": {
+            "two": [
+                { "name": "side_left", "position": [-0.12, 0.06, 0], "grip": "flat", "shape": "slab", "part": "case", "axis": [0, 0, 1], "normal": [-1, 0, 0] },
+                { "name": "side_right", "position": [0.12, 0.06, 0], "grip": "flat", "shape": "slab", "part": "case", "axis": [0, 0, 1], "normal": [1, 0, 0] }
+            ]
+        },
+        "helmet": {
+            "two": [
+                { "name": "side_left", "position": [0.134784, -0.065821, 0], "grip": "flat", "shape": "sphere", "part": "shell", "axis": [0, 0, 1] },
+                { "name": "side_right", "position": [-0.134784, -0.065821, 0], "grip": "flat", "shape": "sphere", "part": "shell", "axis": [0, 0, 1] }
+            ]
+        },
+        "riding_glove_left": { "one": [{ "name": "palm_edge", "position": [0.045, 0, 0.11], "grip": "pinch", "shape": "slab", "part": "palm", "axis": [0, 0, -1] }] },
+        "riding_glove_right": { "one": [{ "name": "palm_edge", "position": [0.045, 0, 0.11], "grip": "pinch", "shape": "slab", "part": "palm", "axis": [0, 0, -1] }] },
+        "tool_cabinet": { "refuse": "Tủ dụng cụ là đồ nội thất — không mang bằng tay (ngăn kéo, cửa dùng động tác trượt, xoay khớp)." },
+        "toolbox": { "one": [{ "name": "swing_handle", "point": "swing_handle", "grip": "hook", "shape": "cylinder", "part": "lid_handle", "axis": [1, 0, 0], "symmetric": true }] }
+    }
+}

@@ -25,7 +25,10 @@ const definitions = [
     ['stand_up', 1000, false, (u) => blendPoseTargets(seated, stand, u * u * (3 - 2 * u))],
     ['seated_work', 2000, true, (u) => ({ ...seated, pitch_deg: 4 + 0.3 * Math.sin(u * Math.PI * 2) })],
 ];
-for (const record of catalog.assets.filter((item) => item.kind === 'character')) {
+// --ids=a,b bakes only those character records (default: the two 1.1.0 people); --version= is the asset version written.
+const ids = (process.argv.find((arg) => arg.startsWith('--ids='))?.slice(6) || 'character.neutral_male,character.neutral_female').split(',');
+const assetVersion = process.argv.find((arg) => arg.startsWith('--version='))?.slice(10) || '1.1.0';
+for (const record of catalog.assets.filter((item) => item.kind === 'character' && ids.includes(item.id))) {
     const originalPath = `characters/${record.id.split('.').at(-1)}.glb`;
     const original = readFileSync(new URL(`public/assets/moto3d/assets/${originalPath}`, base));
     const jsonSize = original.readUInt32LE(12);
@@ -79,7 +82,7 @@ for (const record of catalog.assets.filter((item) => item.kind === 'character'))
     const binHeader = Buffer.alloc(8); binHeader.writeUInt32LE(bin.length, 0); binHeader.writeUInt32LE(0x004e4942, 4);
     const output = Buffer.concat([header, encodedJson, binHeader, bin]);
     record.path = originalPath.replace('.glb', '.motion.glb');
-    record.version = '1.1.0';
+    record.version = assetVersion;
     record.source.build.script = 'scripts/moto3d/assets/build_motion_clips.mjs';
     record.bytes = output.length; record.sha256 = hash(output);
     record.clips = definitions.map(([name, duration_ms, loop]) => ({ name, duration_ms, loop, root_motion: 'removed' }));

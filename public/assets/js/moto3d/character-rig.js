@@ -1,6 +1,7 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { clamp, lerpValue, smoothstep } from './interpolation.js';
-import { buildHand, fingerTip, handKey, handPose, palmFrame, palmMatrix, setHandGlove } from './hand-rig.js';
+import { buildHand, fingerTip, handKey, handPose, palmFrame, palmMatrix, setHandGlove, neutralGripPocket } from './hand-rig.js';
+import { heldHandRotation } from './grip-fit.js';
 
 /**
  * Code-built mannequin: skeleton (pelvis, spine, chest, neck, head, shoulders, upper/lower arms, hands, thighs, shins, feet),
@@ -389,7 +390,7 @@ function rotationOnly(value) {
 function characterOptions(input, options) {
     const out = {};
     const sources = [input, input.options || {}, options || {}];
-    for (const key of ['feet', 'keepPelvis', 'twoHand', 'palms', 'grips', 'fitTorso']) {
+    for (const key of ['feet', 'keepPelvis', 'twoHand', 'palms', 'grips', 'fitTorso', 'pockets']) {
         for (const source of sources) if (source[key] !== undefined && source[key] !== null) out[key] = source[key];
     }
     return out;
@@ -531,6 +532,36 @@ function fitTorsoTargets(targets, dims, rotation, placements) {
  * @param {{feet?:object, keepPelvis?:boolean, twoHand?:object, palms?:object, grips?:object, fitTorso?:boolean}} [options]
  * @return {{bones:Object<string, number[]>, joints:Object<string, number[]>, effectors:Object<string, number[]>, reach:Object<string, number>, eye:number[], forward:number[], palm_frames:{l:number[], r:number[]}}}
  */
+/**
+ * How far the palm pocket of a hand lies from its wrist along the fingers: the palm centre of hand-rig.js (palmMatrix), in
+ * the hand bone frame where the fingers run along -Y.
+ * @param {'hand_l'|'hand_r'} key
+ * @param {object} dims
+ * @return {number} metres
+ */
+export function pocketDepth(key, dims) {
+    const palm = new THREE.Vector3().setFromMatrixPosition(palmMatrix(key, dims));
+    return Math.max(0, -palm.y);
+}
+
+let canonicalHands = null;
+
+/**
+ * The rotation, relative to the body (root) frame, of a hand holding something in front of the body: the convention
+ * hand bone of the carry pose of a 1.75 m person. A fitted hold keeps its free roll closest to it (grip-fit.js).
+ * @param {'hand_l'|'hand_r'} key
+ * @return {THREE.Quaternion}
+ */
+export function canonicalHeldHand(key) {
+    if (!canonicalHands) {
+        const dims = characterDimensions(DEFAULT_HEIGHT_M);
+        const root = rootMatrix([0, 0, 0], 0);
+        const solved = solveCharacter({ dims, root, targets: poseTargets('carry', dims, root) });
+        canonicalHands = Object.fromEntries(['hand_l', 'hand_r'].map((hand) => [hand, new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().fromArray(solved.bones[hand]))]));
+    }
+    return canonicalHands[key].clone();
+}
+
 export function solveCharacter(input, options = undefined) {
     const dims = input.dims;
     let targets = input.targets;
@@ -577,6 +608,7 @@ export function solveCharacter(input, options = undefined) {
     const sides = [['l', 1], ['r', -1]];
     const palmReports = {};
     const feetReports = {};
+    const logicalHands = {};
     for (const [side, sign] of sides) {
         const shoulderJoint = new THREE.Vector3(sign * dims.shoulder_half_width, dims.shoulder_rise, 0).applyMatrix4(bones.chest);
         const clavicleOrigin = new THREE.Vector3(sign * 0.02 * dims.height, dims.shoulder_rise, 0).applyMatrix4(bones.chest);
@@ -584,9 +616,29 @@ export function solveCharacter(input, options = undefined) {
         const handTarget = targets[`hand_${side}`];
         const outward = left.clone().multiplyScalar(sign);
         const elbowPole = outward.clone().multiplyScalar(0.45).add(up.clone().multiplyScalar(-0.6)).add(forward.clone().multiplyScalar(-0.45));
-        const placement = placements[`hand_${side}`] || null;
+        const pocket = !placements[`hand_${side}`] && Boolean(settings.pockets?.[`hand_${side}`]);
+        const pocketSpec = settings.pockets?.[`hand_${side}`];
+        const localGrip = pocketSpec?.profile ? neutralGripPocket(side, dims, pocketSpec.grip, pocketSpec.profile) : null;
+        // Execution 1.6.0: a hand on a fitted hold is turned to the hold frame (grip-fit.js) and carries the hold point
+        // at its fitted pocket, both faded in with the grip; the logical hand point stays the target.
+        const holdSpec = pocketSpec?.hold?.fit && Array.isArray(pocketSpec.hold.frame) ? pocketSpec.hold : null;
+        let holdPlacement = null;
+        if (pocket && holdSpec) {
+            const weight = clamp(holdSpec.weight ?? 1, 0, 1);
+            const frame = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().fromArray(holdSpec.frame));
+            const rotation = heldHandRotation(frame, holdSpec, new THREE.Quaternion().fromArray(holdSpec.fit.rotation), rootRotation.clone().multiply(canonicalHeldHand(`hand_${side}`)));
+            holdPlacement = { position: handTarget, rotation: null, point: 'wrist', local: holdSpec.fit.pocket_per_height.map((value) => value * dims.height * weight), source: 'hold_fit', orientation: rotation, orientationWeight: weight };
+        }
+        // Solve the complete palm offset, including its lateral component, with the same deterministic
+        // placement solver used by explicit palm contacts. One backwards shift along the first forearm
+        // direction leaves a gap because solving the shortened reach changes that direction again.
+        const placement = placements[`hand_${side}`] || holdPlacement || (pocket ? {
+            position: handTarget, rotation: null, point: localGrip ? 'wrist' : 'palm', local: localGrip || [0, 0, 0], source: localGrip ? 'grip_pocket' : 'palm_pocket',
+            ...(pocketSpec?.orientation_quaternion ? { orientation: new THREE.Quaternion().fromArray(pocketSpec.orientation_quaternion), orientationWeight: pocketSpec.orientation_weight ?? 1 } : {}),
+        } : null);
         const placed = placement ? placeHand(placement, `hand_${side}`, shoulderJoint, dims, elbowPole.toArray(), forward) : null;
         const arm = placed ? placed.arm : solveTwoBone(shoulderJoint.toArray(), handTarget, dims.upper_arm, dims.lower_arm, elbowPole.toArray());
+        if (pocket) logicalHands[`hand_${side}`] = handTarget.slice();
         const elbow = new THREE.Vector3().fromArray(arm.mid);
         const wrist = new THREE.Vector3().fromArray(arm.end);
         bones[`upper_arm_${side}`] = limbFrame(shoulderJoint, elbow.clone().sub(shoulderJoint), forward);
@@ -622,10 +674,10 @@ export function solveCharacter(input, options = undefined) {
     const handFrame = (wrist) => new THREE.Matrix4().compose(new THREE.Vector3().fromArray(wrist), rootRotation, new THREE.Vector3(1, 1, 1)).toArray();
     const result = {
         bones: out,
-        hand_frames: { l: handFrame(joints.wrist_l), r: handFrame(joints.wrist_r) },
+        hand_frames: { l: handFrame(logicalHands.hand_l || joints.wrist_l), r: handFrame(logicalHands.hand_r || joints.wrist_r) },
         joints,
         effectors: {
-            hand_l: joints.wrist_l, hand_r: joints.wrist_r, foot_l: joints.ankle_l, foot_r: joints.ankle_r,
+            hand_l: logicalHands.hand_l || joints.wrist_l, hand_r: logicalHands.hand_r || joints.wrist_r, foot_l: joints.ankle_l, foot_r: joints.ankle_r,
             head: headJoint.toArray(),
         },
         reach,
@@ -661,7 +713,22 @@ function placeHand(placement, key, shoulder, dims, elbowPole, forward) {
     const local = new THREE.Vector3().fromArray(placement.local);
     const goal = new THREE.Vector3().fromArray(placement.position);
     const solve = (target) => {
-        const arm = solveTwoBone(shoulder.toArray(), target.toArray(), dims.upper_arm, dims.lower_arm, elbowPole);
+        let pole = elbowPole;
+        if (placement.orientation && placement.orientationWeight > 0) {
+            // Choose the elbow-circle point closest to the authored forearm direction, so a hand orientation
+            // does not bend the wrist sharply merely because the default resting elbow pole points down.
+            const axis = target.clone().sub(shoulder).normalize();
+            const rest = new THREE.Vector3(...elbowPole);
+            rest.addScaledVector(axis, -rest.dot(axis));
+            const preferred = new THREE.Vector3(0, 1, 0).applyQuaternion(placement.orientation);
+            preferred.addScaledVector(axis, -preferred.dot(axis));
+            if (rest.lengthSq() > 1e-10 && preferred.lengthSq() > 1e-10) {
+                rest.normalize(); preferred.normalize();
+                const angle = Math.atan2(axis.dot(rest.clone().cross(preferred)), clamp(rest.dot(preferred), -1, 1));
+                pole = rest.applyAxisAngle(axis, angle * clamp(placement.orientationWeight, 0, 1)).toArray();
+            }
+        }
+        const arm = solveTwoBone(shoulder.toArray(), target.toArray(), dims.upper_arm, dims.lower_arm, pole);
         return { arm, elbow: new THREE.Vector3().fromArray(arm.mid), wrist: new THREE.Vector3().fromArray(arm.end) };
     };
     let arm;
@@ -676,6 +743,10 @@ function placeHand(placement, key, shoulder, dims, elbowPole, forward) {
         const evaluate = (target) => {
             const solved = solve(target);
             const frame = limbFrame(solved.wrist, solved.wrist.clone().sub(solved.elbow), forward);
+            if (placement.orientation && placement.orientationWeight > 0) {
+                const rotation = new THREE.Quaternion().setFromRotationMatrix(frame).slerp(placement.orientation, clamp(placement.orientationWeight, 0, 1));
+                frame.compose(solved.wrist, rotation, new THREE.Vector3(1, 1, 1));
+            }
             return { arm: solved.arm, hand: frame, point: local.clone().applyMatrix4(frame.clone().multiply(palm)) };
         };
         const target = goal.clone();

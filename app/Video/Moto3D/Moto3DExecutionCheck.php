@@ -34,6 +34,19 @@ final class Moto3DExecutionCheck
 
     public const SCHEMA_ID = 'https://superyacht.local/schemas/Moto3DExecution';
 
+    public static function schemaFile(array $execution): string
+    {
+        return match ($execution['schema_version'] ?? null) {
+            '1.1.0' => 'resources/ai/moto/3d/Moto3DExecution-1.1.0.schema.json',
+            '1.2.0' => 'resources/ai/moto/3d/Moto3DExecution-1.2.0.schema.json',
+            '1.3.0' => 'resources/ai/moto/3d/Moto3DExecution-1.3.0.schema.json',
+            '1.4.0' => 'resources/ai/moto/3d/Moto3DExecution-1.4.0.schema.json',
+            '1.5.0' => 'resources/ai/moto/3d/Moto3DExecution-1.5.0.schema.json',
+            '1.6.0' => 'resources/ai/moto/3d/Moto3DExecution-1.6.0.schema.json',
+            default => self::SCHEMA_FILE,
+        };
+    }
+
     /** @var string the compiler an execution pins while the behavior compiler is not there to name its own version */
     public const COMPILER = Moto3DBehaviorCompiler::VERSION;
 
@@ -140,6 +153,15 @@ final class Moto3DExecutionCheck
      */
     private static function world(array $execution, array $plan, array $model, array $context): array
     {
+        if (! isset($context['behaviors']) && isset($execution['pins']['behaviors']['sha256'])) {
+            try {
+                $hash = $execution['pins']['behaviors']['sha256'];
+                $context['behaviors'] = Moto3DBehaviorCatalog::document($hash);
+                $context['behaviors_sha256'] = Moto3DBehaviorCatalog::sha256($hash);
+            } catch (Throwable) {
+                // The ordinary pin check reports unknown releases against the default library.
+            }
+        }
         $fps = (int) ($context['fps'] ?? $plan['output']['fps'] ?? Moto3DShotDraft::FPS);
         $duration = (int) ($context['duration_ms'] ?? $plan['output']['duration_ms'] ?? 0);
         $parts = [];
@@ -306,7 +328,7 @@ final class Moto3DExecutionCheck
             [$path, $message] = array_pad(explode(': ', $error, 2), 2, '');
 
             return self::problem(['code' => 'execution.schema', 'shot_id' => $world['shot_id'], 'path' => $path === '(gốc)' ? '' : $path, 'message' => 'Sai schema execution: '.($message === '' ? $error : $message)]);
-        }, Moto3DStructure::schemaErrors($execution, self::SCHEMA_FILE, self::SCHEMA_ID));
+        }, Moto3DStructure::schemaErrors($execution, self::schemaFile($execution), self::SCHEMA_ID));
     }
 
     /**
@@ -752,6 +774,15 @@ final class Moto3DExecutionCheck
                 if ($why !== null) {
                     $problems[] = $order($about, $why[0], $item['start_ms'], $why[1]);
                 }
+                if ($list === 'hand_actions' && isset($item['rotation_keys'])) {
+                    $before = null;
+                    foreach ($item['rotation_keys'] as $j => $key) {
+                        if ($key['t_ms'] < $item['start_ms'] || $key['t_ms'] > $item['end_ms'] - $item['blend_ms'] || ($before !== null && $key['t_ms'] <= $before)) {
+                            $problems[] = $order($about, "{$at}/rotation_keys/{$j}/t_ms", $key['t_ms'], 'Khóa hướng tay phải tăng dần trong khoảng dáng tay, chừa blend_ms ở cuối để trả hướng tự nhiên.');
+                        }
+                        $before = $key['t_ms'];
+                    }
+                }
             }
         }
 
@@ -1190,7 +1221,7 @@ final class Moto3DExecutionCheck
             $max = (float) ($rule['share_max'] ?? 1);
 
             if ($duration > 0 && ($share < $min - self::EPSILON || $share > $max + self::EPSILON)) {
-                $problems[] = self::problem($about + ['code' => 'execution.duration_conflict', 'path' => "{$at}/segments/{$k}", 't_ms' => $segment['start_ms'], 'expected' => ['share_min' => $min, 'share_max' => $max], 'actual' => round($share, 6), 'message' => "chặng {$segment['stage']} chiếm ".round($share * 100, 1)."% bước, động tác cho phép ".round($min * 100, 1).'–'.round($max * 100, 1).'%.']);
+                $problems[] = self::problem($about + ['code' => 'execution.duration_conflict', 'path' => "{$at}/segments/{$k}", 't_ms' => $segment['start_ms'], 'expected' => ['share_min' => $min, 'share_max' => $max], 'actual' => round($share, 6), 'message' => "chặng {$segment['stage']} chiếm ".round($share * 100, 1).'% bước, động tác cho phép '.round($min * 100, 1).'–'.round($max * 100, 1).'%.']);
             }
         }
 

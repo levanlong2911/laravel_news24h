@@ -12,14 +12,14 @@ use RuntimeException;
  */
 final class Moto3DProceduralTemplates
 {
-    public const VERSION = 'moto-procedural-templates-v8';
+    public const VERSION = 'moto-procedural-templates-v9';
 
     public const RECIPES = [
         'frame' => 'frame', 'front_suspension' => 'fork', 'rear_suspension' => 'shock',
         'front_wheel' => 'wheel', 'rear_wheel' => 'wheel',
         'front_brake' => 'disc', 'rear_brake' => 'disc',
-        'engine' => 'engine', 'primary_drive' => 'dial', 'intake' => 'dial',
-        'cover' => 'covers', 'exhaust' => 'exhaust', 'fuel_tank' => 'tank',
+        'engine' => 'engine', 'transmission' => 'gearbox', 'primary_drive' => 'dial', 'intake' => 'dial',
+        'cover' => 'covers', 'side_panel' => 'panels', 'exhaust' => 'exhaust', 'fuel_tank' => 'tank',
         'seat' => 'seat', 'front_fender' => 'fender', 'rear_fender' => 'fender', 'tail' => 'tail',
         'swingarm' => 'swingarm', 'final_drive' => 'belt', 'handlebar' => 'bar',
         'hand_controls' => 'hands', 'foot_controls' => 'feet', 'instruments' => 'instrument',
@@ -29,6 +29,9 @@ final class Moto3DProceduralTemplates
 
     /** @var list<string> the recipes built of tubes that carry other parts: their geometry is brought to every joint the design gives them */
     public const CARRIERS = ['frame', 'fork', 'swingarm', 'bar'];
+
+    /** @var list<string> the recipes that repeat an element as many times as the design counts it: only they read elements[].count */
+    public const COUNTED = ['wheel', 'exhaust', 'signals', 'covers'];
 
     /** Include the executable recipes: a code change invalidates the build key even if its author forgot to bump VERSION. */
     public static function hash(): string
@@ -104,7 +107,7 @@ final class Moto3DProceduralTemplates
 
             return ['type' => 'assembly', 'params' => ['children' => $segments]];
         };
-        $count = self::count($source);
+        $count = in_array($recipe, self::COUNTED, true) ? self::count($source) : 0;
         $assumptions = ["{$recipe}: topology and unspecified sections follow ".self::VERSION.'; design extent and anchors retained.'];
         switch ($recipe) {
             case 'wheel':
@@ -155,6 +158,14 @@ final class Moto3DProceduralTemplates
                         $add($piece, $offset);
                     }
                     $assumptions[] = self::lensAssumption($faces);
+                    break;
+                }
+                $brake = $recipe === 'disc' ? self::brakeSlabs($row, $design) : null;
+                if ($brake !== null && $brake['slabs'] !== []) {
+                    foreach ($brake['slabs'] as [$from, $to]) {
+                        $add(self::disc([$to - $from, $size[1], $size[2]], 'x', $offset, (string) $row['part_id']), [($from + $to) / 2, $offset[1], $offset[2]]);
+                    }
+                    $assumptions[] = "Brake discs: one on each side where the extent of the brake reaches past the side of wheel {$brake['wheel']}, the wheel the design joins it to (".count($brake['slabs']).' here), each filling the slab between that side of the wheel and the face of the extent; elements and their counts are not read; calipers are not drawn.';
                     break;
                 }
                 $add(self::disc($size, $axis, $offset, (string) $row['part_id']), $offset);
@@ -231,7 +242,18 @@ final class Moto3DProceduralTemplates
                 $add($tube([$at('grip_left', [0.45, 0.3, -0.2]), $point([0.22, -0.28, 0.1]), $point([-0.22, -0.28, 0.1]), $at('grip_right', [-0.45, 0.3, -0.2])]));
                 break;
             case 'stand':
-                $add($tube([$at('pivot', [-0.4, 0.3, 0.2]), $point([0.3, -0.3, -0.35]), $point([0.38, -0.38, -0.4])], min($size) * 0.07));
+                // Like the shock: a thin eye centred on the pivot keeps the leg on the axis it swings about when the pivot lies on a face of the extent.
+                $path = [$at('pivot', [-0.4, 0.3, 0.2]), $point([0.3, -0.3, -0.35]), $point([0.38, -0.38, -0.4])];
+                $leg = min($size) * 0.07;
+                $neck = array_map(static fn (float $a, float $b): float => $a + 0.15 * ($b - $a), $path[0], $path[1]);
+                $eye = min($leg, max(0.004, $room($path[0])));
+                if ($eye >= $leg) {
+                    $add($tube($path, $leg));
+                    break;
+                }
+                $add($tube([$path[0], $neck], $eye));
+                $add($tube([$neck, $path[1], $path[2]], max($eye, min($leg, $room($neck), $room($path[1]), $room($path[2])))));
+                $assumptions[] = 'The pivot lies too near a face of the extent for the leg: the stand starts with a thin eye centred on the pivot (radius '.round($eye * 1000, 1).' mm, at least 4 mm), then the leg; leg radius limited by the extent.';
                 break;
             case 'exhaust':
                 if (($count ?: 1) > 8) {
@@ -334,6 +356,19 @@ final class Moto3DProceduralTemplates
                 break;
             case 'electrics':
                 $add(self::loft($size, 'cover'));
+                break;
+            case 'gearbox':
+                $add(self::loft($size, 'cover'));
+                $assumptions[] = 'Gearbox: one rounded case filling the extent; no shafts, gears or separate primary case.';
+                break;
+            case 'panels':
+                $depth = min(0.006, $size[0] * 0.05);
+                $u = $size[1] * 0.46;
+                $v = $size[2] * 0.46;
+                foreach ([-1, 1] as $side) {
+                    $add(['type' => 'extrude', 'params' => ['shape' => [[-$u, -$v], [$u, -$v], [$u, $v], [-$u, $v]], 'depth_m' => $depth, 'plane' => 'yz', 'bevel_m' => 0]], [$side * ($size[0] / 2 - $depth / 2), 0, 0]);
+                }
+                $assumptions[] = 'Side panels: two flat plates, one against each side face of the extent, '.round($depth * 1000, 1).' mm thick, 92 % of its height and length; an outline the design gives only in words is not read.';
                 break;
             case 'tank':
             case 'seat':
@@ -506,14 +541,23 @@ final class Moto3DProceduralTemplates
                 }
                 break;
             case 'extrude':
-                if (($params['plane'] ?? 'xy') !== 'xy') {
+                // The axes of the shape (u, v) and of the depth, as the generator maps them: xy: u→X v→Y depth Z; yz: u→Y v→Z depth X; xz: u→X v→Z depth Y.
+                $axes = ['xy' => [0, 1, 2], 'yz' => [1, 2, 0], 'xz' => [0, 2, 1]][$params['plane'] ?? 'xy'] ?? null;
+                if ($axes === null) {
                     break;
                 }
+                [$iu, $iv, $id] = $axes;
                 $shape = $params['shape'];
                 $depth = (float) $params['depth_m'];
                 $u = array_sum(array_column($shape, 0)) / count($shape);
                 $v = array_sum(array_column($shape, 1)) / count($shape);
-                $cores[] = [$shift([$u, $v, -$depth / 2]), $shift([$u, $v, $depth / 2]), static fn (array $p): bool => abs($p[2] - $at[2]) <= $depth / 2 + 1e-9 && $within($shape, $p[0] - $at[0], $p[1] - $at[1])];
+                $put = static function (float $d) use ($iu, $iv, $id, $u, $v): array {
+                    $p = [0.0, 0.0, 0.0];
+                    [$p[$iu], $p[$iv], $p[$id]] = [$u, $v, $d];
+
+                    return $p;
+                };
+                $cores[] = [$shift($put(-$depth / 2)), $shift($put($depth / 2)), static fn (array $p): bool => abs($p[$id] - $at[$id]) <= $depth / 2 + 1e-9 && $within($shape, $p[$iu] - $at[$iu], $p[$iv] - $at[$iv])];
                 break;
         }
     }
@@ -531,6 +575,45 @@ final class Moto3DProceduralTemplates
         $t = $length > 0 ? max(0.0, min(1.0, (($point[0] - $from[0]) * $line[0] + ($point[1] - $from[1]) * $line[1] + ($point[2] - $from[2]) * $line[2]) / $length)) : 0.0;
 
         return [$from[0] + $t * $line[0], $from[1] + $t * $line[1], $from[2] + $t * $line[2]];
+    }
+
+    /**
+     * Where the discs of a brake stand, from the design's geometry alone: the wheel is the one part of a wheel kind the
+     * design joins the brake to (connections), and a disc stands on each side where the extent of the brake reaches at
+     * least 4 mm past that side of the wheel's extent. Names, prose and element counts are not read.
+     *
+     * @return ?array{wheel: string, slabs: list<array{0: float, 1: float}>} each slab from–to across the motorcycle (local X, metres, from the middle of the brake's extent); null when the design joins the brake to no wheel, or to more than one, or the wheel has no extent
+     */
+    private static function brakeSlabs(array $row, array $design): ?array
+    {
+        $parts = array_column(array_filter((array) ($design['parts'] ?? []), 'is_array'), null, 'id');
+        $wheels = [];
+        foreach ((array) ($design['connections'] ?? []) as $connection) {
+            $between = (array) ($connection['between'] ?? []);
+            if (! in_array($row['part_id'], $between, true)) {
+                continue;
+            }
+            foreach (array_diff($between, [$row['part_id']]) as $other) {
+                if (in_array($parts[$other]['kind'] ?? null, ['front_wheel', 'rear_wheel'], true)) {
+                    $wheels[$other] = true;
+                }
+            }
+        }
+        $wheel = count($wheels) === 1 ? (string) array_key_first($wheels) : null;
+        $outer = $wheel === null ? null : ($parts[$wheel]['extent'] ?? null);
+        if (! is_array($outer) || ! is_numeric($outer['y_min'] ?? null) || ! is_numeric($outer['y_max'] ?? null)) {
+            return null;
+        }
+        $e = $row['extent_mm'];
+        $centre = ($e['y_min'] + $e['y_max']) / 2;
+        $slabs = [];
+        foreach ([[$e['y_min'], min((float) $outer['y_min'], $e['y_max'])], [max((float) $outer['y_max'], $e['y_min']), $e['y_max']]] as [$from, $to]) {
+            if ($to - $from >= 4) {
+                $slabs[] = [($from - $centre) / 1000, ($to - $centre) / 1000];
+            }
+        }
+
+        return ['wheel' => $wheel, 'slabs' => $slabs];
     }
 
     /** Numeric counts only; multiple named groups need a specialised recipe rather than guessing which to repeat. */

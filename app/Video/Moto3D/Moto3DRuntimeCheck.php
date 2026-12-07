@@ -135,6 +135,7 @@ final class Moto3DRuntimeCheck
     {
         return [
             'mode' => 'shot',
+            ...(isset($context['studio']) ? ['studio' => $context['studio']] : []),
             'model' => $manifest,
             'plan' => $plan,
             'execution' => $execution,
@@ -144,8 +145,8 @@ final class Moto3DRuntimeCheck
             'props_sha256' => Moto3DPropCatalog::sha256(),
             'tolerances' => json_decode(Moto3DTolerances::json(), false, 64, JSON_THROW_ON_ERROR),
             'tolerances_sha256' => Moto3DTolerances::sha256(),
-            'behaviors' => Moto3DBehaviorCatalog::runtime(),
-            'behaviors_sha256' => Moto3DBehaviorCatalog::sha256(),
+            'behaviors' => Moto3DBehaviorCatalog::runtime($execution['pins']['behaviors']['sha256'] ?? null),
+            'behaviors_sha256' => Moto3DBehaviorCatalog::sha256($execution['pins']['behaviors']['sha256'] ?? null),
             'context' => ['draft' => true],
         ] + Video3DTaskSupport::renderPolicyInput($context) + ($steps === [] ? [] : ['approved_steps' => array_values(array_map(static fn (array $step): array => [
             'step_id' => (string) ($step['id'] ?? $step['step_id'] ?? ''),

@@ -36,6 +36,9 @@
 
         @include('video-projects.partials.moto-3d-model-panel', ['moto3dModelInitial' => $modelBlock ?? null])
         @include('video-projects.partials.moto-3d-timeline-panel', ['moto3dOffline' => null, 'moto3dTimelineInitial' => $timelineBlock ?? null])
+        @if(config('video.moto3d.studio_enabled'))
+            @include('video-projects.partials.moto-3d-studio-panel', ['id' => $id])
+        @endif
 
         <div class="mref-main">
             <aside class="vp-panel mref-list">

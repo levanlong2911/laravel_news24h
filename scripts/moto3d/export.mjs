@@ -40,6 +40,7 @@ import {
     pngSize,
     progressLine,
     readConfig,
+    localCaptureRequestAllowed,
     reportProblem,
 } from './export-lib.mjs';
 
@@ -216,7 +217,7 @@ function emit(event, fields = {}) {
     process.stdout.write(progressLine(event, fields));
 }
 
-const state = { chrome: null, cdp: null, stopping: false, logs: [], failedRequests: [] };
+const state = { chrome: null, cdp: null, portFile: null, stopping: false, logs: [], failedRequests: [] };
 
 /**
  * Stops the Chrome this executor started and only that one: Browser.close first, then its own process tree.
@@ -225,6 +226,13 @@ const state = { chrome: null, cdp: null, stopping: false, logs: [], failedReques
  */
 async function stopChrome() {
     const chrome = state.chrome;
+
+    if (state.cdp === null && state.portFile && existsSync(state.portFile)) {
+        try {
+            const endpoint = parseDevToolsActivePort(readFileSync(state.portFile, 'utf8'));
+            state.cdp = await CdpClient.connect(`ws://127.0.0.1:${endpoint.port}${endpoint.path}`, 1000);
+        } catch { /* No reachable browser on this run's own profile endpoint. */ }
+    }
 
     if (state.cdp !== null) {
         await within(state.cdp.send('Browser.close').catch(() => null), 3000, 'close_timeout', 'Browser.close').catch(() => null);
@@ -255,6 +263,7 @@ async function stopChrome() {
     }
 
     state.chrome = null;
+    state.portFile = null;
 }
 
 /**
@@ -264,6 +273,7 @@ async function stopChrome() {
 async function launch(config) {
     const userDataDir = mkdtempSync(join(config.out, 'chrome-profile-'));
     const portFile = join(userDataDir, 'DevToolsActivePort');
+    state.portFile = portFile;
     const stderr = [];
     const chrome = spawn(config.chrome, chromeArguments({ userDataDir, width: config.width, height: config.height, flags: config.chromeFlags }), {
         stdio: ['ignore', 'ignore', 'pipe'],
@@ -280,7 +290,12 @@ async function launch(config) {
     });
     const launchError = new Promise((_, reject) => {
         chrome.once('error', (error) => reject(new ExportError('chrome_launch_failed', `cannot start Chrome ${config.chrome}: ${error.message}`)));
-        chrome.once('exit', (code) => reject(new ExportError('chrome_launch_failed', `Chrome exited with code ${code} before DevTools opened: ${stderr.join('').trim().slice(-400)}`)));
+        chrome.once('exit', (code) => {
+            // Windows Chrome can hand launch off to another process and exit 0 while this profile's DevTools opens.
+            // The profile endpoint, bounded by loadTimeoutMs, is authoritative; do not abandon a live browser.
+            if (process.platform === 'win32' && code === 0) return;
+            reject(new ExportError('chrome_launch_failed', `Chrome exited with code ${code} before DevTools opened: ${stderr.join('').trim().slice(-400)}`));
+        });
     });
     launchError.catch(() => null);
     const deadline = Date.now() + config.loadTimeoutMs;
@@ -335,6 +350,22 @@ async function launch(config) {
     await cdp.send('Page.enable', {}, sessionId);
     await cdp.send('Runtime.enable', {}, sessionId);
     await cdp.send('Network.enable', {}, sessionId);
+    if (config.localOriginOnly) {
+        const origin = new URL(config.url).origin;
+        const blocked = [];
+        cdp.on('Fetch.requestPaused', sessionId, (request) => {
+            const allowed = localCaptureRequestAllowed(request.request.url, origin);
+            if (!allowed) {
+                blocked.push({ url: request.request.url, network_id: request.networkId ?? null });
+                writeFileSync(join(config.out, 'network-policy.json'), JSON.stringify({ mode: 'local-origin-only', origin, blocked }));
+            }
+            cdp.send(allowed ? 'Fetch.continueRequest' : 'Fetch.failRequest', {
+                requestId: request.requestId, ...(allowed ? {} : { errorReason: 'BlockedByClient' }),
+            }, sessionId).catch((error) => state.failedRequests.push('Request interception: ' + error.message));
+        });
+        writeFileSync(join(config.out, 'network-policy.json'), JSON.stringify({ mode: 'local-origin-only', origin, blocked }));
+        await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }, sessionId);
+    }
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: config.width, height: config.height, deviceScaleFactor: 1, mobile: false }, sessionId);
 
     return { cdp, sessionId };

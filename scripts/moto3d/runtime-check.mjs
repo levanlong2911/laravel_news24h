@@ -16,6 +16,7 @@ import { pathToFileURL } from 'node:url';
 import { register } from 'node:module';
 import { runShotChecks } from '../../public/assets/js/moto3d/shot-checks.js';
 import { stateAt } from '../../public/assets/js/moto3d/timeline-evaluator.js';
+import { terrainProblems } from '../../public/assets/js/moto3d/studio-terrain-check.js';
 
 /** @var {string} */
 export const RUNTIME_CHECK_FORMAT = 'moto-3d-runtime-check-v1';
@@ -38,6 +39,11 @@ export function runtimeCheck(input, options = {}) {
     const execution = isObject(input.execution) ? input.execution : null;
     const stage = { manifest: model, plan, stateAt: (t) => stateAt(t, model, plan, execution, { props: input.props || null, ...options }) };
     const result = runShotChecks(stage, input, { frames: null });
+    const terrain = terrainProblems(model, plan, input.studio?.backdrop, { ...options, execution, props: input.props || null });
+    if (terrain.length) {
+        result.performance.problems.push(...terrain);
+        result.performance.ok = false;
+    }
     const problems = [];
     const layers = {};
     for (const name of ['data', 'executable', 'performance']) {

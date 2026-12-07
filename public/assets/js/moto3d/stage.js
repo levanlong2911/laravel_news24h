@@ -14,6 +14,9 @@ import { buildLampSpill } from './lamp-spill.js';
 import { buildOutdoorBackdrop } from './outdoor.js';
 import { characterAnimations } from './character-animation.js';
 import { raycastScene } from './raycast.js';
+import { applyStudioLook } from './studio-look.js';
+import { studioEffects } from './studio-effects-policy.js';
+import { terrainProblems } from './studio-terrain-check.js';
 
 /**
  * One scene assembly shared by the preview player and the capture page, so both draw the same objects from the same
@@ -74,6 +77,12 @@ export function createStage(options) {
     const animations = characterAnimations(loadedAssets);
     const execution = plan && options.execution ? options.execution : null;
     const propCatalog = execution ? options.props || null : null;
+    const terrain = terrainProblems(manifest, plan, options.studio?.backdrop, { execution, props: propCatalog, characterAnimations: animations });
+    if (terrain.length) {
+        for (const animation of animations.values()) animation.dispose();
+        if (options.ownsAssets && loadedAssets) loadedAssets.dispose();
+        throw Object.assign(new Error(terrain.map((problem) => problem.message).join(' | ')), { problems: terrain });
+    }
     const model = buildModel(manifest);
     if (model.errors.length > 0) {
         const error = new Error(`mô hình 3D có part không dựng được hình: ${model.errors.map((item) => item.message).join(' | ')}`);
@@ -82,6 +91,7 @@ export function createStage(options) {
         throw error;
     }
     const scene = new THREE.Scene();
+    if (options.studio?.postprocess) scene.userData.studio_effects = studioEffects(options.studio.postprocess);
     scene.background = new THREE.Color(plan ? '#b9b6ae' : '#d9d7d2');
     scene.add(model.root);
     const environment = buildEnvironment(plan ? plan.environment : null, { model: manifest, catalog: options.catalog || null, ...(propCatalog ? { props: propCatalog } : {}) });
@@ -166,6 +176,8 @@ export function createStage(options) {
         if (options.ownsAssets) loadedAssets.dispose();
         throw error;
     }
+    // A studio scene (studio-scenes.js) draws its backdrop, sky, fog and look over the stage of its plan; nothing else changes.
+    const studioLook = plan && options.studio ? applyStudioLook({ scene, model, environment, characters }, options.studio) : null;
     const width = options.width || (plan && plan.output ? plan.output.width : 1080);
     const height = options.height || (plan && plan.output ? plan.output.height : 1920);
     const camera = new THREE.PerspectiveCamera(50, width / height, 0.03, 200);
@@ -250,6 +262,7 @@ export function createStage(options) {
          */
         dispose() {
             disposeCameraControls(camera);
+            if (studioLook) studioLook.dispose();
             for (const animation of animations.values()) animation.dispose();
             workSeats.dispose();
             lampSpill.dispose();

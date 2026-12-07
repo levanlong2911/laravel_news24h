@@ -771,7 +771,7 @@ export class CaptureSession {
         }
         let stage = null;
         try {
-            stage = await createStageWithAssets({ model: input.model, plan, mode, width, height, catalog: this.input.options.catalog, ...(execution ? { execution, props: input.props || null, tolerances: input.tolerances || null } : {}), ...(mode === 'shot' && input.assets ? { assets: input.assets } : {}) });
+            stage = await createStageWithAssets({ model: input.model, plan, mode, width, height, catalog: this.input.options.catalog, ...(execution ? { execution, props: input.props || null, tolerances: input.tolerances || null } : {}), ...(mode === 'shot' && input.assets ? { assets: input.assets } : {}), ...(mode === 'shot' && isObject(input.studio) ? { studio: input.studio } : {}) });
         } catch (error) {
             if (!Array.isArray(error.problems)) throw error;
             this.problems = error.problems;
@@ -1053,6 +1053,7 @@ export class CaptureSession {
             model: shot.model, plan: shot.plan, mode: 'shot', width: this.preset.width, height: this.preset.height, catalog: shot.catalog || this.input.options.catalog,
             ...(shot.execution ? { execution: shot.execution, props: raw.props || null, tolerances: raw.tolerances || null } : {}),
             ...(pinned ? { loadedAssets: pinned, ownsAssets: false } : {}),
+            ...(Array.isArray(raw.shots) && isObject(raw.shots[index]) && isObject(raw.shots[index].studio) ? { studio: raw.shots[index].studio } : {}),
         });
         stage.scene.environment = this.environmentMap;
         this.cut(stage, shot.model, shot.execution, inputPolicy(shot, raw), raw);

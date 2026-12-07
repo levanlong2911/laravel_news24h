@@ -195,7 +195,33 @@ final class Moto3DBehaviorCompiler
             self::bind($w, $bindings[$index], $index);
         }
 
-        return ['tracks' => $w['gen']['tracks'], 'actions' => $w['gen']['actions'], 'attachments' => $w['gen']['attachments'], 'lean' => $w['gen']['lean'], 'items' => $w['gen']['items'], 'bindings' => $w['gen']['bindings'], 'spans' => $w['gen']['spans'], 'problems' => $w['problems']];
+        return ['tracks' => $w['gen']['tracks'], 'actions' => $w['gen']['actions'], 'attachments' => $w['gen']['attachments'], 'lean' => $w['gen']['lean'], 'items' => $w['gen']['items'], 'bindings' => $w['gen']['bindings'], 'spans' => $w['gen']['spans'], 'problems' => $w['problems']]
+            + (($context['return_world'] ?? false) ? ['world' => $w] : []);
+    }
+
+    /** Query the existing placement rules to observe a target from the actor's current executed position. */
+    public static function stationaryObservation(array $plan, array $executionPrefix, array $model, string $actor, string $target, int $time): array
+    {
+        $world = self::generate($plan, $executionPrefix, $model, ['return_world' => true])['world'];
+        [$position] = self::rootAt($world, $actor, $time);
+        $point = self::refWorld($world, $target, $time);
+        $frameHeading = match (true) {
+            str_starts_with($target, 'object:') => (float) ($world['components'][substr($target, 7)]['heading_deg'] ?? 0),
+            $target === 'world', str_starts_with($target, 'character:'), str_starts_with($target, 'tool:') => 0.0,
+            default => self::vehicleHeading($world),
+        };
+        $delta = self::sub($position, $point);
+
+        return ['stand_azimuth_deg' => Moto3DCoordinates::normalizeDeg(Moto3DCoordinates::directionToAzimuth([$delta[0], 0, $delta[2]]) - $frameHeading),
+            'stand_distance_m' => sqrt($delta[0] ** 2 + $delta[2] ** 2)];
+    }
+
+    /** Layout query only: the same root state preceding bindings leave for the next binding. */
+    public static function executedActorRoot(array $plan, array $executionPrefix, array $model, string $actor, int $time): array
+    {
+        $world = self::generate($plan, $executionPrefix, $model, ['return_world' => true])['world'];
+
+        return self::rootAt($world, $actor, $time);
     }
 
     /**
@@ -279,7 +305,7 @@ final class Moto3DBehaviorCompiler
         }
 
         usort($chain, static fn (array $a, array $b): int => (int) $a['start_ms'] <=> (int) $b['start_ms']);
-        $behavior = Moto3DBehaviorCatalog::behavior('ride_in_stop');
+        $behavior = Moto3DBehaviorCatalog::behavior('ride_in_stop', $w['execution']['pins']['behaviors']['sha256'] ?? null);
         $end = null;
 
         foreach (array_reverse($chain) as $binding) {
@@ -303,7 +329,7 @@ final class Moto3DBehaviorCompiler
         $w['active_actor'] = $binding['actor'];
         $w['active_ms'] = (int) $binding['start_ms'];
         $id = (string) $binding['binding_id'];
-        $behavior = Moto3DBehaviorCatalog::behavior((string) ($binding['behavior_id'] ?? ''));
+        $behavior = Moto3DBehaviorCatalog::behavior((string) ($binding['behavior_id'] ?? ''), $w['execution']['pins']['behaviors']['sha256'] ?? null);
         $at = "/bindings/{$index}";
         $about = ['binding' => $binding, 'path' => $at];
 
@@ -379,7 +405,7 @@ final class Moto3DBehaviorCompiler
         }
 
         if ($allocation['short_ms'] > 0) {
-            self::problem($w, $about, 'execution.duration_conflict', "sau chặng {$read} của {$behavior['id']} chỉ còn ".round($w['read_ms'] - $allocation['short_ms'])." ms trong bước, cần ".round($w['read_ms'])." ms ({$w['min_frames']} khung) để kết quả đọc được.", ['t_ms' => $start, 'expected' => round($w['read_ms']), 'actual' => round($w['read_ms'] - $allocation['short_ms'])]);
+            self::problem($w, $about, 'execution.duration_conflict', "sau chặng {$read} của {$behavior['id']} chỉ còn ".round($w['read_ms'] - $allocation['short_ms']).' ms trong bước, cần '.round($w['read_ms'])." ms ({$w['min_frames']} khung) để kết quả đọc được.", ['t_ms' => $start, 'expected' => round($w['read_ms']), 'actual' => round($w['read_ms'] - $allocation['short_ms'])]);
         }
 
         $segments = $allocation['segments'];
@@ -488,8 +514,11 @@ final class Moto3DBehaviorCompiler
                 // before a layout-only attachment: that would move the part while it still lies on the old support.
                 foreach (['position', 'rotation_deg'] as $property) {
                     $key = "{$child}|{$property}";
-                    if (isset($before['gen']['tracks'][$key])) $tracks[$key] = $before['gen']['tracks'][$key];
-                    else unset($tracks[$key]);
+                    if (isset($before['gen']['tracks'][$key])) {
+                        $tracks[$key] = $before['gen']['tracks'][$key];
+                    } else {
+                        unset($tracks[$key]);
+                    }
                 }
             } elseif (is_array($start['local']) && $te - 1 > $b['start']) {
                 $tracks["{$child}|position"]['keys'][$te - 1] = self::round($start['local']['p']);
@@ -1106,6 +1135,47 @@ final class Moto3DBehaviorCompiler
         self::action($w, $b, $target, $point);
     }
 
+    /** General presentation does not pretend the target is a screen or create screen surface events. */
+    private static function compilePresentSubject(array &$w, array &$b): void
+    {
+        self::compileObserve($w, $b);
+        $gesture = $b['p']['gesture'];
+        if ($gesture === 'crouch_inspect') {
+            return;
+        }
+        $hand = $b['p']['hand'];
+        [$a0, $a1] = $b['stage']['approach'];
+        [$o0, $o1] = $b['stage']['operate'];
+        $actor = $b['binding']['actor'];
+        $target = $b['binding']['objects']['target'];
+        if ($gesture === 'tap') {
+            $contact = $b['binding']['objects']['contact'] ?? null;
+            if (! is_string($contact)) {
+                self::problem($w, $b['about'], 'execution.parameter_invalid', 'Tap requires an explicit contact point; a subject centre is not a contact.', ['path' => $b['about']['path'].'/objects/contact']);
+
+                return;
+            }
+            $point = self::refWorld($w, $contact, $a1);
+            // Engine contacts measure the wrist. This does not certify the rendered palm or individual fingertips.
+            self::handKey($w, $b, $hand, $a1, $point);
+            self::handKey($w, $b, $hand, $o1, self::refWorld($w, $contact, $o1));
+            self::constraint($w, $b, 'touch', 'contact', $o0, $o1, $actor.'.'.$hand, $contact, 'hand_grip', []);
+            self::grip($w, $b, $hand, 'open', $a0, $b['end'], null);
+        } else {
+            [$root, $heading] = self::rootAt($w, $actor, $a1);
+            $height = self::heightOf($w, $actor);
+            $shoulder = self::shoulder($root, $heading, 'lean', $hand, $height);
+            $toward = self::sub(self::refWorld($w, $target, $a1), $shoulder);
+            $reach = 0.85 * (self::BODY['upper_arm'] + self::BODY['lower_arm']) * $height;
+            $point = self::add($shoulder, self::scale(self::unit($toward), $reach));
+            self::handKey($w, $b, $hand, $a1, $point);
+            self::handKey($w, $b, $hand, $o1, $point);
+            self::grip($w, $b, $hand, 'point', $a0, $b['end'], null);
+        }
+        self::handKey($w, $b, $hand, $a0, null);
+        self::handKey($w, $b, $hand, $b['end'], null);
+    }
+
     private static function compileSlideObject(array &$w, array &$b): void
     {
         $p = $b['p'];
@@ -1132,7 +1202,10 @@ final class Moto3DBehaviorCompiler
             $share = 1.0;
             for ($i = 1; $i <= 30; $i++) {
                 $v = self::lerp($from, $to, $i / 30);
-                if (hypot($v[0] - $root[0], $v[2] - $root[2]) > $reach) { $share = max(1 / 30, ($i - 1) / 30); break; }
+                if (hypot($v[0] - $root[0], $v[2] - $root[2]) > $reach) {
+                    $share = max(1 / 30, ($i - 1) / 30);
+                    break;
+                }
             }
             $release = $g1 + max(1, (int) round(($pushed - $g1) * $share));
             $releasePoint = self::lerp($from, $to, $share);
@@ -1143,13 +1216,14 @@ final class Moto3DBehaviorCompiler
             self::handKey($w, $b, $hand, min($o1, $release + self::leaveMs($o1 - $release)), null);
             self::handKey($w, $b, $hand, $b['end'], null);
             $fromLocal = self::relative($supportFrame, self::frameAt($w, $object, $b['start'])['p']);
-            self::mechanism($w, $b, 'slide', $object, 'position', 'linear', [['t_ms'=>$g1, 'value'=>self::round($fromLocal)], ['t_ms'=>$pushed, 'value'=>self::round($toLocal)]]);
-            self::attach($w, $b, $pushed, $object, $support, ['p'=>$toLocal, 'R'=>self::rotateFrame($supportFrame, self::frameAt($w, $object, $b['start']))]);
+            self::mechanism($w, $b, 'slide', $object, 'position', 'linear', [['t_ms' => $g1, 'value' => self::round($fromLocal)], ['t_ms' => $pushed, 'value' => self::round($toLocal)]]);
+            self::attach($w, $b, $pushed, $object, $support, ['p' => $toLocal, 'R' => self::rotateFrame($supportFrame, self::frameAt($w, $object, $b['start']))]);
             self::grip($w, $b, $hand, 'flat', $a0, $release, null);
             self::constraint($w, $b, 'palm', 'contact', $a1, $release, $b['binding']['actor'].'.'.$hand, $object, 'hand_grip', []);
             self::constraint($w, $b, 'support', 'support', $g1, $o1, $object, $support, 'mechanical_contact', []);
             self::action($w, $b, $object, $from);
             $b['values']['objects.support'] = $support;
+
             return;
         }
         self::handKey($w, $b, $hand, $a0, null);
@@ -1189,14 +1263,23 @@ final class Moto3DBehaviorCompiler
         }
         $hands = $p['hands'] === 'two' ? ['hand_l', 'hand_r'] : [$p['hand']];
         $edges = ['hand_l' => self::propPoint($w, $object, 'edge_left') ?? [-0.15, 0.0, 0.0], 'hand_r' => self::propPoint($w, $object, 'edge_right') ?? [0.15, 0.0, 0.0]];
+        // Version 2 (execution 1.6.0): a catalog prop is taken at its own fitted hold, never at a point beside it.
+        $holds = [];
+        foreach ($hands as $hand) {
+            $held = ($b['behavior']['version'] ?? 1) >= 2 ? self::propHold($w, $b, $object, $hand, $p['hands'] === 'two' ? 'two' : 'one', $b['start'], $a1) : null;
+            if ($held === false) {
+                return;
+            }
+            $holds[$hand] = $held;
+        }
 
         foreach ($hands as $hand) {
-            $edge = self::apply($frame, $edges[$hand]);
+            $edge = $holds[$hand] !== null ? $holds[$hand]['world'] : self::apply($frame, $edges[$hand]);
             self::handKey($w, $b, $hand, $a0, null);
             self::handKey($w, $b, $hand, $a1, $edge);
             self::handKey($w, $b, $hand, $g1, $edge);
             self::handKey($w, $b, $hand, $b['end'], self::add($hold, self::sub($edge, $centre)));
-            self::grip($w, $b, $hand, 'pinch', $a0, $b['end'], $object);
+            self::grip($w, $b, $hand, $holds[$hand]['hold']['grip'] ?? 'pinch', $a0, $b['end'], $object, null, $holds[$hand]['hold'] ?? null);
         }
 
         self::attach($w, $b, $g1, $object, self::handParent($b, $p['hands'] === 'two' ? 'hand_r' : $p['hand']));
@@ -1575,6 +1658,11 @@ final class Moto3DBehaviorCompiler
     private static function compileFasten(array &$w, array &$b): void
     {
         $p = $b['p'];
+        if (($b['behavior']['version'] ?? 1) >= 2 && self::dot(self::vec($p['axis']), self::vec($p['axis'])) < 1e-12) {
+            self::problem($w, $b['about'], 'execution.parameter_invalid', 'Trục siết phải có ít nhất một thành phần khác 0 (ví dụ [0, 1, 0]).', ['path' => $b['about']['path'].'/parameters/axis']);
+
+            return;
+        }
         $objects = $b['binding']['objects'];
         $tool = $objects['tool'];
         $hand = $p['hand'];
@@ -1608,8 +1696,16 @@ final class Moto3DBehaviorCompiler
         }
 
         self::toolPath($w, $b, $tool, $hand, [[(int) round($f0 + 0.5 * ($f1 - $f0)), self::add($point, self::scale($axis, 0.05))], [$b['end'], null]]);
-        self::grip($w, $b, $hand, self::propGrip($w, $tool, 'key'), $taken['at'] ?? $b['start'], $b['end'], $tool);
-        self::constraint($w, $b, 'tip', 'contact', $a1, $o1, $tool, is_string($objects['fastener'] ?? null) ? $objects['fastener'] : $target, 'tool_tip', ['point' => 'tool_tip']);
+        if (($b['behavior']['version'] ?? 1) >= 2) {
+            self::turnFasteningTool($w, $b, $tool, $hand, $point, $axis, $a0, $a1, $o0, $o1, $f0, $f1);
+        }
+        // Version 4 (execution 1.6.0): a driver or torque wrench is held at its fitted hold; the hex key keeps its strokes.
+        $toolHold = ($b['behavior']['version'] ?? 1) >= 4 && ! isset($b['tool_strokes']['hand_rotations']) ? self::propHold($w, $b, $tool, $hand, 'one', $b['start'], $b['start'], false) : null;
+        self::grip($w, $b, $hand, is_array($toolHold) ? $toolHold['hold']['grip'] : self::propGrip($w, $tool, 'key'), $taken['at'] ?? $b['start'], $b['end'], $tool, $b['tool_strokes']['hand_rotations'] ?? null, is_array($toolHold) ? $toolHold['hold'] : null);
+        $contacts = $b['tool_strokes']['contacts'] ?? [[$a1, $o1]];
+        foreach ($contacts as $index => [$start, $end]) {
+            self::constraint($w, $b, $index === 0 ? 'tip' : 'tip_'.($index + 1), 'contact', $start, $end, $tool, is_string($objects['fastener'] ?? null) ? $objects['fastener'] : $target, 'tool_tip', ['point' => 'tool_tip']);
+        }
 
         if (is_string($marker) !== is_string($surface)) {
             self::problem($w, $b['about'], 'execution.parameter_invalid', 'dấu kiểm cần cả vai marker (bút sơn) và vai mark_surface (part nhận dấu).', ['path' => $b['about']['path'].'/objects']);
@@ -1625,7 +1721,8 @@ final class Moto3DBehaviorCompiler
             self::toolPath($w, $b, $marker, $markHand, [[$b['end'], null]]);
             $b['values']['item:torque_mark'] = self::item($w, $b, 'surface_events', 'torque_mark', ['target' => $surface, 'kind' => 'torque_mark', 'path' => self::round($local), 'width_m' => 0.003, 'depth_m' => null, 'color' => '#E8D44D', 'start_ms' => $f0, 'end_ms' => $f1, 'reveal' => 'along_path', 'drawn_by' => $marker, 'params' => []]);
             $b['times']['item:torque_mark'] = $f1;
-            self::grip($w, $b, $markHand, 'pen', $markTaken['at'] ?? $b['start'], $b['end'], $marker);
+            $markHold = ($b['behavior']['version'] ?? 1) >= 4 ? self::propHold($w, $b, $marker, $markHand, 'one', $b['start'], $b['start'], false) : null;
+            self::grip($w, $b, $markHand, is_array($markHold) ? $markHold['hold']['grip'] : 'pen', $markTaken['at'] ?? $b['start'], $b['end'], $marker, null, is_array($markHold) ? $markHold['hold'] : null);
             self::constraint($w, $b, 'mark_tip', 'contact', $f0, $f1, $marker, $surface, 'tool_tip', ['point' => 'tool_tip']);
         }
 
@@ -1841,14 +1938,20 @@ final class Moto3DBehaviorCompiler
         $holder = $b['held'] ? (string) self::holdingHand($w, $actor, $part) : ($p['hands'] === 'two' ? 'hand_r' : $p['hand']);
         $hands = $p['hands'] === 'two' ? ['hand_l' => 1.0, 'hand_r' => -1.0] : [$holder => 0.0];
         $carryFrom = $b['held'] ? $b['start'] : $t0;
+        // Version 2 (execution 1.6.0): a catalog prop is carried at its own fitted holds (the ones it was received with).
+        $fitted = ($b['behavior']['version'] ?? 1) >= 2 && ! $isPart;
 
         if ($b['held']) {
             [$root, $facing] = self::rootAt($w, $actor, $b['start']);
             [$at, $mirror] = self::holdingWrists($w, $actor, $part, self::add($root, Moto3DCoordinates::rotateByHeading(self::scale(self::CARRY_AT, self::heightOf($w, $actor)), $facing)), $b['start']);
 
             foreach (array_keys($hands) as $hand) {
+                $held = $fitted ? self::propHold($w, $b, $part, $hand, count($hands) === 2 ? 'two' : 'one', $b['start'], $b['start']) : null;
+                if ($held === false) {
+                    return;
+                }
                 self::holdKey($w, $b, $hand, $hand === $holder ? $at : $mirror);
-                self::grip($w, $b, $hand, 'flat', $b['start'], $o1, $part);
+                self::grip($w, $b, $hand, $held['hold']['grip'] ?? 'flat', $b['start'], $o1, $part, null, $held['hold'] ?? null);
             }
         } else {
             [$pickStand, $pickHeading] = self::pickPose($w, $centre, $mountPoint);
@@ -1856,11 +1959,15 @@ final class Moto3DBehaviorCompiler
             $side = Moto3DCoordinates::rotateByHeading([1.0, 0.0, 0.0], self::rootAt($w, $actor, $a1)[1]);
 
             foreach ($hands as $hand => $sign) {
-                $grasp = self::add($centre, self::scale($side, $sign * $half));
+                $held = $fitted ? self::propHold($w, $b, $part, $hand, count($hands) === 2 ? 'two' : 'one', $b['start'], $a1) : null;
+                if ($held === false) {
+                    return;
+                }
+                $grasp = $held !== null ? $held['world'] : self::add($centre, self::scale($side, $sign * $half));
                 self::handKey($w, $b, $hand, $a0, null);
                 self::handKey($w, $b, $hand, $a1, $grasp);
                 self::handKey($w, $b, $hand, $g1, self::add($grasp, [0.0, 0.05, 0.0]));
-                self::grip($w, $b, $hand, 'flat', $a0, $o1, $part);
+                self::grip($w, $b, $hand, $held['hold']['grip'] ?? 'flat', $a0, $o1, $part, null, $held['hold'] ?? null);
             }
 
             self::attach($w, $b, $g1, $part, self::handParent($b, $holder));
@@ -1928,7 +2035,8 @@ final class Moto3DBehaviorCompiler
 
                 self::handKey($w, $b, $free, $b['start'], null);
                 self::handKey($w, $b, $free, $b['end'], null);
-                self::grip($w, $b, $free, self::propGrip($w, $kept, 'power'), $b['start'], $b['end'], $kept);
+                $keptHold = $fitted ? self::propHold($w, $b, $kept, $free, 'one', $b['start'], $b['start'], false) : null;
+                self::grip($w, $b, $free, is_array($keptHold) ? $keptHold['hold']['grip'] : self::propGrip($w, $kept, 'power'), $b['start'], $b['end'], $kept, null, is_array($keptHold) ? $keptHold['hold'] : null);
             }
         }
     }
@@ -1949,7 +2057,9 @@ final class Moto3DBehaviorCompiler
             $times[(int) round($frame * 1000 / $fps)] = true;
         }
         foreach (array_keys($w['gen']['tracks']["effector:{$actor}.{$holder}|position"]['keys'] ?? []) as $time) {
-            if ($time >= $start && $time <= $end) $times[$time] = true;
+            if ($time >= $start && $time <= $end) {
+                $times[$time] = true;
+            }
         }
         ksort($times);
         foreach (array_keys($times) as $time) {
@@ -2218,7 +2328,7 @@ final class Moto3DBehaviorCompiler
         $body = self::add(self::flat($grip), self::scale($side, $distance));
         $body[1] = self::floor($w);
         $stance = $body;
-        $heading = self::goTo($w, $b, $body,Moto3DCoordinates::directionToAzimuth(self::scale($side, -1.0)), $a0, $a1, self::WALK_MAX_MPS);
+        $heading = self::goTo($w, $b, $body, Moto3DCoordinates::directionToAzimuth(self::scale($side, -1.0)), $a0, $a1, self::WALK_MAX_MPS);
         self::handKey($w, $b, $hand, $a0, null);
         self::handKey($w, $b, $hand, $a1, $grip);
         $samples = max(2, (int) ceil(($o1 - $g1) / self::SAMPLE_MS));
@@ -2826,7 +2936,9 @@ final class Moto3DBehaviorCompiler
         }
         self::rootKey($w, $b, $t0, $from, $was);
         $lengths = [0.0];
-        for ($i = 1; $i < count($path); $i++) $lengths[] = end($lengths) + self::distance(self::flat($path[$i - 1]), self::flat($path[$i]));
+        for ($i = 1; $i < count($path); $i++) {
+            $lengths[] = end($lengths) + self::distance(self::flat($path[$i - 1]), self::flat($path[$i]));
+        }
         $distance = (float) end($lengths);
         for ($i = 1; $i < count($path) - 1; $i++) {
             $time = $t0 + (int) round(($t1 - $t0) * $lengths[$i] / max(1e-9, $distance));
@@ -2837,7 +2949,9 @@ final class Moto3DBehaviorCompiler
                 [$at, $mirror] = self::holdingWrists($w, $actor, $load, $point, $time);
                 $holder = self::holdingHand($w, $actor, $load);
                 $hands = ($b['p']['hands'] ?? 'one') === 'two' ? ['hand_l', 'hand_r'] : [(string) ($holder ?? $b['p']['hand'] ?? 'hand_r')];
-                foreach ($hands as $hand) self::handKey($w, $b, $hand, $time, $hand === $holder ? $at : $mirror);
+                foreach ($hands as $hand) {
+                    self::handKey($w, $b, $hand, $time, $hand === $holder ? $at : $mirror);
+                }
             }
             $was = $turn;
         }
@@ -2951,6 +3065,161 @@ final class Moto3DBehaviorCompiler
             $heading = self::rootAt($w, $b['binding']['actor'], $t)[1];
             self::handKey($w, $b, $hand, $t, self::sub($point, Moto3DCoordinates::rotateByHeading($tip, $heading)));
         }
+    }
+
+    /** A rigid tool turns about the authored world axis; its grip stays at the driven wrist and its tip stays at the fastener. */
+    private static function turnFasteningTool(array &$w, array &$b, string $tool, string $hand, array $point, array $axis, int $a0, int $a1, int $o0, int $o1, int $f0, int $f1): void
+    {
+        if (! in_array($w['execution']['schema_version'] ?? '', ['1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0'], true)) {
+            self::problem($w, $b['about'], 'execution.runtime_unsupported', 'Hành vi siết phiên bản 2 cần execution schema 1.1.0 trở lên.');
+
+            return;
+        }
+        $grip = self::propPoint($w, $tool, 'grip') ?? [0.0, 0.0, 0.0];
+        $stroked = ($b['behavior']['version'] ?? 1) >= 3 && $w['resources'][$tool]['prop_id'] === 'hex_key';
+        if ($stroked && ! in_array($w['execution']['schema_version'] ?? '', ['1.5.0', '1.6.0'], true)) {
+            self::problem($w, $b['about'], 'execution.runtime_unsupported', 'Nhịp siết khóa lục giác phiên bản 3 cần execution schema 1.5.0.');
+
+            return;
+        }
+        $catalogPoints = Moto3DPropCatalog::propPoints((string) $w['resources'][$tool]['prop_id'], (float) $w['tool'][$tool]['scale']);
+        $tipPoint = null;
+        foreach ($catalogPoints as $candidate) {
+            if ($candidate['kind'] === 'tool_tip') {
+                $tipPoint = $candidate;
+                break;
+            }
+        }
+        $tip = self::vec($tipPoint['position'] ?? [0.0, 0.0, 0.0]);
+        $base = $w['tool'][$tool]['local'];
+        $heading = self::rootAt($w, $b['binding']['actor'], $a1)[1];
+        $localAxis = Moto3DCoordinates::rotateByHeading($axis, -$heading);
+        // A catalog tool's tip normal points into the fastener, opposite the authored outward axis.
+        $tipNormal = self::vec($tipPoint['normal'] ?? [0.0, -1.0, 0.0]);
+        $from = self::unit(self::rotate($base['R'], self::scale($tipNormal, -1)));
+        $cross = self::cross($from, $localAxis);
+        $dot = max(-1, min(1, self::dot($from, $localAxis)));
+        $crossLength = sqrt(self::dot($cross, $cross));
+        $alignAxis = $crossLength > 1e-8 ? self::scale($cross, 1 / $crossLength)
+            : self::unit(self::cross($from, abs($from[1]) < 0.9 ? [0.0, 1.0, 0.0] : [1.0, 0.0, 0.0]));
+        $aligned = self::mul(self::axisRotation($alignAxis, rad2deg(acos($dot))), $base['R']);
+        $rotations = [['t_ms' => $a0, 'value' => self::eulerDeg($base['R'])]];
+        $positions = [['t_ms' => $a0, 'value' => $base['p']]];
+        $handRotations = [];
+        $handBasis = $hand === 'hand_r' ? [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]] : [[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]];
+        $orient = static fn (array $rotation, float $heading): array => self::eulerDeg(self::mul(self::euler([0.0, $heading, 0.0]), self::mul($rotation, $handBasis)));
+        if ($stroked) {
+            $handRotations[] = ['t_ms' => $a0, 'rotation_deg' => $orient($base['R'], self::rootAt($w, $b['binding']['actor'], $a0)[1])];
+        }
+        $handTrack = 'effector:'.$b['binding']['actor'].'.'.$hand.'|position';
+        foreach (array_keys($w['gen']['tracks'][$handTrack]['keys'] ?? []) as $time) {
+            if ($time >= $a1 && $time <= $o1) {
+                unset($w['gen']['tracks'][$handTrack]['keys'][$time]);
+            }
+        }
+        $last = null;
+        $put = static function (int $time, array $rotation, array $tipWorld, bool $serialize = true) use (&$w, &$b, $hand, $grip, $tip, &$rotations, &$positions, &$last, $stroked, $orient, &$handRotations): void {
+            $position = self::scale(self::rotate($rotation, $grip), -1);
+            $offset = self::add($position, self::rotate($rotation, $tip));
+            $headingNow = self::rootAt($w, $b['binding']['actor'], $time)[1];
+            self::handKey($w, $b, $hand, $time, self::sub($tipWorld, Moto3DCoordinates::rotateByHeading($offset, $headingNow)));
+            if ($serialize) {
+                $rotations[] = ['t_ms' => $time, 'value' => self::eulerDeg($rotation)];
+                $positions[] = ['t_ms' => $time, 'value' => self::round($position)];
+                if ($stroked) {
+                    $handRotations[] = ['t_ms' => $time, 'rotation_deg' => $orient($rotation, $headingNow)];
+                }
+            }
+            $last = ['p' => $position, 'R' => $rotation];
+        };
+        $put($a1, $aligned, $point);
+        // At most 10 degrees per key and 50 ms per key: interpolation error stays below the tool-tip tolerance.
+        $turns = (float) $b['p']['turns'];
+        if ($stroked) {
+            $total = 360 * $turns;
+            $count = (int) ceil($total / 120);
+            $resetMs = 300;
+            $activeMs = $o1 - $o0 - ($count - 1) * $resetMs;
+            if ($activeMs < 120 * $count) {
+                self::problem($w, $b['about'], 'execution.duration_conflict', 'Thời gian thao tác quá ngắn cho '.$count.' nhịp siết và '.($count - 1).' lần rút/lắp khóa; tăng thời lượng hoặc chia thành nhiều thao tác.');
+
+                return;
+            }
+            $span = static function (int $from, int $to, float $angle0, float $angle1, array $tip0, array $tip1) use ($put, $localAxis, $aligned): void {
+                $samples = max(1, (int) ceil(abs($angle1 - $angle0) / 8), (int) ceil(($to - $from) / 40));
+                for ($i = 0; $i <= $samples; $i++) {
+                    $fraction = $i / $samples;
+                    $rotation = self::mul(self::axisRotation($localAxis, $angle0 + ($angle1 - $angle0) * $fraction), $aligned);
+                    $put($from + (int) round(($to - $from) * $fraction), $rotation, self::lerp($tip0, $tip1, $fraction));
+                }
+            };
+            $cursor = $o0;
+            $cumulative = 0.0;
+            $contacts = [];
+            $boltKeys = [['t_ms' => $o0, 'value' => 0.0]];
+            for ($stroke = 0; $stroke < $count; $stroke++) {
+                $angle = min(120.0, $total - $cumulative);
+                $end = $stroke === $count - 1 ? $o1 : $cursor + (int) round($activeMs * $angle / $total);
+                $span($cursor, $end, 0, $angle, $point, $point);
+                $contacts[] = [$stroke === 0 ? $a1 : $cursor, $end];
+                $boltKeys[] = ['t_ms' => $cursor, 'value' => $cumulative];
+                $cumulative += $angle;
+                $boltKeys[] = ['t_ms' => $end, 'value' => $cumulative];
+                if ($stroke < $count - 1) {
+                    $raised = self::add($point, self::scale($axis, 0.012));
+                    $span($end, $end + 60, $angle, $angle, $point, $raised);
+                    $span($end + 60, $end + 240, $angle, 0, $raised, $raised);
+                    $span($end + 240, $end + $resetMs, 0, 0, $raised, $point);
+                    $cursor = $end + $resetMs;
+                    $boltKeys[] = ['t_ms' => $cursor, 'value' => $cumulative];
+                }
+            }
+            $b['tool_strokes'] = ['contacts' => $contacts];
+        } else {
+            $samples = min(480, max(2, (int) ceil(abs($turns) * 36), (int) ceil(($o1 - $o0) / 50)));
+            for ($i = 0; $i <= $samples; $i++) {
+                $time = $o0 + (int) round(($o1 - $o0) * $i / $samples);
+                $rotation = self::mul(self::axisRotation($localAxis, 360 * $turns * $i / $samples), $aligned);
+                $put($time, $rotation, $point);
+            }
+        }
+        $put((int) round($f0 + 0.5 * ($f1 - $f0)), $last['R'], self::add($point, self::scale($axis, 0.05)), false);
+        // Deduplicate stage-boundary keys, preserving the final authored value at each time.
+        $unique = static function (array $keys): array {
+            $byTime = array_column($keys, null, 't_ms');
+            ksort($byTime);
+
+            return array_values($byTime);
+        };
+        if ($stroked) {
+            $b['tool_strokes']['hand_rotations'] = $unique($handRotations);
+            foreach ($w['gen']['items']['mechanisms'] as &$mechanism) {
+                if ($mechanism['id'] === $b['id'].'.turn') {
+                    $mechanism['keys'] = $unique($boltKeys);
+                }
+            }
+            unset($mechanism);
+            if (count($unique($rotations)) > 512) {
+                self::problem($w, $b['about'], 'execution.duration_conflict', 'Số nhịp siết vượt giới hạn khóa chuyển động; chia thành nhiều thao tác.');
+
+                return;
+            }
+        }
+        self::mechanism($w, $b, 'tool_rotation', $tool, 'rotation_deg', 'linear', $unique($rotations));
+        self::mechanism($w, $b, 'tool_grip_offset', $tool, 'position', 'linear', $unique($positions));
+        $w['tool'][$tool]['local'] = $last;
+    }
+
+    private static function axisRotation(array $axis, float $degrees): array
+    {
+        [$x, $y, $z] = self::unit($axis);
+        $c = cos(deg2rad($degrees));
+        $s = sin(deg2rad($degrees));
+        $v = 1 - $c;
+
+        return [[$x * $x * $v + $c, $x * $y * $v - $z * $s, $x * $z * $v + $y * $s],
+            [$y * $x * $v + $z * $s, $y * $y * $v + $c, $y * $z * $v - $x * $s],
+            [$z * $x * $v - $y * $s, $z * $y * $v + $x * $s, $z * $z * $v + $c]];
     }
 
     /** @param list<list<float>> $path the tool tip along a path at an even speed over [t0, t1] */
@@ -3210,7 +3479,7 @@ final class Moto3DBehaviorCompiler
             }
         }
 
-        $behavior = $next === null ? null : Moto3DBehaviorCatalog::behavior((string) ($next['behavior_id'] ?? ''));
+        $behavior = $next === null ? null : Moto3DBehaviorCatalog::behavior((string) ($next['behavior_id'] ?? ''), $w['execution']['pins']['behaviors']['sha256'] ?? null);
         $rule = $behavior === null ? null : Moto3DBehaviorCatalog::held($behavior);
 
         if ($rule === null || ! isset($rule['unheld_stage_min_ms']['grasp'])) {
@@ -3355,10 +3624,69 @@ final class Moto3DBehaviorCompiler
         return $fallback;
     }
 
-    private static function grip(array &$w, array &$b, string $hand, string $grip, int $t0, int $t1, ?string $holds): void
+    private static function grip(array &$w, array &$b, string $hand, string $grip, int $t0, int $t1, ?string $holds, ?array $rotationKeys = null, ?array $hold = null): void
     {
         $count = count(array_filter($w['gen']['items']['hand_actions'], static fn (array $row): bool => $row['binding_id'] === $b['id'] && $row['hand'] === $hand));
-        self::item($w, $b, 'hand_actions', $hand.($count === 0 ? '' : '_'.($count + 1)), ['actor' => $b['binding']['actor'], 'hand' => $hand, 'grip' => $grip, 'start_ms' => $t0, 'end_ms' => $t1, 'blend_ms' => min(self::GRIP_BLEND_MS, max(0, $t1 - $t0)), 'holds' => $holds !== null && preg_match('/^(vehicle|part:P[0-9]{2,3}|object:[A-Z]{2}[0-9]{2,3}|tool:[a-z][a-z0-9_]*|character:CH[0-9]{2}|point:[A-Za-z0-9_]+)$/', $holds) === 1 ? $holds : null]);
+        self::item($w, $b, 'hand_actions', $hand.($count === 0 ? '' : '_'.($count + 1)), ['actor' => $b['binding']['actor'], 'hand' => $hand, 'grip' => $grip, 'start_ms' => $t0, 'end_ms' => $t1, 'blend_ms' => min(self::GRIP_BLEND_MS, max(0, $t1 - $t0)), 'holds' => $holds !== null && preg_match('/^(vehicle|part:P[0-9]{2,3}|object:[A-Z]{2}[0-9]{2,3}|tool:[a-z][a-z0-9_]*|character:CH[0-9]{2}|point:[A-Za-z0-9_]+)$/', $holds) === 1 ? $holds : null, ...($rotationKeys === null ? [] : ['rotation_keys' => $rotationKeys]), ...($hold === null ? [] : ['hold' => $hold])]);
+    }
+
+    /**
+     * The fitted hold of a catalog prop for one hand (prop_holds of behavior catalogue 1.4.0, written by execution 1.6.0),
+     * with its world point at $tFrame. A one-hand hold is the one on the side of the hand at $tHeading; a two-hand carry
+     * gives the left hold to the left hand. Null when the execution or the catalogue has no holds (the earlier behaviour
+     * applies); false, with a problem when $strict, when the prop is not carried by hand or not with that many hands.
+     *
+     * @return array{hold: array<string, mixed>, world: list<float>}|false|null
+     */
+    private static function propHold(array &$w, array $b, string $tool, string $hand, string $count, int $tFrame, int $tHeading, bool $strict = true): array|false|null
+    {
+        if (($w['execution']['schema_version'] ?? '') !== '1.6.0' || ! str_starts_with($tool, 'tool:') || ! isset($w['resources'][$tool])) {
+            return null;
+        }
+        $holds = Moto3DBehaviorCatalog::propHolds($w['execution']['pins']['behaviors']['sha256'] ?? null);
+        $propId = (string) $w['resources'][$tool]['prop_id'];
+        $entry = $holds['props'][$propId] ?? null;
+        if ($entry === null) {
+            return null;
+        }
+        $refuse = isset($entry['refuse']) ? (string) $entry['refuse'] : (! isset($entry[$count]) ? ($count === 'two'
+            ? 'Đạo cụ '.$propId.' cầm bằng một tay — chọn "Một tay".'
+            : 'Đạo cụ '.$propId.' cần hai tay để cầm mang — chọn "Hai tay".') : null);
+        if ($refuse !== null) {
+            if ($strict) {
+                self::problem($w, $b['about'], 'interaction.prop_hold', $refuse, ['path' => $b['about']['path'].'/objects']);
+            }
+
+            return false;
+        }
+        $scale = (float) ($w['resources'][$tool]['scale'] ?? 1);
+        $frame = self::frameAt($w, $tool, $tFrame);
+        $centre = self::apply($frame, [0.0, 0.0, 0.0]);
+        $side = Moto3DCoordinates::rotateByHeading([1.0, 0.0, 0.0], self::rootAt($w, $b['binding']['actor'], $tHeading)[1]);
+        $lateral = static fn (array $hold): float => self::dot(self::sub(self::apply($frame, self::scale(self::vec($hold['position']), $scale)), $centre), $side);
+        $list = array_values($entry[$count]);
+        if ($count === 'two') {
+            $ordered = $lateral($list[0]) >= $lateral($list[1]) ? $list : array_reverse($list);
+            $chosen = $hand === 'hand_l' ? $ordered[0] : $ordered[1];
+        } else {
+            $sign = $hand === 'hand_l' ? 1.0 : -1.0;
+            $chosen = $list[0];
+            foreach ($list as $candidate) {
+                if ($sign * $lateral($candidate) > $sign * $lateral($chosen) + 1e-9) {
+                    $chosen = $candidate;
+                }
+            }
+        }
+        if ($strict && abs($scale - 1.0) > 1e-9) {
+            self::problem($w, $b['about'], 'interaction.hold_scale', 'Cách cầm '.$propId.'.'.$chosen['name'].' được hiệu chỉnh ở tỉ lệ 1; đạo cụ đang ở tỉ lệ '.$scale.' nên ngón tay có thể hở hoặc lấn vào đạo cụ.', ['path' => $b['about']['path'].'/objects', 'severity' => 'warning']);
+        }
+        $fit = $chosen['fit'][$hand];
+        unset($fit['residual']);
+        $hold = ['resource' => $tool, 'prop_id' => $propId, 'name' => (string) $chosen['name'], 'grip' => (string) $chosen['grip'], 'shape' => (string) $chosen['shape'],
+            'part' => $chosen['part'] ?? null, 'symmetric' => (bool) ($chosen['symmetric'] ?? false), 'position' => array_map('floatval', $chosen['position']), 'axis' => array_map('floatval', $chosen['axis'])]
+            + (isset($chosen['normal']) ? ['normal' => array_map('floatval', $chosen['normal'])] : []) + ['fit' => $fit];
+
+        return ['hold' => $hold, 'world' => self::apply($frame, self::scale(self::vec($chosen['position']), $scale))];
     }
 
     /** @param array<string, mixed> $params */

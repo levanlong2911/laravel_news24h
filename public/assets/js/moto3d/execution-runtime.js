@@ -5,8 +5,9 @@ import { buildSurfaceMark, pathLengths, revealProgress, surfaceHead } from './su
 import { extentToThreeBox } from './coordinates.js';
 import { lastFrameMs } from './contract.js';
 import { executionProblem } from './execution-contract.js';
-import { applyGrip } from './hand-rig.js';
+import { applyGrip, NEUTRAL_GRIP_PROFILE_ID, NEUTRAL_SURFACE_GRIP_PROFILE_ID, handGripProfile } from './hand-rig.js';
 import { setGloves } from './character-rig.js';
+import { holdProfile } from './grip-fit.js';
 import { componentJoints, componentPointPositions } from './props-builder.js';
 
 /**
@@ -596,6 +597,19 @@ export function mechanismValue(compiled, key, t, span = null) {
     if (!rows || rows.length === 0) return undefined;
     let row = rows[0];
     for (const candidate of rows) if (candidate.keys[0].t_ms <= t) row = candidate;
+    if (key.endsWith('.rotation_deg') && row.interpolation !== 'step') {
+        const keys = row.keys;
+        if (t <= keys[0].t_ms) return keys[0].value;
+        for (let i = 1; i < keys.length; i++) if (t <= keys[i].t_ms) {
+            const a = keys[i - 1], b = keys[i];
+            let fraction = (t - a.t_ms) / (b.t_ms - a.t_ms);
+            if (row.interpolation === 'smooth') fraction = smoothstep(fraction);
+            const quat = (v) => new THREE.Quaternion().setFromEuler(new THREE.Euler(...v.map((angle) => angle * Math.PI / 180), 'XYZ'));
+            const euler = new THREE.Euler().setFromQuaternion(quat(a.value).slerp(quat(b.value), fraction), 'XYZ');
+            return [euler.x, euler.y, euler.z].map((angle) => angle * 180 / Math.PI);
+        }
+        return keys.at(-1).value;
+    }
     return interpolateSorted(row.keys, t, row.interpolation === 'smooth' || row.interpolation === 'step' ? row.interpolation : 'linear');
 }
 
@@ -726,10 +740,29 @@ export function gripAt(compiled, key, t) {
     if (activeAt(t, row.start_ms, row.end_ms, compiled.duration_ms)) {
         const from = before && before.end_ms >= row.start_ms ? before.grip : REST_GRIP;
         const weight = blend > 0 ? smoothstep((t - row.start_ms) / blend) : 1;
-        return { grip: row.grip, weight, from, holds: row.holds ?? null, hand_action: row.id ?? null };
+        const orientation = ['1.5.0', '1.6.0'].includes(compiled.execution?.schema_version) ? handOrientationAt(row, t) : null;
+        // A fitted hold fades in with its grip, unless the hand action before it ends on the same hold (receive, then carry).
+        const sameHold = before && before.end_ms >= row.start_ms && before.hold && row.hold && before.hold.resource === row.hold.resource && before.hold.name === row.hold.name;
+        return { grip: row.grip, weight, from, holds: row.holds ?? null, hand_action: row.id ?? null, ...(orientation || {}), ...(row.hold ? { hold: row.hold, hold_weight: sameHold ? 1 : weight } : {}) };
     }
     const weight = blend > 0 ? smoothstep((t - row.end_ms) / blend) : 1;
-    return { grip: REST_GRIP, weight, from: row.grip, holds: null, hand_action: null };
+    // After its span a fitted hold fades out with the grip instead of snapping the drawn hand back.
+    return { grip: REST_GRIP, weight, from: row.grip, holds: null, hand_action: null, ...(row.hold && weight < 1 ? { hold: row.hold, hold_weight: 1 - weight } : {}) };
+}
+
+/** World orientation of the convention hand bone; fade out after the final key without storing frame history. */
+export function handOrientationAt(row, t) {
+    const keys = row.rotation_keys;
+    if (!Array.isArray(keys) || keys.length < 2) return null;
+    const first = keys[0].t_ms, last = keys.at(-1).t_ms, blend = row.blend_ms || 0;
+    if (t < first || t >= last + blend) return null;
+    let a = keys[0], b = keys.at(-1);
+    for (let i = 1; i < keys.length; i++) if (t <= keys[i].t_ms) { a = keys[i - 1]; b = keys[i]; break; }
+    const fraction = clamp((t - a.t_ms) / Math.max(1, b.t_ms - a.t_ms), 0, 1);
+    const quat = (row) => new THREE.Quaternion().setFromEuler(new THREE.Euler(...row.rotation_deg.map((v) => v * Math.PI / 180), 'XYZ'));
+    const rotation = quat(a).slerp(quat(b), fraction);
+    const weight = blend > 0 ? Math.min(smoothstep((t - first) / blend), 1 - smoothstep((t - last) / blend)) : 1;
+    return { orientation_quaternion: rotation.toArray(), orientation_reference_quaternion: quat(keys[0]).toArray(), orientation_weight: weight };
 }
 
 /**
@@ -1035,6 +1068,7 @@ export function executionStateAt(compiled, t, baseState, solved = {}) {
         deformations,
         surfaces,
         hands,
+        ...(['1.3.0', '1.4.0', '1.5.0', '1.6.0'].includes(compiled.execution.schema_version) ? { hand_profile: compiled.execution.schema_version === '1.3.0' ? NEUTRAL_GRIP_PROFILE_ID : NEUTRAL_SURFACE_GRIP_PROFILE_ID } : {}),
         mechanisms: mechanismsAt(compiled, t),
         wear: wearAt(compiled, t),
         feet,
@@ -1667,7 +1701,7 @@ export function applyExecutionVisuals(scene, state) {
             if (mannequin.hands) {
                 for (const side of ['hand_l', 'hand_r']) {
                     const grip = (execution.hands || {})[`${id}.${side}`] || { grip: REST_GRIP, weight: 1, from: REST_GRIP };
-                    applyGrip(mannequin.hands[side], grip.grip, grip.weight, grip.from || REST_GRIP);
+                    applyGrip(mannequin.hands[side], grip.grip, grip.weight, grip.from || REST_GRIP, { ...(handGripProfile(execution.hand_profile) || {}), ...(holdProfile(grip.hold, side) || {}) });
                 }
             }
             for (const side of ['hand_l', 'hand_r']) {
