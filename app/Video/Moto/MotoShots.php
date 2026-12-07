@@ -15,14 +15,45 @@ use App\Services\Video\PartsDetailService;
 use App\Services\Video\PlanningStageStore;
 use App\Services\Video\SceneSourceService;
 use App\Services\Video\Script\ScriptSourceService;
+use App\Video\Inspiration\PhaseOneEvidence;
 use App\Video\Script\StructureChecked;
 use App\Video\Media\VideoModelRegistry;
+use App\Video\Superyacht\Spec\ResolvedPhase;
 use App\Video\Shots\ShotWorkflow;
 use RuntimeException;
 
 final class MotoShots implements ReleaseBound, ShotWorkflow, StructureChecked
 {
-    use ChecksJsonStructure;
+    use ChecksJsonStructure {
+        schemaViolations as private structureViolations;
+    }
+
+    /**
+     * The schema check of a shot plan: an answer of MotoShots 8.0.x is held to the whole schema its run pinned — every
+     * type, field, const and enum — on the answer decoded as objects, so {} and [] stay apart; an answer of every
+     * other contract to the structure of its schemas (ChecksJsonStructure). A schema the validator cannot build or run
+     * is a fault of the check (StructureChecked::CONFIG_FAULT), never of the answer.
+     *
+     * @return list<array{code: string, path: string, message: string}>
+     */
+    public function schemaViolations(object $decoded, ResolvedPhase $bundle, string $projectId): array
+    {
+        $schemas = $this->answerSchemas($bundle);
+
+        if (preg_match('/^moto\/MotoShots@8\.0\.\d+$/', (string) ($schemas[0]['label'] ?? '')) !== 1) {
+            return $this->structureViolations($decoded, $bundle, $projectId);
+        }
+
+        try {
+            $errors = PhaseOneEvidence::schemaErrors($decoded, $schemas);
+        } catch (\Throwable $e) {
+            $fault = MotoContract::structureFault($e, $schemas) ?? 'Bộ kiểm schema không chạy được trên schema đã ghim ('.implode(', ', array_column($schemas, 'label')).'): '.$e->getMessage().' — lỗi cấu hình bộ kiểm, không phải lỗi câu trả lời AI.';
+
+            return [['code' => StructureChecked::CONFIG_FAULT, 'path' => '', 'message' => $fault]];
+        }
+
+        return array_map(static fn (string $error): array => ['code' => 'SCHEMA', 'path' => '', 'message' => $error], $errors);
+    }
 
     /** @var bool whether the project plans shots of a fixed length from events, each with its action timeline and camera path */
     private bool $eventful = false;
@@ -47,7 +78,27 @@ final class MotoShots implements ReleaseBound, ShotWorkflow, StructureChecked
         $this->setDesign = $this->dossier && MotoPipelineRelease::setDesign($project);
         $staging = MotoPipelineRelease::policy($project, 'scenes')['staging_version'] ?? null;
         $this->staging = is_string($staging) ? $staging : null;
+        $this->film = $this->eventful && MotoPipelineRelease::filmShots($project);
+        $this->compact = $this->film && MotoPipelineRelease::compactShots($project);
+        $this->camera = $this->film && MotoPipelineRelease::cameraShots($project);
+        $this->cells = $this->camera && MotoPipelineRelease::cellShots($project);
+        $this->release = MotoPipelineRelease::of($project);
     }
+
+    /** @var bool whether the model answers a new run of the release from moto-shots-input-v17 with its camera typed and held to the camera catalog the release pins — as moto-shots-v6, or as moto-shots-v8 when $cells; a stored run is read by the format its own context pinned */
+    private bool $camera = false;
+
+    /** @var bool whether the model answers a new run of the release as moto-shots-v8, the typed camera written as enums and string cells that PHP reads back to the camera of moto-shots-v6 (moto-shots-compact-codec-v4); a stored run is read by the format its own context pinned */
+    private bool $cells = false;
+
+    /** @var bool whether the release plans the shots of an approved moto-scenes-v4 handoff (moto-shots-v4, or moto-shots-v5 converted to its structure) */
+    private bool $film = false;
+
+    /** @var bool whether the model answers a new run of the release as moto-shots-v5 from moto-shots-input-v16; a stored run is read by the format its own context pinned, whatever the release names now */
+    private bool $compact = false;
+
+    /** @var string the release the bound project pinned */
+    private string $release = '';
 
     /** @var ?string the staging contract the release of the bound project names for its scenes (MotoScenes::STAGING): the shot step is then handed the pace of each scene and the emotion it opens and ends on; null for a release that names none */
     private ?string $staging = null;
@@ -96,27 +147,38 @@ final class MotoShots implements ReleaseBound, ShotWorkflow, StructureChecked
     public function format(): string
     {
         return match (true) {
+            $this->cells => MotoContract::SHOTS_FORMAT_V8,
+            $this->camera => MotoContract::SHOTS_FORMAT_V6,
+            $this->compact => MotoContract::SHOTS_FORMAT_V5,
+            $this->film => MotoContract::SHOTS_FORMAT_V4,
             $this->checkpointed => MotoContract::SHOTS_FORMAT_V3,
             $this->eventful => MotoContract::SHOTS_FORMAT_V2,
             default => MotoContract::SHOTS_FORMAT,
         };
     }
 
-    /** @return string the check a new run is told by: every new run pins the continuity reference policy (inputs()) */
+    /** @return string the check a new run is told by: a film shot plan is checked by MotoShotsFilmCheck, every other new run pins the continuity reference policy (inputs()) */
     public function checkVersion(): string
     {
-        return MotoShotsCheck::VERSION_CONTINUITY;
+        return $this->film ? MotoShotsFilmCheck::VERSION : MotoShotsCheck::VERSION_CONTINUITY;
     }
 
-    /** @return string the plan a new run is told by: every new run pins the continuity reference policy (inputs()) */
+    /** @return string the plan a new run is told by: a film shot plan is handed on by MotoShotFilmPlanner — as moto-shots-handoff-v2 when its camera is typed — every other new run pins the continuity reference policy (inputs()) */
     public function plannerVersion(): string
     {
-        return MotoShotPlanner::VERSION_CONTINUITY;
+        return match (true) {
+            $this->camera => MotoShotFilmPlanner::VERSION_CAMERA,
+            $this->film => MotoShotFilmPlanner::VERSION,
+            default => MotoShotPlanner::VERSION_CONTINUITY,
+        };
     }
 
     public function inputsVersion(): string
     {
         return match (true) {
+            $this->camera => MotoContract::SHOTS_INPUT_V17,
+            $this->compact => MotoContract::SHOTS_INPUT_V16,
+            $this->film => MotoContract::SHOTS_INPUT_V15,
             ! $this->eventful => MotoContract::SHOTS_INPUT,
             $this->staging !== null && $this->setDesign && $this->shotLimits !== null => MotoContract::SHOTS_INPUT_V14,
             $this->setDesign && $this->shotLimits !== null => MotoContract::SHOTS_INPUT_V13,
@@ -146,6 +208,10 @@ final class MotoShots implements ReleaseBound, ShotWorkflow, StructureChecked
 
     public function inputs(VideoProject $project, string $prompt): array
     {
+        if ($this->film) {
+            return $this->filmInputs($project);
+        }
+
         $projectId = (string) $project->id;
         $scenes = $this->scenes->approvedSource($projectId);
         $stage = VideoPlanningStage::query()->whereKey($scenes['stage_id'])->where('project_id', $projectId)->firstOrFail();
@@ -242,6 +308,128 @@ final class MotoShots implements ReleaseBound, ShotWorkflow, StructureChecked
     }
 
     /**
+     * @return array{payload: array<string, mixed>, source: array{scenes: array<string, mixed>, operations: array{version: string, sha256: string}, film_profile: array{id: string, fps: int, hash: string}}, context: array<string, mixed>} the input of a film shot plan (moto-shots-input-v15, MotoShotFilmInput::build()): the approved scene selection read through approvedHandoff(), and through the sources its run pinned — the script, the design and the location text, each held to the pin — the operation catalog its context keeps, and the frames per second of the output profile. The run pins the scene token, the catalog version and hash and the output profile; the input itself is kept in the context, so the run is checked and planned again from what it was sent
+     *
+     * @throws RuntimeException when any of them is missing, of another format or no longer the one the scene run pinned: no run, no model call
+     */
+    private function filmInputs(VideoProject $project): array
+    {
+        $projectId = (string) $project->id;
+
+        if ((MotoPipelineRelease::policy($project, 'shots')['input_format'] ?? null) !== $this->inputsVersion()) {
+            throw new RuntimeException('Bản phát hành '.$this->release.' không khai đầu vào '.$this->inputsVersion().' cho kế hoạch shot '.$this->format().' — không gọi model.');
+        }
+
+        $scenes = $this->scenes->approvedHandoff($projectId);
+        $handoff = (array) $scenes['plan'];
+
+        if (($scenes['document']['format'] ?? null) !== MotoContract::SCENES_FORMAT_V4 || ($handoff['version'] ?? null) !== MotoScenePlanner::FILM_VERSION) {
+            throw new RuntimeException('Bản dàn dựng đã duyệt không theo định dạng '.MotoContract::SCENES_FORMAT_V4.' — kế hoạch shot '.MotoContract::SHOTS_FORMAT_V4.' chỉ lập từ bản dàn dựng phim theo thao tác; không gọi model.');
+        }
+
+        $stage = VideoPlanningStage::query()->whereKey($scenes['stage_id'])->where('project_id', $projectId)->firstOrFail();
+        $meta = PlanningStageStore::metadataOf(is_array($stage->input_json) ? $stage->input_json : null);
+        $sceneSource = (array) ($meta['source'] ?? []);
+        $sceneContext = (array) ($meta['context'] ?? []);
+        $script = $this->scripts->approvedForScenes($projectId);
+
+        if ($script['token'] != ($sceneSource['script'] ?? null) || ($script['answer']['format'] ?? null) !== MotoContract::SCRIPT_FORMAT_V4) {
+            throw new RuntimeException('Kịch bản đang chọn không phải kịch bản '.MotoContract::SCRIPT_FORMAT_V4.' mà bản dàn dựng đã duyệt ghim — không lập shot, không gọi model.');
+        }
+
+        $design = app(MotoScenes::class)->filmDesign($projectId, (array) (PlanningStageStore::metadataOf(is_array($script['stage']->input_json) ? $script['stage']->input_json : null)['source'] ?? []));
+
+        if ($design['pin'] != ($sceneSource['design'] ?? null)) {
+            throw new RuntimeException('Bản thiết kế mà kịch bản ghim không phải bản mà bản dàn dựng đã duyệt ghim — không lập shot, không gọi model.');
+        }
+
+        $text = $this->locations->approvedText($projectId);
+        $document = (array) $text['evaluation']['document'];
+
+        if ((string) $text['stage']->id !== (string) ($sceneSource['locations']['stage_id'] ?? '') || (string) $text['evaluation']['content_hash'] !== (string) ($sceneSource['locations']['content_hash'] ?? '') || ($document['format'] ?? null) !== MotoContract::LOCATIONS_FORMAT_V6) {
+            throw new RuntimeException('Chữ của bộ địa điểm đang dùng không phải bản '.MotoContract::LOCATIONS_FORMAT_V6.' mà bản dàn dựng đã duyệt ghim — không lập shot, không gọi model.');
+        }
+
+        try {
+            $locations = MotoLocationPlanner::compactData((array) $document['data']);
+        } catch (\InvalidArgumentException $e) {
+            throw new RuntimeException('Không đọc được chữ của bộ địa điểm đang dùng: '.$e->getMessage().' — không gọi model.');
+        }
+
+        $operations = (array) ($sceneSource['operations'] ?? []);
+        $catalog = (array) ($sceneContext['operations'] ?? []);
+        $release = MotoPipelineRelease::sceneOperations($project);
+
+        if (! is_string($operations['version'] ?? null) || ! is_string($operations['sha256'] ?? null) || ($catalog['version'] ?? null) !== $operations['version']
+            || (hash_equals($release['sha256'], $operations['sha256']) && $release['content'] != $catalog)) {
+            throw new RuntimeException('Catalog operation trong ngữ cảnh bản dàn dựng đã duyệt không khớp phiên bản và hash nó ghim — không lập shot, không gọi model.');
+        }
+
+        $scenePayload = json_decode((string) app(PlanningStageStore::class)->payloadOf($stage), true);
+        $aspectRatio = is_array($scenePayload) ? ($scenePayload['variables']['aspect_ratio'] ?? null) : null;
+        $profile = $this->filmProfile($projectId);
+        $film = ['aspect_ratio' => is_string($aspectRatio) ? $aspectRatio : '', 'fps' => $profile['fps']];
+        $shotsMax = (int) (MotoPipelineRelease::policy($project, 'shots')['shots_max'] ?? 0);
+        $cameraCatalog = $this->camera ? MotoPipelineRelease::cameraCatalog($project) : null;
+        $built = match (true) {
+            $cameraCatalog !== null => MotoShotFilmInput::buildCamera($handoff, $sceneContext, (array) ($script['answer']['data'] ?? []), $design['data'], $locations, $film, $shotsMax, $cameraCatalog['content']),
+            $this->compact => MotoShotFilmInput::buildCompact($handoff, $sceneContext, (array) ($script['answer']['data'] ?? []), $design['data'], $locations, $film, $shotsMax),
+            default => MotoShotFilmInput::build($handoff, $sceneContext, (array) ($script['answer']['data'] ?? []), $design['data'], $locations, $film),
+        };
+        $pins = ['operations' => ['version' => $operations['version'], 'sha256' => $operations['sha256']], 'film_profile' => $profile];
+
+        return [
+            'payload' => $built['payload'],
+            'source' => ['scenes' => $scenes['token']] + $pins,
+            'context' => $built['context'] + [
+                'format' => $this->format(),
+                'release' => $this->release,
+                'input_format' => $this->inputsVersion(),
+                'check_version' => MotoShotsFilmCheck::VERSION,
+                'planner_version' => $this->plannerVersion(),
+                'shots_max' => $shotsMax,
+                'sources' => ['scenes' => $scenes['token'], 'script' => $sceneSource['script'], 'design' => $sceneSource['design'], 'locations' => $sceneSource['locations'], 'scene_stage_id' => (string) $scenes['stage_id'], 'scene_content_hash' => (string) $scenes['token']['content_hash'], 'scene_handoff_version' => MotoScenePlanner::FILM_VERSION] + $pins
+                    + ($cameraCatalog === null ? [] : ['camera_catalog' => MotoCameraCatalog::pin($cameraCatalog['content']) + ['file' => $cameraCatalog['file'], 'file_sha256' => $cameraCatalog['sha256']]]),
+            ] + ($this->compact || $this->camera ? [
+                'wire_format' => $this->format(),
+                'canonical_format' => $this->camera ? MotoContract::SHOTS_CANONICAL_V1 : MotoContract::SHOTS_FORMAT_V4,
+                'codec_version' => match (true) {
+                    $this->cells => MotoShotsCameraCodec::CELLS_VERSION,
+                    $this->camera => MotoShotsCameraCodec::VERSION,
+                    default => MotoShotsCompactCodec::VERSION,
+                },
+                'schedule_check_version' => MotoShotsScheduleCheck::VERSION,
+                'frame_policy_version' => MotoShotFilmPlanner::FRAME_POLICY,
+                'frame_state_version' => MotoShotFilmPlanner::FRAME_STATE,
+            ] : []) + ($cameraCatalog === null ? [] : [
+                'camera_catalog' => $cameraCatalog['content'],
+                'camera_check_version' => MotoShotsCameraCheck::VERSION,
+                'frame_resolver_version' => MotoShotFrameResolver::VERSION,
+            ]),
+        ];
+    }
+
+    /**
+     * @return array{id: string, fps: int, hash: string} the output profile the film policy of the project names: its id, frames per second and hash
+     *
+     * @throws RuntimeException when the film policy or its profile cannot be read: no shot plan is written whose frames cannot be counted
+     */
+    private function filmProfile(string $projectId): array
+    {
+        try {
+            $profile = (array) app(\App\Services\Video\MotoFilmPlanService::class)->contract($projectId)['profile'];
+        } catch (RuntimeException $e) {
+            throw new RuntimeException('Chưa đọc được chính sách phim Phase 11 để biết số khung hình mỗi giây — không lập shot: '.$e->getMessage(), 0, $e);
+        }
+
+        if (! is_string($profile['id'] ?? null) || ! is_int($profile['fps'] ?? null) || $profile['fps'] < 1 || ! is_string($profile['hash'] ?? null)) {
+            throw new RuntimeException('Chính sách phim Phase 11 không có id, fps và hash của profile đầu ra — không lập shot, không gọi model.');
+        }
+
+        return ['id' => $profile['id'], 'fps' => $profile['fps'], 'hash' => $profile['hash']];
+    }
+
+    /**
      * @return int the frames per second of the output profile the film policy of the project names, which every card time of a shot plan must fall on
      *
      * @throws RuntimeException when the film policy or its profile cannot be read: a shot plan whose card times cannot be checked against the film is not written
@@ -275,6 +463,34 @@ final class MotoShots implements ReleaseBound, ShotWorkflow, StructureChecked
     {
         $name = explode('#', $contract)[0];
 
+        if (preg_match('/^moto\/MotoShots@4\.0\.\d+$/', $name) === 1) {
+            return ($context['format'] ?? null) === MotoContract::SHOTS_FORMAT_V4 && ! array_key_exists('timing', $context) ? null : "ngữ cảnh kiểm không phải ngữ cảnh {$name} của kế hoạch shot ".MotoContract::SHOTS_FORMAT_V4;
+        }
+
+        if (preg_match('/^moto\/MotoShots@5\.0\.\d+$/', $name) === 1) {
+            return ($context['format'] ?? null) === MotoContract::SHOTS_FORMAT_V5 && ($context['codec_version'] ?? null) === MotoShotsCompactCodec::VERSION && ($context['schedule_check_version'] ?? null) === MotoShotsScheduleCheck::VERSION && ! array_key_exists('timing', $context)
+                ? null
+                : "ngữ cảnh kiểm không phải ngữ cảnh {$name} của kế hoạch shot ".MotoContract::SHOTS_FORMAT_V5.' với codec '.MotoShotsCompactCodec::VERSION.' và bộ kiểm lịch '.MotoShotsScheduleCheck::VERSION;
+        }
+
+        if (preg_match('/^moto\/MotoShots@6\.0\.\d+$/', $name) === 1) {
+            return ($context['format'] ?? null) === MotoContract::SHOTS_FORMAT_V6 && ($context['codec_version'] ?? null) === MotoShotsCameraCodec::VERSION && ($context['schedule_check_version'] ?? null) === MotoShotsScheduleCheck::VERSION
+                && ($context['camera_check_version'] ?? null) === MotoShotsCameraCheck::VERSION && is_array($context['camera_catalog'] ?? null) && MotoCameraCatalog::problems($context['camera_catalog']) === [] && ! array_key_exists('timing', $context)
+                ? null
+                : "ngữ cảnh kiểm không phải ngữ cảnh {$name} của kế hoạch shot ".MotoContract::SHOTS_FORMAT_V6.' với codec '.MotoShotsCameraCodec::VERSION.', bộ kiểm lịch '.MotoShotsScheduleCheck::VERSION.', bộ kiểm camera '.MotoShotsCameraCheck::VERSION.' và catalog camera '.MotoCameraCatalog::FORMAT.' đã ghim';
+        }
+
+        if (preg_match('/^moto\/MotoShots@8\.0\.\d+$/', $name) === 1) {
+            return ($context['format'] ?? null) === MotoContract::SHOTS_FORMAT_V8 && ($context['codec_version'] ?? null) === MotoShotsCameraCodec::CELLS_VERSION && ($context['schedule_check_version'] ?? null) === MotoShotsScheduleCheck::VERSION
+                && ($context['camera_check_version'] ?? null) === MotoShotsCameraCheck::VERSION && is_array($context['camera_catalog'] ?? null) && MotoCameraCatalog::problems($context['camera_catalog']) === [] && ! array_key_exists('timing', $context)
+                ? null
+                : "ngữ cảnh kiểm không phải ngữ cảnh {$name} của kế hoạch shot ".MotoContract::SHOTS_FORMAT_V8.' với codec '.MotoShotsCameraCodec::CELLS_VERSION.', bộ kiểm lịch '.MotoShotsScheduleCheck::VERSION.', bộ kiểm camera '.MotoShotsCameraCheck::VERSION.' và catalog camera '.MotoCameraCatalog::FORMAT.' đã ghim';
+        }
+
+        if (in_array($context['format'] ?? null, [MotoContract::SHOTS_FORMAT_V4, MotoContract::SHOTS_FORMAT_V5, MotoContract::SHOTS_FORMAT_V6, MotoContract::SHOTS_FORMAT_V8], true)) {
+            return 'ngữ cảnh kiểm của kế hoạch shot '.$context['format']." không khớp hợp đồng {$name}";
+        }
+
         if (preg_match('/^moto\/MotoShots@(\d+\.\d+)\.\d+$/', $name, $match) !== 1 || ! array_key_exists($match[1], self::TIMINGS)) {
             return "hợp đồng {$name} không phải bản MotoShots mà code biết";
         }
@@ -287,6 +503,21 @@ final class MotoShots implements ReleaseBound, ShotWorkflow, StructureChecked
 
     public function sourceProblem(string $projectId, array $source): ?string
     {
+        if (isset($source['film_profile'])) {
+            try {
+                $current = $this->scenes->approvedHandoff($projectId);
+                $profile = $this->filmProfile($projectId);
+            } catch (RuntimeException $e) {
+                return 'Bản dàn dựng hoặc chính sách phim: '.$e->getMessage();
+            }
+
+            if ($current['token'] != ($source['scenes'] ?? null)) {
+                return 'Bản dàn dựng đã duyệt hoặc nguồn của nó đã đổi so với lúc lập kế hoạch shot này.';
+            }
+
+            return $profile == $source['film_profile'] ? null : 'Profile đầu ra của phim (fps) đã đổi so với lúc lập kế hoạch shot này — khung hình đã tính không còn đúng.';
+        }
+
         try {
             $current = $this->scenes->approvedSource($projectId);
         } catch (RuntimeException $e) {
@@ -298,12 +529,157 @@ final class MotoShots implements ReleaseBound, ShotWorkflow, StructureChecked
 
     public function check(?array $response, array $context, array $schema): array
     {
-        return MotoShotsCheck::evaluate($response, $context, $schema);
+        return match ($context['format'] ?? null) {
+            MotoContract::SHOTS_FORMAT_V5, MotoContract::SHOTS_FORMAT_V6, MotoContract::SHOTS_FORMAT_V8 => self::compactCheck($response, $context, $schema),
+            MotoContract::SHOTS_FORMAT_V4 => MotoShotsFilmCheck::evaluate($response, $context, $schema),
+            default => MotoShotsCheck::evaluate($response, $context, $schema),
+        };
     }
 
     public function derive(array $document, array $context): array
     {
-        return MotoShotPlanner::plan($document, $context);
+        if (in_array($context['format'] ?? null, [MotoContract::SHOTS_FORMAT_V5, MotoContract::SHOTS_FORMAT_V6, MotoContract::SHOTS_FORMAT_V8], true)) {
+            $read = self::canonicalOf($document, $context);
+
+            if ($read['canonical'] === null) {
+                throw new RuntimeException('Câu trả lời '.$context['format'].' không chuyển được sang cấu trúc shot nội bộ — không dựng bàn giao từ lịch sai.');
+            }
+
+            return MotoShotFilmPlanner::plan($read['canonical'], $context);
+        }
+
+        return ($context['format'] ?? null) === MotoContract::SHOTS_FORMAT_V4
+            ? MotoShotFilmPlanner::plan($document, $context)
+            : MotoShotPlanner::plan($document, $context);
+    }
+
+    /**
+     * The path of an answer of moto-shots-v5, moto-shots-v6 or moto-shots-v8 after its schema: the rows are decoded
+     * strictly — by the format and the camera catalog the run pinned, never the format the answer names — the
+     * schedule is checked, and only then is the answer converted — to the shot structure of moto-shots-v4, or to
+     * moto-shots-canonical-v1 for a run that pinned a camera catalog. The answer itself is never changed.
+     *
+     * @param  array<string, mixed>  $document  the answer as the provider sent it
+     * @param  array<string, mixed>  $context  the check context the run pinned
+     * @return array{canonical: ?array<string, mixed>, errors: list<array<string, string>>} the converted plan, or null with every error of the decoder or of the schedule check
+     *
+     * @throws \InvalidArgumentException when a moto-shots-v8 run pinned no camera catalog the codec reads by: a fault of the run, not of the answer
+     */
+    public static function canonicalOf(array $document, array $context): array
+    {
+        $typed = isset($context['camera_catalog']);
+        $wire = ($context['format'] ?? null) === MotoContract::SHOTS_FORMAT_V8 ? MotoContract::SHOTS_FORMAT_V8 : MotoContract::SHOTS_FORMAT_V6;
+        $decoded = $typed ? MotoShotsCameraCodec::decode($document, $wire, (array) $context['camera_catalog']) : MotoShotsCompactCodec::decode($document);
+
+        if ($decoded['data'] === null) {
+            return ['canonical' => null, 'errors' => $decoded['errors']];
+        }
+
+        $input = (array) ($context['input'] ?? []);
+        $checked = MotoShotsScheduleCheck::evaluate($decoded['data'], $input);
+
+        if ($checked['schedule'] === null) {
+            return ['canonical' => null, 'errors' => $checked['errors']];
+        }
+
+        return ['canonical' => $typed
+            ? MotoShotsCameraCodec::canonical($document, $decoded['data'], $checked['schedule'], $input)
+            : MotoShotsCompactCodec::canonical($document, $decoded['data'], $checked['schedule'], $input), 'errors' => []];
+    }
+
+    /** @var array<string, string> the step of the check each family of error codes belongs to */
+    private const CHECK_STEPS = ['MotoShotsCompactCodec.' => 'decode', 'MotoShotsCameraCodec.' => 'decode', 'MotoShotsScheduleCheck.' => 'schedule', 'MotoShotsCameraCheck.' => 'camera', 'MotoShotsFilmCheck.' => 'semantic'];
+
+    /**
+     * @param  list<array<string, mixed>>  $errors  the errors of a moto-shots-v6 or moto-shots-v8 run
+     * @param  array<string, mixed>  $context  the check context the run pinned
+     * @return list<array<string, mixed>> the same errors, each with the step of the check that found it and the source it was held to — the schema of the answer, the scene plan of the input, the input, or the technique or range of the pinned camera catalog — where the check that found it named none
+     */
+    private static function located(array $errors, array $context): array
+    {
+        $catalog = MotoCameraCatalog::FORMAT.'@'.($context['camera_catalog']['version'] ?? '?');
+        $input = (string) ($context['input_format'] ?? MotoContract::SHOTS_INPUT_V17);
+        $sources = ['decode' => 'schema '.(string) ($context['format'] ?? MotoContract::SHOTS_FORMAT_V6), 'schedule' => $input.' scene_plan', 'camera' => $catalog, 'semantic' => $input];
+
+        return array_values(array_map(static function (array $error) use ($sources): array {
+            $step = 'semantic';
+
+            foreach (self::CHECK_STEPS as $prefix => $name) {
+                if (str_starts_with((string) $error['code'], $prefix)) {
+                    $step = $name;
+                }
+            }
+
+            return $error + ['step' => $step, 'source' => $sources[$step]];
+        }, $errors));
+    }
+
+    /**
+     * @param  ?array<string, mixed>  $response  the answer as the provider sent it
+     * @param  array<string, mixed>  $context  the check context of a moto-shots-v5, moto-shots-v6 or moto-shots-v8 run
+     * @param  list<array{code: string, path: string, message: string}>  $schema  what the schema of the run refuses in the answer
+     * @return array<string, mixed> the check of MotoShotsFilmCheck on the converted plan, naming the format the model answered in, the codec and the schedule check; derivable false, with no converted plan, when the schema, the decoder or the schedule check refused the answer, unscored when the run pinned no camera catalog its codec reads by; canonical the format, the versions and the hash of the converted plan. Every error of a moto-shots-v6 or moto-shots-v8 run also names its step and its source (located())
+     */
+    private static function compactCheck(?array $response, array $context, array $schema): array
+    {
+        $cells = ($context['format'] ?? null) === MotoContract::SHOTS_FORMAT_V8;
+        $typed = $cells || ($context['format'] ?? null) === MotoContract::SHOTS_FORMAT_V6;
+        $wire = match (true) {
+            $cells => MotoContract::SHOTS_FORMAT_V8,
+            $typed => MotoContract::SHOTS_FORMAT_V6,
+            default => MotoContract::SHOTS_FORMAT_V5,
+        };
+        $codec = match (true) {
+            $cells => MotoShotsCameraCodec::CELLS_VERSION,
+            $typed => MotoShotsCameraCodec::VERSION,
+            default => MotoShotsCompactCodec::VERSION,
+        };
+        $canonical = $typed ? MotoContract::SHOTS_CANONICAL_V1 : MotoContract::SHOTS_FORMAT_V4;
+        $versions = ['format' => $wire, 'codec_version' => $codec, 'schedule_check_version' => MotoShotsScheduleCheck::VERSION];
+        $status = is_string($response['status'] ?? null) ? $response['status'] : null;
+        $refused = static fn (array $result): array => array_replace($result, $versions, ['derivable' => false, 'canonical' => null]);
+
+        if ($response === null) {
+            return $refused(MotoShotsFilmCheck::result(MotoShotsFilmCheck::UNSCORED, null, 'Phản hồi không đọc được JSON.'));
+        }
+
+        if (($response['format'] ?? null) !== $wire) {
+            return $refused(MotoShotsFilmCheck::result(MotoShotsFilmCheck::UNSCORED, null, 'Phản hồi không theo định dạng '.$wire.'.'));
+        }
+
+        if ($schema !== []) {
+            return $refused(MotoShotsFilmCheck::result(MotoShotsFilmCheck::FAIL, $status, null, array_map(static fn (array $violation): string => trim($violation['path'].' '.$violation['message']), $schema)));
+        }
+
+        if ($status === 'fail') {
+            return $refused(MotoShotsFilmCheck::result(MotoShotsFilmCheck::FAIL, $status, 'Model trả status fail: '.implode('; ', (array) ($response['flags'] ?? []))));
+        }
+
+        try {
+            $read = self::canonicalOf($response, $context);
+        } catch (\InvalidArgumentException $e) {
+            return $refused(MotoShotsFilmCheck::result(MotoShotsFilmCheck::UNSCORED, $status, $e->getMessage()));
+        }
+
+        if ($read['canonical'] === null) {
+            return $refused(MotoShotsFilmCheck::result(MotoShotsFilmCheck::FAIL, $status, null, [], $typed ? self::located($read['errors'], $context) : $read['errors']));
+        }
+
+        $checked = MotoShotsFilmCheck::evaluate($read['canonical'], array_replace($context, ['format' => $canonical]), []);
+
+        if ($typed) {
+            $checked['errors'] = self::located((array) $checked['errors'], $context);
+        }
+
+        return array_replace($checked, $versions, [
+            'derivable' => true,
+            'canonical' => [
+                'format' => $canonical,
+                'codec_version' => $codec,
+                'schedule_check_version' => MotoShotsScheduleCheck::VERSION,
+                'hash' => \App\Video\Superyacht\Support\CanonicalJson::hash(['codec_version' => $codec, 'schedule_check_version' => MotoShotsScheduleCheck::VERSION, 'document' => $read['canonical']]),
+            ],
+        ]);
     }
 
     public function systemText(array $parts, array $schemas): string
@@ -318,6 +694,66 @@ final class MotoShots implements ReleaseBound, ShotWorkflow, StructureChecked
 
     public function resources(string $projectId, array $plan): array
     {
+        if (MotoShotFilmSource::isPlan($plan)) {
+            $people = [];
+            $descriptions = MotoShotFilmSource::characters($plan);
+            $settings = MotoCharacterPlanner::settingsFor((array) $plan['shots']);
+
+            foreach ($descriptions as $id => $description) {
+                $people[$id] = app(\App\Services\Video\MotoCharacterReferenceService::class)->identityMaster($projectId, (string) $id, $description, $settings, false);
+            }
+
+            $continuity = [];
+            $targets = array_values(array_unique(array_filter(array_map(static fn (array $shot): ?string => ($shot['transition_in']['kind'] ?? null) === 'continuous' ? ($shot['transition_in']['from_shot'] ?? null) : null, $plan['shots']))));
+
+            if ($targets !== [] && (string) ($plan['resource_stage_id'] ?? '') !== '') {
+                try {
+                    $frames = app(\App\Services\Video\MotoKeyframeSourceService::class);
+                    $context = $frames->context($projectId);
+
+                    if ((string) $context['stage']->id === (string) $plan['resource_stage_id']) {
+                        foreach ($targets as $target) {
+                            $frame = $frames->approvedFrame($context, $target);
+
+                            if ($frame !== null && $frames->keyframeProblem($context, $frame['image']) === null) {
+                                $artifact = $frame['framed'] ? $frame['handoff'] : $frame['master'];
+
+                                if ($artifact !== null) {
+                                    $continuity[$target] = (string) $artifact->id;
+                                }
+                            }
+                        }
+                    }
+                } catch (RuntimeException) {
+                    // The missing keyframe remains a reference requirement; source gates report the exact cause.
+                }
+            }
+
+            $resources = self::filmResources($plan, $this->chosenPlates($projectId), $this->viewImages($projectId), $this->references->bindings($projectId, $plan['shots'], []) ?? [], $people, $continuity);
+            $ids = array_values(array_unique(array_filter(array_merge([], ...array_values(array_map(static fn (array $row): array => array_column(array_column($row['needs'], 'candidate'), 'artifact_id'), $resources))))));
+            $artifacts = $ids === [] ? collect() : VideoArtifact::query()->where('project_id', $projectId)->whereIn('id', $ids)->get(['id', 'storage_disk', 'storage_path'])->keyBy('id');
+
+            foreach ($resources as &$resource) {
+                foreach ($resource['needs'] as &$need) {
+                    $id = $need['candidate']['artifact_id'] ?? null;
+                    $artifact = $id === null ? null : $artifacts->get($id);
+
+                    if ($id !== null && ($artifact === null || ! \Illuminate\Support\Facades\Storage::disk((string) $artifact->storage_disk)->exists((string) $artifact->storage_path))) {
+                        $need['candidate'] = null;
+                        $need['problem'] = 'File tham chiếu không còn hoặc không thuộc dự án.';
+                    }
+                }
+
+                unset($need);
+                $missing = array_filter($resource['needs'], static fn (array $need): bool => $need['problem'] !== null);
+                $resource['readiness'] = $missing === [] ? 'ready' : (array_filter($missing, static fn (array $need): bool => $need['kind'] === 'environment') !== [] ? 'waiting_background' : 'waiting_reference');
+            }
+
+            unset($resource);
+
+            return $resources;
+        }
+
         $views = $this->viewImages($projectId);
         $plates = $this->chosenPlates($projectId);
         $resources = [];
@@ -761,6 +1197,59 @@ final class MotoShots implements ReleaseBound, ShotWorkflow, StructureChecked
         ksort($lengths);
 
         return array_values(array_map(static fn (int $ms, array $tools): array => ['duration_ms' => $ms, 'modes' => array_keys($tools), 'tools' => $tools], array_keys($lengths), $lengths));
+    }
+
+    /**
+     * @param  array<string, mixed>  $plan  the handoff of a moto-shots-v4 plan (MotoShotFilmPlanner::plan())
+     * @param  array<string, string>  $plates  the artifact of every chosen background image
+     * @return array<string, array{readiness: string, needs: list<array<string, mixed>>}> for every shot, the background images of its uses as they stand now; its readiness stays unknown, since no reference, 3D or render step reads this format yet
+     */
+    public static function filmResources(array $plan, array $plates, array $views = [], array $bindings = [], array $people = [], array $continuity = []): array
+    {
+        $resources = [];
+
+        foreach ((array) ($plan['shots'] ?? []) as $shot) {
+            $needs = [];
+
+            foreach (MotoShotFilmSource::needs($shot) as $index => $need) {
+                $id = $need['kind'] === 'design' ? MotoReferencePlanner::partNeedId($shot['id'], $need['target']) : $shot['id'].'#'.($index + 1);
+                $candidate = null;
+                $problem = null;
+
+                if ($need['kind'] === 'environment') {
+                    $candidate = isset($plates[$need['target']]) ? ['source' => $need['target'], 'artifact_id' => $plates[$need['target']]] : null;
+                    $problem = $candidate === null ? $need['target'].' chưa có ảnh nền đã duyệt' : null;
+                } elseif ($need['kind'] === 'identity') {
+                    $first = array_key_first($views);
+                    $candidate = $first === null ? null : ['source' => $first, 'artifact_id' => $views[$first]];
+                    $problem = $candidate === null ? 'Chưa có model sheet đã duyệt' : null;
+                } elseif ($need['kind'] === 'design') {
+                    $candidate = $bindings[$id]['candidate'] ?? null;
+                    $problem = $bindings[$id]['problem'] ?? ($candidate === null ? 'Chưa có ảnh hình học đã duyệt của '.$need['target'] : null);
+                } else {
+                    $candidate = isset($continuity[$need['target']]) ? ['source' => $need['target'], 'artifact_id' => $continuity[$need['target']]] : null;
+                    $problem = $candidate === null ? 'Cần keyframe đã duyệt còn hợp lệ của '.$need['target'] : null;
+                }
+
+                $needs[] = $need + ['candidate' => $candidate, 'problem' => $problem];
+            }
+
+            foreach (MotoShotFilmSource::people($shot) as $person) {
+                $held = $people[$person['character']] ?? ['source' => null, 'problem' => 'Chưa có master nhân vật đã duyệt'];
+                $needs[] = ['kind' => 'character', 'target' => $person['character'], 'purpose' => 'Character identity from the pinned script', 'candidate' => $held['source'] === null ? null : ['source' => $person['character'], 'artifact_id' => $held['source']['master_artifact_id']], 'problem' => $held['problem']];
+            }
+
+            $missing = array_filter($needs, static fn (array $need): bool => $need['problem'] !== null);
+            $resources[(string) $shot['id']] = [
+                'readiness' => $missing === [] ? 'ready' : (array_filter($missing, static fn (array $need): bool => $need['kind'] === 'environment') !== [] ? 'waiting_background' : 'waiting_reference'),
+                'needs' => $needs,
+                'plan_valid' => ($plan['status'] ?? null) === 'ok' && ! ($plan['blocking'] ?? true),
+                'execution_gaps' => array_values(array_filter($plan['execution_gaps'], static fn (array $gap): bool => in_array($gap['source_action_id'], array_column($shot['actions'], 'action_id'), true))),
+                'render_readiness' => 'requires_selected_mode_and_provider_checks',
+            ];
+        }
+
+        return $resources;
     }
 
     /**

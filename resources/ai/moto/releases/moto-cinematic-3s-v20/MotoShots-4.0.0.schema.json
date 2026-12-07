@@ -1,0 +1,64 @@
+{
+    "title": "MotoShots 4.0.0",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["format", "status", "data", "flags"],
+    "properties": {
+        "format": {"type": "string", "const": "moto-shots-v4"},
+        "status": {"type": "string", "enum": ["ok", "partial", "fail"]},
+        "data": {"$ref": "#/$defs/data"},
+        "flags": {"$ref": "#/$defs/strings"}
+    },
+    "$defs": {
+        "strings": {
+            "type": "array",
+            "items": {"type": "string"}
+        },
+        "rows": {
+            "type": "array",
+            "items": {"$ref": "#/$defs/strings"}
+        },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["shots", "conflicts"],
+            "properties": {
+                "shots": {
+                    "type": "array",
+                    "items": {"$ref": "#/$defs/shot"}
+                },
+                "conflicts": {"$ref": "#/$defs/rows"}
+            }
+        },
+        "shot": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "id", "scene", "start_ms", "end_ms", "purpose", "use_spans", "action_spans",
+                "in_frame", "off_frame", "must_show", "camera", "camera_path", "composition",
+                "first_frame", "end_frame", "results", "transition_in", "assumptions", "evidence_refs"
+            ],
+            "properties": {
+                "id": {"type": "string"},
+                "scene": {"type": "string"},
+                "start_ms": {"type": "integer"},
+                "end_ms": {"type": "integer"},
+                "purpose": {"type": "string"},
+                "use_spans": {"$ref": "#/$defs/rows"},
+                "action_spans": {"$ref": "#/$defs/rows"},
+                "in_frame": {"$ref": "#/$defs/strings"},
+                "off_frame": {"$ref": "#/$defs/rows"},
+                "must_show": {"$ref": "#/$defs/rows"},
+                "camera": {"$ref": "#/$defs/rows"},
+                "camera_path": {"$ref": "#/$defs/rows"},
+                "composition": {"$ref": "#/$defs/rows"},
+                "first_frame": {"type": "string"},
+                "end_frame": {"type": "string"},
+                "results": {"$ref": "#/$defs/rows"},
+                "transition_in": {"$ref": "#/$defs/rows"},
+                "assumptions": {"$ref": "#/$defs/strings"},
+                "evidence_refs": {"$ref": "#/$defs/strings"}
+            }
+        }
+    }
+}

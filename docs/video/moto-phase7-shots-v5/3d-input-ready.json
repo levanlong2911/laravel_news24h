@@ -1,0 +1,4467 @@
+{
+    "version": "moto-3d-film-input-v2",
+    "shot_id": "SC04_SH01",
+    "source_fingerprint": "sha256:1a68f5c44357db82a6dffeeb129aa743dacac543085af10c5575de53edfefcbe",
+    "film": {
+        "aspect_ratio": "9:16",
+        "fps": 24,
+        "total_ms": 16000,
+        "total_frames": 384,
+        "music_brief": "A sparse, warm instrumental of soft felt piano and a low, slow bass pulse. It starts almost silent beneath the workshop sounds, adds a gentle rising line through the assembly, opens fully at the reveal, and thins to a single sustained tone in the final image. There are no vocals."
+    },
+    "frame_policy": {
+        "version": "moto-shots-frames-v1",
+        "fps": 24,
+        "boundary": "floor(t_ms * fps / 1000 + 0.5)",
+        "interval": "[start, end)"
+    },
+    "shot": {
+        "format": "moto-shots-v4",
+        "id": "SC04_SH01",
+        "scene": "SC04",
+        "order": 5,
+        "timeline": {
+            "start_ms": 0,
+            "end_ms": 2400,
+            "duration_ms": 2400,
+            "film_start_ms": 8000,
+            "film_end_ms": 10400,
+            "quantization": {
+                "start_error_ms": {
+                    "numerator": 0,
+                    "denominator": 24
+                },
+                "end_error_ms": {
+                    "numerator": 400,
+                    "denominator": 24
+                }
+            },
+            "start_frame": 192,
+            "end_frame": 250,
+            "frame_count": 58
+        },
+        "purpose": "Show full view of the finished motorcycle.",
+        "location": "LOC01",
+        "uses": [
+            {
+                "use_id": "U005",
+                "beat": "B05",
+                "portion": "full view of the finished motorcycle",
+                "background": "BG04",
+                "location": "LOC01",
+                "zone": "Z04",
+                "start_ms": 0,
+                "end_ms": 2400,
+                "film_start_ms": 8000,
+                "film_end_ms": 10400,
+                "quantization": {
+                    "start_error_ms": {
+                        "numerator": 0,
+                        "denominator": 24
+                    },
+                    "end_error_ms": {
+                        "numerator": 400,
+                        "denominator": 24
+                    }
+                },
+                "start_frame": 192,
+                "end_frame": 250,
+                "frame_count": 58
+            }
+        ],
+        "actions": [
+            {
+                "action_id": "AC10",
+                "source_action_id": "AC10",
+                "operation": "vehicle_hold",
+                "actor_refs": [
+                    "vehicle"
+                ],
+                "subject_refs": [],
+                "roles": [
+                    {
+                        "role": "vehicle",
+                        "ref": "vehicle",
+                        "basis": "source"
+                    }
+                ],
+                "hand": "",
+                "start_condition": "Finished motorcycle level in warm daylight with its lamps lit.",
+                "end_condition": "Motorcycle level, silhouette fully readable.",
+                "result": "The complete silhouette is established: orange mass, spine, open V-twin and blade wheels.",
+                "execution": {
+                    "execution_kind": "behavior",
+                    "behavior_id": "vehicle_hold",
+                    "support_status": "mapped_unverified",
+                    "limits": [],
+                    "bindings": [
+                        {
+                            "behavior_role": "engine",
+                            "from": "states:engine",
+                            "needs": null,
+                            "staging_ref": null,
+                            "status": "supplied_later",
+                            "ref": null,
+                            "conversion": null,
+                            "to_kinds": null,
+                            "converter": null
+                        },
+                        {
+                            "behavior_role": "light_1",
+                            "from": "states:light",
+                            "needs": null,
+                            "staging_ref": null,
+                            "status": "supplied_later",
+                            "ref": null,
+                            "conversion": null,
+                            "to_kinds": null,
+                            "converter": null
+                        },
+                        {
+                            "behavior_role": "light_2",
+                            "from": "states:light",
+                            "needs": null,
+                            "staging_ref": null,
+                            "status": "supplied_later",
+                            "ref": null,
+                            "conversion": null,
+                            "to_kinds": null,
+                            "converter": null
+                        },
+                        {
+                            "behavior_role": "light_3",
+                            "from": "states:light",
+                            "needs": null,
+                            "staging_ref": null,
+                            "status": "supplied_later",
+                            "ref": null,
+                            "conversion": null,
+                            "to_kinds": null,
+                            "converter": null
+                        },
+                        {
+                            "behavior_role": "light_4",
+                            "from": "states:light",
+                            "needs": null,
+                            "staging_ref": null,
+                            "status": "supplied_later",
+                            "ref": null,
+                            "conversion": null,
+                            "to_kinds": null,
+                            "converter": null
+                        }
+                    ],
+                    "missing": [],
+                    "supplied_later": [
+                        "hold length within the shot"
+                    ]
+                },
+                "phase": "whole",
+                "start_ms": 0,
+                "end_ms": 1920,
+                "use_ids": [
+                    "U005"
+                ],
+                "progress_start_ms": 0,
+                "progress_end_ms": 1920,
+                "duration_ms": 1920,
+                "starts": true,
+                "completes": true,
+                "execution_gap": false,
+                "film_start_ms": 8000,
+                "film_end_ms": 9920,
+                "quantization": {
+                    "start_error_ms": {
+                        "numerator": 0,
+                        "denominator": 24
+                    },
+                    "end_error_ms": {
+                        "numerator": -80,
+                        "denominator": 24
+                    }
+                },
+                "start_frame": 192,
+                "end_frame": 238,
+                "frame_count": 46
+            }
+        ],
+        "in_frame": [
+            "vehicle"
+        ],
+        "off_frame": [],
+        "must_show": [
+            {
+                "ref": "vehicle",
+                "start_ms": 0,
+                "end_ms": 2400,
+                "detail": "The vehicle reads clearly.",
+                "film_start_ms": 8000,
+                "film_end_ms": 10400,
+                "quantization": {
+                    "start_error_ms": {
+                        "numerator": 0,
+                        "denominator": 24
+                    },
+                    "end_error_ms": {
+                        "numerator": 400,
+                        "denominator": 24
+                    }
+                },
+                "start_frame": 192,
+                "end_frame": 250,
+                "frame_count": 58
+            }
+        ],
+        "camera": {
+            "target_ref": "vehicle",
+            "scale": "medium",
+            "lens_mm": 35,
+            "height_m": 1.2,
+            "distance_m": 2.5,
+            "azimuth_deg": 90,
+            "elevation_deg": 0,
+            "path": [
+                {
+                    "id": "SEG01",
+                    "start_ms": 0,
+                    "end_ms": 2400,
+                    "move": "static",
+                    "framing": "medium",
+                    "look_at_ref": "vehicle",
+                    "description": "The camera holds the view."
+                }
+            ]
+        },
+        "composition": {
+            "primary_focus": "The vehicle",
+            "foreground": "Clear foreground",
+            "background": "The set of BG04",
+            "spatial_relationship": "The subject at the centre",
+            "depth_and_framing": "Shallow depth"
+        },
+        "first_frame": "The vehicle at the start of full view of the finished motorcycle.",
+        "end_frame": "The vehicle at the end of full view of the finished motorcycle.",
+        "results": [
+            {
+                "source_refs": [
+                    "action:AC10:result",
+                    "beat:B05:result"
+                ],
+                "texts": [
+                    {
+                        "ref": "action:AC10:result",
+                        "text": "The complete silhouette is established: orange mass, spine, open V-twin and blade wheels."
+                    },
+                    {
+                        "ref": "beat:B05:result",
+                        "text": "The complete Kitewing silhouette is established: the orange mass, the spine, the open V-twin and the blade wheels."
+                    }
+                ],
+                "at_ms": 1920,
+                "until_ms": 2400,
+                "must_show_refs": [
+                    "vehicle"
+                ],
+                "film_start_ms": 9920,
+                "film_end_ms": 10400,
+                "quantization": {
+                    "start_error_ms": {
+                        "numerator": -80,
+                        "denominator": 24
+                    },
+                    "end_error_ms": {
+                        "numerator": 400,
+                        "denominator": 24
+                    }
+                },
+                "start_frame": 238,
+                "end_frame": 250,
+                "frame_count": 12
+            }
+        ],
+        "transition_in": {
+            "from_shot": "SC03_SH01",
+            "kind": "cut",
+            "intent": "The last piece settles, the camera pulls back and the orange mass cuts to the finished machine in warm daylight."
+        },
+        "states": {
+            "before": {
+                "placements": {
+                    "vehicle": {
+                        "moment": "start",
+                        "subject_ref": "vehicle",
+                        "location": "LOC01",
+                        "zone": "Z04",
+                        "anchor_ref": "",
+                        "relation": "",
+                        "pose": "upright",
+                        "presence": "present",
+                        "condition": "level in warm daylight",
+                        "evidence_ref": "IN:beats.B05.action",
+                        "basis": "source"
+                    },
+                    "object:LOC01/O07": {
+                        "moment": "start",
+                        "subject_ref": "object:LOC01/O07",
+                        "location": "",
+                        "zone": "",
+                        "anchor_ref": "",
+                        "relation": "",
+                        "pose": "",
+                        "presence": "absent",
+                        "condition": "",
+                        "evidence_ref": "IN:source_facts.SRC_BG04_CHANGE_O07.value",
+                        "basis": "source"
+                    },
+                    "object:LOC01/O08": {
+                        "moment": "start",
+                        "subject_ref": "object:LOC01/O08",
+                        "location": "",
+                        "zone": "",
+                        "anchor_ref": "",
+                        "relation": "",
+                        "pose": "",
+                        "presence": "absent",
+                        "condition": "",
+                        "evidence_ref": "IN:source_facts.SRC_BG04_CHANGE_O08.value",
+                        "basis": "source"
+                    },
+                    "object:LOC01/O09": {
+                        "moment": "start",
+                        "subject_ref": "object:LOC01/O09",
+                        "location": "LOC01",
+                        "zone": "Z04",
+                        "anchor_ref": "",
+                        "relation": "",
+                        "pose": "",
+                        "presence": "present",
+                        "condition": "fully raised",
+                        "evidence_ref": "IN:locations.LOC01.objects.O09.condition",
+                        "basis": "source"
+                    }
+                },
+                "states": {
+                    "vehicle|completion": {
+                        "moment": "start",
+                        "subject_ref": "vehicle",
+                        "property": "completion",
+                        "value": "finished",
+                        "evidence_ref": "IN:beats.B05.action",
+                        "basis": "source"
+                    },
+                    "vehicle|motion": {
+                        "moment": "start",
+                        "subject_ref": "vehicle",
+                        "property": "motion",
+                        "value": "stationary",
+                        "evidence_ref": "IN:beats.B05.action",
+                        "basis": "source"
+                    },
+                    "part:P23|light": {
+                        "moment": "start",
+                        "subject_ref": "part:P23",
+                        "property": "light",
+                        "value": "on",
+                        "evidence_ref": "IN:beats.B05.action",
+                        "basis": "source"
+                    },
+                    "part:P24|light": {
+                        "moment": "start",
+                        "subject_ref": "part:P24",
+                        "property": "light",
+                        "value": "on",
+                        "evidence_ref": "IN:beats.B05.action",
+                        "basis": "source"
+                    },
+                    "part:P25|light": {
+                        "moment": "start",
+                        "subject_ref": "part:P25",
+                        "property": "light",
+                        "value": "on",
+                        "evidence_ref": "IN:beats.B05.action",
+                        "basis": "source"
+                    },
+                    "part:P26|light": {
+                        "moment": "start",
+                        "subject_ref": "part:P26",
+                        "property": "light",
+                        "value": "on",
+                        "evidence_ref": "IN:beats.B05.action",
+                        "basis": "source"
+                    }
+                },
+                "connections": [],
+                "cursors": [
+                    {
+                        "action_id": "AC10",
+                        "progress_ms": 0,
+                        "duration_ms": 1920
+                    }
+                ]
+            },
+            "after": {
+                "placements": {
+                    "vehicle": {
+                        "moment": "start",
+                        "subject_ref": "vehicle",
+                        "location": "LOC01",
+                        "zone": "Z04",
+                        "anchor_ref": "",
+                        "relation": "",
+                        "pose": "upright",
+                        "presence": "present",
+                        "condition": "level in warm daylight",
+                        "evidence_ref": "IN:beats.B05.action",
+                        "basis": "source"
+                    },
+                    "object:LOC01/O07": {
+                        "moment": "start",
+                        "subject_ref": "object:LOC01/O07",
+                        "location": "",
+                        "zone": "",
+                        "anchor_ref": "",
+                        "relation": "",
+                        "pose": "",
+                        "presence": "absent",
+                        "condition": "",
+                        "evidence_ref": "IN:source_facts.SRC_BG04_CHANGE_O07.value",
+                        "basis": "source"
+                    },
+                    "object:LOC01/O08": {
+                        "moment": "start",
+                        "subject_ref": "object:LOC01/O08",
+                        "location": "",
+                        "zone": "",
+                        "anchor_ref": "",
+                        "relation": "",
+                        "pose": "",
+                        "presence": "absent",
+                        "condition": "",
+                        "evidence_ref": "IN:source_facts.SRC_BG04_CHANGE_O08.value",
+                        "basis": "source"
+                    },
+                    "object:LOC01/O09": {
+                        "moment": "start",
+                        "subject_ref": "object:LOC01/O09",
+                        "location": "LOC01",
+                        "zone": "Z04",
+                        "anchor_ref": "",
+                        "relation": "",
+                        "pose": "",
+                        "presence": "present",
+                        "condition": "fully raised",
+                        "evidence_ref": "IN:locations.LOC01.objects.O09.condition",
+                        "basis": "source"
+                    }
+                },
+                "states": {
+                    "vehicle|completion": {
+                        "moment": "start",
+                        "subject_ref": "vehicle",
+                        "property": "completion",
+                        "value": "finished",
+                        "evidence_ref": "IN:beats.B05.action",
+                        "basis": "source"
+                    },
+                    "vehicle|motion": {
+                        "moment": "start",
+                        "subject_ref": "vehicle",
+                        "property": "motion",
+                        "value": "stationary",
+                        "evidence_ref": "IN:beats.B05.action",
+                        "basis": "source"
+                    },
+                    "part:P23|light": {
+                        "moment": "start",
+                        "subject_ref": "part:P23",
+                        "property": "light",
+                        "value": "on",
+                        "evidence_ref": "IN:beats.B05.action",
+                        "basis": "source"
+                    },
+                    "part:P24|light": {
+                        "moment": "start",
+                        "subject_ref": "part:P24",
+                        "property": "light",
+                        "value": "on",
+                        "evidence_ref": "IN:beats.B05.action",
+                        "basis": "source"
+                    },
+                    "part:P25|light": {
+                        "moment": "start",
+                        "subject_ref": "part:P25",
+                        "property": "light",
+                        "value": "on",
+                        "evidence_ref": "IN:beats.B05.action",
+                        "basis": "source"
+                    },
+                    "part:P26|light": {
+                        "moment": "start",
+                        "subject_ref": "part:P26",
+                        "property": "light",
+                        "value": "on",
+                        "evidence_ref": "IN:beats.B05.action",
+                        "basis": "source"
+                    }
+                },
+                "connections": [],
+                "cursors": [
+                    {
+                        "action_id": "AC11",
+                        "progress_ms": 0,
+                        "duration_ms": 1280
+                    }
+                ]
+            },
+            "changes": [],
+            "frames": {
+                "policy": "moto-shots-frame-state-v1",
+                "first": {
+                    "frame": 192,
+                    "placements": {
+                        "vehicle": {
+                            "moment": "start",
+                            "subject_ref": "vehicle",
+                            "location": "LOC01",
+                            "zone": "Z04",
+                            "anchor_ref": "",
+                            "relation": "",
+                            "pose": "upright",
+                            "presence": "present",
+                            "condition": "level in warm daylight",
+                            "evidence_ref": "IN:beats.B05.action",
+                            "basis": "source"
+                        },
+                        "object:LOC01/O07": {
+                            "moment": "start",
+                            "subject_ref": "object:LOC01/O07",
+                            "location": "",
+                            "zone": "",
+                            "anchor_ref": "",
+                            "relation": "",
+                            "pose": "",
+                            "presence": "absent",
+                            "condition": "",
+                            "evidence_ref": "IN:source_facts.SRC_BG04_CHANGE_O07.value",
+                            "basis": "source"
+                        },
+                        "object:LOC01/O08": {
+                            "moment": "start",
+                            "subject_ref": "object:LOC01/O08",
+                            "location": "",
+                            "zone": "",
+                            "anchor_ref": "",
+                            "relation": "",
+                            "pose": "",
+                            "presence": "absent",
+                            "condition": "",
+                            "evidence_ref": "IN:source_facts.SRC_BG04_CHANGE_O08.value",
+                            "basis": "source"
+                        },
+                        "object:LOC01/O09": {
+                            "moment": "start",
+                            "subject_ref": "object:LOC01/O09",
+                            "location": "LOC01",
+                            "zone": "Z04",
+                            "anchor_ref": "",
+                            "relation": "",
+                            "pose": "",
+                            "presence": "present",
+                            "condition": "fully raised",
+                            "evidence_ref": "IN:locations.LOC01.objects.O09.condition",
+                            "basis": "source"
+                        }
+                    },
+                    "states": {
+                        "vehicle|completion": {
+                            "moment": "start",
+                            "subject_ref": "vehicle",
+                            "property": "completion",
+                            "value": "finished",
+                            "evidence_ref": "IN:beats.B05.action",
+                            "basis": "source"
+                        },
+                        "vehicle|motion": {
+                            "moment": "start",
+                            "subject_ref": "vehicle",
+                            "property": "motion",
+                            "value": "stationary",
+                            "evidence_ref": "IN:beats.B05.action",
+                            "basis": "source"
+                        },
+                        "part:P23|light": {
+                            "moment": "start",
+                            "subject_ref": "part:P23",
+                            "property": "light",
+                            "value": "on",
+                            "evidence_ref": "IN:beats.B05.action",
+                            "basis": "source"
+                        },
+                        "part:P24|light": {
+                            "moment": "start",
+                            "subject_ref": "part:P24",
+                            "property": "light",
+                            "value": "on",
+                            "evidence_ref": "IN:beats.B05.action",
+                            "basis": "source"
+                        },
+                        "part:P25|light": {
+                            "moment": "start",
+                            "subject_ref": "part:P25",
+                            "property": "light",
+                            "value": "on",
+                            "evidence_ref": "IN:beats.B05.action",
+                            "basis": "source"
+                        },
+                        "part:P26|light": {
+                            "moment": "start",
+                            "subject_ref": "part:P26",
+                            "property": "light",
+                            "value": "on",
+                            "evidence_ref": "IN:beats.B05.action",
+                            "basis": "source"
+                        }
+                    },
+                    "connections": [],
+                    "cursors": [
+                        {
+                            "action_id": "AC10",
+                            "progress_frames": 0,
+                            "duration_frames": 46
+                        }
+                    ]
+                },
+                "last": {
+                    "frame": 249,
+                    "placements": {
+                        "vehicle": {
+                            "moment": "start",
+                            "subject_ref": "vehicle",
+                            "location": "LOC01",
+                            "zone": "Z04",
+                            "anchor_ref": "",
+                            "relation": "",
+                            "pose": "upright",
+                            "presence": "present",
+                            "condition": "level in warm daylight",
+                            "evidence_ref": "IN:beats.B05.action",
+                            "basis": "source"
+                        },
+                        "object:LOC01/O07": {
+                            "moment": "start",
+                            "subject_ref": "object:LOC01/O07",
+                            "location": "",
+                            "zone": "",
+                            "anchor_ref": "",
+                            "relation": "",
+                            "pose": "",
+                            "presence": "absent",
+                            "condition": "",
+                            "evidence_ref": "IN:source_facts.SRC_BG04_CHANGE_O07.value",
+                            "basis": "source"
+                        },
+                        "object:LOC01/O08": {
+                            "moment": "start",
+                            "subject_ref": "object:LOC01/O08",
+                            "location": "",
+                            "zone": "",
+                            "anchor_ref": "",
+                            "relation": "",
+                            "pose": "",
+                            "presence": "absent",
+                            "condition": "",
+                            "evidence_ref": "IN:source_facts.SRC_BG04_CHANGE_O08.value",
+                            "basis": "source"
+                        },
+                        "object:LOC01/O09": {
+                            "moment": "start",
+                            "subject_ref": "object:LOC01/O09",
+                            "location": "LOC01",
+                            "zone": "Z04",
+                            "anchor_ref": "",
+                            "relation": "",
+                            "pose": "",
+                            "presence": "present",
+                            "condition": "fully raised",
+                            "evidence_ref": "IN:locations.LOC01.objects.O09.condition",
+                            "basis": "source"
+                        }
+                    },
+                    "states": {
+                        "vehicle|completion": {
+                            "moment": "start",
+                            "subject_ref": "vehicle",
+                            "property": "completion",
+                            "value": "finished",
+                            "evidence_ref": "IN:beats.B05.action",
+                            "basis": "source"
+                        },
+                        "vehicle|motion": {
+                            "moment": "start",
+                            "subject_ref": "vehicle",
+                            "property": "motion",
+                            "value": "stationary",
+                            "evidence_ref": "IN:beats.B05.action",
+                            "basis": "source"
+                        },
+                        "part:P23|light": {
+                            "moment": "start",
+                            "subject_ref": "part:P23",
+                            "property": "light",
+                            "value": "on",
+                            "evidence_ref": "IN:beats.B05.action",
+                            "basis": "source"
+                        },
+                        "part:P24|light": {
+                            "moment": "start",
+                            "subject_ref": "part:P24",
+                            "property": "light",
+                            "value": "on",
+                            "evidence_ref": "IN:beats.B05.action",
+                            "basis": "source"
+                        },
+                        "part:P25|light": {
+                            "moment": "start",
+                            "subject_ref": "part:P25",
+                            "property": "light",
+                            "value": "on",
+                            "evidence_ref": "IN:beats.B05.action",
+                            "basis": "source"
+                        },
+                        "part:P26|light": {
+                            "moment": "start",
+                            "subject_ref": "part:P26",
+                            "property": "light",
+                            "value": "on",
+                            "evidence_ref": "IN:beats.B05.action",
+                            "basis": "source"
+                        }
+                    },
+                    "connections": [],
+                    "cursors": []
+                }
+            }
+        },
+        "appearance": [
+            {
+                "ref": "vehicle",
+                "via": null,
+                "relation": "start",
+                "data": {
+                    "name": "Kitewing",
+                    "concept": "Built for a 180 cm rider who wants a fast weekend street bike that also holds its own parked on a stand. Compared with a bulging two-pod tank and a decorated engine, the sail direction won. One low mass of formed panels hangs between a straight leading-edge spine and a lower rail, so the bike reads as a stretched membrane over a dark, open engine. The long low base frame, stock fork and belt drive stay, so the straight line from steering head to tail tip stays clean. The tank, the merged tail and the wheels share one fan geometry, which gives a sense of freedom with no applied pictures. The mid-forward reach, wide hands, low seat and room to lean serve the open-road use.",
+                    "silhouette": "A low, long wedge on two unequal wheels. A short pointed fender covers the front tyre. A trapezoidal headlamp sits above slim blade signals. A flat tracker bar carries bar-end mirrors. One straight spine line rises from the steering head over the dished tank crest to the pointed tail tip behind the rear axle. The open V-twin shows beneath the arched tank edge. A low solo seat meets the tail over the rear tyre. A megaphone exhaust on the right rises parallel to the spine. Stance level.",
+                    "symmetry": "The exhaust, rear brake disc and air filter sit on the right; the belt drive, front brake disc and side stand sit on the left; everything else mirrors.",
+                    "coordinate_system": {
+                        "x": "millimetres rearward from the front axle centre",
+                        "y": "millimetres from the centreline, positive to the rider's left",
+                        "z": "millimetres above the ground plane"
+                    },
+                    "specs": {
+                        "wheelbase": {
+                            "value": 1630,
+                            "unit": "mm",
+                            "basis": "CONCEPT_ASSUMPTION"
+                        },
+                        "rake": {
+                            "value": 32,
+                            "unit": "deg",
+                            "basis": "CONCEPT_ASSUMPTION"
+                        },
+                        "trail": {
+                            "value": 105,
+                            "unit": "mm",
+                            "basis": "CONCEPT_ASSUMPTION"
+                        },
+                        "seat_height": {
+                            "value": 690,
+                            "unit": "mm",
+                            "basis": "DERIVED"
+                        },
+                        "ground_clearance": {
+                            "value": 130,
+                            "unit": "mm",
+                            "basis": "DERIVED"
+                        },
+                        "dry_weight": {
+                            "value": 255,
+                            "unit": "kg",
+                            "basis": "CONCEPT_ASSUMPTION"
+                        },
+                        "displacement": {
+                            "value": 1584,
+                            "unit": "cc",
+                            "basis": "BASE_NOMINAL"
+                        },
+                        "fuel_capacity": {
+                            "value": 14,
+                            "unit": "l",
+                            "basis": "CONCEPT_ASSUMPTION"
+                        },
+                        "front_wheel_diameter": {
+                            "value": 19,
+                            "unit": "in",
+                            "basis": "CONCEPT_ASSUMPTION"
+                        },
+                        "rear_wheel_diameter": {
+                            "value": 17,
+                            "unit": "in",
+                            "basis": "CONCEPT_ASSUMPTION"
+                        },
+                        "front_tyre": {
+                            "value": "120/70-19",
+                            "basis": "CONCEPT_ASSUMPTION"
+                        },
+                        "rear_tyre": {
+                            "value": "200/50-17",
+                            "basis": "CONCEPT_ASSUMPTION"
+                        },
+                        "justifications": {
+                            "wheelbase": "The long, low base frame and swingarm are kept, so the wheelbase stays at a long-cruiser length.",
+                            "rake": "The fork length and steering rake are kept at the base setting, estimated here.",
+                            "trail": "Follows from the kept rake and the front wheel size, estimated here.",
+                            "dry_weight": "Estimated from the kept engine and frame with lighter formed aluminium bodywork.",
+                            "fuel_capacity": "Set by the dished tank volume; to be checked on the finished shell."
+                        }
+                    },
+                    "palette": [
+                        {
+                            "id": "C1",
+                            "role": "primary",
+                            "name": "Signal kite orange",
+                            "hex": "#FF6A13",
+                            "finish": "high gloss",
+                            "applied_to": "Tank panels, front fender and tail panels"
+                        },
+                        {
+                            "id": "C2",
+                            "role": "secondary",
+                            "name": "Satin graphite",
+                            "hex": "#3B3E42",
+                            "finish": "satin",
+                            "applied_to": "Frame, engine covers, bars, fork tubes and lower parts"
+                        },
+                        {
+                            "id": "C3",
+                            "role": "accent",
+                            "name": "Pale sand",
+                            "hex": "#D9C7A3",
+                            "finish": "matte leather",
+                            "applied_to": "Seat and grips"
+                        },
+                        {
+                            "id": "C4",
+                            "role": "accent",
+                            "name": "Titanium tone",
+                            "hex": "#8F8C86",
+                            "finish": "brushed",
+                            "applied_to": "Spine, tail edge, wheels, exhaust and batten inlays"
+                        }
+                    ],
+                    "materials": [
+                        {
+                            "element": "Frame coating",
+                            "material": "powder-coated steel",
+                            "finish": "satin graphite"
+                        },
+                        {
+                            "element": "Engine finish",
+                            "material": "cast aluminium covers",
+                            "finish": "satin graphite"
+                        },
+                        {
+                            "element": "Hardware",
+                            "material": "stainless fasteners",
+                            "finish": "brushed"
+                        },
+                        {
+                            "element": "Seat cover",
+                            "material": "leather",
+                            "finish": "matte pale sand"
+                        },
+                        {
+                            "element": "Exposed metal",
+                            "material": "stainless steel",
+                            "finish": "brushed titanium tone"
+                        },
+                        {
+                            "element": "Body panels",
+                            "material": "formed aluminium sheet",
+                            "finish": "high gloss orange"
+                        }
+                    ],
+                    "markings": [
+                        {
+                            "part": "P13",
+                            "kind": "inlay",
+                            "description": "Five straight flush batten lines per side fanning rearward from one root point behind the steering head, neighbours about 4 degrees apart, each 4 mm wide",
+                            "technique": "machined recess filled with brushed stainless strip",
+                            "placement": "Left and right tank panel faces",
+                            "coverage": "Each fan runs from the root to the rear tank edge and stops short of the lower rail",
+                            "color_ids": [
+                                "C4"
+                            ],
+                            "shown_in_model_sheet": true
+                        },
+                        {
+                            "part": "P17",
+                            "kind": "inlay",
+                            "description": "Five straight flush batten lines per side converging toward the tail tip, each 4 mm wide",
+                            "technique": "machined recess filled with brushed stainless strip",
+                            "placement": "Left and right tail panel faces",
+                            "coverage": "Runs from the seat recess to near the tip and stops before the lamp line",
+                            "color_ids": [
+                                "C4"
+                            ],
+                            "shown_in_model_sheet": true
+                        },
+                        {
+                            "part": "P15",
+                            "kind": "surface_pattern",
+                            "description": "Rows of stitching fanning rearward from the seat nose, echoing the batten angle",
+                            "technique": "stitched",
+                            "placement": "Seat top surface",
+                            "coverage": "Covers the seat top only and stops at the seat edge",
+                            "color_ids": [
+                                "C3"
+                            ],
+                            "shown_in_model_sheet": true
+                        }
+                    ],
+                    "signature_moments": [
+                        {
+                            "id": "M1",
+                            "hero": true,
+                            "description": "Standing on the side stand with the engine idling at sunrise, seen whole to show the panel reflection band and the long spine line.",
+                            "parts": [
+                                "P01",
+                                "P03",
+                                "P04",
+                                "P07",
+                                "P12",
+                                "P13",
+                                "P14",
+                                "P17",
+                                "P23",
+                                "P24",
+                                "P26",
+                                "P28"
+                            ],
+                            "configurations": [
+                                "P28-K02"
+                            ],
+                            "limits": [
+                                "L01",
+                                "L02"
+                            ],
+                            "time_light": "sunrise"
+                        },
+                        {
+                            "id": "M2",
+                            "hero": false,
+                            "description": "Riding on an open road by day with the hands wide and the knees on the tank.",
+                            "parts": [
+                                "P01",
+                                "P02",
+                                "P03",
+                                "P04",
+                                "P07",
+                                "P09",
+                                "P10",
+                                "P12",
+                                "P15",
+                                "P18",
+                                "P19",
+                                "P20",
+                                "P28"
+                            ],
+                            "configurations": [
+                                "P28-K01"
+                            ],
+                            "limits": [
+                                "L03"
+                            ],
+                            "time_light": "daylight"
+                        },
+                        {
+                            "id": "M3",
+                            "hero": false,
+                            "description": "Parked on the studio stand to show the wheel blades, the belt pulley and the tail.",
+                            "parts": [
+                                "P03",
+                                "P04",
+                                "P05",
+                                "P10",
+                                "P13",
+                                "P17",
+                                "P28"
+                            ],
+                            "configurations": [
+                                "P28-K01"
+                            ],
+                            "limits": [],
+                            "time_light": null
+                        }
+                    ],
+                    "rider_interface": {
+                        "rider": {
+                            "height_cm": 180,
+                            "build": "Medium athletic build"
+                        },
+                        "seat_point": {
+                            "x": 1250,
+                            "y": 0,
+                            "z": 690
+                        },
+                        "grip_points": {
+                            "left": {
+                                "x": 500,
+                                "y": 360,
+                                "z": 950
+                            },
+                            "right": {
+                                "x": 500,
+                                "y": -360,
+                                "z": 950
+                            }
+                        },
+                        "peg_points": {
+                            "left": {
+                                "x": 980,
+                                "y": 330,
+                                "z": 320
+                            },
+                            "right": {
+                                "x": 980,
+                                "y": -330,
+                                "z": 320
+                            }
+                        },
+                        "riding_position": "Mid-forward reach with the hands wide on a flat bar, knees gripping the tank sides and feet just ahead of and below the hip.",
+                        "contact_points": [
+                            {
+                                "part": "P18",
+                                "contact": "hands",
+                                "description": "Wide hands on the sand leather grips."
+                            },
+                            {
+                                "part": "P20",
+                                "contact": "feet",
+                                "description": "Feet on the pegs ahead of and below the hip."
+                            },
+                            {
+                                "part": "P15",
+                                "contact": "seat",
+                                "description": "The rider sits low on the solo seat."
+                            },
+                            {
+                                "part": "P13",
+                                "contact": "knees",
+                                "description": "The knees grip the concave tank sides."
+                            }
+                        ],
+                        "controls_use": "Hand levers and switches on the grips; pedals and gear lever at the pegs.",
+                        "passenger": {
+                            "allowed": false,
+                            "parts": []
+                        },
+                        "clearances": {
+                            "lean_angle_left": {
+                                "value": 38,
+                                "unit": "deg",
+                                "basis": "CONCEPT_ASSUMPTION"
+                            },
+                            "lean_angle_right": {
+                                "value": 36,
+                                "unit": "deg",
+                                "basis": "CONCEPT_ASSUMPTION"
+                            },
+                            "steering_lock": {
+                                "value": 32,
+                                "unit": "deg",
+                                "basis": "CONCEPT_ASSUMPTION"
+                            },
+                            "heat": "The exhaust runs low and outboard on the right with a heat shield, away from the legs."
+                        }
+                    },
+                    "operational_limits": [
+                        {
+                            "id": "L01",
+                            "feature": "static_display",
+                            "applies_to": {
+                                "kind": "part",
+                                "id": "P28"
+                            },
+                            "conditions": [
+                                {
+                                    "quantity": "speed",
+                                    "comparator": "<=",
+                                    "value": 0
+                                }
+                            ],
+                            "requires": [
+                                "stationary",
+                                "side_stand_down"
+                            ],
+                            "procedures": [
+                                "park_on_side_stand"
+                            ],
+                            "governs": [
+                                "P28-K02"
+                            ],
+                            "otherwise": "The stand stays folded up and a studio stand holds the bike upright.",
+                            "otherwise_configurations": [
+                                "P28-K01"
+                            ],
+                            "static_display": true,
+                            "basis": "The side stand carries the parked bike only when the bike is still."
+                        },
+                        {
+                            "id": "L02",
+                            "feature": "idle_on_stand",
+                            "applies_to": {
+                                "kind": "part",
+                                "id": "P28"
+                            },
+                            "conditions": [
+                                {
+                                    "quantity": "speed",
+                                    "comparator": "<=",
+                                    "value": 0
+                                }
+                            ],
+                            "requires": [
+                                "stationary",
+                                "side_stand_down",
+                                "engine_running"
+                            ],
+                            "procedures": [
+                                "idle_on_side_stand"
+                            ],
+                            "governs": [
+                                "P28-K02"
+                            ],
+                            "otherwise": "The stand stays folded up.",
+                            "otherwise_configurations": [
+                                "P28-K01"
+                            ],
+                            "static_display": false,
+                            "basis": "Idling happens only with the bike still and the stand down."
+                        },
+                        {
+                            "id": "L03",
+                            "feature": "street_riding",
+                            "applies_to": {
+                                "kind": "activity",
+                                "id": null
+                            },
+                            "conditions": [
+                                {
+                                    "quantity": "lean_angle",
+                                    "comparator": "<=",
+                                    "value": 36
+                                }
+                            ],
+                            "requires": [
+                                "dry_road",
+                                "engine_running"
+                            ],
+                            "procedures": [
+                                "daylight_open_road_riding"
+                            ],
+                            "governs": [],
+                            "otherwise": "Reduce the lean angle and ride upright.",
+                            "otherwise_configurations": [],
+                            "static_display": false,
+                            "basis": "The assumed lean limit of the right side, set by the exhaust."
+                        }
+                    ]
+                }
+            },
+            {
+                "ref": "part:P01",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P01",
+                    "kind": "frame",
+                    "name": "Base frame",
+                    "description": "Long, low base frame with the stock ride height, carrying the engine, tank, seat and tail.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 250,
+                        "x_to": 1500,
+                        "y_min": -150,
+                        "y_max": 150,
+                        "z_min": 130,
+                        "z_max": 880
+                    },
+                    "faces": [],
+                    "surfaces": [
+                        {
+                            "element": "Frame tubes and rails",
+                            "color_id": "C2",
+                            "material": "steel tube",
+                            "finish": "satin graphite powder coat"
+                        }
+                    ],
+                    "relations": [
+                        {
+                            "type": "contains",
+                            "target": "P08",
+                            "note": "The rear suspension sits hidden under the frame."
+                        }
+                    ],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "steering_head": {
+                            "x": 330,
+                            "y": 0,
+                            "z": 800
+                        },
+                        "swingarm_pivot": {
+                            "x": 1180,
+                            "y": 0,
+                            "z": 380
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P02",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P02",
+                    "kind": "front_suspension",
+                    "name": "Stock-length fork",
+                    "description": "Fork with the stock length and rake, carrying the headlamp, front signals and fender.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": -30,
+                        "x_to": 440,
+                        "y_min": -120,
+                        "y_max": 120,
+                        "z_min": 200,
+                        "z_max": 900
+                    },
+                    "faces": [],
+                    "surfaces": [
+                        {
+                            "element": "Fork tubes and clamps",
+                            "color_id": "C2",
+                            "material": "aluminium and steel",
+                            "finish": "satin graphite"
+                        }
+                    ],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "upper_clamp": {
+                            "x": 300,
+                            "y": 0,
+                            "z": 830
+                        },
+                        "axle": {
+                            "x": 0,
+                            "y": 0,
+                            "z": 325
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P03",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P03",
+                    "kind": "front_wheel",
+                    "name": "Front blade wheel",
+                    "description": "One-piece forged wheel with a stepped hub flange, a slim rim and a front tyre; the blades carry the load.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": -325,
+                        "x_to": 325,
+                        "y_min": -60,
+                        "y_max": 60,
+                        "z_min": 0,
+                        "z_max": 650
+                    },
+                    "faces": [
+                        {
+                            "facing": "both_sides",
+                            "description": "Twelve flat blades lean the same way and open onto the brake disc."
+                        }
+                    ],
+                    "surfaces": [
+                        {
+                            "element": "Wheel face and blades",
+                            "color_id": "C4",
+                            "material": "forged aluminium, anodised",
+                            "finish": "brushed titanium tone"
+                        },
+                        {
+                            "element": "Inner barrel",
+                            "color_id": "C2",
+                            "material": "forged aluminium",
+                            "finish": "satin graphite"
+                        },
+                        {
+                            "element": "Tyre",
+                            "color_id": null,
+                            "material": "rubber",
+                            "finish": "matte"
+                        }
+                    ],
+                    "relations": [],
+                    "elements": [
+                        {
+                            "element": "tangent blades",
+                            "count": 12,
+                            "arrangement": "Run tangent from the hub flange to the inner barrel, all leaning about 20 degrees the same way",
+                            "size": "14 mm thick at the roots"
+                        }
+                    ],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "axle": {
+                            "x": 0,
+                            "y": 0,
+                            "z": 325
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P04",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P04",
+                    "kind": "rear_wheel",
+                    "name": "Rear blade wheel",
+                    "description": "One-piece forged wheel with a broad rear tyre, built like the front wheel with its own blade set.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 1314,
+                        "x_to": 1946,
+                        "y_min": -100,
+                        "y_max": 100,
+                        "z_min": 0,
+                        "z_max": 632
+                    },
+                    "faces": [],
+                    "surfaces": [
+                        {
+                            "element": "Wheel face and blades",
+                            "color_id": "C4",
+                            "material": "forged aluminium, anodised",
+                            "finish": "brushed titanium tone"
+                        },
+                        {
+                            "element": "Inner barrel",
+                            "color_id": "C2",
+                            "material": "forged aluminium",
+                            "finish": "satin graphite"
+                        },
+                        {
+                            "element": "Tyre",
+                            "color_id": null,
+                            "material": "rubber",
+                            "finish": "matte"
+                        }
+                    ],
+                    "relations": [
+                        {
+                            "type": "adjoins",
+                            "target": "P10",
+                            "note": "The belt pulley shows through the trapezoidal openings on the left."
+                        }
+                    ],
+                    "elements": [
+                        {
+                            "element": "tangent blades",
+                            "count": 12,
+                            "arrangement": "Run tangent from the hub flange to the inner barrel, all leaning about 20 degrees the same way",
+                            "size": "16 mm thick at the roots"
+                        }
+                    ],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "axle": {
+                            "x": 1630,
+                            "y": 0,
+                            "z": 316
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P05",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P05",
+                    "kind": "front_brake",
+                    "name": "Front disc brake",
+                    "description": "Single disc on the left with a caliper on the fork leg, seen through the blades.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": -160,
+                        "x_to": 160,
+                        "y_min": -110,
+                        "y_max": 110,
+                        "z_min": 165,
+                        "z_max": 485
+                    },
+                    "faces": [
+                        {
+                            "facing": "left",
+                            "description": "The disc and its caliper show through the wheel openings."
+                        }
+                    ],
+                    "surfaces": [
+                        {
+                            "element": "Disc and caliper",
+                            "color_id": "C2",
+                            "material": "steel and aluminium",
+                            "finish": "satin graphite"
+                        }
+                    ],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "disc_centre": {
+                            "x": 0,
+                            "y": 30,
+                            "z": 325
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P06",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P06",
+                    "kind": "rear_brake",
+                    "name": "Rear disc brake",
+                    "description": "Single disc and caliper on the right of the rear wheel.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 1500,
+                        "x_to": 1760,
+                        "y_min": -100,
+                        "y_max": -20,
+                        "z_min": 180,
+                        "z_max": 450
+                    },
+                    "faces": [],
+                    "surfaces": [
+                        {
+                            "element": "Disc and caliper",
+                            "color_id": "C2",
+                            "material": "steel and aluminium",
+                            "finish": "satin graphite"
+                        }
+                    ],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "disc_centre": {
+                            "x": 1630,
+                            "y": -50,
+                            "z": 316
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P07",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P07",
+                    "kind": "engine",
+                    "name": "Open V-twin engine",
+                    "description": "The kept V-twin sits open between the wheels, with new cover finish and the cover shapes retained.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 500,
+                        "x_to": 1050,
+                        "y_min": -260,
+                        "y_max": 260,
+                        "z_min": 140,
+                        "z_max": 620
+                    },
+                    "faces": [],
+                    "surfaces": [
+                        {
+                            "element": "Covers and cylinders",
+                            "color_id": "C2",
+                            "material": "cast aluminium",
+                            "finish": "satin graphite"
+                        }
+                    ],
+                    "relations": [
+                        {
+                            "type": "adjoins",
+                            "target": "P11",
+                            "note": "The air filter bolts to the right of the engine."
+                        }
+                    ],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "crank_centre": {
+                            "x": 780,
+                            "y": 0,
+                            "z": 300
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P08",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P08",
+                    "kind": "rear_suspension",
+                    "name": "Hidden rear suspension",
+                    "description": "Shock and linkage kept hidden under the frame with the stock travel.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 900,
+                        "x_to": 1250,
+                        "y_min": -80,
+                        "y_max": 80,
+                        "z_min": 250,
+                        "z_max": 560
+                    },
+                    "faces": [],
+                    "surfaces": [
+                        {
+                            "element": "Shock and linkage",
+                            "color_id": "C2",
+                            "material": "steel",
+                            "finish": "satin graphite"
+                        }
+                    ],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": []
+                }
+            },
+            {
+                "ref": "part:P09",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P09",
+                    "kind": "swingarm",
+                    "name": "Base swingarm",
+                    "description": "Stock swingarm carrying the rear wheel and the belt.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 1150,
+                        "x_to": 1700,
+                        "y_min": -130,
+                        "y_max": 130,
+                        "z_min": 200,
+                        "z_max": 430
+                    },
+                    "faces": [],
+                    "surfaces": [
+                        {
+                            "element": "Swingarm arms",
+                            "color_id": "C2",
+                            "material": "steel",
+                            "finish": "satin graphite"
+                        }
+                    ],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "pivot": {
+                            "x": 1180,
+                            "y": 0,
+                            "z": 380
+                        },
+                        "axle": {
+                            "x": 1630,
+                            "y": 0,
+                            "z": 316
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P10",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P10",
+                    "kind": "final_drive",
+                    "name": "Belt drive",
+                    "description": "Belt and rear pulley on the left, from the transmission to the rear wheel.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 1010,
+                        "x_to": 1760,
+                        "y_min": 90,
+                        "y_max": 130,
+                        "z_min": 190,
+                        "z_max": 440
+                    },
+                    "faces": [
+                        {
+                            "facing": "left",
+                            "description": "The belt and pulley are exposed on the left of the rear wheel."
+                        }
+                    ],
+                    "surfaces": [
+                        {
+                            "element": "Belt and pulley",
+                            "color_id": "C2",
+                            "material": "reinforced rubber and aluminium",
+                            "finish": "satin"
+                        }
+                    ],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "pulley_centre": {
+                            "x": 1630,
+                            "y": 110,
+                            "z": 316
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P11",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P11",
+                    "kind": "intake",
+                    "name": "Air filter",
+                    "description": "Round air filter on the right of the engine, plain, with no figure on its cover.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 620,
+                        "x_to": 860,
+                        "y_min": -340,
+                        "y_max": -180,
+                        "z_min": 430,
+                        "z_max": 640
+                    },
+                    "faces": [],
+                    "surfaces": [
+                        {
+                            "element": "Filter cover",
+                            "color_id": "C2",
+                            "material": "cast aluminium",
+                            "finish": "satin graphite"
+                        }
+                    ],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "filter_centre": {
+                            "x": 740,
+                            "y": -260,
+                            "z": 535
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P12",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P12",
+                    "kind": "exhaust",
+                    "name": "Megaphone exhaust",
+                    "description": "Single upswept megaphone on the right, from the engine ports to just above the rear axle.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 520,
+                        "x_to": 1800,
+                        "y_min": -280,
+                        "y_max": -150,
+                        "z_min": 190,
+                        "z_max": 400
+                    },
+                    "faces": [
+                        {
+                            "facing": "right",
+                            "description": "The brushed pipe widens toward the open end and rises parallel to the spine."
+                        }
+                    ],
+                    "surfaces": [
+                        {
+                            "element": "Pipe and megaphone",
+                            "color_id": "C4",
+                            "material": "stainless steel",
+                            "finish": "brushed titanium tone"
+                        }
+                    ],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "header_port": {
+                            "x": 600,
+                            "y": -215,
+                            "z": 240
+                        },
+                        "end_centre": {
+                            "x": 1780,
+                            "y": -215,
+                            "z": 335
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P13",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P13",
+                    "kind": "fuel_tank",
+                    "name": "Sail-panel tank",
+                    "description": "Two concave panels per side, dished about 12 mm below a sharp crest, with an arched lower edge showing the engine and a flush filler cap in the spine.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 340,
+                        "x_to": 1050,
+                        "y_min": -190,
+                        "y_max": 190,
+                        "z_min": 620,
+                        "z_max": 840
+                    },
+                    "faces": [
+                        {
+                            "facing": "both_sides",
+                            "description": "The dish makes a bright reflection band between the crest and the lower rail, with the batten fan across it."
+                        },
+                        {
+                            "facing": "top",
+                            "description": "A sharp crest runs under the spine tube to the flush filler."
+                        }
+                    ],
+                    "surfaces": [
+                        {
+                            "element": "Tank panels",
+                            "color_id": "C1",
+                            "material": "formed aluminium sheet",
+                            "finish": "high gloss"
+                        }
+                    ],
+                    "relations": [
+                        {
+                            "type": "contains",
+                            "target": "P14",
+                            "note": "The spine tube lies along the crest."
+                        }
+                    ],
+                    "elements": [
+                        {
+                            "element": "batten inlays per side",
+                            "count": 5,
+                            "arrangement": "Fan rearward from one root point behind the steering head, neighbours about 4 degrees apart",
+                            "size": "4 mm wide"
+                        }
+                    ],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "filler": {
+                            "x": 700,
+                            "y": 0,
+                            "z": 830
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P14",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P14",
+                    "kind": "equipment",
+                    "name": "Spine tube",
+                    "description": "Straight leading-edge tube from the steering head over the tank crest, continuing as the tail's top edge.",
+                    "present": true,
+                    "parent": "P13",
+                    "extent": {
+                        "x_from": 330,
+                        "x_to": 1010,
+                        "y_min": -14,
+                        "y_max": 14,
+                        "z_min": 786,
+                        "z_max": 862
+                    },
+                    "faces": [],
+                    "surfaces": [
+                        {
+                            "element": "Spine tube",
+                            "color_id": "C4",
+                            "material": "stainless steel",
+                            "finish": "brushed titanium tone"
+                        }
+                    ],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "spine_start": {
+                            "x": 330,
+                            "y": 0,
+                            "z": 800
+                        },
+                        "spine_end": {
+                            "x": 1010,
+                            "y": 0,
+                            "z": 848
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P15",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P15",
+                    "kind": "seat",
+                    "name": "Solo seat",
+                    "description": "Low solo seat nested against the tail.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 1040,
+                        "x_to": 1500,
+                        "y_min": -130,
+                        "y_max": 130,
+                        "z_min": 640,
+                        "z_max": 705
+                    },
+                    "faces": [],
+                    "surfaces": [
+                        {
+                            "element": "Seat cover",
+                            "color_id": "C3",
+                            "material": "leather",
+                            "finish": "matte"
+                        }
+                    ],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "seat": {
+                            "x": 1250,
+                            "y": 0,
+                            "z": 690
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P16",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P16",
+                    "kind": "front_fender",
+                    "name": "Pointed front fender",
+                    "description": "Short narrow tapered fender ending in a point at the rear, with a gap of about 12 mm above the tyre.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": -300,
+                        "x_to": 260,
+                        "y_min": -70,
+                        "y_max": 70,
+                        "z_min": 480,
+                        "z_max": 700
+                    },
+                    "faces": [],
+                    "surfaces": [
+                        {
+                            "element": "Fender shell",
+                            "color_id": "C1",
+                            "material": "formed aluminium sheet",
+                            "finish": "high gloss"
+                        }
+                    ],
+                    "relations": [
+                        {
+                            "type": "overhangs",
+                            "target": "P03",
+                            "note": "Covers the upper front tyre."
+                        }
+                    ],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": []
+                }
+            },
+            {
+                "ref": "part:P17",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P17",
+                    "kind": "rear_fender",
+                    "name": "Tail piece",
+                    "description": "One formed piece that merges rear fender, seat surround and tail light housing, wraps the upper rear tyre and ends in a sharp point.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 1250,
+                        "x_to": 1860,
+                        "y_min": -130,
+                        "y_max": 130,
+                        "z_min": 450,
+                        "z_max": 910
+                    },
+                    "faces": [
+                        {
+                            "facing": "rear",
+                            "description": "The pointed tip carries a thin lamp line and a slim signal on each side."
+                        }
+                    ],
+                    "surfaces": [
+                        {
+                            "element": "Tail panels",
+                            "color_id": "C1",
+                            "material": "formed aluminium sheet",
+                            "finish": "high gloss"
+                        },
+                        {
+                            "element": "Top edge",
+                            "color_id": "C4",
+                            "material": "stainless steel",
+                            "finish": "brushed titanium tone"
+                        }
+                    ],
+                    "relations": [
+                        {
+                            "type": "contains",
+                            "target": "P15",
+                            "note": "The seat sits in the recess at the front of the tail."
+                        },
+                        {
+                            "type": "overhangs",
+                            "target": "P04",
+                            "note": "Wraps the upper rear tyre with about 15 mm clearance."
+                        }
+                    ],
+                    "elements": [
+                        {
+                            "element": "batten inlays per side",
+                            "count": 5,
+                            "arrangement": "Converge toward the tail tip",
+                            "size": "4 mm wide"
+                        }
+                    ],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "tail_tip": {
+                            "x": 1860,
+                            "y": 0,
+                            "z": 906
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P18",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P18",
+                    "kind": "handlebar",
+                    "name": "Tracker handlebar",
+                    "description": "Flat tracker bar with sand leather grips and a wide hand position.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 400,
+                        "x_to": 600,
+                        "y_min": -400,
+                        "y_max": 400,
+                        "z_min": 880,
+                        "z_max": 1010
+                    },
+                    "faces": [],
+                    "surfaces": [
+                        {
+                            "element": "Bar tube",
+                            "color_id": "C2",
+                            "material": "steel tube",
+                            "finish": "satin graphite"
+                        },
+                        {
+                            "element": "Grips",
+                            "color_id": "C3",
+                            "material": "leather",
+                            "finish": "matte"
+                        }
+                    ],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "grip_left": {
+                            "x": 500,
+                            "y": 360,
+                            "z": 950
+                        },
+                        "grip_right": {
+                            "x": 500,
+                            "y": -360,
+                            "z": 950
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P19",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P19",
+                    "kind": "hand_controls",
+                    "name": "Hand controls",
+                    "description": "Levers and switch housings on both grips.",
+                    "present": true,
+                    "parent": "P18",
+                    "extent": {
+                        "x_from": 430,
+                        "x_to": 560,
+                        "y_min": -390,
+                        "y_max": 390,
+                        "z_min": 920,
+                        "z_max": 1000
+                    },
+                    "faces": [],
+                    "surfaces": [
+                        {
+                            "element": "Levers and housings",
+                            "color_id": "C2",
+                            "material": "aluminium",
+                            "finish": "satin graphite"
+                        }
+                    ],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "lever_left": {
+                            "x": 470,
+                            "y": 330,
+                            "z": 960
+                        },
+                        "lever_right": {
+                            "x": 470,
+                            "y": -330,
+                            "z": 960
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P20",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P20",
+                    "kind": "foot_controls",
+                    "name": "Mid-forward foot controls",
+                    "description": "Pegs, brake pedal and gear lever just ahead of and below the hip.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 900,
+                        "x_to": 1060,
+                        "y_min": -380,
+                        "y_max": 380,
+                        "z_min": 250,
+                        "z_max": 380
+                    },
+                    "faces": [],
+                    "surfaces": [
+                        {
+                            "element": "Pegs and levers",
+                            "color_id": "C2",
+                            "material": "aluminium",
+                            "finish": "satin graphite"
+                        }
+                    ],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "peg_left": {
+                            "x": 980,
+                            "y": 330,
+                            "z": 320
+                        },
+                        "peg_right": {
+                            "x": 980,
+                            "y": -330,
+                            "z": 320
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P21",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P21",
+                    "kind": "mirror",
+                    "name": "Bar-end mirrors",
+                    "description": "Two small round mirrors on short stems at the bar ends.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 420,
+                        "x_to": 560,
+                        "y_min": -470,
+                        "y_max": 470,
+                        "z_min": 900,
+                        "z_max": 1030
+                    },
+                    "faces": [],
+                    "surfaces": [
+                        {
+                            "element": "Mirror housings",
+                            "color_id": "C2",
+                            "material": "aluminium",
+                            "finish": "satin graphite"
+                        }
+                    ],
+                    "relations": [],
+                    "elements": [
+                        {
+                            "element": "round mirrors",
+                            "count": 2,
+                            "arrangement": "One at each bar end",
+                            "size": "70 mm across"
+                        }
+                    ],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": []
+                }
+            },
+            {
+                "ref": "part:P23",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P23",
+                    "kind": "headlight",
+                    "name": "Trapezoidal headlamp",
+                    "description": "Compact trapezoidal LED headlamp on the fork clamp.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 130,
+                        "x_to": 290,
+                        "y_min": -90,
+                        "y_max": 90,
+                        "z_min": 720,
+                        "z_max": 830
+                    },
+                    "faces": [
+                        {
+                            "facing": "front",
+                            "description": "The trapezoidal lens faces forward."
+                        }
+                    ],
+                    "surfaces": [
+                        {
+                            "element": "Lamp housing",
+                            "color_id": "C2",
+                            "material": "aluminium",
+                            "finish": "satin graphite"
+                        }
+                    ],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [
+                        {
+                            "id": "P23-L01",
+                            "source": "LED lamp behind a flat lens",
+                            "position": "Front of the fork clamp, centred",
+                            "serves": "Forward road lighting"
+                        }
+                    ],
+                    "points": {
+                        "lens_centre": {
+                            "x": 150,
+                            "y": 0,
+                            "z": 780
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P24",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P24",
+                    "kind": "taillight",
+                    "name": "Tail lamp line",
+                    "description": "Thin red lamp line set under the tail tip.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 1830,
+                        "x_to": 1860,
+                        "y_min": -70,
+                        "y_max": 70,
+                        "z_min": 810,
+                        "z_max": 835
+                    },
+                    "faces": [],
+                    "surfaces": [],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [
+                        {
+                            "id": "P24-L01",
+                            "source": "Red LED line",
+                            "position": "Under the tail tip, centred",
+                            "serves": "Rear running and brake light"
+                        }
+                    ],
+                    "points": {
+                        "lens_centre": {
+                            "x": 1850,
+                            "y": 0,
+                            "z": 822
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P25",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P25",
+                    "kind": "turn_signal",
+                    "name": "Front blade signals",
+                    "description": "Slim amber blade signals below the headlamp on the clamp.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 150,
+                        "x_to": 290,
+                        "y_min": -140,
+                        "y_max": 140,
+                        "z_min": 640,
+                        "z_max": 720
+                    },
+                    "faces": [],
+                    "surfaces": [],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [
+                        {
+                            "id": "P25-L01",
+                            "source": "Amber LED blades",
+                            "position": "One each side below the headlamp",
+                            "serves": "Front turn indication"
+                        }
+                    ],
+                    "points": {
+                        "signal_left": {
+                            "x": 200,
+                            "y": 115,
+                            "z": 680
+                        },
+                        "signal_right": {
+                            "x": 200,
+                            "y": -115,
+                            "z": 680
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P26",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P26",
+                    "kind": "turn_signal",
+                    "name": "Rear flush signals",
+                    "description": "Slim flush amber signals each side of the tail lamp line.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 1820,
+                        "x_to": 1860,
+                        "y_min": -120,
+                        "y_max": 120,
+                        "z_min": 800,
+                        "z_max": 845
+                    },
+                    "faces": [],
+                    "surfaces": [],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [],
+                    "lighting": [
+                        {
+                            "id": "P26-L01",
+                            "source": "Amber LED slits",
+                            "position": "One each side of the tail lamp line",
+                            "serves": "Rear turn indication"
+                        }
+                    ],
+                    "points": {
+                        "signal_left": {
+                            "x": 1845,
+                            "y": 95,
+                            "z": 822
+                        },
+                        "signal_right": {
+                            "x": 1845,
+                            "y": -95,
+                            "z": 822
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "part:P28",
+                "via": "vehicle",
+                "relation": "vehicle_part",
+                "data": {
+                    "id": "P28",
+                    "kind": "side_stand",
+                    "name": "Side stand",
+                    "description": "Folding side stand on the left.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 800,
+                        "x_to": 1000,
+                        "y_min": 120,
+                        "y_max": 420,
+                        "z_min": 0,
+                        "z_max": 260
+                    },
+                    "faces": [],
+                    "surfaces": [
+                        {
+                            "element": "Stand leg",
+                            "color_id": "C2",
+                            "material": "steel",
+                            "finish": "satin graphite"
+                        }
+                    ],
+                    "relations": [],
+                    "elements": [],
+                    "configurations": [
+                        {
+                            "id": "P28-K01",
+                            "name": "up",
+                            "description": "Folded under the frame.",
+                            "default": true
+                        },
+                        {
+                            "id": "P28-K02",
+                            "name": "down",
+                            "description": "Extended to the ground on the left.",
+                            "default": false
+                        }
+                    ],
+                    "lighting": [],
+                    "points": {
+                        "pivot": {
+                            "x": 900,
+                            "y": 150,
+                            "z": 230
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "connection:J01",
+                "via": "part:P01",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J01",
+                    "kind": "bolted_joint",
+                    "between": [
+                        "P01",
+                        "P02"
+                    ],
+                    "description": "Fork stem in the steering head",
+                    "point": {
+                        "x": 330,
+                        "y": 0,
+                        "z": 800
+                    }
+                }
+            },
+            {
+                "ref": "connection:J02",
+                "via": "part:P01",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J02",
+                    "kind": "rubber_mount",
+                    "between": [
+                        "P01",
+                        "P07"
+                    ],
+                    "description": "Engine mount",
+                    "point": {
+                        "x": 780,
+                        "y": 0,
+                        "z": 300
+                    }
+                }
+            },
+            {
+                "ref": "connection:J03",
+                "via": "part:P01",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J03",
+                    "kind": "pivot",
+                    "between": [
+                        "P01",
+                        "P09"
+                    ],
+                    "description": "Swingarm pivot",
+                    "point": {
+                        "x": 1180,
+                        "y": 0,
+                        "z": 380
+                    }
+                }
+            },
+            {
+                "ref": "connection:J04",
+                "via": "part:P01",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J04",
+                    "kind": "mount",
+                    "between": [
+                        "P01",
+                        "P08"
+                    ],
+                    "description": "Rear suspension upper mount",
+                    "point": {
+                        "x": 1000,
+                        "y": 0,
+                        "z": 400
+                    }
+                }
+            },
+            {
+                "ref": "connection:J05",
+                "via": "part:P01",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J05",
+                    "kind": "mount",
+                    "between": [
+                        "P01",
+                        "P13"
+                    ],
+                    "description": "Tank bracket",
+                    "point": {
+                        "x": 700,
+                        "y": 0,
+                        "z": 620
+                    }
+                }
+            },
+            {
+                "ref": "connection:J06",
+                "via": "part:P01",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J06",
+                    "kind": "bolted_joint",
+                    "between": [
+                        "P01",
+                        "P15"
+                    ],
+                    "description": "Seat bracket",
+                    "point": {
+                        "x": 1250,
+                        "y": 0,
+                        "z": 650
+                    }
+                }
+            },
+            {
+                "ref": "connection:J07",
+                "via": "part:P01",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J07",
+                    "kind": "bolted_joint",
+                    "between": [
+                        "P01",
+                        "P17"
+                    ],
+                    "description": "Tail bracket on the subframe",
+                    "point": {
+                        "x": 1300,
+                        "y": 0,
+                        "z": 600
+                    }
+                }
+            },
+            {
+                "ref": "connection:J11",
+                "via": "part:P01",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J11",
+                    "kind": "pivot",
+                    "between": [
+                        "P01",
+                        "P28"
+                    ],
+                    "description": "Side stand pivot",
+                    "point": {
+                        "x": 900,
+                        "y": 150,
+                        "z": 230
+                    }
+                }
+            },
+            {
+                "ref": "connection:J16",
+                "via": "part:P01",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J16",
+                    "kind": "mount",
+                    "between": [
+                        "P01",
+                        "P20"
+                    ],
+                    "description": "Foot control bracket",
+                    "point": {
+                        "x": 980,
+                        "y": 0,
+                        "z": 300
+                    }
+                }
+            },
+            {
+                "ref": "color:C2",
+                "via": "part:P01",
+                "relation": "color",
+                "data": {
+                    "id": "C2",
+                    "role": "secondary",
+                    "name": "Satin graphite",
+                    "hex": "#3B3E42",
+                    "finish": "satin",
+                    "applied_to": "Frame, engine covers, bars, fork tubes and lower parts"
+                }
+            },
+            {
+                "ref": "connection:J09",
+                "via": "part:P02",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J09",
+                    "kind": "clamp",
+                    "between": [
+                        "P02",
+                        "P18"
+                    ],
+                    "description": "Handlebar clamp",
+                    "point": {
+                        "x": 420,
+                        "y": 0,
+                        "z": 890
+                    }
+                }
+            },
+            {
+                "ref": "connection:J12",
+                "via": "part:P02",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J12",
+                    "kind": "mount",
+                    "between": [
+                        "P02",
+                        "P23"
+                    ],
+                    "description": "Headlamp bracket",
+                    "point": {
+                        "x": 250,
+                        "y": 0,
+                        "z": 780
+                    }
+                }
+            },
+            {
+                "ref": "connection:J13",
+                "via": "part:P02",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J13",
+                    "kind": "mount",
+                    "between": [
+                        "P02",
+                        "P16"
+                    ],
+                    "description": "Front fender bracket",
+                    "point": {
+                        "x": 150,
+                        "y": 0,
+                        "z": 600
+                    }
+                }
+            },
+            {
+                "ref": "connection:J15",
+                "via": "part:P02",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J15",
+                    "kind": "interface",
+                    "between": [
+                        "P02",
+                        "P03"
+                    ],
+                    "description": "Front axle",
+                    "point": {
+                        "x": 0,
+                        "y": 0,
+                        "z": 325
+                    }
+                }
+            },
+            {
+                "ref": "color:C4",
+                "via": "part:P03",
+                "relation": "color",
+                "data": {
+                    "id": "C4",
+                    "role": "accent",
+                    "name": "Titanium tone",
+                    "hex": "#8F8C86",
+                    "finish": "brushed",
+                    "applied_to": "Spine, tail edge, wheels, exhaust and batten inlays"
+                }
+            },
+            {
+                "ref": "connection:J14",
+                "via": "part:P04",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J14",
+                    "kind": "interface",
+                    "between": [
+                        "P04",
+                        "P09"
+                    ],
+                    "description": "Rear axle",
+                    "point": {
+                        "x": 1630,
+                        "y": 0,
+                        "z": 316
+                    }
+                }
+            },
+            {
+                "ref": "connection:J08",
+                "via": "part:P07",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J08",
+                    "kind": "bolted_joint",
+                    "between": [
+                        "P07",
+                        "P12"
+                    ],
+                    "description": "Exhaust header flange",
+                    "point": {
+                        "x": 600,
+                        "y": -215,
+                        "z": 240
+                    }
+                }
+            },
+            {
+                "ref": "connection:J10",
+                "via": "part:P13",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J10",
+                    "kind": "weld",
+                    "between": [
+                        "P13",
+                        "P14"
+                    ],
+                    "description": "Spine tube joined to the tank crest",
+                    "point": {
+                        "x": 700,
+                        "y": 0,
+                        "z": 830
+                    }
+                }
+            },
+            {
+                "ref": "color:C1",
+                "via": "part:P13",
+                "relation": "color",
+                "data": {
+                    "id": "C1",
+                    "role": "primary",
+                    "name": "Signal kite orange",
+                    "hex": "#FF6A13",
+                    "finish": "high gloss",
+                    "applied_to": "Tank panels, front fender and tail panels"
+                }
+            },
+            {
+                "ref": "color:C3",
+                "via": "part:P15",
+                "relation": "color",
+                "data": {
+                    "id": "C3",
+                    "role": "accent",
+                    "name": "Pale sand",
+                    "hex": "#D9C7A3",
+                    "finish": "matte leather",
+                    "applied_to": "Seat and grips"
+                }
+            },
+            {
+                "ref": "light:P23-L01",
+                "via": "part:P23",
+                "relation": "light",
+                "data": {
+                    "id": "P23-L01",
+                    "source": "LED lamp behind a flat lens",
+                    "position": "Front of the fork clamp, centred",
+                    "serves": "Forward road lighting"
+                }
+            },
+            {
+                "ref": "light:P24-L01",
+                "via": "part:P24",
+                "relation": "light",
+                "data": {
+                    "id": "P24-L01",
+                    "source": "Red LED line",
+                    "position": "Under the tail tip, centred",
+                    "serves": "Rear running and brake light"
+                }
+            },
+            {
+                "ref": "light:P25-L01",
+                "via": "part:P25",
+                "relation": "light",
+                "data": {
+                    "id": "P25-L01",
+                    "source": "Amber LED blades",
+                    "position": "One each side below the headlamp",
+                    "serves": "Front turn indication"
+                }
+            },
+            {
+                "ref": "light:P26-L01",
+                "via": "part:P26",
+                "relation": "light",
+                "data": {
+                    "id": "P26-L01",
+                    "source": "Amber LED slits",
+                    "position": "One each side of the tail lamp line",
+                    "serves": "Rear turn indication"
+                }
+            },
+            {
+                "ref": "configuration:P28-K01",
+                "via": "part:P28",
+                "relation": "configuration",
+                "data": {
+                    "id": "P28-K01",
+                    "name": "up",
+                    "description": "Folded under the frame.",
+                    "default": true
+                }
+            },
+            {
+                "ref": "configuration:P28-K02",
+                "via": "part:P28",
+                "relation": "configuration",
+                "data": {
+                    "id": "P28-K02",
+                    "name": "down",
+                    "description": "Extended to the ground on the left.",
+                    "default": false
+                }
+            },
+            {
+                "ref": "limit:L01",
+                "via": "part:P28",
+                "relation": "limit",
+                "data": {
+                    "id": "L01",
+                    "feature": "static_display",
+                    "applies_to": {
+                        "kind": "part",
+                        "id": "P28"
+                    },
+                    "conditions": [
+                        {
+                            "quantity": "speed",
+                            "comparator": "<=",
+                            "value": 0
+                        }
+                    ],
+                    "requires": [
+                        "stationary",
+                        "side_stand_down"
+                    ],
+                    "procedures": [
+                        "park_on_side_stand"
+                    ],
+                    "governs": [
+                        "P28-K02"
+                    ],
+                    "otherwise": "The stand stays folded up and a studio stand holds the bike upright.",
+                    "otherwise_configurations": [
+                        "P28-K01"
+                    ],
+                    "static_display": true,
+                    "basis": "The side stand carries the parked bike only when the bike is still."
+                }
+            },
+            {
+                "ref": "limit:L02",
+                "via": "part:P28",
+                "relation": "limit",
+                "data": {
+                    "id": "L02",
+                    "feature": "idle_on_stand",
+                    "applies_to": {
+                        "kind": "part",
+                        "id": "P28"
+                    },
+                    "conditions": [
+                        {
+                            "quantity": "speed",
+                            "comparator": "<=",
+                            "value": 0
+                        }
+                    ],
+                    "requires": [
+                        "stationary",
+                        "side_stand_down",
+                        "engine_running"
+                    ],
+                    "procedures": [
+                        "idle_on_side_stand"
+                    ],
+                    "governs": [
+                        "P28-K02"
+                    ],
+                    "otherwise": "The stand stays folded up.",
+                    "otherwise_configurations": [
+                        "P28-K01"
+                    ],
+                    "static_display": false,
+                    "basis": "Idling happens only with the bike still and the stand down."
+                }
+            }
+        ],
+        "environment": {
+            "location": "LOC01",
+            "place": {
+                "id": "LOC01",
+                "name": "Design and Fabrication Workshop",
+                "setting": "interior",
+                "space": "Small quiet single-room workshop with a high window on one side, divided into a drawing bench area, a machining area and an assembly floor.",
+                "zones": [
+                    {
+                        "id": "Z01",
+                        "name": "Drawing bench",
+                        "purpose": "Study panel work, wiping and marking",
+                        "description": "Heavy timber bench with a worn green cutting mat beneath the high window"
+                    },
+                    {
+                        "id": "Z02",
+                        "name": "Machining station",
+                        "purpose": "Cutting recesses and seating strips in formed panels",
+                        "description": "Milling machine on a steel stand with a fixture table and clamps, chip tray below"
+                    },
+                    {
+                        "id": "Z03",
+                        "name": "Assembly floor",
+                        "purpose": "Joining tank, spine and tail to the frame",
+                        "description": "Open floor area with a low assembly stand and rolling parts trolley"
+                    },
+                    {
+                        "id": "Z04",
+                        "name": "Reveal bay",
+                        "purpose": "Warm daylight area near the open roller door for the finished machine",
+                        "description": "Clear concrete floor patch facing the open roller door with a warm sun patch"
+                    }
+                ],
+                "set_design": {
+                    "architecture": "Whitewashed brick walls, polished concrete floor, exposed steel roof trusses, one tall high-set window on the left wall, wide roller door at the rear of the assembly floor.",
+                    "objects": [
+                        {
+                            "id": "O01",
+                            "name": "Workbench",
+                            "zone": "Z01",
+                            "description": "Heavy timber bench with steel vise at one end",
+                            "material": "oak and steel",
+                            "position": "Under the high window, left side",
+                            "condition": "worn, clean",
+                            "present": true
+                        },
+                        {
+                            "id": "O02",
+                            "name": "Bench panel cradle",
+                            "zone": "Z01",
+                            "description": "Padded wooden cradle to hold a dished panel face up",
+                            "material": "wood and felt",
+                            "position": "Centre of the bench",
+                            "condition": "clean",
+                            "present": true
+                        },
+                        {
+                            "id": "O03",
+                            "name": "Marker tray",
+                            "zone": "Z01",
+                            "description": "Shallow tray with straight edge and ruler, no drawings",
+                            "material": "aluminium",
+                            "position": "Right of the bench",
+                            "condition": "tidy",
+                            "present": true
+                        },
+                        {
+                            "id": "O04",
+                            "name": "Milling machine",
+                            "zone": "Z02",
+                            "description": "Compact vertical mill on a steel stand",
+                            "material": "cast iron and steel",
+                            "position": "Centre of the machining area",
+                            "condition": "clean, switched off",
+                            "present": true
+                        },
+                        {
+                            "id": "O05",
+                            "name": "Panel fixture table",
+                            "zone": "Z02",
+                            "description": "Clamping table with toggle clamps",
+                            "material": "steel",
+                            "position": "Beneath the mill head",
+                            "condition": "clean",
+                            "present": true
+                        },
+                        {
+                            "id": "O06",
+                            "name": "Chip tray",
+                            "zone": "Z02",
+                            "description": "Low tray catching swarf",
+                            "material": "steel",
+                            "position": "Under the fixture table",
+                            "condition": "lightly dusty",
+                            "present": true
+                        },
+                        {
+                            "id": "O07",
+                            "name": "Assembly stand",
+                            "zone": "Z03",
+                            "description": "Low empty stand with padded cradles and wheel chocks",
+                            "material": "steel and rubber",
+                            "position": "Centre of assembly floor",
+                            "condition": "clean",
+                            "present": true
+                        },
+                        {
+                            "id": "O08",
+                            "name": "Parts trolley",
+                            "zone": "Z03",
+                            "description": "Empty rolling trolley with foam-lined shelves",
+                            "material": "steel and foam",
+                            "position": "Beside the stand",
+                            "condition": "clean",
+                            "present": true
+                        },
+                        {
+                            "id": "O09",
+                            "name": "Roller door",
+                            "zone": "Z04",
+                            "description": "Wide steel roller door, open to daylight",
+                            "material": "painted steel",
+                            "position": "Rear wall",
+                            "condition": "fully raised",
+                            "present": true
+                        },
+                        {
+                            "id": "O10",
+                            "name": "High window",
+                            "zone": "",
+                            "description": "Tall narrow window with frosted lower pane",
+                            "material": "glass and steel",
+                            "position": "Left wall near ceiling",
+                            "condition": "clean",
+                            "present": true
+                        },
+                        {
+                            "id": "O11",
+                            "name": "Stainless strip tray",
+                            "zone": "Z02",
+                            "description": "Small tray for cut strips, left empty of strips",
+                            "material": "aluminium",
+                            "position": "Beside the mill",
+                            "condition": "clean",
+                            "present": false
+                        }
+                    ],
+                    "identity_rules": [
+                        "High window always on the left wall giving cool daylight",
+                        "Concrete floor with faint oil stains",
+                        "Brick walls painted off-white, unmarked",
+                        "No readable signage or brand marks"
+                    ]
+                }
+            },
+            "backgrounds": [
+                {
+                    "id": "BG04",
+                    "objects": [
+                        {
+                            "ref": "object:LOC01/O01",
+                            "zone": "Z01",
+                            "position": "Under the high window, left side",
+                            "condition": "worn, clean",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O02",
+                            "zone": "Z01",
+                            "position": "Centre of the bench",
+                            "condition": "clean",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O03",
+                            "zone": "Z01",
+                            "position": "Right of the bench",
+                            "condition": "tidy",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O04",
+                            "zone": "Z02",
+                            "position": "Centre of the machining area",
+                            "condition": "clean, switched off",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O05",
+                            "zone": "Z02",
+                            "position": "Beneath the mill head",
+                            "condition": "clean",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O06",
+                            "zone": "Z02",
+                            "position": "Under the fixture table",
+                            "condition": "lightly dusty",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O07",
+                            "zone": "Z03",
+                            "position": "Centre of assembly floor",
+                            "condition": "clean",
+                            "present": false,
+                            "basis": "set_state"
+                        },
+                        {
+                            "ref": "object:LOC01/O08",
+                            "zone": "Z03",
+                            "position": "Beside the stand",
+                            "condition": "clean",
+                            "present": false,
+                            "basis": "set_state"
+                        },
+                        {
+                            "ref": "object:LOC01/O09",
+                            "zone": "Z04",
+                            "position": "Rear wall",
+                            "condition": "fully raised",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O10",
+                            "zone": "",
+                            "position": "Left wall near ceiling",
+                            "condition": "clean",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O11",
+                            "zone": "Z02",
+                            "position": "Beside the mill",
+                            "condition": "clean",
+                            "present": false,
+                            "basis": "base"
+                        }
+                    ],
+                    "source_record": {
+                        "id": "BG04",
+                        "name": "Reveal bay in warm daylight",
+                        "location": "LOC01",
+                        "uses": [
+                            {
+                                "beat": "B05",
+                                "part": "full view of the finished motorcycle",
+                                "sequence": 1,
+                                "zone": "Z04"
+                            },
+                            {
+                                "beat": "B06",
+                                "part": "glide along the tank and tail",
+                                "sequence": 1,
+                                "zone": "Z04"
+                            }
+                        ],
+                        "sharing": "exclusive",
+                        "composition": "Wide full-length view of the clear concrete floor facing the raised roller door with open space for a motorcycle",
+                        "camera": "Static camera at low-mid height from the side, vertical framing",
+                        "time_of_day": "Daytime, warm daylight",
+                        "lighting": "Warm sun entering through the raised roller door from the front-right, soft bounce from the floor",
+                        "weather": "Clear, none",
+                        "atmosphere": "Warm and still, light haze at the door",
+                        "ground": "dry",
+                        "visible_objects": [
+                            "O09",
+                            "O10"
+                        ],
+                        "set_state": {
+                            "name": "Reveal bay",
+                            "changes": [
+                                {
+                                    "ref": "O07",
+                                    "zone": "",
+                                    "position": "",
+                                    "condition": "",
+                                    "present": false
+                                },
+                                {
+                                    "ref": "O08",
+                                    "zone": "",
+                                    "position": "",
+                                    "condition": "",
+                                    "present": false
+                                }
+                            ]
+                        },
+                        "avoid": [
+                            "people",
+                            "motorcycles",
+                            "readable text"
+                        ]
+                    },
+                    "name": "Reveal bay in warm daylight",
+                    "location": "LOC01",
+                    "composition": "Wide full-length view of the clear concrete floor facing the raised roller door with open space for a motorcycle",
+                    "camera": "Static camera at low-mid height from the side, vertical framing",
+                    "sharing": "exclusive",
+                    "time_of_day": "Daytime, warm daylight",
+                    "lighting": "Warm sun entering through the raised roller door from the front-right, soft bounce from the floor",
+                    "weather": "Clear, none",
+                    "atmosphere": "Warm and still, light haze at the door",
+                    "ground": "dry",
+                    "visible_objects": [
+                        "object:LOC01/O09",
+                        "object:LOC01/O10"
+                    ],
+                    "set_state": {
+                        "name": "Reveal bay",
+                        "changes": [
+                            {
+                                "ref": "object:LOC01/O07",
+                                "zone": "",
+                                "position": "",
+                                "condition": "",
+                                "present": false
+                            },
+                            {
+                                "ref": "object:LOC01/O08",
+                                "zone": "",
+                                "position": "",
+                                "condition": "",
+                                "present": false
+                            }
+                        ]
+                    },
+                    "avoid": [
+                        "people",
+                        "motorcycles",
+                        "readable text"
+                    ]
+                }
+            ],
+            "continuity": [
+                {
+                    "backgrounds": [
+                        "BG01",
+                        "BG02",
+                        "BG03"
+                    ],
+                    "same_layout": true,
+                    "same_camera": false,
+                    "may_change": [
+                        "camera",
+                        "light",
+                        "objects"
+                    ],
+                    "requirement": "Same whitewashed brick walls, concrete floor, left-wall high window and steel trusses; only the working area in view and local lamps differ."
+                },
+                {
+                    "backgrounds": [
+                        "BG03",
+                        "BG04"
+                    ],
+                    "same_layout": true,
+                    "same_camera": false,
+                    "may_change": [
+                        "camera",
+                        "light",
+                        "time_of_day",
+                        "atmosphere",
+                        "objects"
+                    ],
+                    "requirement": "Same workshop with the same concrete floor and roller door; the stand is cleared and warm sun enters through the open door."
+                },
+                {
+                    "backgrounds": [
+                        "BG05",
+                        "BG06"
+                    ],
+                    "same_layout": true,
+                    "same_camera": false,
+                    "may_change": [
+                        "camera",
+                        "light",
+                        "objects"
+                    ],
+                    "requirement": "Same dry asphalt road, pale grass verges, distant ridge and low late-afternoon sun; only viewpoint and sun direction relative to camera differ."
+                }
+            ]
+        },
+        "sound": [
+            {
+                "beat": "B05",
+                "use_id": "U005",
+                "start_ms": 0,
+                "end_ms": 2400,
+                "sound_intent": "A low V-twin idle starts under the arched tank, with a short electrical tick as the lights come on."
+            }
+        ],
+        "overlay": [
+            {
+                "beat": "B05",
+                "use_id": "U005",
+                "start_ms": 0,
+                "end_ms": 2400,
+                "overlay_text": ""
+            }
+        ],
+        "evidence": [
+            {
+                "id": "IN:beats.B05.action",
+                "source": "moto-shots-input-v16",
+                "path": "beats.B05.action",
+                "value": "The finished motorcycle stands level in warm daylight. The camera climbs from the dished tank panel to a full-length view. The thin red tail line and amber signals glow, and the headlamp lights."
+            }
+        ],
+        "assumptions": [],
+        "source_provenance": [
+            {
+                "ref": "IN:beats.B04.transition_intent",
+                "source_ids": [
+                    "SRC_B04_TRANSITION_INTENT"
+                ],
+                "about": [
+                    "transition"
+                ],
+                "path": "beats.B04.transition_intent",
+                "value": "The last piece settles and the camera pulls back. The orange mass cuts to the finished machine standing in warm daylight."
+            },
+            {
+                "ref": "IN:beats.B05.action",
+                "source_ids": [
+                    "SRC_B05_ACTION"
+                ],
+                "about": [
+                    "action:AC10"
+                ],
+                "path": "beats.B05.action",
+                "value": "The finished motorcycle stands level in warm daylight. The camera climbs from the dished tank panel to a full-length view. The thin red tail line and amber signals glow, and the headlamp lights."
+            }
+        ]
+    },
+    "timeline_index": [
+        {
+            "id": "SC01_SH01",
+            "scene": "SC01",
+            "order": 1,
+            "previous_shot": null,
+            "film_start_ms": 0,
+            "film_end_ms": 2000,
+            "start_frame": 0,
+            "end_frame": 48,
+            "frame_count": 48
+        },
+        {
+            "id": "SC01_SH02",
+            "scene": "SC01",
+            "order": 2,
+            "previous_shot": "SC01_SH01",
+            "film_start_ms": 2000,
+            "film_end_ms": 4200,
+            "start_frame": 48,
+            "end_frame": 101,
+            "frame_count": 53
+        },
+        {
+            "id": "SC02_SH01",
+            "scene": "SC02",
+            "order": 3,
+            "previous_shot": "SC01_SH02",
+            "film_start_ms": 4200,
+            "film_end_ms": 6200,
+            "start_frame": 101,
+            "end_frame": 149,
+            "frame_count": 48
+        },
+        {
+            "id": "SC03_SH01",
+            "scene": "SC03",
+            "order": 4,
+            "previous_shot": "SC02_SH01",
+            "film_start_ms": 6200,
+            "film_end_ms": 8000,
+            "start_frame": 149,
+            "end_frame": 192,
+            "frame_count": 43
+        },
+        {
+            "id": "SC04_SH01",
+            "scene": "SC04",
+            "order": 5,
+            "previous_shot": "SC03_SH01",
+            "film_start_ms": 8000,
+            "film_end_ms": 10400,
+            "start_frame": 192,
+            "end_frame": 250,
+            "frame_count": 58
+        },
+        {
+            "id": "SC04_SH02",
+            "scene": "SC04",
+            "order": 6,
+            "previous_shot": "SC04_SH01",
+            "film_start_ms": 10400,
+            "film_end_ms": 12000,
+            "start_frame": 250,
+            "end_frame": 288,
+            "frame_count": 38
+        },
+        {
+            "id": "SC05_SH01",
+            "scene": "SC05",
+            "order": 7,
+            "previous_shot": "SC04_SH02",
+            "film_start_ms": 12000,
+            "film_end_ms": 13300,
+            "start_frame": 288,
+            "end_frame": 319,
+            "frame_count": 31
+        },
+        {
+            "id": "SC05_SH02",
+            "scene": "SC05",
+            "order": 8,
+            "previous_shot": "SC05_SH01",
+            "film_start_ms": 13300,
+            "film_end_ms": 14600,
+            "start_frame": 319,
+            "end_frame": 350,
+            "frame_count": 31
+        },
+        {
+            "id": "SC05_SH03",
+            "scene": "SC05",
+            "order": 9,
+            "previous_shot": "SC05_SH02",
+            "film_start_ms": 14600,
+            "film_end_ms": 16000,
+            "start_frame": 350,
+            "end_frame": 384,
+            "frame_count": 34
+        }
+    ],
+    "action_ledger": [
+        {
+            "action_id": "AC10",
+            "source_action_id": "AC10",
+            "scene": "SC04",
+            "operation": "vehicle_hold",
+            "film_start_ms": 8000,
+            "start_shot": "SC04_SH01",
+            "segments": [
+                {
+                    "shot": "SC04_SH01",
+                    "phase": "whole",
+                    "start_ms": 0,
+                    "end_ms": 1920,
+                    "use_ids": [
+                        "U005"
+                    ],
+                    "progress_start_ms": 0,
+                    "progress_end_ms": 1920,
+                    "film_start_ms": 8000,
+                    "film_end_ms": 9920,
+                    "start_frame": 192,
+                    "end_frame": 238,
+                    "frame_count": 46
+                }
+            ],
+            "actor_refs": [
+                "vehicle"
+            ],
+            "subject_refs": [],
+            "roles": [
+                {
+                    "role": "vehicle",
+                    "ref": "vehicle",
+                    "basis": "source"
+                }
+            ],
+            "hand": "",
+            "start_condition": "Finished motorcycle level in warm daylight with its lamps lit.",
+            "end_condition": "Motorcycle level, silhouette fully readable.",
+            "result": "The complete silhouette is established: orange mass, spine, open V-twin and blade wheels.",
+            "execution": {
+                "execution_kind": "behavior",
+                "behavior_id": "vehicle_hold",
+                "support_status": "mapped_unverified",
+                "limits": [],
+                "bindings": [
+                    {
+                        "behavior_role": "engine",
+                        "from": "states:engine",
+                        "needs": null,
+                        "staging_ref": null,
+                        "status": "supplied_later",
+                        "ref": null,
+                        "conversion": null,
+                        "to_kinds": null,
+                        "converter": null
+                    },
+                    {
+                        "behavior_role": "light_1",
+                        "from": "states:light",
+                        "needs": null,
+                        "staging_ref": null,
+                        "status": "supplied_later",
+                        "ref": null,
+                        "conversion": null,
+                        "to_kinds": null,
+                        "converter": null
+                    },
+                    {
+                        "behavior_role": "light_2",
+                        "from": "states:light",
+                        "needs": null,
+                        "staging_ref": null,
+                        "status": "supplied_later",
+                        "ref": null,
+                        "conversion": null,
+                        "to_kinds": null,
+                        "converter": null
+                    },
+                    {
+                        "behavior_role": "light_3",
+                        "from": "states:light",
+                        "needs": null,
+                        "staging_ref": null,
+                        "status": "supplied_later",
+                        "ref": null,
+                        "conversion": null,
+                        "to_kinds": null,
+                        "converter": null
+                    },
+                    {
+                        "behavior_role": "light_4",
+                        "from": "states:light",
+                        "needs": null,
+                        "staging_ref": null,
+                        "status": "supplied_later",
+                        "ref": null,
+                        "conversion": null,
+                        "to_kinds": null,
+                        "converter": null
+                    }
+                ],
+                "missing": [],
+                "supplied_later": [
+                    "hold length within the shot"
+                ]
+            },
+            "duration_ms": 1920,
+            "film_end_ms": 9920,
+            "end_shot": "SC04_SH01",
+            "start_frame": 192,
+            "end_frame": 238,
+            "frame_count": 46,
+            "clock": {
+                "start_ms": 0,
+                "end_ms": 1920,
+                "timebase": "action",
+                "unit": "ms"
+            },
+            "quantization": {
+                "start_error_ms": {
+                    "numerator": 0,
+                    "denominator": 24
+                },
+                "end_error_ms": {
+                    "numerator": -80,
+                    "denominator": 24
+                }
+            },
+            "before": {
+                "placements": [],
+                "states": []
+            },
+            "after": {
+                "placements": [],
+                "states": [],
+                "connections": []
+            }
+        }
+    ],
+    "resources": {
+        "parts": [
+            {
+                "id": "P01",
+                "kind": "frame",
+                "name": "Base frame",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "steering_head": {
+                        "x": 330,
+                        "y": 0,
+                        "z": 800
+                    },
+                    "swingarm_pivot": {
+                        "x": 1180,
+                        "y": 0,
+                        "z": 380
+                    }
+                }
+            },
+            {
+                "id": "P02",
+                "kind": "front_suspension",
+                "name": "Stock-length fork",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "upper_clamp": {
+                        "x": 300,
+                        "y": 0,
+                        "z": 830
+                    },
+                    "axle": {
+                        "x": 0,
+                        "y": 0,
+                        "z": 325
+                    }
+                }
+            },
+            {
+                "id": "P03",
+                "kind": "front_wheel",
+                "name": "Front blade wheel",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "axle": {
+                        "x": 0,
+                        "y": 0,
+                        "z": 325
+                    }
+                }
+            },
+            {
+                "id": "P04",
+                "kind": "rear_wheel",
+                "name": "Rear blade wheel",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "axle": {
+                        "x": 1630,
+                        "y": 0,
+                        "z": 316
+                    }
+                }
+            },
+            {
+                "id": "P05",
+                "kind": "front_brake",
+                "name": "Front disc brake",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "disc_centre": {
+                        "x": 0,
+                        "y": 30,
+                        "z": 325
+                    }
+                }
+            },
+            {
+                "id": "P06",
+                "kind": "rear_brake",
+                "name": "Rear disc brake",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "disc_centre": {
+                        "x": 1630,
+                        "y": -50,
+                        "z": 316
+                    }
+                }
+            },
+            {
+                "id": "P07",
+                "kind": "engine",
+                "name": "Open V-twin engine",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "crank_centre": {
+                        "x": 780,
+                        "y": 0,
+                        "z": 300
+                    }
+                }
+            },
+            {
+                "id": "P08",
+                "kind": "rear_suspension",
+                "name": "Hidden rear suspension",
+                "present": true,
+                "parent": null,
+                "points": []
+            },
+            {
+                "id": "P09",
+                "kind": "swingarm",
+                "name": "Base swingarm",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "pivot": {
+                        "x": 1180,
+                        "y": 0,
+                        "z": 380
+                    },
+                    "axle": {
+                        "x": 1630,
+                        "y": 0,
+                        "z": 316
+                    }
+                }
+            },
+            {
+                "id": "P10",
+                "kind": "final_drive",
+                "name": "Belt drive",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "pulley_centre": {
+                        "x": 1630,
+                        "y": 110,
+                        "z": 316
+                    }
+                }
+            },
+            {
+                "id": "P11",
+                "kind": "intake",
+                "name": "Air filter",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "filter_centre": {
+                        "x": 740,
+                        "y": -260,
+                        "z": 535
+                    }
+                }
+            },
+            {
+                "id": "P12",
+                "kind": "exhaust",
+                "name": "Megaphone exhaust",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "header_port": {
+                        "x": 600,
+                        "y": -215,
+                        "z": 240
+                    },
+                    "end_centre": {
+                        "x": 1780,
+                        "y": -215,
+                        "z": 335
+                    }
+                }
+            },
+            {
+                "id": "P13",
+                "kind": "fuel_tank",
+                "name": "Sail-panel tank",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "filler": {
+                        "x": 700,
+                        "y": 0,
+                        "z": 830
+                    }
+                }
+            },
+            {
+                "id": "P14",
+                "kind": "equipment",
+                "name": "Spine tube",
+                "present": true,
+                "parent": "P13",
+                "points": {
+                    "spine_start": {
+                        "x": 330,
+                        "y": 0,
+                        "z": 800
+                    },
+                    "spine_end": {
+                        "x": 1010,
+                        "y": 0,
+                        "z": 848
+                    }
+                }
+            },
+            {
+                "id": "P15",
+                "kind": "seat",
+                "name": "Solo seat",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "seat": {
+                        "x": 1250,
+                        "y": 0,
+                        "z": 690
+                    }
+                }
+            },
+            {
+                "id": "P16",
+                "kind": "front_fender",
+                "name": "Pointed front fender",
+                "present": true,
+                "parent": null,
+                "points": []
+            },
+            {
+                "id": "P17",
+                "kind": "rear_fender",
+                "name": "Tail piece",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "tail_tip": {
+                        "x": 1860,
+                        "y": 0,
+                        "z": 906
+                    }
+                }
+            },
+            {
+                "id": "P18",
+                "kind": "handlebar",
+                "name": "Tracker handlebar",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "grip_left": {
+                        "x": 500,
+                        "y": 360,
+                        "z": 950
+                    },
+                    "grip_right": {
+                        "x": 500,
+                        "y": -360,
+                        "z": 950
+                    }
+                }
+            },
+            {
+                "id": "P19",
+                "kind": "hand_controls",
+                "name": "Hand controls",
+                "present": true,
+                "parent": "P18",
+                "points": {
+                    "lever_left": {
+                        "x": 470,
+                        "y": 330,
+                        "z": 960
+                    },
+                    "lever_right": {
+                        "x": 470,
+                        "y": -330,
+                        "z": 960
+                    }
+                }
+            },
+            {
+                "id": "P20",
+                "kind": "foot_controls",
+                "name": "Mid-forward foot controls",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "peg_left": {
+                        "x": 980,
+                        "y": 330,
+                        "z": 320
+                    },
+                    "peg_right": {
+                        "x": 980,
+                        "y": -330,
+                        "z": 320
+                    }
+                }
+            },
+            {
+                "id": "P21",
+                "kind": "mirror",
+                "name": "Bar-end mirrors",
+                "present": true,
+                "parent": null,
+                "points": []
+            },
+            {
+                "id": "P23",
+                "kind": "headlight",
+                "name": "Trapezoidal headlamp",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "lens_centre": {
+                        "x": 150,
+                        "y": 0,
+                        "z": 780
+                    }
+                }
+            },
+            {
+                "id": "P24",
+                "kind": "taillight",
+                "name": "Tail lamp line",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "lens_centre": {
+                        "x": 1850,
+                        "y": 0,
+                        "z": 822
+                    }
+                }
+            },
+            {
+                "id": "P25",
+                "kind": "turn_signal",
+                "name": "Front blade signals",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "signal_left": {
+                        "x": 200,
+                        "y": 115,
+                        "z": 680
+                    },
+                    "signal_right": {
+                        "x": 200,
+                        "y": -115,
+                        "z": 680
+                    }
+                }
+            },
+            {
+                "id": "P26",
+                "kind": "turn_signal",
+                "name": "Rear flush signals",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "signal_left": {
+                        "x": 1845,
+                        "y": 95,
+                        "z": 822
+                    },
+                    "signal_right": {
+                        "x": 1845,
+                        "y": -95,
+                        "z": 822
+                    }
+                }
+            },
+            {
+                "id": "P28",
+                "kind": "side_stand",
+                "name": "Side stand",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "pivot": {
+                        "x": 900,
+                        "y": 150,
+                        "z": 230
+                    }
+                }
+            }
+        ],
+        "connections": [
+            {
+                "id": "J01",
+                "kind": "bolted_joint",
+                "between": [
+                    "P01",
+                    "P02"
+                ],
+                "description": "Fork stem in the steering head",
+                "point": {
+                    "x": 330,
+                    "y": 0,
+                    "z": 800
+                }
+            },
+            {
+                "id": "J02",
+                "kind": "rubber_mount",
+                "between": [
+                    "P01",
+                    "P07"
+                ],
+                "description": "Engine mount",
+                "point": {
+                    "x": 780,
+                    "y": 0,
+                    "z": 300
+                }
+            },
+            {
+                "id": "J03",
+                "kind": "pivot",
+                "between": [
+                    "P01",
+                    "P09"
+                ],
+                "description": "Swingarm pivot",
+                "point": {
+                    "x": 1180,
+                    "y": 0,
+                    "z": 380
+                }
+            },
+            {
+                "id": "J04",
+                "kind": "mount",
+                "between": [
+                    "P01",
+                    "P08"
+                ],
+                "description": "Rear suspension upper mount",
+                "point": {
+                    "x": 1000,
+                    "y": 0,
+                    "z": 400
+                }
+            },
+            {
+                "id": "J05",
+                "kind": "mount",
+                "between": [
+                    "P01",
+                    "P13"
+                ],
+                "description": "Tank bracket",
+                "point": {
+                    "x": 700,
+                    "y": 0,
+                    "z": 620
+                }
+            },
+            {
+                "id": "J06",
+                "kind": "bolted_joint",
+                "between": [
+                    "P01",
+                    "P15"
+                ],
+                "description": "Seat bracket",
+                "point": {
+                    "x": 1250,
+                    "y": 0,
+                    "z": 650
+                }
+            },
+            {
+                "id": "J07",
+                "kind": "bolted_joint",
+                "between": [
+                    "P01",
+                    "P17"
+                ],
+                "description": "Tail bracket on the subframe",
+                "point": {
+                    "x": 1300,
+                    "y": 0,
+                    "z": 600
+                }
+            },
+            {
+                "id": "J08",
+                "kind": "bolted_joint",
+                "between": [
+                    "P07",
+                    "P12"
+                ],
+                "description": "Exhaust header flange",
+                "point": {
+                    "x": 600,
+                    "y": -215,
+                    "z": 240
+                }
+            },
+            {
+                "id": "J09",
+                "kind": "clamp",
+                "between": [
+                    "P02",
+                    "P18"
+                ],
+                "description": "Handlebar clamp",
+                "point": {
+                    "x": 420,
+                    "y": 0,
+                    "z": 890
+                }
+            },
+            {
+                "id": "J10",
+                "kind": "weld",
+                "between": [
+                    "P13",
+                    "P14"
+                ],
+                "description": "Spine tube joined to the tank crest",
+                "point": {
+                    "x": 700,
+                    "y": 0,
+                    "z": 830
+                }
+            },
+            {
+                "id": "J11",
+                "kind": "pivot",
+                "between": [
+                    "P01",
+                    "P28"
+                ],
+                "description": "Side stand pivot",
+                "point": {
+                    "x": 900,
+                    "y": 150,
+                    "z": 230
+                }
+            },
+            {
+                "id": "J12",
+                "kind": "mount",
+                "between": [
+                    "P02",
+                    "P23"
+                ],
+                "description": "Headlamp bracket",
+                "point": {
+                    "x": 250,
+                    "y": 0,
+                    "z": 780
+                }
+            },
+            {
+                "id": "J13",
+                "kind": "mount",
+                "between": [
+                    "P02",
+                    "P16"
+                ],
+                "description": "Front fender bracket",
+                "point": {
+                    "x": 150,
+                    "y": 0,
+                    "z": 600
+                }
+            },
+            {
+                "id": "J14",
+                "kind": "interface",
+                "between": [
+                    "P04",
+                    "P09"
+                ],
+                "description": "Rear axle",
+                "point": {
+                    "x": 1630,
+                    "y": 0,
+                    "z": 316
+                }
+            },
+            {
+                "id": "J15",
+                "kind": "interface",
+                "between": [
+                    "P02",
+                    "P03"
+                ],
+                "description": "Front axle",
+                "point": {
+                    "x": 0,
+                    "y": 0,
+                    "z": 325
+                }
+            },
+            {
+                "id": "J16",
+                "kind": "mount",
+                "between": [
+                    "P01",
+                    "P20"
+                ],
+                "description": "Foot control bracket",
+                "point": {
+                    "x": 980,
+                    "y": 0,
+                    "z": 300
+                }
+            }
+        ]
+    },
+    "execution_bindings": {
+        "catalog_version": "1.0.0",
+        "actions": [
+            {
+                "action_id": "AC10",
+                "operation": "vehicle_hold",
+                "execution": {
+                    "execution_kind": "behavior",
+                    "behavior_id": "vehicle_hold",
+                    "support_status": "mapped_unverified",
+                    "limits": [],
+                    "bindings": [
+                        {
+                            "behavior_role": "engine",
+                            "from": "states:engine",
+                            "needs": null,
+                            "staging_ref": null,
+                            "status": "supplied_later",
+                            "ref": null,
+                            "conversion": null,
+                            "to_kinds": null,
+                            "converter": null
+                        },
+                        {
+                            "behavior_role": "light_1",
+                            "from": "states:light",
+                            "needs": null,
+                            "staging_ref": null,
+                            "status": "supplied_later",
+                            "ref": null,
+                            "conversion": null,
+                            "to_kinds": null,
+                            "converter": null
+                        },
+                        {
+                            "behavior_role": "light_2",
+                            "from": "states:light",
+                            "needs": null,
+                            "staging_ref": null,
+                            "status": "supplied_later",
+                            "ref": null,
+                            "conversion": null,
+                            "to_kinds": null,
+                            "converter": null
+                        },
+                        {
+                            "behavior_role": "light_3",
+                            "from": "states:light",
+                            "needs": null,
+                            "staging_ref": null,
+                            "status": "supplied_later",
+                            "ref": null,
+                            "conversion": null,
+                            "to_kinds": null,
+                            "converter": null
+                        },
+                        {
+                            "behavior_role": "light_4",
+                            "from": "states:light",
+                            "needs": null,
+                            "staging_ref": null,
+                            "status": "supplied_later",
+                            "ref": null,
+                            "conversion": null,
+                            "to_kinds": null,
+                            "converter": null
+                        }
+                    ],
+                    "missing": [],
+                    "supplied_later": [
+                        "hold length within the shot"
+                    ]
+                },
+                "phase": "whole",
+                "execution_gap": false
+            }
+        ],
+        "operations": [
+            {
+                "id": "vehicle_hold",
+                "description": "The motorcycle stays where it is, with its engine and lamps in the states the scene declares.",
+                "actor_kinds": [
+                    "vehicle"
+                ],
+                "actor_role": "vehicle",
+                "actor_count": 1,
+                "staging_roles": [
+                    {
+                        "role": "vehicle",
+                        "ref_kinds": [
+                            "vehicle"
+                        ],
+                        "required": true,
+                        "unknown_allowed": false
+                    }
+                ],
+                "detail_unknown_allowed": [],
+                "execution_kind": "behavior",
+                "behavior_id": "vehicle_hold",
+                "execution_requirements": {
+                    "bindings": [
+                        {
+                            "behavior_role": "engine",
+                            "from": "states:engine"
+                        },
+                        {
+                            "behavior_role": "light_1",
+                            "from": "states:light"
+                        },
+                        {
+                            "behavior_role": "light_2",
+                            "from": "states:light"
+                        },
+                        {
+                            "behavior_role": "light_3",
+                            "from": "states:light"
+                        },
+                        {
+                            "behavior_role": "light_4",
+                            "from": "states:light"
+                        }
+                    ],
+                    "supplied_later": [
+                        "hold length within the shot"
+                    ]
+                },
+                "support_status": "mapped_unverified",
+                "limits": []
+            }
+        ]
+    },
+    "assets": [
+        {
+            "kind": "model",
+            "semantic_ref": "vehicle",
+            "model_id": "11111111-1111-4111-8111-111111111111",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "pin": {
+                "lock_version": 3,
+                "design_stage_id": "22222222-2222-4222-8222-222222222222"
+            },
+            "role": "vehicle_geometry"
+        },
+        {
+            "kind": "background",
+            "semantic_ref": "BG04",
+            "use_ids": [
+                "U005"
+            ],
+            "image_id": "33333333-3333-4333-8333-333333333333",
+            "artifact_id": "44444444-4444-4444-8444-444444444444",
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "image_code": "BG04-A",
+            "pin": {
+                "set_fingerprint": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            },
+            "role": "environment_plate"
+        }
+    ],
+    "capabilities": {
+        "level": "full",
+        "requirements": [
+            {
+                "code": "film_profile",
+                "ref": "film",
+                "required_for": "layout",
+                "state": "ready",
+                "message": "Profile phim được runtime 3D hỗ trợ."
+            },
+            {
+                "code": "behavior",
+                "ref": "action:AC10",
+                "required_for": "full",
+                "state": "ready",
+                "message": "AC10 vehicle_hold có behavior vehicle_hold."
+            },
+            {
+                "code": "model",
+                "ref": "vehicle",
+                "required_for": "layout",
+                "state": "ready",
+                "message": "Mô hình Moto 3D đã duyệt, dựng từ bản thiết kế kế hoạch shot ghim."
+            },
+            {
+                "code": "background_plate",
+                "ref": "BG04",
+                "required_for": "full",
+                "state": "ready",
+                "message": "Ảnh nền BG04 đã chọn và còn đúng hash."
+            }
+        ]
+    },
+    "pins": {
+        "semantic_fingerprint": "sha256:fe470f3552088b69183a9f765dd48b7cc0e45241ad0c247a3fe6564316d53402",
+        "asset_fingerprint": "sha256:0bbba3579256c4c1974c81075638f2d3825554c9e1e82c3247797ede61313eaf",
+        "sources": [],
+        "versions": {
+            "input": "moto-shots-input-v16",
+            "check": "moto-shots-film-check-v1",
+            "planner": "moto-shots-handoff-v1",
+            "frame_policy": "moto-shots-frames-v1",
+            "wire_format": "moto-shots-v5",
+            "canonical_format": "moto-shots-v4",
+            "codec": "moto-shots-compact-codec-v1",
+            "schedule_check": "moto-shots-schedule-check-v1",
+            "frame_state": "moto-shots-frame-state-v1",
+            "provenance": "moto-shots-provenance-v1"
+        },
+        "execution_gaps": []
+    }
+}
