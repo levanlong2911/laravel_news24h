@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Video\Moto;
 
+use App\Enums\PlanningStageName;
 use App\Models\VideoPlanningStage;
 use App\Models\VideoProject;
+use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
 use App\Services\Video\LocationSourceService;
 use App\Services\Video\PlanningStageStore;
 use App\Services\Video\Script\ScriptSourceService;
@@ -33,9 +35,17 @@ final class MotoScenes implements ReleaseBound, SceneWorkflow, StructureChecked
     /** @var bool whether the release designs seven stages with checkpoints, so each beat keeps the checkpoints it runs through */
     private bool $checkpointed = false;
 
+    /** @var bool whether the release stages a script of moto-script-v4 (moto-scenes-v4) */
+    private bool $film = false;
+
+    /** @var string the input of a film staging the release names: moto-scenes-input-v9 unless it names another */
+    private string $filmInput = MotoContract::SCENES_INPUT_V9;
+
     public function bind(VideoProject $project): void
     {
         $this->eventful = MotoPipelineRelease::cinematic($project);
+        $this->film = $this->eventful && MotoPipelineRelease::filmScenes($project);
+        $this->filmInput = $this->film ? MotoPipelineRelease::sceneInputFormat($project) : MotoContract::SCENES_INPUT_V9;
         $this->checkpointed = $this->eventful && MotoPipelineRelease::checkpointed($project);
         $this->release = MotoPipelineRelease::of($project);
         $law = MotoPipelineRelease::policy($project, 'scenes')['work_tracking_version'] ?? null;
@@ -69,17 +79,22 @@ final class MotoScenes implements ReleaseBound, SceneWorkflow, StructureChecked
 
     public const LOCATIONS_TOKEN = 'moto-scenes-locations-token-v1';
 
+    /** @var string the token of the location text a film staging stands on: the run, its content and its own sources; no image, prompt or manifest of the backgrounds */
+    public const FILM_LOCATIONS_TOKEN = 'locations-text-source-v1';
+
     /** @var list<string> */
     private const BEAT_KEYS = ['id', 'act', 'state', 'time_jump', 'duration_s', 'purpose', 'visual', 'location', 'time_light', 'reveal', 'on_screen', 'design_refs', 'in_use', 'configurations', 'situation', 'link', 'sfx'];
 
     public function __construct(
         private readonly ScriptSourceService $scripts,
         private readonly LocationSourceService $locations,
+        private readonly VideoPlanningStageRepositoryInterface $stages,
     ) {}
 
     public function format(): string
     {
         return match (true) {
+            $this->film => MotoContract::SCENES_FORMAT_V4,
             $this->law !== null => MotoContract::SCENES_FORMAT_V3,
             $this->eventful => MotoContract::SCENES_FORMAT_V2,
             default => MotoContract::SCENES_FORMAT,
@@ -89,6 +104,7 @@ final class MotoScenes implements ReleaseBound, SceneWorkflow, StructureChecked
     public function checkVersion(): string
     {
         return match (true) {
+            $this->film => MotoScenesFilmCheck::VERSION,
             $this->staging === self::STAGING_V2 => MotoScenesCheck::VERSION_MARKED,
             $this->staging !== null => MotoScenesCheck::VERSION_STAGED,
             $this->law !== null => MotoScenesCheck::VERSION_TRACKED,
@@ -99,6 +115,7 @@ final class MotoScenes implements ReleaseBound, SceneWorkflow, StructureChecked
     public function plannerVersion(): string
     {
         return match (true) {
+            $this->film => MotoScenePlanner::FILM_VERSION,
             $this->staging === self::STAGING_V2 => MotoScenePlanner::VERSION_MARKED,
             $this->staging !== null => MotoScenePlanner::VERSION_STAGED,
             $this->law !== null => MotoScenePlanner::VERSION_TRACKED,
@@ -109,6 +126,7 @@ final class MotoScenes implements ReleaseBound, SceneWorkflow, StructureChecked
     public function inputsVersion(): string
     {
         return match (true) {
+            $this->film => $this->filmInput,
             $this->staging !== null => MotoContract::SCENES_INPUT_V8,
             $this->setDesign && $this->law !== null => MotoContract::SCENES_INPUT_V7,
             $this->dossier && $this->law !== null => MotoContract::SCENES_INPUT_V6,
@@ -135,6 +153,10 @@ final class MotoScenes implements ReleaseBound, SceneWorkflow, StructureChecked
 
     public function inputs(VideoProject $project, string $prompt): array
     {
+        if ($this->film) {
+            return $this->filmInputs($project);
+        }
+
         $projectId = (string) $project->id;
         $script = $this->scripts->approvedSource($projectId);
 
@@ -219,8 +241,138 @@ final class MotoScenes implements ReleaseBound, SceneWorkflow, StructureChecked
         return ['conflicts' => [...array_values((array) ($data['conflicts'] ?? [])), ...array_values((array) ($derived['held'] ?? []))]] + $data;
     }
 
+    /**
+     * @return array{payload: array<string, mixed>, source: array{script: array<string, mixed>, design: array{design_stage_id: string, design_raw_sha256: string}, locations: array{version: string, stage_id: string, content_hash: string, source_fingerprint: string}, operations: array{version: string, sha256: string}}, context: array<string, mixed>} the input of the staging of a film (the input the release names, MotoSceneFilmInput::build()): the approved moto-script-v4 read through approvedForScenes(), the design that script pinned, the location text in use without its images, and the operation catalog the release pins. The run pins the script token, the design stage and hash, the text token of the locations and the version and hash of the catalog; the catalog itself is kept in the context, so the run is checked again by the catalog it was made with
+     *
+     * @throws RuntimeException when any of them is missing, broken or of another format: no run, no model call
+     */
+    private function filmInputs(VideoProject $project): array
+    {
+        $projectId = (string) $project->id;
+        $script = $this->scripts->approvedForScenes($projectId);
+        $answer = (array) $script['answer'];
+
+        if (($answer['format'] ?? null) !== MotoContract::SCRIPT_FORMAT_V4) {
+            throw new RuntimeException('Kịch bản đang chọn không theo định dạng '.MotoContract::SCRIPT_FORMAT_V4.' — không dàn dựng phim từ nó.');
+        }
+
+        $pinned = json_decode((string) app(PlanningStageStore::class)->payloadOf($script['stage']), true);
+        $aspectRatio = is_array($pinned) ? ($pinned['variables']['aspect_ratio'] ?? null) : null;
+        $duration = is_array($script['derived'] ?? null) ? ($script['derived']['total_duration_ms'] ?? null) : null;
+
+        if (! is_string($aspectRatio) || ! is_int($duration)) {
+            throw new RuntimeException('Kịch bản đã duyệt không còn tỉ lệ khung hình đã ghim hoặc thời lượng thực của timeline đã kiểm — không dàn dựng được, không gọi model.');
+        }
+
+        $design = $this->filmDesign($projectId, (array) (PlanningStageStore::metadataOf(is_array($script['stage']->input_json) ? $script['stage']->input_json : null)['source'] ?? []));
+        $text = $this->locations->approvedText($projectId);
+        $document = (array) $text['evaluation']['document'];
+
+        if (($document['format'] ?? null) !== MotoContract::LOCATIONS_FORMAT_V6) {
+            throw new RuntimeException('Bộ địa điểm đang dùng không theo định dạng '.MotoContract::LOCATIONS_FORMAT_V6.' — không dàn dựng phim từ nó.');
+        }
+
+        try {
+            $locations = MotoLocationPlanner::compactData((array) $document['data']);
+        } catch (\InvalidArgumentException $e) {
+            throw new RuntimeException('Không đọc được chữ của bộ địa điểm đang dùng: '.$e->getMessage().' — không gọi model.');
+        }
+
+        $operations = MotoPipelineRelease::sceneOperations($project);
+        $built = MotoSceneFilmInput::build((array) ($answer['data'] ?? []), ['aspect_ratio' => $aspectRatio, 'actual_duration_ms' => $duration], $design['data'], $locations, MotoSceneOperations::require($operations['content']), $this->inputsVersion());
+
+        return [
+            'payload' => $built['payload'],
+            'source' => [
+                'script' => $script['token'],
+                'design' => $design['pin'],
+                'locations' => $this->locationsToken($text, self::FILM_LOCATIONS_TOKEN),
+                'operations' => ['version' => $operations['version'], 'sha256' => $operations['sha256']],
+            ],
+            'context' => $built['context'] + [
+                'format' => $this->format(),
+                'release' => $this->release,
+                'input_format' => $this->inputsVersion(),
+                'check_version' => $this->checkVersion(),
+                'planner_version' => $this->plannerVersion(),
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $scriptSource  the sources the approved script pinned
+     * @return array{data: array<string, mixed>, pin: array{design_stage_id: string, design_raw_sha256: string}} the design that script pinned, decoded as its own run pinned it, and the stage and raw hash it is pinned by
+     *
+     * @throws RuntimeException when the script pinned no design, the design run is gone, its answer is no longer the one pinned or it is not of moto-design-v4
+     */
+    public function filmDesign(string $projectId, array $scriptSource): array
+    {
+        $stageId = $scriptSource['design_stage_id'] ?? null;
+        $design = is_string($stageId) && $stageId !== '' ? $this->stages->findSucceededStageOfKind($projectId, $stageId, PlanningStageName::YACHT_DESIGN) : null;
+
+        if ($design === null) {
+            throw new RuntimeException('Không tìm thấy bản thiết kế mà kịch bản đã duyệt ghim — không dàn dựng được, không gọi model.');
+        }
+
+        $rawSha256 = hash('sha256', (string) $design->raw_response);
+
+        if (! hash_equals((string) ($scriptSource['design_raw_sha256'] ?? ''), $rawSha256)) {
+            throw new RuntimeException('Phản hồi gốc của bản thiết kế không khớp sha256 mà kịch bản đã duyệt ghim — nguồn đã duyệt bị hỏng, không gọi model.');
+        }
+
+        $answer = MotoDesign::decodedRows((string) $design->raw_response, is_array($design->input_json) ? $design->input_json : []);
+        $data = $answer['data'] ?? null;
+
+        if (! is_array($data) || ! is_array($data['parts'] ?? null)) {
+            throw new RuntimeException('Bản thiết kế mà kịch bản ghim không phải '.MotoContract::DESIGN_FORMAT_V4.' có data.parts — không dàn dựng được, không gọi model.');
+        }
+
+        return ['data' => $data, 'pin' => ['design_stage_id' => (string) $design->id, 'design_raw_sha256' => $rawSha256]];
+    }
+
+    /**
+     * @param  array<string, mixed>  $source  the sources a film staging pinned
+     * @return ?string why the script, the design it pinned or the location text in use is no longer the one the staging stands on, null while they all are; a background image chosen or rendered again, and a newer operation catalog, are no change of source
+     */
+    private function filmSourceProblem(string $projectId, array $source): ?string
+    {
+        try {
+            $script = $this->scripts->approvedForScenes($projectId);
+        } catch (RuntimeException $e) {
+            return 'Kịch bản: '.$e->getMessage();
+        }
+
+        if ($script['token'] != ($source['script'] ?? null)) {
+            return 'Kịch bản được chọn hoặc nguồn của nó đã đổi so với lúc dàn dựng này.';
+        }
+
+        try {
+            $design = $this->filmDesign($projectId, (array) (PlanningStageStore::metadataOf(is_array($script['stage']->input_json) ? $script['stage']->input_json : null)['source'] ?? []));
+        } catch (RuntimeException $e) {
+            return 'Thiết kế: '.$e->getMessage();
+        }
+
+        if ($design['pin'] != ($source['design'] ?? null)) {
+            return 'Bản thiết kế mà kịch bản ghim đã đổi so với lúc dàn dựng này.';
+        }
+
+        try {
+            $text = $this->locations->approvedText($projectId);
+        } catch (RuntimeException $e) {
+            return 'Bộ địa điểm: '.$e->getMessage();
+        }
+
+        return $this->locationsToken($text, self::FILM_LOCATIONS_TOKEN) == ($source['locations'] ?? null)
+            ? null
+            : 'Chữ của bộ địa điểm đang dùng đã đổi so với lúc dàn dựng này.';
+    }
+
     public function sourceProblem(string $projectId, array $source): ?string
     {
+        if (($source['locations']['version'] ?? null) === self::FILM_LOCATIONS_TOKEN) {
+            return $this->filmSourceProblem($projectId, $source);
+        }
+
         try {
             $script = $this->scripts->approvedSource($projectId);
         } catch (RuntimeException $e) {
@@ -250,7 +402,9 @@ final class MotoScenes implements ReleaseBound, SceneWorkflow, StructureChecked
 
     public function check(?array $response, array $context, array $schema): array
     {
-        return MotoScenesCheck::evaluate($response, $context, $schema);
+        return ($context['format'] ?? null) === MotoContract::SCENES_FORMAT_V4
+            ? MotoScenesFilmCheck::evaluate($response, $context, $schema)
+            : MotoScenesCheck::evaluate($response, $context, $schema);
     }
 
     public function derive(array $document, array $context): array
@@ -512,12 +666,13 @@ final class MotoScenes implements ReleaseBound, SceneWorkflow, StructureChecked
 
     /**
      * @param  array{stage: VideoPlanningStage, evaluation: array<string, mixed>}  $text  LocationSourceService::approvedText()
+     * @param  string  $version  LOCATIONS_TOKEN for a scene plan of the earlier formats, FILM_LOCATIONS_TOKEN for a film staging; both pin the same fields
      * @return array{version: string, stage_id: string, content_hash: string, source_fingerprint: string} the background text a scene plan stands on: which run, its content and its own sources; a plate image chosen later does not change it
      */
-    private function locationsToken(array $text): array
+    private function locationsToken(array $text, string $version = self::LOCATIONS_TOKEN): array
     {
         return [
-            'version' => self::LOCATIONS_TOKEN,
+            'version' => $version,
             'stage_id' => (string) $text['stage']->id,
             'content_hash' => (string) $text['evaluation']['content_hash'],
             'source_fingerprint' => CanonicalJson::hash($this->locations->source($text['stage'])),

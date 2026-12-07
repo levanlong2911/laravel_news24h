@@ -12,6 +12,7 @@ use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
 use App\Repositories\Interfaces\VideoProjectRepositoryInterface;
 use App\Repositories\Interfaces\VideoReviewDecisionRepositoryInterface;
 use App\Services\Video\ModelSheet\ModelSheetService;
+use App\Video\Moto\MotoContract;
 use App\Video\Moto\MotoScenes;
 use App\Video\Scenes\SceneWorkflow;
 use App\Video\Script\ScriptEvaluation;
@@ -256,7 +257,10 @@ final class SceneSourceService
                     'planner_version' => $evaluation['derived']['version'] ?? null,
                     'planning_revision' => $stage->planning_revision,
                     'selection_version' => $version + 1,
-                ],
+                ] + (($evaluation['document']['format'] ?? null) === MotoContract::SCENES_FORMAT_V4 ? [
+                    'structural_check' => 'passed',
+                    'semantic_review' => 'not_run',
+                ] : []),
             ]);
 
             $metadata = $project->metadata_json ?? [];
@@ -284,7 +288,20 @@ final class SceneSourceService
         return ModelSheetService::sourceOnce(self::class, $projectId, fn (): array => $this->readApprovedSource($projectId));
     }
 
-    private function readApprovedSource(string $projectId): array
+    /**
+     * @return array{stage_id: string, document: array<string, mixed>, plan: array<string, mixed>, token: array{version: string, stage_id: string, content_hash: string, selection_version: int, source_fingerprint: string}} the approved scene plan as the scene screen and the hand-off read it: approvedSource() with every check it makes, in any format. A plan of moto-scenes-v4 is read here; every step after Phase 6 still refuses that format through approvedSource()
+     *
+     * @throws RuntimeException when no scene plan is approved, it no longer matches its approval or its sources changed
+     */
+    public function approvedHandoff(string $projectId): array
+    {
+        return ModelSheetService::sourceOnce(self::class.'::handoff', $projectId, fn (): array => $this->readApprovedSource($projectId, true));
+    }
+
+    /**
+     * @param  bool  $handoff  read for the scene screen and the hand-off (approvedHandoff()): a plan of moto-scenes-v4 is not refused
+     */
+    private function readApprovedSource(string $projectId, bool $handoff = false): array
     {
         $flow = $this->workflowFor($projectId);
         $selection = $this->selection($projectId) ?? throw new RuntimeException('Dự án chưa có bản chia scene đã duyệt.');
@@ -307,6 +324,10 @@ final class SceneSourceService
 
         // The next step reads this scene plan only when every condition it needs still holds — before any paid call.
         MotoCheckRules::requireUsable((array) $evaluation['check'], 'Bản chia scene đã duyệt');
+
+        if (! $handoff && ($evaluation['document']['format'] ?? null) === MotoContract::SCENES_FORMAT_V4) {
+            throw new RuntimeException('Bản chia scene đã duyệt theo định dạng '.MotoContract::SCENES_FORMAT_V4.' (dàn dựng phim theo thao tác) — các bước sau Phase 6 chưa hỗ trợ định dạng này; không tạo lượt, không gọi model.');
+        }
 
         $source = $this->source($stage);
 
