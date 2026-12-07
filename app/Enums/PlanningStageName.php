@@ -26,6 +26,7 @@ enum PlanningStageName: string
     case MODEL_SHEET_PROMPT = 'model_sheet_prompt';
     case MODEL_SHEET_PROMPT_APPROVAL = 'model_sheet_prompt_ok';
     case SCRIPT = 'script';
+    case SCRIPT_IDEAS = 'script_ideas';
     case LOCATIONS = 'locations';
     case SCENES = 'scenes';
     case SHOTS = 'shots';
@@ -66,6 +67,7 @@ enum PlanningStageName: string
             self::MODEL_SHEET_PROMPT => self::MODEL_SHEET_PROMPT_APPROVAL,
             self::MODEL_SHEET_PROMPT_APPROVAL => null,
             self::SCRIPT => null,
+            self::SCRIPT_IDEAS => self::SCRIPT,
             self::LOCATIONS => null,
             self::SCENES => null,
             self::SHOTS => null,

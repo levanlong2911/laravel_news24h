@@ -155,7 +155,7 @@ class VideoMotoRelease extends Command
             if ($from === $to) {
                 return ['from' => $from, 'problems' => [], 'moved' => [], 'change' => null, 'same' => true, 'dna' => null];
             }
-            $codes = array_map(static fn (int $number): string => "phase-{$number}", range(1, 11));
+            $codes = [...array_map(static fn (int $number): string => "phase-{$number}", range(1, 11)), 'phase-4-ideas'];
             $rules = static function (string $release) use ($resolver, $codes): array {
                 try {
                     return array_combine($codes, array_map(static fn (string $code): ?array => $resolver->rule(MotoContract::WORKFLOW, $release, $code), $codes));

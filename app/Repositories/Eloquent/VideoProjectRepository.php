@@ -180,4 +180,17 @@ class VideoProjectRepository extends BaseRepository implements VideoProjectRepos
     {
         return $this->model->newQuery()->whereKey($scene->project_id)->first();
     }
+
+    public function findProjectsWithScriptSelectionOfOwner(string $adminId, array $categorySlugs, int $limit): \Illuminate\Support\Collection
+    {
+        return $this->model->newQuery()
+            ->select(['id', 'admin_id', 'article_id', 'metadata_json'])
+            ->where('admin_id', $adminId)
+            ->whereNotNull('metadata_json->script_selection->stage_id')
+            ->whereHas('article.category', static fn ($query) => $query->whereIn('slug', $categorySlugs))
+            ->orderByRaw("JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.script_selection.selected_at')) DESC")
+            ->orderBy('id')
+            ->limit($limit)
+            ->get();
+    }
 }

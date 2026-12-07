@@ -13,6 +13,7 @@ use App\Services\Video\ReferenceWriterService;
 use App\Services\Video\SceneWriterService;
 use App\Services\Video\Social\SocialContentService;
 use App\Services\Video\ShotWriterService;
+use App\Services\Video\Script\ScriptIdeaService;
 use App\Services\Video\Script\ScriptService;
 use App\Services\Video\Design\DesignService;
 use App\Video\Concept\Orchestration\CanonicalConceptInputBuilder;
@@ -59,6 +60,10 @@ final class CanonicalConceptServiceProvider extends ServiceProvider
         );
 
         $this->app->when(ScriptService::class)
+            ->needs(LlmClient::class)
+            ->give(static fn (Application $app): ClaudeStreamClient => $stream($app, 'video.superyacht.script.stream'));
+
+        $this->app->when(ScriptIdeaService::class)
             ->needs(LlmClient::class)
             ->give(static fn (Application $app): ClaudeStreamClient => $stream($app, 'video.superyacht.script.stream'));
 

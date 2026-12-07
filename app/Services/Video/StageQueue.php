@@ -26,6 +26,12 @@ final class StageQueue
     /** @var string a key the output of a single call may carry: the record of the run when it is not the answer of the model itself, as a text. It is stored as the raw response of a succeeded run and never kept in the output; a run that fails or loses its claim still keeps the answer the model gave */
     public const RECORD = '_record';
 
+    /** @var string the output mode a run answered through the API in a JSON Schema (output_config.format) pins in its input; its snapshot carries that schema, and a run without the mode sends the prompt alone */
+    public const API_JSON_SCHEMA = 'api_json_schema';
+
+    /** @var list<string> the keys of the input that pin the JSON Schema of a run answered through the API */
+    private const API_OUTPUT_KEYS = ['output_mode', 'output_schema_id', 'output_schema_label', 'output_template_sha256', 'output_schema_sha256', 'output_converter'];
+
     public function __construct(
         private readonly PlanningStageStore $stageStore,
         private readonly VideoPlanningStageRepositoryInterface $stages,
@@ -56,6 +62,7 @@ final class StageQueue
 
         try {
             $run = $prepare();
+            $snapshot = self::snapshot($run);
         } catch (\Throwable $e) {
             Log::error("{$log}: prompt, contract or approved source unavailable, no model call made", ['project_id' => $projectId, 'exception' => $e]);
 
@@ -79,7 +86,7 @@ final class StageQueue
             $run['input'],
             $force instanceof \Closure ? static fn (VideoPlanningStage $served): bool => $force($served, $run) : $force,
             array_diff_key($run['metadata'], ['payload' => true]) + ['step' => $step, 'operation_id' => $operationId, 'requested_by' => $requester, 'queued_at' => now()->toIso8601String(), 'job_timeout' => $jobTimeout],
-            self::snapshot($run),
+            $snapshot,
             $claimed === null ? $push : static function (VideoPlanningStage $stage, string $token) use ($claimed, $push, $run): void {
                 $claimed($run, $stage);
 
@@ -189,13 +196,14 @@ final class StageQueue
                     1,
                     fn (array $state): bool => $this->stageStore->recordStream($stageId, $token, $state),
                     (array) ($run['images'] ?? []),
+                    self::outputSchemaOf($run),
                 ));
                 $usage = ClaudeInspirationAnalyst::usageOf($response, $version);
                 $usageComplete = $response->usageComplete;
                 $received = $response->text;
 
                 try {
-                    $stored = $output($run, $response->text);
+                    $stored = $output($run, $response->text) + self::apiOutputRecord((array) $run['input'], $usage);
                 } catch (\Throwable $e) {
                     $rejected = $e instanceof StageAnswerRejected;
                     Log::log($rejected ? 'warning' : 'error', "{$log}: ".($rejected ? 'the received answer could not become a record' : 'the check threw on a received answer'), ['stage_id' => $stageId, 'exception' => $e]);
@@ -284,11 +292,12 @@ final class StageQueue
             : $e->getMessage();
     }
 
-    /** @param array<string, mixed> $run the prepared run whose system text, payload, prompt version and call settings a worker sends later */
+    /** @param array<string, mixed> $run the prepared run whose system text, payload, prompt version, call settings and, for a run answered through the API in a JSON Schema, that schema a worker sends later */
     public static function snapshot(array $run): string
     {
         $system = (string) $run['system'];
         $payload = (string) $run['payload'];
+        $schema = self::outputSchemaOf($run);
 
         return (string) json_encode([
             'format' => self::SNAPSHOT_FORMAT,
@@ -298,7 +307,67 @@ final class StageQueue
             'payload_sha256' => hash('sha256', $payload),
             'prompt_version' => (string) $run['prompt_version'],
             'settings' => array_intersect_key($run['settings'], array_flip(['model', 'max_tokens', 'effort', 'timeout_seconds'])),
-        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        ] + ($schema === null ? [] : [
+            'output_schema' => $schema,
+            'output_schema_sha256' => hash('sha256', $schema),
+        ]), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    /**
+     * @param  array{id: string, label: string, sha256: string}  $template  the schema the phase links as api_output_template, as the contract pins it
+     * @param  string  $sent  the schema the run sends: the template itself, or the template filled with the source ids of the run
+     * @param  ?string  $converter  the version of the code that turns the answer back into the shape the stored schema checks; null when the answer is stored as it came
+     * @return array<string, string> what a run answered through the API in a JSON Schema pins in its input, so a run of the other mode, of another schema or of another converter never serves it
+     */
+    public static function apiOutputInput(array $template, string $sent, ?string $converter = null): array
+    {
+        return [
+            'output_mode' => self::API_JSON_SCHEMA,
+            'output_schema_id' => $template['id'],
+            'output_schema_label' => $template['label'],
+            'output_template_sha256' => $template['sha256'],
+            'output_schema_sha256' => hash('sha256', $sent),
+        ] + ($converter === null ? [] : ['output_converter' => $converter]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $input  the input the run pinned
+     * @param  array<string, mixed>  $usage  ClaudeInspirationAnalyst::usageOf() of the answer
+     * @return array{api_output?: array<string, mixed>} what a run answered through the API in a JSON Schema stores with its output: the mode, schema and converter it pinned, the provider model and why the provider stopped; empty for a run that sent the prompt alone
+     */
+    public static function apiOutputRecord(array $input, array $usage): array
+    {
+        if (($input['output_mode'] ?? null) !== self::API_JSON_SCHEMA) {
+            return [];
+        }
+
+        return ['api_output' => array_intersect_key($input, array_flip(self::API_OUTPUT_KEYS)) + [
+            'provider_model' => $usage['provider_model'] ?? null,
+            'stop_reason' => $usage['stop_reason'] ?? null,
+        ]];
+    }
+
+    /**
+     * @param  array<string, mixed>  $run  a prepared run or one read back from its snapshot
+     * @return ?string the JSON Schema the run sends in output_config.format; null for a run that sends the prompt alone
+     *
+     * @throws RuntimeException when the input pins the mode and the run holds no schema of the pinned hash, or the run holds a schema its input does not pin
+     */
+    public static function outputSchemaOf(array $run): ?string
+    {
+        $schema = is_string($run['output_schema'] ?? null) ? $run['output_schema'] : null;
+        $input = (array) ($run['input'] ?? []);
+        $pinned = ($input['output_mode'] ?? null) === self::API_JSON_SCHEMA;
+
+        if ($schema === null && ! $pinned) {
+            return null;
+        }
+
+        if ($schema === null || ! $pinned || ! hash_equals((string) ($input['output_schema_sha256'] ?? ''), hash('sha256', $schema))) {
+            throw new RuntimeException('JSON Schema gửi API của lượt không khớp đầu vào đã ghim — không gọi model; bấm tạo lại.');
+        }
+
+        return $schema;
     }
 
     /** @return array{0: ?VideoPlanningStage, 1: string} what a request carrying an operation id that already ran gets back */
@@ -360,20 +429,27 @@ final class StageQueue
         $payload = (string) ($snapshot['payload'] ?? $metadata['payload'] ?? '');
         $payloadSha = (string) ($snapshot['payload_sha256'] ?? $input['payload_sha256'] ?? '');
 
+        $schema = is_string($snapshot['output_schema'] ?? null) ? $snapshot['output_schema'] : null;
+
         if (! hash_equals((string) ($snapshot['system_sha256'] ?? ''), hash('sha256', $system))
             || ! hash_equals($payloadSha, hash('sha256', $payload))
-            || (isset($input['payload_sha256']) && ! hash_equals((string) $input['payload_sha256'], hash('sha256', $payload)))) {
+            || (isset($input['payload_sha256']) && ! hash_equals((string) $input['payload_sha256'], hash('sha256', $payload)))
+            || ($schema !== null && ! hash_equals((string) ($snapshot['output_schema_sha256'] ?? ''), hash('sha256', $schema)))) {
             throw new RuntimeException('Bản chụp yêu cầu không khớp mã băm đã lưu — không gọi model; bấm tạo lại.');
         }
 
-        return array_replace($prepared, [
+        $run = array_replace($prepared, [
             'system' => $system,
             'payload' => $payload,
             'prompt_version' => (string) $snapshot['prompt_version'],
             'settings' => (array) $snapshot['settings'] + (array) ($prepared['settings'] ?? []),
             'input' => $input,
             'metadata' => $metadata,
+            'output_schema' => $schema,
         ]);
+        self::outputSchemaOf($run);
+
+        return $run;
     }
 
     /** @return ?array{0: ?VideoPlanningStage, 1: string} the run queued again when the provider refused it for its rate limit before billing, null for every other failure */

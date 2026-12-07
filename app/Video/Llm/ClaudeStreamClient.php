@@ -68,6 +68,16 @@ final class ClaudeStreamClient implements LlmClient
             throw new LlmUnavailable('Chưa cấu hình khoá API Claude — chưa gửi yêu cầu nào.');
         }
 
+        if ($request->outputSchema !== null && ! ClaudeWriterService::supportsStructuredOutput($modelType)) {
+            throw new LlmUnavailable("Model {$modelType} không nhận JSON Schema qua API (Structured Outputs) — chưa gửi yêu cầu nào.");
+        }
+
+        $incompatible = $request->outputSchema === null ? [] : AnthropicSchemaCompatibility::problems($request->outputSchema);
+
+        if ($incompatible !== []) {
+            throw new LlmUnavailable('Schema của yêu cầu không tương thích Anthropic — chưa gửi API: '.implode('; ', array_map(static fn (array $problem): string => "{$problem['path']} — {$problem['message']} ({$problem['code']})", $incompatible)).'.');
+        }
+
         $total = $request->timeoutSeconds ?? self::DEFAULT_TIMEOUT_SECONDS;
         $deadline = microtime(true) + $total;
 
@@ -229,8 +239,18 @@ final class ClaudeStreamClient implements LlmClient
             $body['temperature'] = $request->temperature;
         }
 
+        $outputConfig = [];
+
         if ($request->effort !== null) {
-            $body['output_config'] = ['effort' => $request->effort];
+            $outputConfig['effort'] = $request->effort;
+        }
+
+        if ($request->outputSchema !== null) {
+            $outputConfig['format'] = ['type' => 'json_schema', 'schema' => json_decode($request->outputSchema, false, 512, JSON_THROW_ON_ERROR)];
+        }
+
+        if ($outputConfig !== []) {
+            $body['output_config'] = $outputConfig;
         }
 
         return $body;
@@ -298,6 +318,7 @@ final class ClaudeStreamClient implements LlmClient
             $run->providerModel,
             is_int($thinking) && $thinking >= 0 ? $thinking : null,
             $run->usageComplete,
+            $run->stopReason,
         );
     }
 

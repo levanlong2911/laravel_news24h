@@ -12,6 +12,7 @@ use App\Services\Video\PlanningStageStore;
 use App\Services\Video\QueuedStageService;
 use App\Services\Video\ReferenceWriterService;
 use App\Services\Video\SceneWriterService;
+use App\Services\Video\Script\ScriptIdeaService;
 use App\Services\Video\Script\ScriptService;
 use App\Services\Video\ShotWriterService;
 use App\Services\Video\Social\SocialContentService;
@@ -37,6 +38,7 @@ class RunPlanningStageJob implements ShouldQueue
         ModelSheetService::QA_STEP => ModelSheetService::class,
         'locations' => LocationWriterService::class,
         ScriptService::STEP => ScriptService::class,
+        ScriptIdeaService::STEP => ScriptService::class,
         'scenes' => SceneWriterService::class,
         'shots' => ShotWriterService::class,
         'references' => ReferenceWriterService::class,

@@ -32,9 +32,10 @@ final class CanonicalConceptInputBuilder
     /**
      * @param  ?\Closure(array<string, mixed>): (bool|null)  $onProgress
      * @param  ?string  $system  the system instruction built from the pinned bundle
+     * @param  ?string  $outputSchema  the JSON Schema the run pinned for the API to hold the answer to; null sends the prompt alone
      */
-    public function buildInspiration(AiPhase $prompt, string $articleBlock, ?\Closure $onProgress = null, ?string $system = null): InspirationResult
+    public function buildInspiration(AiPhase $prompt, string $articleBlock, ?\Closure $onProgress = null, ?string $system = null, ?string $outputSchema = null): InspirationResult
     {
-        return $this->analyst->analyze($prompt, $articleBlock, $onProgress, $system);
+        return $this->analyst->analyze($prompt, $articleBlock, $onProgress, $system, $outputSchema);
     }
 }

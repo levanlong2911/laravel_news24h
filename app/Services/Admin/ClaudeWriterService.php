@@ -63,6 +63,13 @@ class ClaudeWriterService
     ];
 
 
+    /** @var list<string> the provider model ids that take a JSON Schema in output_config.format (Structured Outputs), as the Anthropic documentation lists them */
+    private const STRUCTURED_OUTPUT_MODEL_IDS = [
+        'claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5',
+        'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-haiku-5-5', 'claude-haiku-4-5-20251001',
+        'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-opus-4-5-20251101',
+    ];
+
     private const CACHE_WRITE_MULTIPLIER = 1.25;
 
     private const CACHE_READ_MULTIPLIER = 0.10;
@@ -88,6 +95,12 @@ class ClaudeWriterService
     public static function supports(string $modelType): bool
     {
         return isset(self::MODEL_CATALOG[$modelType]);
+    }
+
+    /** @return bool whether the model of this catalog key takes a JSON Schema in output_config.format */
+    public static function supportsStructuredOutput(string $modelType): bool
+    {
+        return self::supports($modelType) && in_array(self::modelId($modelType), self::STRUCTURED_OUTPUT_MODEL_IDS, true);
     }
 
     /**

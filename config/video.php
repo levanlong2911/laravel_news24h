@@ -1331,6 +1331,18 @@ return [
                     'objects' => 'the objects the description below states differently',
                 ],
                 'unstated' => ['camera', 'light', 'time_of_day', 'weather', 'atmosphere', 'ground'],
+                'film' => [
+                    'separator' => "\n\n",
+                    'instruction' => [
+                        'keep' => "Reference:\nImage 1 is the approved reference for this physical place.\nCreate the target view described below of the same place.\n\nPreserve:\nPreserve the architecture, surfaces, materials, colours and fixed layout of the place.\nPreserve object shapes, materials, positions and states, except for the changes explicitly allowed below.",
+                        'change' => "Allowed changes:\n:changes.",
+                        'no_change' => "Allowed changes:\nChange nothing of the place.",
+                        'keep_light' => "Lighting:\nMatch the lighting, shadows and colour temperature of the original image.",
+                        'frame' => "Framing and object states:\nThe target description defines the requested frame, not a requirement to show the entire place.\nObjects outside the frame remain in the place and are simply not visible.\n\nApply only the object changes explicitly allowed above.\nObjects listed as absent from the target view must not appear.\n\nPreserve all other details supported by the reference.\nDo not add or rearrange anything merely to improve composition.",
+                        'continuity' => "Continuity:\n:requirement",
+                        'target' => 'Target view:',
+                    ],
+                ],
             ],
             'reference' => [
                 'task' => 'location_reference',
@@ -1426,6 +1438,35 @@ return [
                             'location' => 'No motorcycle, no motorcycle parts, no people, no text, no signage, no logos',
                         ],
                     ],
+                    \App\Video\Moto\MotoLocationPlanner::FILM_VERSION => $motoFilmLocationReference = [
+                        'task' => 'location_reference',
+                        'part_separator' => "\n\n",
+                        'label_separator' => "\n",
+                        'labels' => [
+                            'composition' => 'Composition and the space left empty:',
+                            'camera' => 'Viewpoint and framing:',
+                            'equipment' => 'Equipment and props visible in this frame, each as it stands:',
+                            'light' => 'Lighting of this frame:',
+                            'time' => 'Time of day:',
+                            'weather' => 'Weather:',
+                            'atmosphere' => 'Atmosphere:',
+                            'ground' => 'Ground:',
+                            'space' => 'Place context, not a requirement to show the entire space:',
+                            'architecture' => 'Architecture and surfaces of the place; show only what falls within the requested frame:',
+                            'identity' => 'Recognisable features of the place; preserve them where visible:',
+                            'absent' => 'Objects that must not appear in this view:',
+                            'avoid' => 'Avoid:',
+                        ],
+                        'style' => [
+                            'interior' => 'Photorealistic location photograph of an interior space: true perspective, real architecture, equipment and materials at full scale, one still frame',
+                            'exterior' => 'Photorealistic location photograph of an outdoor place: true horizon and natural perspective, real ground, light and terrain at full scale, one still frame',
+                            'mixed' => 'Photorealistic location photograph of a place that joins interior and outdoor space: true perspective, real architecture, ground and materials at full scale, one still frame',
+                        ],
+                        'suffix' => [
+                            'location' => 'Empty environment: no people, no motorcycle, no motorcycle parts or components, no physical studies or models, no design shown on drawings or screens, no readable text, signage, logos or watermarks',
+                        ],
+                    ],
+                    \App\Video\Moto\MotoLocationPlanner::COMPACT_VERSION => $motoFilmLocationReference,
                 ],
             ],
         ],
@@ -1433,7 +1474,7 @@ return [
         'scenes' => [
             'execution' => \App\Video\Moto\MotoContract::SCENES_EXECUTION,
             'model' => env('MOTO_SCENES_MODEL', 'sonnet55'),
-            'effort' => env('MOTO_SCENES_EFFORT', 'medium'),
+            'effort' => env('MOTO_SCENES_EFFORT', 'high'),
             'max_tokens' => (int) env('MOTO_SCENES_MAX_TOKENS', 64000),
             'timeout_seconds' => (int) env('MOTO_SCENES_TIMEOUT_SECONDS', 900),
             'schema_heading' => 'Output JSON Schema',
@@ -2082,12 +2123,13 @@ return [
                 'harley_custom_v1' => [
                     'release_key' => \App\Video\Moto\MotoPipelineRelease::KEY,
                     'legacy_release' => \App\Video\Moto\MotoPipelineRelease::LEGACY,
-                    'default_release' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V5,
+                    'default_release' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V17,
                     // The release new projects took before the default above: what `video:moto-release` pins a project to that was opened before and has no Phase 2 run and no pin yet, so the default never moves it.
                     'previous_default_release' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V4,
                     'releases' => [
                         \App\Video\Moto\MotoPipelineRelease::LEGACY => [
                             'phases' => [
+                                'phase-1' => ['from' => 1, 'to' => 2],
                                 'phase-2' => ['from' => 1, 'to' => 2],
                                 'phase-3' => ['from' => 1, 'to' => 8],
                                 'phase-4' => ['from' => 1, 'to' => 11],
@@ -2101,6 +2143,7 @@ return [
                         \App\Video\Moto\MotoPipelineRelease::CINEMATIC => [
                             'phases' => [
                                 // The catalogue of the release: each phase names the revisions written against it by id and content hash, and the input format their text must declare. The output schema of each is the one its action below declares. A later revision joins only by being listed here.
+                                'phase-1' => ['input_format' => \App\Video\Moto\MotoContract::ARTICLE_INPUT, 'revisions' => [['id' => 'a31f316f-fcdd-4ae1-afe2-d181998df529', 'sha256' => '2b816a865ab6f81d6855b53d7fd9031b49896879714044f95b711a939a92e2e5']]],
                                 'phase-2' => ['input_format' => 'moto-dna-input-v2', 'revisions' => [['id' => 'fd392948-7dcd-4483-822e-b44652c0ac34', 'sha256' => '1c25401cac57ecb285e33a94f1e47d35c616c76771a1a2fa2e243b04082a6d2f']]],
                                 'phase-3' => ['input_format' => 'moto-design-input-v2', 'revisions' => [['id' => 'df5f083e-c708-4098-9266-16e50bf2a06d', 'sha256' => 'c35d978b542b6f824856de8def8626c6c506649ef50a0b2c607517962434e9f8']]],
                                 'phase-4' => ['input_format' => 'moto-script-input-v4', 'revisions' => [['id' => '2a5f8398-29ce-4894-b150-7e22d59e163f', 'sha256' => 'dbe273a2dc3b6a3eefd373578ecf3c418c9ca5eb2628cce3bec8b9730dc32d6b']]],
@@ -2554,7 +2597,7 @@ return [
                                     ],
                                 ],
                             ],
-                            'policy' => [
+                            'policy' => $motoCinematicV9Policy = [
                                 'film' => ['body_duration_ms' => 45000, 'script_events_max' => 45, 'shot_events_max' => 4, 'shot_people_max' => 2],
                                 'script' => ['stationary_requires_support' => true, 'main_states_required' => true, 'client_role' => 'ROLE05'],
                                 'locations' => ['format' => \App\Video\Moto\MotoContract::LOCATIONS_FORMAT_V4],
@@ -2607,6 +2650,405 @@ return [
                                     'dynamic_crop' => ['processor' => \App\Video\Moto\MotoContract::DYNAMIC_CROP_PROCESSOR, 'width' => 1080, 'height' => 1920, 'fps' => 30, 'frames' => 90, 'sar' => '1:1', 'codec' => 'h264', 'pixel_format' => 'yuv420p', 'duration_tolerance_ms' => 34],
                                 ],
                             ],
+                        ],
+
+                        \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V10 => [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V9,
+                            'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V3,
+                            'phases' => [
+                                'phase-2' => ['input_format' => \App\Video\Moto\MotoContract::DNA_INPUT_V3, 'revisions' => [['id' => '480ac737-1368-453c-9048-d4afe36d3e17', 'sha256' => '3aa8398e6fe557a3f4dad13aedf45b4dd0c28e2f6b9b1ffedfce4470137d6f3a']]],
+                                'phase-3' => ['input_format' => 'moto-design-input-v2', 'revisions' => [['id' => '681ba77e-362f-485d-8bdd-a0e184ea3d01', 'sha256' => '4109c68ba7b93052060fd824de16d6d5fec0495f4eb0b1443163bf84f5d8d816']]],
+                                'phase-4' => ['input_format' => 'moto-script-input-v6', 'revisions' => [['id' => '666c0b9c-234b-4394-b2de-af7c5ef8f36d', 'sha256' => '6fee1d0ea41681bf0c58d38f10b656a3398bd1cb3685da5074f42a27b66a83cb']]],
+                                'phase-7' => ['input_format' => 'moto-shots-input-v14', 'revisions' => [['id' => '0d3de56f-e045-4083-a9c8-1a0317154212', 'sha256' => '2d46f08fb81829c65c2bd22b3efb33f88542e636035912760e8a90931211fceb']]],
+                                'phase-9' => ['input_format' => \App\Video\Moto\MotoContract::KEYFRAME_PROMPT_INPUT_V6, 'revisions' => [['id' => 'ec5bbd46-3abf-42ad-bf01-63ae8504e7e7', 'sha256' => 'b902321fee3b6cfc93a65d7ed9711f1256c629d233dca95ef7ff1c69749f96a6']]],
+                            ],
+                            'actions' => [],
+                            'policy' => $motoCinematicV9Policy,
+                        ],
+
+                        \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V11 => [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V10,
+                            'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V3,
+                            'phases' => [
+                                'phase-1' => ['input_format' => \App\Video\Moto\MotoContract::ARTICLE_INPUT, 'revisions' => [['id' => 'f19f5237-dac8-46aa-b0ea-70df8c1b93b7', 'sha256' => '3e2d14bb82729f089a978310dd67a7ceb55dd973e93ec19cdbded9abe9db37b2']]],
+                                'phase-2' => ['input_format' => \App\Video\Moto\MotoContract::DNA_INPUT_V3, 'revisions' => [['id' => '85674279-bf65-4102-8f79-31c40ec949a7', 'sha256' => '6ee08f4c527bdcdbe010394b3d7bea1beb87e0893f89271af393ed0da07f3d7a']]],
+                                'phase-3' => ['input_format' => 'moto-design-input-v2', 'revisions' => [['id' => '1e2c6adc-5198-4459-9484-52fb31c31041', 'sha256' => '69f7faad083d5554cc546c6f117efb11965754774588e53f308cfa56e1244d9b']]],
+                            ],
+                            'actions' => [],
+                            'policy' => $motoCinematicV9Policy + [
+                                'structured_output' => ['actions' => ['spec.inspiration', 'spec.dna', 'spec.design']],
+                            ],
+                        ],
+
+                        \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V12 => [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V11,
+                            'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4,
+                            'phases' => [
+                                'phase-3' => ['input_format' => 'moto-design-input-v2', 'revisions' => [['id' => '93e8b8e1-6d76-48c0-bdb2-11fa9df3370f', 'sha256' => '833a426c433bb4befb77131171bc0badb2d1fa4b9287246d10b392cc2dc97a5c']]],
+                            ],
+                            'actions' => [
+                                'spec.design' => [
+                                    'phase' => 'phase-3',
+                                    'instructions' => [],
+                                    'executor' => 'none',
+                                    'model_profile' => null,
+                                    'contract_version' => '1',
+                                    'stages' => [
+                                        'draft' => ['design'],
+                                    ],
+                                    'outputs' => [
+                                        'design' => ['namespace' => 'moto', 'schema' => 'MotoDesign', 'version' => '4.1.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 3 Output (format moto-design-v4): the finished themed Harley-Davidson custom motorcycle, the motorcycle and each operational limit as objects with named fields and every other value as rows by kind — motorcycle with its ornament, parts with their surfaces, systems, rider interface, connections, features, operational limits, the three fixed participant roles ROLE01–ROLE03, identity rules, source issues and the model sheet with its displayed configuration and eight views; no build state, stage or checkpoint; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v12'],
+                                    ],
+                                ],
+                            ],
+                            'policy' => $motoCinematicV9Policy + [
+                                'structured_output' => ['actions' => ['spec.inspiration', 'spec.dna', 'spec.design']],
+                            ],
+                        ],
+
+                        \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V13 => [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V12,
+                            'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4,
+                            'phases' => [
+                                'phase-4' => ['input_format' => \App\Video\Moto\MotoContract::SCRIPT_INPUT_V7, 'revisions' => [['id' => 'e8679930-e6c1-423f-a6b9-c7b563cac35b', 'sha256' => 'b5b089a075818a7eaad9a70720bc85d7db898e6d33b2f62738cb8543bb89f909']]],
+                            ],
+                            'actions' => [
+                                'spec.script' => [
+                                    'phase' => 'phase-4',
+                                    'instructions' => [],
+                                    'executor' => 'none',
+                                    'model_profile' => null,
+                                    'contract_version' => '1',
+                                    'stages' => [
+                                        'draft' => ['script'],
+                                    ],
+                                    'outputs' => [
+                                        'script' => ['namespace' => 'moto', 'schema' => 'MotoScript', 'version' => '4.0.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 4 Output (format moto-script-v4): one cinematic story of a 20-second custom motorcycle film from the film subject PHP selects of the approved moto-design-v4 — the story with its hero beat and final payoff, exactly three characters by role ROLE01–ROLE03, beats in the acts design, assembly, reveal and ride with their milliseconds (design plus assembly 10000, reveal plus ride 10000), purpose, visual intent, action, result, references, transition, sound and overlay text, and the music brief; mechanical assembly belongs to Three.js; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v13'],
+                                    ],
+                                ],
+                            ],
+                            'policy' => array_diff_key($motoCinematicV9Policy, ['film' => true, 'script' => true]) + [
+                                'structured_output' => ['actions' => ['spec.inspiration', 'spec.dna', 'spec.design', 'spec.script']],
+                                'script' => [
+                                    'format' => \App\Video\Moto\MotoContract::SCRIPT_FORMAT_V4,
+                                    'film' => ['total_duration_ms' => 20000, 'design_assembly_duration_ms' => 10000, 'reveal_ride_duration_ms' => 10000],
+                                    'style_reference' => ['version' => 'moto-style-reference-v1', 'file' => 'resources/ai/moto/releases/moto-cinematic-3s-v13/style-reference-v1.json', 'sha256' => '44f989887a9979c859b3a5362e094bfc47b04d9463adb236db3829d6717d3ac1'],
+                                ],
+                            ],
+                        ],
+
+                        \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V14 => [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V13,
+                            'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4,
+                            'phases' => [
+                                'phase-4-ideas' => ['input_format' => \App\Video\Moto\MotoContract::SCRIPT_IDEAS_INPUT_V1, 'revisions' => [['id' => 'd5fa82c4-706f-4b17-b243-db5cf8b87cbe', 'sha256' => 'fb281d7df95b9329865d54f4da4f2489b81b3e447be54aa2a427ac1ef5312fb2']]],
+                                'phase-4' => ['input_format' => \App\Video\Moto\MotoContract::SCRIPT_INPUT_V8, 'revisions' => [['id' => 'f5b83169-c01d-4cfd-b95e-61a3bbb57512', 'sha256' => '4caf480d63de4e9e038ccc33590467d28767590f5fad9418ac61bba649dd6a3d']]],
+                            ],
+                            'actions' => [
+                                'spec.script_ideas' => [
+                                    'phase' => 'phase-4-ideas',
+                                    'instructions' => [],
+                                    'executor' => 'none',
+                                    'model_profile' => null,
+                                    'contract_version' => '1',
+                                    'stages' => [
+                                        'draft' => ['ideas'],
+                                    ],
+                                    'outputs' => [
+                                        'ideas' => ['namespace' => 'moto', 'schema' => 'MotoScriptIdeas', 'version' => '1.0.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 4 ideas Output (format moto-script-ideas-v1): exactly three storytelling directions IDEA01–IDEA03 for the 20-second film of the approved moto-design-v4, each with its title, core idea, the feature and part ids it rests on, opening, design and assembly, reveal, ride, ending, sound direction, difference from the story history and risks; no script, shot list or assembly plan; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v14'],
+                                    ],
+                                ],
+                                'spec.script' => [
+                                    'phase' => 'phase-4',
+                                    'instructions' => [],
+                                    'executor' => 'none',
+                                    'model_profile' => null,
+                                    'contract_version' => '1',
+                                    'stages' => [
+                                        'draft' => ['script'],
+                                    ],
+                                    'outputs' => [
+                                        'script' => ['namespace' => 'moto', 'schema' => 'MotoScript', 'version' => '4.1.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 4 Output (format moto-script-v4, MotoScript 4.1.0): one cinematic story of a 20-second custom motorcycle film written from the one idea it chose among the three of the script_ideas run it pins, named in data.story.selected_idea_id — the story with its hero beat and final payoff, exactly three characters by role ROLE01–ROLE03, beats in the acts design, assembly, reveal and ride with their milliseconds (design plus assembly 10000, reveal plus ride 10000), purpose, visual intent, action, result, references, transition, sound and overlay text, and the music brief; mechanical assembly belongs to Three.js; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v14'],
+                                    ],
+                                ],
+                            ],
+                            'policy' => array_diff_key($motoCinematicV9Policy, ['film' => true, 'script' => true]) + [
+                                'structured_output' => ['actions' => ['spec.inspiration', 'spec.dna', 'spec.design', 'spec.script_ideas', 'spec.script']],
+                                'script' => [
+                                    'format' => \App\Video\Moto\MotoContract::SCRIPT_FORMAT_V4,
+                                    'film' => ['total_duration_ms' => 20000, 'design_assembly_duration_ms' => 10000, 'reveal_ride_duration_ms' => 10000],
+                                    'style_reference' => ['version' => 'moto-style-reference-v1', 'file' => 'resources/ai/moto/releases/moto-cinematic-3s-v13/style-reference-v1.json', 'sha256' => '44f989887a9979c859b3a5362e094bfc47b04d9463adb236db3829d6717d3ac1'],
+                                    'ideas' => ['model' => 'haiku5', 'effort' => null, 'max_tokens' => 128000, 'timeout_seconds' => 300, 'estimate_output_tokens' => 2000],
+                                    'writer' => ['model' => 'sonnet55', 'effort' => 'medium', 'max_tokens' => 8192, 'timeout_seconds' => 600, 'estimate_output_tokens' => 5000],
+                                    'execution_constraints' => [
+                                        'version' => 'moto-execution-constraints-v1',
+                                        'assembly' => 'Three.js performs the mechanical assembly of the motorcycle from the approved design. The story states which parts or features the viewer should see come together and the visual result, never the installation steps.',
+                                        'limited' => [
+                                            'An action outside supported_actions is not a confirmed capability of the production. Do not make it a decisive action of the film, and do not assume that any model can produce it.',
+                                            'The motorcycle moves under its own power only with its rider on it.',
+                                        ],
+                                        'camera' => 'Phase 4 states camera intention in words only: what the view reveals and why. Lens, path, speed and framing values are set by later steps.',
+                                        'frame' => 'The film is framed 9:16. The whole motorcycle and every identity detail the story relies on must read clearly in a tall, narrow frame.',
+                                    ],
+                                    'history' => ['version' => 'moto-story-history-v1', 'scope' => \App\Video\Moto\MotoPipelineRelease::HISTORY_SCOPE_OWNER_WORKFLOW, 'limit' => 5, 'text_max_chars' => 400],
+                                ],
+                            ],
+                        ],
+
+                        \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V15 => [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V14,
+                            'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4,
+                            'phases' => [
+                                'phase-4-ideas' => ['input_format' => \App\Video\Moto\MotoContract::SCRIPT_IDEAS_INPUT_V2, 'revisions' => [['id' => '8d4e601e-9eb7-4b2e-a3f5-a21503c013fe', 'sha256' => '6b668dcfeefd7ac6489a8b710a2e8c7679eda42b4af0213416f1b6686f32fa0e']]],
+                                'phase-4' => ['input_format' => \App\Video\Moto\MotoContract::SCRIPT_INPUT_V9, 'revisions' => [['id' => 'bd3dfec0-70cc-4778-8665-871337f60a6b', 'sha256' => 'e99722597ad0a8767fdbe0c86c3b44f94cbeffbf82b6d5aab0c0775d58783f8b']]],
+                            ],
+                            'actions' => [
+                                'spec.script_ideas' => [
+                                    'phase' => 'phase-4-ideas',
+                                    'instructions' => [],
+                                    'executor' => 'none',
+                                    'model_profile' => null,
+                                    'contract_version' => '1',
+                                    'stages' => [
+                                        'draft' => ['ideas'],
+                                    ],
+                                    'outputs' => [
+                                        'ideas' => ['namespace' => 'moto', 'schema' => 'MotoScriptIdeas', 'version' => '1.0.1', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 4 ideas Output (format moto-script-ideas-v1): exactly three storytelling directions IDEA01–IDEA03 for a film of no more than 20 seconds from the approved moto-design-v4, each with its title, core idea, the feature and part ids it rests on, opening, design and assembly, reveal, ride, ending, sound direction, difference from the story history and risks; no script, shot list or assembly plan; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v15'],
+                                    ],
+                                ],
+                                'spec.script' => [
+                                    'phase' => 'phase-4',
+                                    'instructions' => [],
+                                    'executor' => 'none',
+                                    'model_profile' => null,
+                                    'contract_version' => '1',
+                                    'stages' => [
+                                        'draft' => ['script'],
+                                    ],
+                                    'outputs' => [
+                                        'script' => ['namespace' => 'moto', 'schema' => 'MotoScript', 'version' => '4.2.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 4 Output (format moto-script-v4, MotoScript 4.2.0): one cinematic story of a custom motorcycle film of no more than 20000 ms written from the one idea it chose among the three of the script_ideas run it pins, named in data.story.selected_idea_id — the story with its hero beat and final payoff, exactly three characters by role ROLE01–ROLE03, beats in the acts design, assembly, reveal and ride with their milliseconds (design plus assembly half of the actual length, reveal plus ride the other half), purpose, visual intent, action, result, references, transition, sound and overlay text, and the music brief; mechanical assembly belongs to Three.js; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v15'],
+                                    ],
+                                ],
+                            ],
+                            'policy' => $motoCinematicV15Policy = array_diff_key($motoCinematicV9Policy, ['film' => true, 'script' => true]) + [
+                                'structured_output' => ['actions' => ['spec.inspiration', 'spec.dna', 'spec.design', 'spec.script_ideas', 'spec.script']],
+                                'script' => [
+                                    'format' => \App\Video\Moto\MotoContract::SCRIPT_FORMAT_V4,
+                                    'film' => ['duration_mode' => \App\Video\Moto\MotoPipelineRelease::DURATION_MODE_MAXIMUM, 'max_total_duration_ms' => 20000, 'design_assembly_share_percent' => 50, 'reveal_ride_share_percent' => 50],
+                                    'style_reference' => ['version' => 'moto-style-reference-v1', 'file' => 'resources/ai/moto/releases/moto-cinematic-3s-v13/style-reference-v1.json', 'sha256' => '44f989887a9979c859b3a5362e094bfc47b04d9463adb236db3829d6717d3ac1'],
+                                    'ideas' => ['model' => 'haiku5', 'effort' => null, 'max_tokens' => 16000, 'timeout_seconds' => 300, 'estimate_output_tokens' => 6500, 'word_budget' => ['min' => 120, 'max' => 180]],
+                                    'writer' => ['model' => 'sonnet55', 'effort' => 'high', 'max_tokens' => 128000, 'timeout_seconds' => 600, 'estimate_output_tokens' => 9000],
+                                    'execution_constraints' => [
+                                        'version' => 'moto-execution-constraints-v1',
+                                        'assembly' => 'Three.js performs the mechanical assembly of the motorcycle from the approved design. The story states which parts or features the viewer should see come together and the visual result, never the installation steps.',
+                                        'limited' => [
+                                            'An action outside supported_actions is not a confirmed capability of the production. Do not make it a decisive action of the film, and do not assume that any model can produce it.',
+                                            'The motorcycle moves under its own power only with its rider on it.',
+                                        ],
+                                        'camera' => 'Phase 4 states camera intention in words only: what the view reveals and why. Lens, path, speed and framing values are set by later steps.',
+                                        'frame' => 'The film is framed 9:16. The whole motorcycle and every identity detail the story relies on must read clearly in a tall, narrow frame.',
+                                    ],
+                                    'history' => ['version' => 'moto-story-history-v1', 'scope' => \App\Video\Moto\MotoPipelineRelease::HISTORY_SCOPE_OWNER_WORKFLOW, 'limit' => 5, 'text_max_chars' => 400],
+                                ],
+                            ],
+                        ],
+
+                        \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V19 => [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V18,
+                            'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4,
+                            'phases' => [
+                                'phase-6' => ['input_format' => \App\Video\Moto\MotoContract::SCENES_INPUT_V10, 'revisions' => [['id' => '9404b108-7d86-49e6-963f-63d11de68d18', 'sha256' => 'f02d7bbb740cddfe854925f152f569fc54b1805b1da95576115427ce17e5a209']]],
+                            ],
+                            'actions' => [
+                                'spec.scenes' => [
+                                    'phase' => 'phase-6', 'instructions' => [], 'executor' => 'none', 'model_profile' => null, 'contract_version' => '1',
+                                    'stages' => ['draft' => ['scenes']],
+                                    'outputs' => [
+                                        'scenes' => ['namespace' => 'moto', 'schema' => 'MotoScenes', 'version' => '4.0.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 6 staging (moto-scenes-v4, MotoScenes 4.0.0) of an approved moto-script-v4 made from the whole design the script pinned (moto-scenes-input-v10): resources, scenes of consecutive beats with their staging, actions with operation and roles of the pinned operation catalog, placements, states, connection changes, incoming transition and assumptions, and conflicts; repeated records are compact string rows with fixed columns; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v19'],
+                                    ],
+                                ],
+                            ],
+                            'policy' => $motoCinematicV19Policy = array_replace($motoCinematicV15Policy, [
+                                'structured_output' => ['actions' => ['spec.inspiration', 'spec.dna', 'spec.design', 'spec.script_ideas', 'spec.script', 'spec.locations', 'spec.scenes']],
+                                'locations' => ['format' => \App\Video\Moto\MotoContract::LOCATIONS_FORMAT_V6],
+                                'scenes' => [
+                                    'format' => \App\Video\Moto\MotoContract::SCENES_FORMAT_V4,
+                                    'operations' => ['version' => '1.0.0', 'file' => 'resources/ai/moto/releases/moto-cinematic-3s-v18/MotoSceneOperations-1.0.0.json', 'sha256' => '1476f93aa8e3e8380b8c6cb895b8fa872c1729c3dbcbca3aed9d2f43e8b1a596'],
+                                    'input_format' => \App\Video\Moto\MotoContract::SCENES_INPUT_V10,
+                                ],
+                            ]),
+                        ],
+
+                        \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V20 => [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V19,
+                            'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4,
+                            'phases' => [
+                                'phase-7' => ['input_format' => \App\Video\Moto\MotoContract::SHOTS_INPUT_V15, 'revisions' => [['id' => '7ff7b260-ce61-42aa-b6c2-3d8af6c2f9cd', 'sha256' => '5b0475bbc6a295a1d49093cf0eb636687dfe3069f8a362a9c387e291048cc65b']]],
+                            ],
+                            'actions' => [
+                                'spec.shots' => [
+                                    'phase' => 'phase-7', 'instructions' => [], 'executor' => 'none', 'model_profile' => null, 'contract_version' => '1',
+                                    'stages' => ['draft' => ['shots']],
+                                    'outputs' => [
+                                        'shots' => ['namespace' => 'moto', 'schema' => 'MotoShots', 'version' => '4.0.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 7 shot plan (moto-shots-v4, MotoShots 4.0.0) of an approved film staging handoff (moto-shots-input-v15): shots SCxx_SHyy covering every scene from its start, each with the use spans and action spans it plays, what is in frame, out of frame and must be read, its camera and camera path, composition, first and end frame, the results it shows and its incoming transition, and conflicts; times, frames, action progress, states and dependencies are derived by code; repeated records are compact string rows with fixed columns; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v20'],
+                                    ],
+                                ],
+                            ],
+                            'policy' => $motoCinematicV20Policy = array_replace($motoCinematicV19Policy, [
+                                'structured_output' => ['actions' => ['spec.inspiration', 'spec.dna', 'spec.design', 'spec.script_ideas', 'spec.script', 'spec.locations', 'spec.scenes', 'spec.shots']],
+                                'shots' => [
+                                    'format' => \App\Video\Moto\MotoContract::SHOTS_FORMAT_V4,
+                                    'input_format' => \App\Video\Moto\MotoContract::SHOTS_INPUT_V15,
+                                    'shots_max' => 15,
+                                ],
+                            ]),
+                        ],
+
+                        \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V21 => [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V20,
+                            'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4,
+                            'phases' => [
+                                'phase-7' => ['input_format' => \App\Video\Moto\MotoContract::SHOTS_INPUT_V16, 'revisions' => [['id' => '310fdff9-93e1-4629-a899-e379ae5e13ad', 'sha256' => '5408cd2ef0515fc2b269223bd2527e354ae662daf50bd41238cae261259c7a21']]],
+                            ],
+                            'actions' => [
+                                'spec.shots' => [
+                                    'phase' => 'phase-7', 'instructions' => [], 'executor' => 'none', 'model_profile' => null, 'contract_version' => '1',
+                                    'stages' => ['draft' => ['shots']],
+                                    'outputs' => [
+                                        'shots' => ['namespace' => 'moto', 'schema' => 'MotoShots', 'version' => '5.0.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 7 shot plan as the model answers it (moto-shots-v5, MotoShots 5.0.0) of an approved film staging handoff (moto-shots-input-v16): every use and every action scheduled once on the film timeline, and shots SCxx_SHyy each with its end, what is in frame, out of frame and must be read, its opening camera and camera path, composition, first and end frame, the results it shows, its cut and the evidence it cites, and conflicts; every time is absolute film milliseconds; PHP decodes the rows strictly, checks the schedule and converts the answer to the shot structure of moto-shots-v4 for its check and handoff; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v21'],
+                                    ],
+                                ],
+                            ],
+                            'policy' => array_replace($motoCinematicV20Policy, [
+                                'shots' => [
+                                    'format' => \App\Video\Moto\MotoContract::SHOTS_FORMAT_V5,
+                                    'input_format' => \App\Video\Moto\MotoContract::SHOTS_INPUT_V16,
+                                    'shots_max' => 15,
+                                ],
+                            ]),
+                        ],
+
+                        \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V22 => [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V21,
+                            'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4,
+                            'phases' => [
+                                'phase-7' => ['input_format' => \App\Video\Moto\MotoContract::SHOTS_INPUT_V17, 'revisions' => [['id' => 'c0bee867-b46e-4593-9aaa-e813f9dfc58b', 'sha256' => '2d269386d139ca59e59d59e3f4ca5cc6c1b7de9b846623a0af25e3927fc3d6b0']]],
+                            ],
+                            'actions' => [
+                                'spec.shots' => [
+                                    'phase' => 'phase-7', 'instructions' => [], 'executor' => 'none', 'model_profile' => null, 'contract_version' => '1',
+                                    'stages' => ['draft' => ['shots']],
+                                    'outputs' => [
+                                        'shots' => ['namespace' => 'moto', 'schema' => 'MotoShots', 'version' => '6.0.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 7 shot plan as the model answers it (moto-shots-v6, MotoShots 6.0.0) of an approved film staging handoff (moto-shots-input-v17): the schedule of moto-shots-v5 — every use and every action once on the film timeline — and shots SCxx_SHyy each with a typed camera: an opening camera in a stated frame of reference or on a rig, path segments and effects with a technique of the pinned camera catalog (moto-camera-catalog-v1), a direction, a path shape, a look mode, an easing, a join, numeric parameters and references; PHP decodes the answer strictly (moto-shots-compact-codec-v2), checks the schedule and the camera, converts it to moto-shots-canonical-v1 and hands on moto-shots-handoff-v2; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v22'],
+                                    ],
+                                ],
+                            ],
+                            'policy' => array_replace($motoCinematicV20Policy, [
+                                'shots' => [
+                                    'format' => \App\Video\Moto\MotoContract::SHOTS_FORMAT_V6,
+                                    'input_format' => \App\Video\Moto\MotoContract::SHOTS_INPUT_V17,
+                                    'shots_max' => 15,
+                                    'camera_catalog' => ['version' => '1.0.0', 'file' => 'resources/ai/moto/releases/moto-cinematic-3s-v22/MotoCameraCatalog-1.0.0.json', 'sha256' => '8a71bc43efa9603657e804649bf4c3a55ab9c863543b3e94d908e694a2167f1b'],
+                                ],
+                            ]),
+                        ],
+
+                        \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V24 => [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V22,
+                            'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4,
+                            'phases' => [
+                                'phase-7' => ['input_format' => \App\Video\Moto\MotoContract::SHOTS_INPUT_V17, 'revisions' => [['id' => '319203b0-7adb-46f4-b282-869657b55269', 'sha256' => '9799afe34659c007a005fc19c89b16e3bf71811ba5d76b23b365682eb378bbd0'], ['id' => '7c67f081-7756-4a2d-9608-5e8160954b68', 'sha256' => '152ab486966623457fe85be8c11725ddd28ea782a4f79c83db21c8f2c5e53b71']]],
+                            ],
+                            'actions' => [
+                                'spec.shots' => [
+                                    'phase' => 'phase-7', 'instructions' => [], 'executor' => 'none', 'model_profile' => null, 'contract_version' => '1',
+                                    'stages' => ['draft' => ['shots']],
+                                    'outputs' => [
+                                        'shots' => ['namespace' => 'moto', 'schema' => 'MotoShots', 'version' => '8.0.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 7 shot plan as the model answers it (moto-shots-v8, MotoShots 8.0.0) of an approved film staging handoff (moto-shots-input-v17): the schedule of moto-shots-v5 — every use and every action once on the film timeline — and shots SCxx_SHyy each with a typed camera whose choices are enums of the pinned camera catalog (moto-camera-catalog-v1) and whose other values are string cells in a fixed order: nine for the opening camera; for a path segment its end, framing_ref, look_at_ref, description, one value per param key and the references its technique requires; for an effect its start, end, description, parameters and references. PHP checks the answer by the whole schema, reads the cells back to the typed camera of moto-shots-v6 (moto-shots-compact-codec-v4), checks the schedule and the camera, converts it to moto-shots-canonical-v1 and hands on moto-shots-handoff-v2; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v24'],
+                                    ],
+                                ],
+                            ],
+                            'policy' => array_replace($motoCinematicV20Policy, [
+                                'shots' => [
+                                    'format' => \App\Video\Moto\MotoContract::SHOTS_FORMAT_V8,
+                                    'input_format' => \App\Video\Moto\MotoContract::SHOTS_INPUT_V17,
+                                    'shots_max' => 15,
+                                    'camera_catalog' => ['version' => '1.0.0', 'file' => 'resources/ai/moto/releases/moto-cinematic-3s-v22/MotoCameraCatalog-1.0.0.json', 'sha256' => '8a71bc43efa9603657e804649bf4c3a55ab9c863543b3e94d908e694a2167f1b'],
+                                ],
+                            ]),
+                        ],
+
+                        \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V18 => [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V17,
+                            'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4,
+                            'phases' => [
+                                'phase-6' => ['input_format' => \App\Video\Moto\MotoContract::SCENES_INPUT_V9, 'revisions' => [['id' => '704e3f11-99e4-419a-aed4-21f66ce4cfc2', 'sha256' => '9d9c3e19bc50799a1fabcfd61f0dd781f465cc26d1cc337aa74b7690fe69294f']]],
+                            ],
+                            'actions' => [
+                                'spec.scenes' => [
+                                    'phase' => 'phase-6', 'instructions' => [], 'executor' => 'none', 'model_profile' => null, 'contract_version' => '1',
+                                    'stages' => ['draft' => ['scenes']],
+                                    'outputs' => [
+                                        'scenes' => ['namespace' => 'moto', 'schema' => 'MotoScenes', 'version' => '4.0.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 6 staging (moto-scenes-v4, MotoScenes 4.0.0) of an approved moto-script-v4: resources, scenes of consecutive beats with their staging, actions with operation and roles of the pinned operation catalog, placements, states, connection changes, incoming transition and assumptions, and conflicts; repeated records are compact string rows with fixed columns; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v18'],
+                                    ],
+                                ],
+                            ],
+                            'policy' => array_replace($motoCinematicV15Policy, [
+                                'structured_output' => ['actions' => ['spec.inspiration', 'spec.dna', 'spec.design', 'spec.script_ideas', 'spec.script', 'spec.locations', 'spec.scenes']],
+                                'locations' => ['format' => \App\Video\Moto\MotoContract::LOCATIONS_FORMAT_V6],
+                                'scenes' => [
+                                    'format' => \App\Video\Moto\MotoContract::SCENES_FORMAT_V4,
+                                    'operations' => ['version' => '1.0.0', 'file' => 'resources/ai/moto/releases/moto-cinematic-3s-v18/MotoSceneOperations-1.0.0.json', 'sha256' => '1476f93aa8e3e8380b8c6cb895b8fa872c1729c3dbcbca3aed9d2f43e8b1a596'],
+                                ],
+                            ]),
+                        ],
+
+                        \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V17 => [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V16,
+                            'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4,
+                            'phases' => [
+                                'phase-5' => ['input_format' => \App\Video\Moto\MotoContract::LOCATIONS_INPUT_V6, 'revisions' => [['id' => '8631ed0c-eb84-4866-9a7f-b5a9b7fbe091', 'sha256' => '0ad33e8e9a6d3f9c03177e01806354dc7315ea94e0faff7bd535b40cc7892956']]],
+                            ],
+                            'actions' => [
+                                'spec.locations' => [
+                                    'phase' => 'phase-5', 'instructions' => [], 'executor' => 'none', 'model_profile' => null, 'contract_version' => '1',
+                                    'stages' => ['draft' => ['locations']],
+                                    'outputs' => [
+                                        'locations' => ['namespace' => 'moto', 'schema' => 'MotoLocations', 'version' => '6.0.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 5 compact records (moto-locations-v6): all fields of the locations, zones, objects, background views, uses, continuity and unplated portions of 5.0.0; repeated records use fixed string cells with columns documented in the one API and stored schema. No design input, no information omitted, no automatic repair. Release moto-cinematic-3s-v17.'],
+                                    ],
+                                ],
+                            ],
+                            'policy' => array_replace($motoCinematicV15Policy, [
+                                'structured_output' => ['actions' => ['spec.inspiration', 'spec.dna', 'spec.design', 'spec.script_ideas', 'spec.script', 'spec.locations']],
+                                'locations' => ['format' => \App\Video\Moto\MotoContract::LOCATIONS_FORMAT_V6],
+                            ]),
+                        ],
+
+                        \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V16 => [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V15,
+                            'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4,
+                            'phases' => [
+                                'phase-5' => ['input_format' => \App\Video\Moto\MotoContract::LOCATIONS_INPUT_V6, 'revisions' => [['id' => '700769ea-c72f-4df0-9b3b-323441c0bf12', 'sha256' => '0dc0a2388f27ea27454e69e1411b5ea3657c2cd9f72ca13964d38a7379b0b6b2']]],
+                            ],
+                            'actions' => [
+                                'spec.locations' => [
+                                    'phase' => 'phase-5',
+                                    'instructions' => [],
+                                    'executor' => 'none',
+                                    'model_profile' => null,
+                                    'contract_version' => '1',
+                                    'stages' => [
+                                        'draft' => ['locations'],
+                                    ],
+                                    'outputs' => [
+                                        'locations' => ['namespace' => 'moto', 'schema' => 'MotoLocations', 'version' => '5.0.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 5 Output (format moto-locations-v5, MotoLocations 5.0.0): the physical locations LOCxx of an approved moto-script-v4, each with its zones Zxx and the one design of its set — architecture, objects in their base state and identity rules — and the empty background views BGxx, each one static view of a location mapping the beat portions it serves (beat, part, sequence, zone), with its composition, camera in words, time of day, lighting, weather, atmosphere, ground, visible objects, the changes of its objects from their base state and what to avoid; the continuity of connected views with what may change, and the beat portions no view serves; no dimension, quote or assembly state of the motorcycle; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v16'],
+                                    ],
+                                ],
+                            ],
+                            'policy' => array_replace($motoCinematicV15Policy, [
+                                'structured_output' => ['actions' => ['spec.inspiration', 'spec.dna', 'spec.design', 'spec.script_ideas', 'spec.script', 'spec.locations']],
+                                'locations' => ['format' => \App\Video\Moto\MotoContract::LOCATIONS_FORMAT_V5],
+                            ]),
                         ],
                     ],
                     'actions' => [
@@ -2995,6 +3437,7 @@ return [
         'node_bin' => env('VIDEO_3D_NODE_BIN', 'node'),
         'php_bin' => env('VIDEO_3D_PHP_BIN'),
         'capture_base_url' => env('VIDEO_3D_CAPTURE_BASE_URL', env('APP_URL', 'http://127.0.0.1')),
+        'verify_seek' => env('VIDEO_3D_VERIFY_SEEK', 'keyframes'),
         'disk' => 'video_artifacts',
         'work_dir' => 'projects',
         'preset' => [
@@ -3012,6 +3455,9 @@ return [
             'range' => 'tv',
             'sar' => '1:1',
             'duration_tolerance_ms' => 21,
+        ],
+        'presets' => [
+            30 => ['id' => 'moto3d-9x16-1080p30-v1', 'fps' => 30, 'duration_tolerance_ms' => 17],
         ],
         'timeouts' => [
             'load_seconds' => (int) env('VIDEO_3D_LOAD_TIMEOUT', 120),

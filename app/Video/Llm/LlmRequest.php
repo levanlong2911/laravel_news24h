@@ -28,6 +28,8 @@ final class LlmRequest
         public readonly ?\Closure $onProgress = null,
         /** @var list<array{label: string, media_type: string, data: string}> the images sent before the input, in order, each after its label; data is base64 */
         public readonly array $images = [],
+        /** @var ?string the JSON Schema the API holds the answer to (output_config.format), as the run pinned it; null sends the prompt alone */
+        public readonly ?string $outputSchema = null,
     ) {
         if ($temperature !== null && (! is_finite($temperature) || $temperature < 0.0 || $temperature > 1.0)) {
             throw new \InvalidArgumentException('temperature must be null or a finite value in [0.0, 1.0]');
@@ -35,6 +37,10 @@ final class LlmRequest
 
         if ($effort !== null && ! in_array($effort, AnthropicStructuredOutputClient::EFFORTS, true)) {
             throw new \InvalidArgumentException('effort must be null or one of '.implode(', ', AnthropicStructuredOutputClient::EFFORTS));
+        }
+
+        if ($outputSchema !== null && ! is_object(json_decode($outputSchema, false))) {
+            throw new \InvalidArgumentException('outputSchema must be null or the JSON text of one schema object');
         }
     }
 }
