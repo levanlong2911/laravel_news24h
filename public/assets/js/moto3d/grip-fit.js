@@ -151,7 +151,89 @@ export function holdFrame(primitive) {
  * @param {THREE.Quaternion} canonical world rotation of the canonical held hand
  * @return {THREE.Quaternion}
  */
-export function heldHandRotation(frame, hold, fit, canonical) {
+export function heldHandRotation(frame, hold, fit, canonical, reach = null) {
+    const half = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI);
+    // Preferred: the hold frame (and its half-turn for slabs and symmetric holds); the half-turn of an oriented tool
+    // (thumb toward the other end) is a fallback, taken only when no preferred hand can be reached.
+    const preferred = [frame.clone()];
+    const fallback = [];
+    if (hold.shape === 'slab' && (hold.variant === 0 || hold.variant === 1)) {
+        // The compiler chose the face of a slab once for the whole hold (execution 1.6.0 hand_actions[].hold.variant).
+        return (hold.variant === 1 ? frame.clone().multiply(half) : frame.clone()).multiply(fit).normalize();
+    }
+    // A flat hand on a named face (a slab hold with its own normal) never turns over onto the opposite face, nor does a hand
+    // on a sphere (its palm would face out of the shell).
+    if (!(hold.shape === 'slab' && Array.isArray(hold.normal)) && hold.shape !== 'sphere') (hold.shape === 'slab' || hold.symmetric ? preferred : fallback).push(frame.clone().multiply(half));
+    // The free turn: about the axis of a cylinder and the normal of a sphere (x of the hold frame). A slab has none: a
+    // pinch or a flat hand turned about the slab normal swings its other fingers through the slab (measured).
+    const spin = new THREE.Vector3(1, 0, 0);
+    const limit = hold.shape === 'slab' ? 0 : Math.PI;
+    const c = new THREE.Matrix4().makeRotationFromQuaternion(canonical);
+    const f = new THREE.Matrix4().makeRotationFromQuaternion(fit);
+    const at = (g, roll) => g.clone().multiply(new THREE.Quaternion().setFromAxisAngle(spin, roll)).multiply(fit).normalize();
+    const bestRoll = (g) => {
+        // maximise trace(C^T · G · Rx(roll) · F) = n00 + (n11 + n22) cos + (n12 - n21) sin, with N = F · C^T · G
+        const n = f.clone().multiply(c.clone().transpose()).multiply(new THREE.Matrix4().makeRotationFromQuaternion(g)).elements;
+        const e = (row, col) => n[col * 4 + row];
+        return Math.max(-limit, Math.min(limit, Math.atan2(e(1, 2) - e(2, 1), e(1, 1) + e(2, 2))));
+    };
+    const ordered = (variants) => variants.map((g, i) => ({ g, roll: bestRoll(g), i }))
+        .map((row) => ({ ...row, score: Math.abs(at(row.g, row.roll).dot(canonical)) }))
+        .sort((a, b) => (b.score - a.score) || (a.i - b.i));
+    if (!reach) return at(ordered(preferred)[0].g, ordered(preferred)[0].roll);
+    // With the arm: the hand closest to the canonical one whose wrist (the target less the rotated pocket) the shoulder
+    // reaches. A roll that has to leave the canonical one stops on the edge of the reach (bisected), so it moves
+    // continuously with the target instead of jumping between fixed steps.
+    const shoulder = new THREE.Vector3().fromArray(reach.shoulder);
+    const target = new THREE.Vector3().fromArray(reach.target);
+    const local = new THREE.Vector3().fromArray(reach.local);
+    const distance = (rotation) => target.clone().sub(local.clone().applyQuaternion(rotation)).distanceTo(shoulder);
+    let nearest = null;
+    // Only the preferred variant closest to the canonical hand is tried: which side of a slab or which end of a symmetric
+    // handle the hand takes must not change from frame to frame as the reach does (the prop is rigid in the body frame
+    // while carried, so this choice is stable); the reach only bends the continuous roll, and the fallback half-turn of an
+    // oriented tool is taken only when no roll of the preferred hand is reachable.
+    // The other end of a symmetric handle comes next, then the half-turn of an oriented tool.
+    for (const set of [ordered(preferred).slice(0, 1), [...ordered(preferred).slice(1), ...ordered(fallback)]]) {
+        for (const { g, roll } of set) {
+            const d0 = distance(at(g, roll));
+            if (d0 <= reach.limit) return at(g, roll);
+            if (!nearest || d0 < nearest.d - 1e-12) nearest = { rotation: at(g, roll), d: d0 };
+            let found = null;
+            for (let k = 1; k <= 12 && !found; k++) {
+                for (const sign of [1, -1]) {
+                    const r = roll + sign * k * Math.PI / 12;
+                    if (Math.abs(r) > limit + 1e-12 && hold.shape === 'slab') continue;
+                    const d = distance(at(g, r));
+                    if (d < nearest.d - 1e-12) nearest = { rotation: at(g, r), d };
+                    if (d <= reach.limit) {
+                        let inside = r;
+                        let outside = roll + sign * (k - 1) * Math.PI / 12;
+                        for (let i = 0; i < 40; i++) {
+                            const mid = (inside + outside) / 2;
+                            if (distance(at(g, mid)) <= reach.limit) inside = mid; else outside = mid;
+                        }
+                        found = at(g, inside);
+                        break;
+                    }
+                }
+            }
+            if (found) return found;
+        }
+    }
+    return nearest.rotation;
+}
+
+/**
+ * The held hand of execution 1.6.0 (studio 1.9.0), as released: the variant and roll closest to the canonical hand, without
+ * the arm. Kept unchanged so those revisions render as they were released; execution 1.7.0 uses heldHandRotation.
+ * @param {THREE.Quaternion} frame
+ * @param {{shape:string, symmetric?:boolean}} hold
+ * @param {THREE.Quaternion} fit
+ * @param {THREE.Quaternion} canonical
+ * @return {THREE.Quaternion}
+ */
+export function heldHandRotationV1(frame, hold, fit, canonical) {
     const variants = [frame.clone()];
     if (hold.shape === 'slab' || hold.symmetric) variants.push(frame.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI)));
     const c = new THREE.Matrix4().makeRotationFromQuaternion(canonical);
@@ -174,6 +256,20 @@ export function heldHandRotation(frame, hold, fit, canonical) {
         }
     }
     return best.normalize();
+}
+
+/**
+ * The spans in which a prop hangs on a hand of a person (the plan's attachments): there that person's hand on its hold
+ * must be on the hold point. The contact gate (check-grip-contact.mjs) fails any frame of such a span where it is not.
+ * @param {Array<{t_ms:number, child:string, parent:string}>} attachments plan.attachments
+ * @param {string} resource tool:<id>
+ * @param {string} actor CHnn
+ * @return {Array<{from:number, until:number}>} [from, until) in ms
+ */
+export function heldSpans(attachments, resource, actor) {
+    const rows = (attachments || []).filter((row) => row.child === resource).sort((a, b) => a.t_ms - b.t_ms);
+    return rows.map((row, i) => ({ from: row.t_ms, until: rows[i + 1]?.t_ms ?? Infinity, on: row.parent.startsWith(`hand:${actor}.`) }))
+        .filter((span) => span.on).map(({ from, until }) => ({ from, until }));
 }
 
 /**

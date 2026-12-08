@@ -46,6 +46,15 @@ final class Moto3DBehaviorCompiler
     /** @var list<float> where a carried load sits in front of the body, in heights of the person (+X left, +Z forward): between the hands of the carry pose of character-rig.js poseTargets('carry') */
     public const CARRY_AT = [0.0, 0.6, 0.2];
 
+    /** carry_place 2: where a load held in one hand is carried (units of the height), closer to the body than CARRY_AT so the drawn wrist keeps reach whatever side of the hold it is on; across to the holding shoulder by carryLateral */
+    public const CARRY_AT_ONE_HAND = [0.0, 0.62, 0.15];
+
+    /** carry_place 2: how long the person stands before the load is brought over its landing (at most a fifth of the travel) */
+    public const CARRY_SETTLE_MS = 500;
+
+    /** carry_place 2: step of the hand keys that keep a carried load at the carry pose of the walking body */
+    public const CARRY_FOLLOW_MS = 250;
+
     /** @var float how far each hand of a two-hand pull_stand grips from the middle of the grip, along the rim */
     public const PULL_HAND_SPREAD_M = 0.12;
 
@@ -84,6 +93,9 @@ final class Moto3DBehaviorCompiler
 
     /** @var float how far past the reach of the arm a wrist target may be before the solved wrist leaves it, in metres (character-rig.js solveTwoBone reached) */
     public const REACH_SLACK_M = 0.001;
+
+    /** execution 1.6.0: extra reach a hand on a fitted hold must keep, so a bend still blending in does not sink it into its hold */
+    public const HOLD_REACH_MARGIN_M = 0.004;
 
     /** @var int how many times the stages of a binding are re-sized for the moves its recipe makes (bind(), demand()) */
     public const DEMAND_ROUNDS = 3;
@@ -943,12 +955,33 @@ final class Moto3DBehaviorCompiler
 
         $height = self::heightOf($w, $actor);
         $arm = (self::BODY['upper_arm'] + self::BODY['lower_arm']) * $height;
-        $worst = static function (string $name) use ($w, $actor, $keys, $arm, $height): array {
+        // Execution 1.6.0: a hand on a fitted hold draws its wrist up to the pocket behind the hold point; the reach is
+        // checked with that pocket added (conservatively), as the runtime bends for it, so the drawn hand stays on its hold.
+        $holds = [];
+        foreach (self::refined($w) ? $w['gen']['items']['hand_actions'] : [] as $row) {
+            if (($row['binding_id'] ?? null) === $b['id'] && isset($row['hold']['fit']['pocket_per_height'])) {
+                $holds[] = [$row['hand'], (int) $row['start_ms'], (int) $row['end_ms'], $row['hold']];
+            }
+        }
+        // The wrists the runtime may draw for a hand on a fitted hold at t (the hold point less the rotated pocket: one for
+        // a slab face, every 15° of the free roll of a handle or a sphere), or the logical point itself without a hold.
+        $wrists = static function (string $hand, int $t, array $position) use ($w, $holds, $height): array {
+            foreach ($holds as [$side, $start, $end, $hold]) {
+                if ($side === $hand && $t >= $start && $t <= $end) {
+                    return [self::heldWrists($w, $hold, $t, $position, $height), self::HOLD_REACH_MARGIN_M];
+                }
+            }
+
+            return [[$position], 0.0];
+        };
+        $worst = static function (string $name) use ($w, $actor, $keys, $arm, $height, $wrists): array {
             $found = ['miss' => -INF];
 
             foreach ($keys as [$hand, $t, $position]) {
                 [$root, $heading] = self::rootAt($w, $actor, $t);
-                $distance = self::distance($position, self::shoulder($root, $heading, $name, $hand, $height));
+                $shoulder = self::shoulder($root, $heading, $name, $hand, $height);
+                [$candidates, $margin] = $wrists($hand, $t, $position);
+                $distance = min(array_map(static fn (array $wrist): float => self::distance($wrist, $shoulder), $candidates)) + $margin;
 
                 if ($distance - $arm > $found['miss']) {
                     $found = ['miss' => $distance - $arm, 'hand' => $hand, 't' => $t, 'distance' => $distance];
@@ -1252,6 +1285,11 @@ final class Moto3DBehaviorCompiler
         $actor = $b['binding']['actor'];
         $frame = self::frameAt($w, $object, $b['start']);
         $centre = self::apply($frame, [0.0, 0.0, 0.0]);
+        // Version 2: a catalog prop is approached and held by the centre of its holds, not by its origin (the tip of a
+        // pen, the end of a tube, the head of a torque wrench).
+        if (($b['behavior']['version'] ?? 1) >= 2 && self::refined($w)) {
+            $centre = self::holdCentre($w, $object, $p['hands'] === 'two' ? 'two' : 'one', $b['start']) ?? $centre;
+        }
         $supportRef = str_starts_with($from, 'object:') ? $from : $object;
         self::standAt($w, $b, $supportRef, $centre, $a0, $a1);
         [$root, $heading] = self::rootAt($w, $actor, $a1);
@@ -1279,7 +1317,8 @@ final class Moto3DBehaviorCompiler
             self::handKey($w, $b, $hand, $a1, $edge);
             self::handKey($w, $b, $hand, $g1, $edge);
             self::handKey($w, $b, $hand, $b['end'], self::add($hold, self::sub($edge, $centre)));
-            self::grip($w, $b, $hand, $holds[$hand]['hold']['grip'] ?? 'pinch', $a0, $b['end'], $object, null, $holds[$hand]['hold'] ?? null);
+            // A fitted hold closes the fingers as the hand arrives, not while it is still reaching.
+            self::grip($w, $b, $hand, $holds[$hand]['hold']['grip'] ?? 'pinch', $holds[$hand] !== null && self::refined($w) ? max($a0, $a1 - self::GRIP_BLEND_MS) : $a0, $b['end'], $object, null, $holds[$hand]['hold'] ?? null);
         }
 
         self::attach($w, $b, $g1, $object, self::handParent($b, $p['hands'] === 'two' ? 'hand_r' : $p['hand']));
@@ -1933,6 +1972,9 @@ final class Moto3DBehaviorCompiler
         $actor = $b['binding']['actor'];
         $isPart = str_starts_with($part, 'part:');
         $centre = $isPart ? self::partCentre($w, $part, $b['start']) : self::refWorld($w, $part, $b['start']);
+        if (($b['behavior']['version'] ?? 1) >= 2 && ! $isPart && self::refined($w) && ! $b['held']) {
+            $centre = self::holdCentre($w, $part, $p['hands'] === 'two' ? 'two' : 'one', $b['start']) ?? $centre;
+        }
         $half = $isPart ? self::halfWidth($w, substr($part, 5)) : 0.12;
         $mountPoint = self::refWorld($w, $mount, $b['start']);
         $holder = $b['held'] ? (string) self::holdingHand($w, $actor, $part) : ($p['hands'] === 'two' ? 'hand_r' : $p['hand']);
@@ -1940,23 +1982,68 @@ final class Moto3DBehaviorCompiler
         $carryFrom = $b['held'] ? $b['start'] : $t0;
         // Version 2 (execution 1.6.0): a catalog prop is carried at its own fitted holds (the ones it was received with).
         $fitted = ($b['behavior']['version'] ?? 1) >= 2 && ! $isPart;
+        // Execution 1.7.0 (behavior 1.5.0) refines the fitted carry; 1.6.0 revisions keep the carry they were released with.
+        $refined = $fitted && self::refined($w);
 
+        // Version 2 carries and lands a catalog prop by the centre of its footprint, not by its origin; $offsetBody is
+        // that centre from the origin in the frame of the body, fixed while the prop is held.
+        $offsetBody = null;
+        $holdLateral = [];
+        // Version 2: the second hand of a two-hand carry keeps the offset between the two holds (in the frame of the
+        // body), instead of mirroring the first hand about the prop origin (wrong for a tube held off its origin).
+        $pairBody = null;
+        $graspWorld = [];
+        $mirrorOf = static function (array $wrist, int $t) use (&$w, &$pairBody, $actor): ?array {
+            return $pairBody === null ? null : self::add($wrist, Moto3DCoordinates::rotateByHeading($pairBody, self::rootAt($w, $actor, $t)[1]));
+        };
+        $shift = static function (int $t) use (&$w, &$offsetBody, $actor): array {
+            return $offsetBody === null ? [0.0, 0.0, 0.0] : Moto3DCoordinates::rotateByHeading($offsetBody, self::rootAt($w, $actor, $t)[1]);
+        };
+        // Version 2 carries a load held in one hand in front of that hand's shoulder, not across the body to its middle.
+        $carryLateral = $refined && count($hands) === 1 ? ($holder === 'hand_l' ? 1 : -1) * self::BODY['shoulder_half_width'] * self::heightOf($w, $actor) : 0.0;
+        // In one hand it is the hold point that comes in front of the shoulder (a sheet held by its edge would otherwise
+        // hang its edge half its width further out); with two hands the footprint centre comes in front of the body.
+        $holdBody = null;
+        $carryAt = $carryLateral !== 0.0 ? self::CARRY_AT_ONE_HAND : self::CARRY_AT;
+        $carryShift = static function (int $t) use (&$w, &$offsetBody, &$holdBody, $actor, $carryLateral): array {
+            $base = $holdBody ?? $offsetBody;
+
+            return $base === null ? [0.0, 0.0, 0.0] : Moto3DCoordinates::rotateByHeading(self::sub($base, [$carryLateral, 0.0, 0.0]), self::rootAt($w, $actor, $t)[1]);
+        };
         if ($b['held']) {
             [$root, $facing] = self::rootAt($w, $actor, $b['start']);
-            [$at, $mirror] = self::holdingWrists($w, $actor, $part, self::add($root, Moto3DCoordinates::rotateByHeading(self::scale(self::CARRY_AT, self::heightOf($w, $actor)), $facing)), $b['start']);
-
+            if ($refined) {
+                $offsetBody = self::footprintInBody($w, $part, $b['start'], $facing);
+            }
+            $pre = [];
             foreach (array_keys($hands) as $hand) {
-                $held = $fitted ? self::propHold($w, $b, $part, $hand, count($hands) === 2 ? 'two' : 'one', $b['start'], $b['start']) : null;
-                if ($held === false) {
+                $pre[$hand] = $fitted ? self::propHold($w, $b, $part, $hand, count($hands) === 2 ? 'two' : 'one', $b['start'], $b['start']) : null;
+                if ($pre[$hand] === false) {
                     return;
                 }
-                self::holdKey($w, $b, $hand, $hand === $holder ? $at : $mirror);
+            }
+            if ($refined && count($hands) === 1 && is_array($pre[$holder] ?? null)) {
+                $holdBody = self::bodyOffset($w, $part, $pre[$holder]['world'], $b['start'], $facing);
+            }
+            [$at, $mirror] = self::holdingWrists($w, $actor, $part, self::sub(self::add($root, Moto3DCoordinates::rotateByHeading(self::scale($carryAt, self::heightOf($w, $actor)), $facing)), $carryShift($b['start'])), $b['start']);
+            if ($refined && count($hands) === 2 && is_array($pre['hand_l'] ?? null) && is_array($pre['hand_r'] ?? null)) {
+                $pairBody = Moto3DCoordinates::rotateByHeading(self::sub($pre[$holder === 'hand_l' ? 'hand_r' : 'hand_l']['world'], $pre[$holder]['world']), -$facing);
+            }
+            foreach (array_keys($hands) as $hand) {
+                $held = $pre[$hand];
+                if ($held !== null && $offsetBody !== null) {
+                    $holdLateral[$hand] = Moto3DCoordinates::rotateByHeading(self::sub($held['world'], self::refWorld($w, $part, $b['start'])), -$facing)[0] - $offsetBody[0];
+                }
+                self::holdKey($w, $b, $hand, $hand === $holder ? $at : ($mirrorOf($at, $b['start']) ?? $mirror));
                 self::grip($w, $b, $hand, $held['hold']['grip'] ?? 'flat', $b['start'], $o1, $part, null, $held['hold'] ?? null);
             }
         } else {
             [$pickStand, $pickHeading] = self::pickPose($w, $centre, $mountPoint);
             self::goTo($w, $b, $pickStand, $pickHeading, $a0, $a1, self::WALK_MAX_MPS);
             $side = Moto3DCoordinates::rotateByHeading([1.0, 0.0, 0.0], self::rootAt($w, $actor, $a1)[1]);
+            if ($refined) {
+                $offsetBody = self::footprintInBody($w, $part, $b['start'], self::rootAt($w, $actor, $a1)[1]);
+            }
 
             foreach ($hands as $hand => $sign) {
                 $held = $fitted ? self::propHold($w, $b, $part, $hand, count($hands) === 2 ? 'two' : 'one', $b['start'], $a1) : null;
@@ -1964,25 +2051,67 @@ final class Moto3DBehaviorCompiler
                     return;
                 }
                 $grasp = $held !== null ? $held['world'] : self::add($centre, self::scale($side, $sign * $half));
+                if ($held !== null && $offsetBody !== null) {
+                    $holdLateral[$hand] = Moto3DCoordinates::rotateByHeading(self::sub($grasp, self::refWorld($w, $part, $b['start'])), -self::rootAt($w, $actor, $a1)[1])[0] - $offsetBody[0];
+                }
+                if ($held !== null && $refined) {
+                    $graspWorld[$hand] = $grasp;
+                    if (count($hands) === 1) {
+                        $holdBody = self::bodyOffset($w, $part, $grasp, $b['start'], self::rootAt($w, $actor, $a1)[1]);
+                    }
+                }
                 self::handKey($w, $b, $hand, $a0, null);
                 self::handKey($w, $b, $hand, $a1, $grasp);
                 self::handKey($w, $b, $hand, $g1, self::add($grasp, [0.0, 0.05, 0.0]));
-                self::grip($w, $b, $hand, $held['hold']['grip'] ?? 'flat', $a0, $o1, $part, null, $held['hold'] ?? null);
+                self::grip($w, $b, $hand, $held['hold']['grip'] ?? 'flat', $held !== null && $refined ? max($a0, $a1 - self::GRIP_BLEND_MS) : $a0, $o1, $part, null, $held['hold'] ?? null);
             }
 
             self::attach($w, $b, $g1, $part, self::handParent($b, $holder));
+            if (count($graspWorld) === 2) {
+                $pairBody = Moto3DCoordinates::rotateByHeading(self::sub($graspWorld[$holder === 'hand_l' ? 'hand_r' : 'hand_l'], $graspWorld[$holder]), -self::rootAt($w, $actor, $a1)[1]);
+            }
         }
 
         [$stand, $face] = self::standPose($w, $mount, $mountPoint, (float) $p['stand_azimuth_deg'], (float) $p['stand_distance_m']);
+        if ($refined && count($hands) === 1 && isset($holdLateral[$holder])) {
+            // Version 2: a load carried in one hand is set down in front of that hand's shoulder, not reached across the body.
+            $shoulder = ($holder === 'hand_l' ? 1 : -1) * self::BODY['shoulder_half_width'] * self::heightOf($w, $actor);
+            $stand = self::add($stand, Moto3DCoordinates::rotateByHeading([$holdLateral[$holder] - $shoulder, 0.0, 0.0], $face));
+        }
         [$cap, $what] = self::carryCap($w, $b, $part);
-        $face = self::goTo($w, $b, $stand, $face, $carryFrom, $t1, $cap, $what);
+        // Version 2: the person arrives and stands before the load is brought over its landing, and while walking the
+        // hands keep the load at the carry pose of the moving body (a straight line from the grasp to the landing ran
+        // ahead of the walking body, out of arm's reach, and the held prop floated off the drawn hand).
+        $settle = $refined ? min(self::CARRY_SETTLE_MS, intdiv($t1 - $carryFrom, 5)) : 0;
+        $w['carry_shift'][$part] = ($holdBody ?? $offsetBody) === null ? null : self::sub($holdBody ?? $offsetBody, [$carryLateral, 0.0, 0.0]);
+        $w['carry_pair'][$part] = $pairBody;
+        $w['carry_at'][$part] = $carryAt;
+        $face = self::goTo($w, $b, $stand, $face, $carryFrom, $t1 - $settle, $cap, $what);
+        unset($w['carry_shift'][$part], $w['carry_pair'][$part], $w['carry_at'][$part]);
+        if ($refined) {
+            $carryStart = $b['held'] ? $b['start'] : $g1;
+            for ($t = $carryStart + self::CARRY_FOLLOW_MS; $t < $t1 + self::CARRY_FOLLOW_MS; $t += self::CARRY_FOLLOW_MS) {
+                $at = min($t, $t1);
+                [$root, $facing] = self::rootAt($w, $actor, $at);
+                [$wrist, $mirror] = self::holdingWrists($w, $actor, $part, self::sub(self::add($root, Moto3DCoordinates::rotateByHeading(self::scale($carryAt, self::heightOf($w, $actor)), $facing)), $carryShift($at)), $at);
+                foreach (array_keys($hands) as $hand) {
+                    self::handKey($w, $b, $hand, $at, $hand === $holder ? $wrist : ($mirrorOf($wrist, $at) ?? $mirror));
+                }
+            }
+        }
         self::rootKey($w, $b, $b['end'], $stand, $face);
         $parent = str_starts_with($mount, 'object:') ? $mount : self::mountParent($w, $mount);
         $rest = $isPart ? self::restLocal($w, substr($part, 5), $parent) : null;
         $landing = $rest !== null ? self::compose(self::frameAt($w, $parent, $o1), $rest)['p'] : $mountPoint;
+        if ($refined) {
+            // Version 2 sets a catalog prop down on its lowest point, not on its origin (the centre of a helmet, the tip of a pen).
+            $landing = self::add($landing, [0.0, self::restLift($w, $part), 0.0]);
+        }
 
-        foreach ([[$t1, self::add($landing, [0.0, (float) $p['lower_m'], 0.0])], [$o1, $landing]] as [$t, $origin]) {
-            [$at, $mirror] = self::holdingWrists($w, $actor, $part, $origin, $t);
+        // Version 2 brings the load over its landing during the operate stage, when the body bends to it.
+        foreach ([[$refined ? $t1 + intdiv($o1 - $t1, 2) : $t1, self::add($landing, [0.0, (float) $p['lower_m'], 0.0])], [$o1, $landing]] as [$t, $origin]) {
+            [$at, $mirror] = self::holdingWrists($w, $actor, $part, self::sub($origin, $shift($t)), $t);
+            $mirror = $mirrorOf($at, $t) ?? $mirror;
 
             foreach (array_keys($hands) as $hand) {
                 self::handKey($w, $b, $hand, $t, $hand === $holder ? $at : $mirror);
@@ -1990,7 +2119,7 @@ final class Moto3DBehaviorCompiler
         }
 
         if (count($hands) === 2) {
-            self::carryMirrorKeys($w, $b, $holder, $part, $b['held'] ? $b['start'] : $g1, $o1);
+            self::carryMirrorKeys($w, $b, $holder, $part, $b['held'] ? $b['start'] : $g1, $o1, $pairBody);
         }
 
         foreach (array_keys($hands) as $hand) {
@@ -2022,6 +2151,10 @@ final class Moto3DBehaviorCompiler
         self::constraint($w, $b, 'seated', 'support', $o1, $b['end'], $part, $mount, 'mechanical_contact', []);
         $b['values']['parent:mount'] = $parent;
         self::action($w, $b, $part, $mountPoint);
+        if ($refined) {
+            // Version 2 bends down to a low landing (compiles_to.action.low), as fit_part does.
+            $w['gen']['actions'][$b['binding']['step_id'].'|'.$actor]['kind'] = Moto3DBehaviorCatalog::actionKind($b['behavior'], $b['binding'], $mountPoint[1] - self::floor($w));
+        }
 
         foreach (['hand_l', 'hand_r'] as $free) {
             $kept = isset($hands[$free]) ? null : self::toolInHand($w, $actor, $free);
@@ -2046,11 +2179,11 @@ final class Moto3DBehaviorCompiler
      * endpoints cuts across the turning grip arc; sample the existing primary wrist and body heading on the output
      * frame grid, preserving their trajectory, the load attachment and every stage time.
      */
-    private static function carryMirrorKeys(array &$w, array &$b, string $holder, string $part, int $start, int $end): void
+    private static function carryMirrorKeys(array &$w, array &$b, string $holder, string $part, int $start, int $end, ?array $pairBody = null): void
     {
         $actor = $b['binding']['actor'];
         $other = $holder === 'hand_l' ? 'hand_r' : 'hand_l';
-        $offset = self::scale(self::flat(self::heldLocal($w, $part)), 2.0);
+        $offset = $pairBody ?? self::scale(self::flat(self::heldLocal($w, $part)), 2.0);
         $fps = max(1, (int) ($w['plan']['output']['fps'] ?? 24));
         $times = [$start => true, $end => true];
         for ($frame = (int) ceil($start * $fps / 1000); $frame * 1000 / $fps < $end; $frame++) {
@@ -2945,8 +3078,14 @@ final class Moto3DBehaviorCompiler
             $turn = self::nearest($was, Moto3DCoordinates::directionToAzimuth(self::sub($path[$i + 1], $path[$i])));
             self::rootKey($w, $b, $time, $path[$i], $turn);
             if ($carried !== null && is_string($load)) {
-                $point = self::add($path[$i], Moto3DCoordinates::rotateByHeading(self::scale(self::CARRY_AT, self::heightOf($w, (string) $actor)), $turn));
+                $point = self::add($path[$i], Moto3DCoordinates::rotateByHeading(self::scale($w['carry_at'][$load] ?? self::CARRY_AT, self::heightOf($w, (string) $actor)), $turn));
+                if (is_array($w['carry_shift'][$load] ?? null)) {
+                    $point = self::sub($point, Moto3DCoordinates::rotateByHeading($w['carry_shift'][$load], $turn));
+                }
                 [$at, $mirror] = self::holdingWrists($w, $actor, $load, $point, $time);
+                if (is_array($w['carry_pair'][$load] ?? null)) {
+                    $mirror = self::add($at, Moto3DCoordinates::rotateByHeading($w['carry_pair'][$load], $turn));
+                }
                 $holder = self::holdingHand($w, $actor, $load);
                 $hands = ($b['p']['hands'] ?? 'one') === 'two' ? ['hand_l', 'hand_r'] : [(string) ($holder ?? $b['p']['hand'] ?? 'hand_r')];
                 foreach ($hands as $hand) {
@@ -3070,14 +3209,14 @@ final class Moto3DBehaviorCompiler
     /** A rigid tool turns about the authored world axis; its grip stays at the driven wrist and its tip stays at the fastener. */
     private static function turnFasteningTool(array &$w, array &$b, string $tool, string $hand, array $point, array $axis, int $a0, int $a1, int $o0, int $o1, int $f0, int $f1): void
     {
-        if (! in_array($w['execution']['schema_version'] ?? '', ['1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0'], true)) {
+        if (! in_array($w['execution']['schema_version'] ?? '', ['1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.7.0'], true)) {
             self::problem($w, $b['about'], 'execution.runtime_unsupported', 'Hành vi siết phiên bản 2 cần execution schema 1.1.0 trở lên.');
 
             return;
         }
         $grip = self::propPoint($w, $tool, 'grip') ?? [0.0, 0.0, 0.0];
         $stroked = ($b['behavior']['version'] ?? 1) >= 3 && $w['resources'][$tool]['prop_id'] === 'hex_key';
-        if ($stroked && ! in_array($w['execution']['schema_version'] ?? '', ['1.5.0', '1.6.0'], true)) {
+        if ($stroked && ! in_array($w['execution']['schema_version'] ?? '', ['1.5.0', '1.6.0', '1.7.0'], true)) {
             self::problem($w, $b['about'], 'execution.runtime_unsupported', 'Nhịp siết khóa lục giác phiên bản 3 cần execution schema 1.5.0.');
 
             return;
@@ -3132,6 +3271,24 @@ final class Moto3DBehaviorCompiler
             }
             $last = ['p' => $position, 'R' => $rotation];
         };
+        if (self::refined($w)) {
+            // Execution 1.7.0: while the tool is brought to the fastener it turns about the alignment axis with its grip
+            // kept in the hand: keys at most 8° and 40 ms apart, each with the origin offset of its own rotation. Two keys
+            // interpolated component by component cut the arc and let the handle drift off the hand (up to 36 mm on a
+            // screwdriver).
+            $alignDeg = rad2deg(acos($dot));
+            $samples = max((int) ceil($alignDeg / 8), (int) ceil(($a1 - $a0) / 40));
+            for ($i = 1; $i < $samples; $i++) {
+                $fraction = $i / $samples;
+                $time = $a0 + (int) round(($a1 - $a0) * $fraction);
+                if ($time <= $a0 || $time >= $a1) {
+                    continue;
+                }
+                $rotation = self::mul(self::axisRotation($alignAxis, $alignDeg * $fraction), $base['R']);
+                $rotations[] = ['t_ms' => $time, 'value' => self::eulerDeg($rotation)];
+                $positions[] = ['t_ms' => $time, 'value' => self::round(self::scale(self::rotate($rotation, $grip), -1))];
+            }
+        }
         $put($a1, $aligned, $point);
         // At most 10 degrees per key and 50 ms per key: interpolation error stays below the tool-tip tolerance.
         $turns = (float) $b['p']['turns'];
@@ -3631,6 +3788,197 @@ final class Moto3DBehaviorCompiler
     }
 
     /**
+     * @return list<float> the centre of the footprint of a catalog prop (its parts' box, XZ) from its origin at t, in the frame
+     *                     of a body facing $heading (y = 0)
+     */
+    private static function footprintInBody(array $w, string $tool, int $t, float $heading): array
+    {
+        $prop = Moto3DPropCatalog::prop((string) ($w['resources'][$tool]['prop_id'] ?? '')) ?? ['parts' => []];
+        $scale = (float) ($w['resources'][$tool]['scale'] ?? 1);
+        $min = [INF, INF, INF];
+        $max = [-INF, -INF, -INF];
+        foreach ($prop['parts'] as $part) {
+            $half = match ($part['shape']) {
+                'box' => array_map(static fn ($v): float => (float) $v / 2, $part['size']),
+                'cylinder' => array_map(static fn (string $axis): float => $axis === $part['axis'] ? (float) $part['length'] / 2 : (float) $part['radius'], ['x', 'y', 'z']),
+                'sphere' => array_fill(0, 3, (float) $part['radius']),
+                default => null,
+            };
+            if ($half === null) {
+                continue;
+            }
+            for ($i = 0; $i < 3; $i++) {
+                $min[$i] = min($min[$i], (float) $part['position'][$i] - $half[$i]);
+                $max[$i] = max($max[$i], (float) $part['position'][$i] + $half[$i]);
+            }
+        }
+        if (! is_finite($min[0])) {
+            return [0.0, 0.0, 0.0];
+        }
+        $local = [($min[0] + $max[0]) / 2 * $scale, 0.0, ($min[2] + $max[2]) / 2 * $scale];
+        $frame = self::frameAt($w, $tool, $t);
+        $world = self::sub(self::apply($frame, $local), self::apply($frame, [0.0, 0.0, 0.0]));
+        $world[1] = 0.0;
+
+        return Moto3DCoordinates::rotateByHeading($world, -$heading);
+    }
+
+    /**
+     * The hold frame of a fitted hold in the world at t, as grip-fit.js holdFrame builds it: x the axis (for a sphere the
+     * outward normal at the hold point), y the slab normal / the hold axis across a sphere / a fixed perpendicular of a
+     * handle, z = x × y.
+     *
+     * @return array{0: list<float>, 1: list<float>, 2: list<float>}
+     */
+    private static function holdAxes(array $w, array $hold, int $t): array
+    {
+        $tool = (string) $hold['resource'];
+        $frame = self::frameAt($w, $tool, $t);
+        $origin = self::apply($frame, [0.0, 0.0, 0.0]);
+        $dir = static fn (array $v): array => self::sub(self::apply($frame, $v), $origin);
+        $normalize = static fn (array $v): array => self::scale($v, 1 / max(1e-12, sqrt(self::dot($v, $v))));
+        $prop = Moto3DPropCatalog::prop((string) $hold['prop_id']) ?? ['parts' => []];
+        $axis = $normalize(self::vec($hold['axis']));
+        if ($hold['shape'] === 'slab') {
+            $normal = $hold['normal'] ?? null;
+            if (! is_array($normal)) {
+                $min = [INF, INF, INF];
+                $max = [-INF, -INF, -INF];
+                foreach ($prop['parts'] as $part) {
+                    if ($part['shape'] === 'box' && (($hold['part'] ?? null) === null || $part['name'] === $hold['part'])) {
+                        for ($i = 0; $i < 3; $i++) {
+                            $min[$i] = min($min[$i], (float) $part['position'][$i] - (float) $part['size'][$i] / 2);
+                            $max[$i] = max($max[$i], (float) $part['position'][$i] + (float) $part['size'][$i] / 2);
+                        }
+                    }
+                }
+                $size = [$max[0] - $min[0], $max[1] - $min[1], $max[2] - $min[2]];
+                $normal = [0.0, 0.0, 0.0];
+                $normal[array_search(min($size), $size, true)] = 1.0;
+            }
+            [$x, $y] = [$axis, self::vec($normal)];
+        } elseif ($hold['shape'] === 'sphere') {
+            $centre = [0.0, 0.0, 0.0];
+            foreach ($prop['parts'] as $part) {
+                if ($part['name'] === ($hold['part'] ?? null)) {
+                    $centre = self::vec($part['position']);
+                }
+            }
+            [$x, $y] = [$normalize(self::sub(self::vec($hold['position']), $centre)), $axis];
+        } else {
+            $up = abs($axis[1]) < 0.9 ? [0.0, 1.0, 0.0] : [0.0, 0.0, 1.0];
+            [$x, $y] = [$axis, $up];
+        }
+        $x = $normalize($dir($x));
+        $y = $dir($y);
+        $y = $normalize(self::sub($y, self::scale($x, self::dot($y, $x))));
+
+        return [$x, $y, [$x[1] * $y[2] - $x[2] * $y[1], $x[2] * $y[0] - $x[0] * $y[2], $x[0] * $y[1] - $x[1] * $y[0]]];
+    }
+
+    /** @return list<list<float>> the wrists the runtime may draw for a hand on a fitted hold whose logical point is $point at t */
+    private static function heldWrists(array $w, array $hold, int $t, array $point, float $height): array
+    {
+        [$x, $y, $z] = self::holdAxes($w, $hold, $t);
+        [$qx, $qy, $qz, $qw] = array_map('floatval', $hold['fit']['rotation']);
+        $f = [[1 - 2 * ($qy * $qy + $qz * $qz), 2 * ($qx * $qy - $qz * $qw), 2 * ($qx * $qz + $qy * $qw)],
+            [2 * ($qx * $qy + $qz * $qw), 1 - 2 * ($qx * $qx + $qz * $qz), 2 * ($qy * $qz - $qx * $qw)],
+            [2 * ($qx * $qz - $qy * $qw), 2 * ($qy * $qz + $qx * $qw), 1 - 2 * ($qx * $qx + $qy * $qy)]];
+        $pocket = array_map(static fn ($v): float => (float) $v * $height, $hold['fit']['pocket_per_height']);
+        $fp = [self::dot($f[0], $pocket), self::dot($f[1], $pocket), self::dot($f[2], $pocket)];
+        $out = [];
+        if ($hold['shape'] === 'slab') {
+            $sign = ($hold['variant'] ?? 0) === 1 ? -1.0 : 1.0;
+            $out[] = self::sub($point, self::add(self::add(self::scale($x, $sign * $fp[0]), self::scale($y, $sign * $fp[1])), self::scale($z, $fp[2])));
+        } else {
+            // Rx(roll) · F · pocket in the hold frame, every 15°; both ends only for a symmetric handle (the runtime takes
+            // the other end of an oriented tool only as a last resort, so reach is not promised on it).
+            foreach (($hold['symmetric'] ?? false) ? [1.0, -1.0] : [1.0] as $end) {
+                for ($k = 0; $k < 24; $k++) {
+                    $a = $k * M_PI / 12;
+                    $ly = cos($a) * $fp[1] - sin($a) * $fp[2];
+                    $lz = sin($a) * $fp[1] + cos($a) * $fp[2];
+                    $out[] = self::sub($point, self::add(self::add(self::scale($x, $end * $fp[0]), self::scale($y, $end * $ly)), self::scale($z, $lz)));
+                }
+                if ($hold['shape'] === 'sphere') {
+                    break;
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @return int the face a slab hold is pinched from: 0 for the fitted hold frame, 1 for its half-turn about the outward
+     *             axis; the one whose drawn wrist (the hold point less the rotated fitted pocket) lies nearer the shoulder
+     */
+    private static function slabVariant(array $w, array $b, string $tool, array $hold, array $fit, string $hand, int $tFrame, int $tHeading, float $scale): int
+    {
+        $height = self::heightOf($w, $b['binding']['actor']);
+        $point = self::apply(self::frameAt($w, $tool, $tFrame), self::scale(self::vec($hold['position']), $scale));
+        [$root, $heading] = self::rootAt($w, $b['binding']['actor'], $tHeading);
+        $shoulder = self::add($root, Moto3DCoordinates::rotateByHeading([($hand === 'hand_l' ? 1 : -1) * self::BODY['shoulder_half_width'] * $height, 0.8 * $height, 0.0], $heading));
+        $base = ['resource' => $tool, 'prop_id' => (string) $w['resources'][$tool]['prop_id'], 'shape' => 'slab', 'part' => $hold['part'] ?? null, 'axis' => $hold['axis'], 'position' => $hold['position'], 'fit' => $fit]
+            + (isset($hold['normal']) ? ['normal' => $hold['normal']] : []);
+        $distance = array_map(static fn (int $variant): float => self::distance(self::heldWrists($w, $base + ['variant' => $variant], $tFrame, $point, $height)[0], $shoulder), [0, 1]);
+
+        return $distance[1] < $distance[0] - 1e-9 ? 1 : 0;
+    }
+
+    /** @return list<float> a world point of a prop from its origin at t, in the frame of a body facing $heading (y = 0) */
+    private static function bodyOffset(array $w, string $tool, array $point, int $t, float $heading): array
+    {
+        $vector = self::sub($point, self::apply(self::frameAt($w, $tool, $t), [0.0, 0.0, 0.0]));
+        $vector[1] = 0.0;
+
+        return Moto3DCoordinates::rotateByHeading($vector, -$heading);
+    }
+
+    /** @return float how far the origin of a catalog prop (upright, at its scale) lies above its lowest point */
+    private static function restLift(array $w, string $tool): float
+    {
+        $prop = Moto3DPropCatalog::prop((string) ($w['resources'][$tool]['prop_id'] ?? '')) ?? ['parts' => []];
+        $lowest = 0.0;
+        foreach ($prop['parts'] as $part) {
+            $y = (float) $part['position'][1];
+            $lowest = min($lowest, match ($part['shape']) {
+                'box' => $y - (float) $part['size'][1] / 2,
+                'cylinder' => $part['axis'] === 'y' ? $y - (float) $part['length'] / 2 : $y - (float) $part['radius'],
+                'sphere' => $y - (float) $part['radius'],
+                default => $y,
+            });
+        }
+
+        return -$lowest * (float) ($w['resources'][$tool]['scale'] ?? 1);
+    }
+
+    /** @return bool whether the execution uses the refined fitted holds of execution 1.7.0 (behavior 1.5.0) */
+    private static function refined(array $w): bool
+    {
+        return ($w['execution']['schema_version'] ?? '') === '1.7.0';
+    }
+
+    /** @return ?list<float> the world centre of the holds of a catalog prop for one or two hands at t (execution 1.6.0), null without holds */
+    private static function holdCentre(array $w, string $tool, string $count, int $t): ?array
+    {
+        if (! self::refined($w) || ! isset($w['resources'][$tool])) {
+            return null;
+        }
+        $list = Moto3DBehaviorCatalog::propHolds($w['execution']['pins']['behaviors']['sha256'] ?? null)['props'][(string) $w['resources'][$tool]['prop_id']][$count] ?? null;
+        if (! is_array($list) || $list === []) {
+            return null;
+        }
+        $scale = (float) ($w['resources'][$tool]['scale'] ?? 1);
+        $sum = [0.0, 0.0, 0.0];
+        foreach ($list as $hold) {
+            $sum = self::add($sum, self::scale(self::vec($hold['position']), $scale));
+        }
+
+        return self::apply(self::frameAt($w, $tool, $t), self::scale($sum, 1 / count($list)));
+    }
+
+    /**
      * The fitted hold of a catalog prop for one hand (prop_holds of behavior catalogue 1.4.0, written by execution 1.6.0),
      * with its world point at $tFrame. A one-hand hold is the one on the side of the hand at $tHeading; a two-hand carry
      * gives the left hold to the left hand. Null when the execution or the catalogue has no holds (the earlier behaviour
@@ -3640,7 +3988,7 @@ final class Moto3DBehaviorCompiler
      */
     private static function propHold(array &$w, array $b, string $tool, string $hand, string $count, int $tFrame, int $tHeading, bool $strict = true): array|false|null
     {
-        if (($w['execution']['schema_version'] ?? '') !== '1.6.0' || ! str_starts_with($tool, 'tool:') || ! isset($w['resources'][$tool])) {
+        if (! in_array($w['execution']['schema_version'] ?? '', ['1.6.0', '1.7.0'], true) || ! str_starts_with($tool, 'tool:') || ! isset($w['resources'][$tool])) {
             return null;
         }
         $holds = Moto3DBehaviorCatalog::propHolds($w['execution']['pins']['behaviors']['sha256'] ?? null);
@@ -3682,9 +4030,15 @@ final class Moto3DBehaviorCompiler
         }
         $fit = $chosen['fit'][$hand];
         unset($fit['residual']);
+        $variant = null;
+        if (self::refined($w) && $chosen['shape'] === 'slab' && ! isset($chosen['normal'])) {
+            // A slab can be pinched from either face (a half-turn about its outward axis). The face is chosen here, once,
+            // as the one that leaves the wrist nearer the shoulder at the grasp, so the runtime never turns it over mid-hold.
+            $variant = self::slabVariant($w, $b, $tool, $chosen, $fit, $hand, $tFrame, $tHeading, $scale);
+        }
         $hold = ['resource' => $tool, 'prop_id' => $propId, 'name' => (string) $chosen['name'], 'grip' => (string) $chosen['grip'], 'shape' => (string) $chosen['shape'],
             'part' => $chosen['part'] ?? null, 'symmetric' => (bool) ($chosen['symmetric'] ?? false), 'position' => array_map('floatval', $chosen['position']), 'axis' => array_map('floatval', $chosen['axis'])]
-            + (isset($chosen['normal']) ? ['normal' => array_map('floatval', $chosen['normal'])] : []) + ['fit' => $fit];
+            + (isset($chosen['normal']) ? ['normal' => array_map('floatval', $chosen['normal'])] : []) + ($variant === null ? [] : ['variant' => $variant]) + ['fit' => $fit];
 
         return ['hold' => $hold, 'world' => self::apply($frame, self::scale(self::vec($chosen['position']), $scale))];
     }

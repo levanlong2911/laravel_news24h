@@ -934,30 +934,60 @@ class EvalContext {
      */
     handPockets(character) {
         const exec = this.compiled.exec;
-        if (!exec || !exec.execution || !['1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0'].includes(exec.execution.schema_version)) return null;
+        if (!exec || !exec.execution || !['1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.7.0'].includes(exec.execution.schema_version)) return null;
         const out = {};
         for (const [, entry] of this.table) {
             const hand = /^hand:(CH\d+)\.(l|r)$/.exec(entry.parent || '');
             if (hand && hand[1] === character.id) {
                 const key = `hand_${hand[2]}`;
                 const grip = gripAt(exec, `${character.id}.${key}`, this.t);
-                out[key] = ['1.3.0', '1.4.0', '1.5.0', '1.6.0'].includes(exec.execution.schema_version)
+                out[key] = ['1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.7.0'].includes(exec.execution.schema_version)
                     ? { grip: grip.grip, profile: exec.execution.schema_version === '1.3.0' ? NEUTRAL_GRIP_PROFILE_ID : NEUTRAL_SURFACE_GRIP_PROFILE_ID,
                         ...(grip.orientation_quaternion ? { orientation_quaternion: grip.orientation_quaternion, orientation_weight: grip.orientation_weight } : {}) }
                     : true;
             }
         }
-        if (exec.execution.schema_version === '1.6.0') {
+        if (['1.6.0', '1.7.0'].includes(exec.execution.schema_version)) {
+            const refined = exec.execution.schema_version === '1.7.0';
             // A hand on a fitted hold (behavior 1.4.0) turns to the held part from the moment its grip starts, attached or not.
             for (const key of ['hand_l', 'hand_r']) {
                 const grip = gripAt(exec, `${character.id}.${key}`, this.t);
                 const frame = grip.hold && grip.hold_weight > 0 ? this.holdFrameWorld(character, grip.hold) : null;
                 if (!frame) continue;
                 out[key] = { ...(typeof out[key] === 'object' ? out[key] : {}), grip: grip.hold.grip,
-                    hold: { frame: frame.toArray(), shape: grip.hold.shape, symmetric: grip.hold.symmetric, fit: grip.hold.fit, weight: grip.hold_weight } };
+                    // 1.6.0 passes the hold as released; 1.7.0 adds its face normal, its slab face and the refined policy.
+                    hold: { frame: frame.toArray(), shape: grip.hold.shape, symmetric: grip.hold.symmetric,
+                        ...(refined ? { policy: 'refined', ...(grip.hold.normal ? { normal: grip.hold.normal } : {}), ...(grip.hold.variant !== undefined ? { variant: grip.hold.variant } : {}) } : {}),
+                        fit: grip.hold.fit, weight: grip.hold_weight } };
             }
         }
         return Object.keys(out).length ? out : null;
+    }
+
+    /**
+     * Execution 1.6.0: the wrist targets a bend (crouch, lean) has to bring within reach, with a hand on a fitted hold
+     * pushed out by its pocket (the drawn wrist sits that far behind the hold point; its exact side is only known once
+     * the pose it shapes is solved, so the conservative direction away from the body is taken). Earlier executions keep
+     * the targets as they are.
+     * @param {object} character
+     * @param {THREE.Matrix4} root
+     * @param {{l:number[]|null, r:number[]|null}} wrists
+     * @return {{l:number[]|null, r:number[]|null}}
+     */
+    heldReachWrists(character, root, wrists) {
+        const exec = this.compiled.exec;
+        if (exec.execution?.schema_version !== '1.7.0') return wrists;
+        const out = { ...wrists };
+        const centre = new THREE.Vector3(0, character.dims.shoulder_rise + character.dims.hip_height + character.dims.spine_offset + character.dims.spine_length + character.dims.chest_length, 0).applyMatrix4(root);
+        for (const side of ['l', 'r']) {
+            const grip = gripAt(exec, `${character.id}.hand_${side}`, this.t);
+            if (!wrists[side] || !grip.hold || !(grip.hold_weight > 0)) continue;
+            const pocket = Math.hypot(...grip.hold.fit.pocket_per_height) * character.dims.height * grip.hold_weight;
+            const target = new THREE.Vector3().fromArray(wrists[side]);
+            const away = target.clone().sub(centre);
+            if (away.lengthSq() > 1e-12) out[side] = target.addScaledVector(away.normalize(), pocket).toArray();
+        }
+        return out;
     }
 
     /**
@@ -1480,8 +1510,9 @@ class EvalContext {
         let targets = poseTargets(basePose, dims, root, { walk_distance_m: walkDistance });
         if (basePose === 'stand' && animation) targets = animation.sample('idle', t / 2000, dims, root) || targets;
         if (actionPose && actionWeight > 0) {
-            const crouchDepthNow = actionPose === 'crouch' && compiled.exec ? crouchDepth(dims, root, crouchWrists(compiled, character.id, t)) : 0;
-            const leanDepthNow = actionPose === 'lean' && compiled.exec ? leanDepth(dims, root, crouchWrists(compiled, character.id, t)) : 0;
+            const wrists = compiled.exec ? this.heldReachWrists(character, root, crouchWrists(compiled, character.id, t)) : null;
+            const crouchDepthNow = actionPose === 'crouch' && compiled.exec ? crouchDepth(dims, root, wrists) : 0;
+            const leanDepthNow = actionPose === 'lean' && compiled.exec ? leanDepth(dims, root, wrists) : 0;
             targets = blendPoseTargets(targets, poseTargets(actionPose, dims, root, { walk_distance_m: walkDistance, crouch_depth: crouchDepthNow, lean_depth: leanDepthNow }), smoothstep(actionWeight));
         }
         let rootSpeed = 0;

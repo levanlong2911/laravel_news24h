@@ -1,0 +1,5403 @@
+{
+  "format": "moto3d-prop-holds",
+  "version": "1.1.0",
+  "convention": "neutral-fit-v1",
+  "description": "How a person picks up and carries each prop of Moto3DPropCatalog-1.0.0 (receive_object, carry_place) and holds the tools fasten uses: the hold point (prop-local, unscaled; a catalog point or an explicit position), the grip, the primitive the fingers close on (a cylinder part, the box parts as one slab, or a sphere part) and its axis (its sign points to the working end of a tool). 'one' lists the one-hand holds (the one on the side of the hand is taken), 'two' the left and right holds of a two-hand carry; 'refuse' gives the reason a prop is not carried. scripts/moto3d/fit-prop-grips.mjs measures the fit of every hold on the neutral GLB hands and writes resources/ai/moto/3d/Moto3DPropHolds-1.0.0.json.",
+  "fitted_on": {
+    "assets": [
+      {
+        "id": "character.neutral_male_v2",
+        "sha256": "sha256:7f837b1d6272a2171b0372997e8025f5bb3450a8da18bbbe3e0d8abb9ad8f42a"
+      },
+      {
+        "id": "character.neutral_female_v2",
+        "sha256": "sha256:3e73e867326e2a0dc189bca9e1aa7e073332b31c1d5e96f9eb3ed77681e87865"
+      }
+    ],
+    "height_m": 1.75,
+    "prop_catalog_sha256": "sha256:377986aa3cabfb67dfc3bc5cd3ce01b7db34ea6f5e099c241e5a0f5e6c27f745",
+    "method": "Runtime path (solveCharacter hold placement, skinPose fingers, skin CCD) on both GLBs; coordinate descent from an analytic start; contacts are the closest deformed vertices of each required digit to the hold primitive."
+  },
+  "gate": {
+    "contact_max_mm": 2,
+    "contact_min_mm": -1.5,
+    "penetration_min_mm": -1.5,
+    "contact_digits": {
+      "power": [
+        "thumb",
+        "index",
+        "middle",
+        "ring",
+        "little"
+      ],
+      "cylinder": [
+        "thumb",
+        "index",
+        "middle",
+        "ring",
+        "little"
+      ],
+      "hook": [
+        "index",
+        "middle",
+        "ring"
+      ],
+      "pen": [
+        "thumb",
+        "index",
+        "middle"
+      ],
+      "pinch": [
+        "thumb",
+        "index"
+      ],
+      "key": [
+        "thumb",
+        "index"
+      ],
+      "flat": [
+        "palm",
+        "index",
+        "middle",
+        "ring"
+      ]
+    }
+  },
+  "props": {
+    "pencil": {
+      "one": [
+        {
+          "name": "grip",
+          "point": "grip",
+          "grip": "pen",
+          "shape": "cylinder",
+          "part": "body",
+          "axis": [
+            -1,
+            0,
+            0
+          ],
+          "position": [
+            0.035,
+            0,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                0.483288218,
+                -0.827708535,
+                -0.229987399,
+                0.168632367
+              ],
+              "pocket_per_height": [
+                -0.030841691,
+                -0.059925142,
+                0.008433864
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  65.5,
+                  57,
+                  22,
+                  -10
+                ],
+                "index": [
+                  0,
+                  51,
+                  40.8,
+                  15.5
+                ],
+                "middle": [
+                  0,
+                  39,
+                  47.2,
+                  22
+                ],
+                "ring": [
+                  2,
+                  70,
+                  85,
+                  45
+                ],
+                "little": [
+                  5,
+                  78,
+                  90,
+                  50
+                ]
+              },
+              "residual": {
+                "cost": 0,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.247865,
+                    "contacts_mm": {
+                      "thumb": 0.759287,
+                      "index": -0.247865,
+                      "middle": 0.780707
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.406933,
+                    "contacts_mm": {
+                      "thumb": -0.406933,
+                      "index": -0.158445,
+                      "middle": -0.11554
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                -0.229987399,
+                -0.168632367,
+                0.483288218,
+                0.827708535
+              ],
+              "pocket_per_height": [
+                0.030841691,
+                -0.059925142,
+                0.008433864
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  68.5,
+                  57,
+                  22,
+                  -10
+                ],
+                "index": [
+                  0,
+                  51,
+                  40.8,
+                  15.5
+                ],
+                "middle": [
+                  0,
+                  39,
+                  47.2,
+                  22
+                ],
+                "ring": [
+                  2,
+                  70,
+                  85,
+                  45
+                ],
+                "little": [
+                  5,
+                  78,
+                  90,
+                  50
+                ]
+              },
+              "residual": {
+                "cost": 0.116121,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.247865,
+                    "contacts_mm": {
+                      "thumb": 0.82001,
+                      "index": -0.247865,
+                      "middle": 0.780707
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.490352,
+                    "contacts_mm": {
+                      "thumb": -0.490352,
+                      "index": -0.158445,
+                      "middle": -0.11554
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "pen": {
+      "one": [
+        {
+          "name": "grip",
+          "point": "grip",
+          "grip": "pen",
+          "shape": "cylinder",
+          "part": "grip_band",
+          "axis": [
+            -1,
+            0,
+            0
+          ],
+          "position": [
+            0.025,
+            0,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                0.580223624,
+                -0.807401035,
+                -0.104333722,
+                0.023634501
+              ],
+              "pocket_per_height": [
+                -0.026555976,
+                -0.064496571,
+                0.007433864
+              ],
+              "fingers": {
+                "thumb": [
+                  45,
+                  65,
+                  45,
+                  22,
+                  14
+                ],
+                "index": [
+                  0,
+                  66,
+                  52.8,
+                  23
+                ],
+                "middle": [
+                  0,
+                  47,
+                  53.6,
+                  26
+                ],
+                "ring": [
+                  2,
+                  70,
+                  85,
+                  45
+                ],
+                "little": [
+                  5,
+                  78,
+                  90,
+                  50
+                ]
+              },
+              "residual": {
+                "cost": 0.000002,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.491033,
+                    "contacts_mm": {
+                      "thumb": -0.234822,
+                      "index": -0.491033,
+                      "middle": 0.131056
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.252435,
+                    "contacts_mm": {
+                      "thumb": -0.238446,
+                      "index": -0.252435,
+                      "middle": 0.36441
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                -0.104840023,
+                -0.024339082,
+                0.580132355,
+                0.807380102
+              ],
+              "pocket_per_height": [
+                0.026555976,
+                -0.064496571,
+                0.007433864
+              ],
+              "fingers": {
+                "thumb": [
+                  45,
+                  65,
+                  45,
+                  22,
+                  14
+                ],
+                "index": [
+                  0,
+                  66,
+                  52.8,
+                  23
+                ],
+                "middle": [
+                  0,
+                  47,
+                  53.6,
+                  26
+                ],
+                "ring": [
+                  2,
+                  70,
+                  85,
+                  45
+                ],
+                "little": [
+                  5,
+                  78,
+                  90,
+                  50
+                ]
+              },
+              "residual": {
+                "cost": 0.131765,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.506502,
+                    "contacts_mm": {
+                      "thumb": -0.231655,
+                      "index": -0.506502,
+                      "middle": 0.13008
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.27209,
+                    "contacts_mm": {
+                      "thumb": -0.258163,
+                      "index": -0.27209,
+                      "middle": 0.363863
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "paint_pen": {
+      "one": [
+        {
+          "name": "grip",
+          "point": "grip",
+          "grip": "pen",
+          "shape": "cylinder",
+          "part": "barrel",
+          "axis": [
+            -1,
+            0,
+            0
+          ],
+          "position": [
+            0.04,
+            0,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                0.507348945,
+                -0.841752457,
+                -0.156305011,
+                0.098074423
+              ],
+              "pocket_per_height": [
+                -0.039984548,
+                -0.059496571,
+                0.007433864
+              ],
+              "fingers": {
+                "thumb": [
+                  36,
+                  68,
+                  33,
+                  34,
+                  14
+                ],
+                "index": [
+                  0,
+                  50,
+                  40,
+                  15
+                ],
+                "middle": [
+                  0,
+                  39,
+                  47.2,
+                  22
+                ],
+                "ring": [
+                  2,
+                  70,
+                  85,
+                  45
+                ],
+                "little": [
+                  5,
+                  78,
+                  90,
+                  50
+                ]
+              },
+              "residual": {
+                "cost": 0,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.077854,
+                    "contacts_mm": {
+                      "thumb": 0.104954,
+                      "index": 0.077854,
+                      "middle": 0.664683
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.452936,
+                    "contacts_mm": {
+                      "thumb": -0.287123,
+                      "index": -0.452936,
+                      "middle": -0.407735
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                -0.156305011,
+                -0.098074423,
+                0.507348945,
+                0.841752457
+              ],
+              "pocket_per_height": [
+                0.039984548,
+                -0.059496571,
+                0.007433864
+              ],
+              "fingers": {
+                "thumb": [
+                  36,
+                  68,
+                  33,
+                  34,
+                  14
+                ],
+                "index": [
+                  0,
+                  50,
+                  40,
+                  15
+                ],
+                "middle": [
+                  0,
+                  39,
+                  47.2,
+                  22
+                ],
+                "ring": [
+                  2,
+                  70,
+                  85,
+                  45
+                ],
+                "little": [
+                  5,
+                  78,
+                  90,
+                  50
+                ]
+              },
+              "residual": {
+                "cost": 0.317378,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.077854,
+                    "contacts_mm": {
+                      "thumb": 0.104954,
+                      "index": 0.077854,
+                      "middle": 0.664683
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.452936,
+                    "contacts_mm": {
+                      "thumb": -0.287123,
+                      "index": -0.452936,
+                      "middle": -0.407735
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "paper_sheet": {
+      "one": [
+        {
+          "name": "edge_near",
+          "point": "edge_near",
+          "grip": "pinch",
+          "shape": "slab",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "position": [
+            0,
+            0.0002,
+            0.1485
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                -0.408279038,
+                0.574476321,
+                -0.400590994,
+                0.585501528
+              ],
+              "pocket_per_height": [
+                -0.02631508,
+                -0.064630812,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  33.35,
+                  65,
+                  42,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  40,
+                  50,
+                  22
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.190039,
+                    "contacts_mm": {
+                      "thumb": -0.190039,
+                      "index": -0.083978
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.178996,
+                    "contacts_mm": {
+                      "thumb": -0.13798,
+                      "index": -0.107339
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.400590994,
+                0.585501528,
+                0.408279038,
+                0.574476321
+              ],
+              "pocket_per_height": [
+                0.02631508,
+                -0.064630812,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  33.35,
+                  65,
+                  42,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  40,
+                  50,
+                  22
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.0392,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.137692,
+                    "contacts_mm": {
+                      "thumb": 0.747328,
+                      "index": 0.002378
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.130635,
+                    "contacts_mm": {
+                      "thumb": 0.541529,
+                      "index": -0.130635
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "two": [
+        {
+          "name": "edge_left",
+          "position": [
+            -0.21,
+            0.0002,
+            0
+          ],
+          "grip": "pinch",
+          "shape": "slab",
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                -0.408279038,
+                0.574476321,
+                -0.400590994,
+                0.585501528
+              ],
+              "pocket_per_height": [
+                -0.02631508,
+                -0.064630812,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  33.35,
+                  65,
+                  42,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  40,
+                  50,
+                  22
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.190039,
+                    "contacts_mm": {
+                      "thumb": -0.190039,
+                      "index": -0.083978
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.178996,
+                    "contacts_mm": {
+                      "thumb": -0.13798,
+                      "index": -0.107339
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.400590994,
+                0.585501528,
+                0.408279038,
+                0.574476321
+              ],
+              "pocket_per_height": [
+                0.02631508,
+                -0.064630812,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  33.35,
+                  65,
+                  42,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  40,
+                  50,
+                  22
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.0392,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.137692,
+                    "contacts_mm": {
+                      "thumb": 0.747328,
+                      "index": 0.002378
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.130635,
+                    "contacts_mm": {
+                      "thumb": 0.541529,
+                      "index": -0.130635
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "edge_right",
+          "position": [
+            0.21,
+            0.0002,
+            0
+          ],
+          "grip": "pinch",
+          "shape": "slab",
+          "axis": [
+            0,
+            0,
+            -1
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                -0.408279038,
+                0.574476321,
+                -0.400590994,
+                0.585501528
+              ],
+              "pocket_per_height": [
+                -0.02631508,
+                -0.064630812,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  33.35,
+                  65,
+                  42,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  40,
+                  50,
+                  22
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.190039,
+                    "contacts_mm": {
+                      "thumb": -0.190039,
+                      "index": -0.083978
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.178996,
+                    "contacts_mm": {
+                      "thumb": -0.13798,
+                      "index": -0.107339
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.400590994,
+                0.585501528,
+                0.408279038,
+                0.574476321
+              ],
+              "pocket_per_height": [
+                0.02631508,
+                -0.064630812,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  33.35,
+                  65,
+                  42,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  40,
+                  50,
+                  22
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.0392,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.137692,
+                    "contacts_mm": {
+                      "thumb": 0.747328,
+                      "index": 0.002378
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.130635,
+                    "contacts_mm": {
+                      "thumb": 0.541529,
+                      "index": -0.130635
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "document_folder": {
+      "one": [
+        {
+          "name": "edge_left",
+          "point": "edge_left",
+          "grip": "pinch",
+          "shape": "slab",
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "position": [
+            -0.16,
+            0.006,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                0.45684651,
+                -0.633805739,
+                -0.378596663,
+                0.496231919
+              ],
+              "pocket_per_height": [
+                -0.03331508,
+                -0.064630812,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  45,
+                  63.6,
+                  18,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  24,
+                  37.2,
+                  14
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.054915,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.029773,
+                    "contacts_mm": {
+                      "thumb": 0.139732,
+                      "index": 0.029773
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.358175,
+                    "contacts_mm": {
+                      "thumb": 0.792444,
+                      "index": -0.358175
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.45684651,
+                0.633805739,
+                0.378596663,
+                0.496231919
+              ],
+              "pocket_per_height": [
+                0.03331508,
+                -0.064630812,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  45,
+                  63.6,
+                  18,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  24,
+                  37.2,
+                  14
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.054915,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.029773,
+                    "contacts_mm": {
+                      "thumb": 0.139732,
+                      "index": 0.029773
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.358175,
+                    "contacts_mm": {
+                      "thumb": 0.792444,
+                      "index": -0.358175
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "edge_right",
+          "point": "edge_right",
+          "grip": "pinch",
+          "shape": "slab",
+          "axis": [
+            0,
+            0,
+            -1
+          ],
+          "position": [
+            0.16,
+            0.006,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                0.45684651,
+                -0.633805739,
+                -0.378596663,
+                0.496231919
+              ],
+              "pocket_per_height": [
+                -0.03331508,
+                -0.064630812,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  45,
+                  63.6,
+                  18,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  24,
+                  37.2,
+                  14
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.054915,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.029773,
+                    "contacts_mm": {
+                      "thumb": 0.139732,
+                      "index": 0.029773
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.358175,
+                    "contacts_mm": {
+                      "thumb": 0.792444,
+                      "index": -0.358175
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.45684651,
+                0.633805739,
+                0.378596663,
+                0.496231919
+              ],
+              "pocket_per_height": [
+                0.03331508,
+                -0.064630812,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  45,
+                  63.6,
+                  18,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  24,
+                  37.2,
+                  14
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.054915,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.029773,
+                    "contacts_mm": {
+                      "thumb": 0.139732,
+                      "index": 0.029773
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.358175,
+                    "contacts_mm": {
+                      "thumb": 0.792444,
+                      "index": -0.358175
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "two": [
+        {
+          "name": "edge_left",
+          "point": "edge_left",
+          "grip": "pinch",
+          "shape": "slab",
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "position": [
+            -0.16,
+            0.006,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                0.45684651,
+                -0.633805739,
+                -0.378596663,
+                0.496231919
+              ],
+              "pocket_per_height": [
+                -0.03331508,
+                -0.064630812,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  45,
+                  63.6,
+                  18,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  24,
+                  37.2,
+                  14
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.054915,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.029773,
+                    "contacts_mm": {
+                      "thumb": 0.139732,
+                      "index": 0.029773
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.358175,
+                    "contacts_mm": {
+                      "thumb": 0.792444,
+                      "index": -0.358175
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.45684651,
+                0.633805739,
+                0.378596663,
+                0.496231919
+              ],
+              "pocket_per_height": [
+                0.03331508,
+                -0.064630812,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  45,
+                  63.6,
+                  18,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  24,
+                  37.2,
+                  14
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.054915,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.029773,
+                    "contacts_mm": {
+                      "thumb": 0.139732,
+                      "index": 0.029773
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.358175,
+                    "contacts_mm": {
+                      "thumb": 0.792444,
+                      "index": -0.358175
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "edge_right",
+          "point": "edge_right",
+          "grip": "pinch",
+          "shape": "slab",
+          "axis": [
+            0,
+            0,
+            -1
+          ],
+          "position": [
+            0.16,
+            0.006,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                0.45684651,
+                -0.633805739,
+                -0.378596663,
+                0.496231919
+              ],
+              "pocket_per_height": [
+                -0.03331508,
+                -0.064630812,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  45,
+                  63.6,
+                  18,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  24,
+                  37.2,
+                  14
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.054915,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.029773,
+                    "contacts_mm": {
+                      "thumb": 0.139732,
+                      "index": 0.029773
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.358175,
+                    "contacts_mm": {
+                      "thumb": 0.792444,
+                      "index": -0.358175
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.45684651,
+                0.633805739,
+                0.378596663,
+                0.496231919
+              ],
+              "pocket_per_height": [
+                0.03331508,
+                -0.064630812,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  45,
+                  63.6,
+                  18,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  24,
+                  37.2,
+                  14
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.054915,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.029773,
+                    "contacts_mm": {
+                      "thumb": 0.139732,
+                      "index": 0.029773
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.358175,
+                    "contacts_mm": {
+                      "thumb": 0.792444,
+                      "index": -0.358175
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "sheet_metal_blank": {
+      "one": [
+        {
+          "name": "edge_left",
+          "point": "edge_left",
+          "grip": "pinch",
+          "shape": "slab",
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "position": [
+            -0.3,
+            0,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                -0.446184893,
+                0.546664589,
+                -0.437783069,
+                0.557156041
+              ],
+              "pocket_per_height": [
+                -0.02631508,
+                -0.066916526,
+                0.014933357
+              ],
+              "fingers": {
+                "thumb": [
+                  33.7,
+                  65,
+                  30,
+                  15,
+                  2
+                ],
+                "index": [
+                  0,
+                  32,
+                  43.6,
+                  18
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.024352,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.596789,
+                    "contacts_mm": {
+                      "thumb": -0.431113,
+                      "index": -0.424402
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.584694,
+                    "contacts_mm": {
+                      "thumb": -0.481803,
+                      "index": -0.411333
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.400590994,
+                0.585501528,
+                0.408279038,
+                0.574476321
+              ],
+              "pocket_per_height": [
+                0.02631508,
+                -0.064630812,
+                0.014933357
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  65,
+                  42,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  32,
+                  43.6,
+                  18
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.046836,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.564446,
+                    "contacts_mm": {
+                      "thumb": 0.742781,
+                      "index": -0.509061
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.516812,
+                    "contacts_mm": {
+                      "thumb": 0.663343,
+                      "index": -0.516812
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "edge_right",
+          "point": "edge_right",
+          "grip": "pinch",
+          "shape": "slab",
+          "axis": [
+            0,
+            0,
+            -1
+          ],
+          "position": [
+            0.3,
+            0,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                -0.446184893,
+                0.546664589,
+                -0.437783069,
+                0.557156041
+              ],
+              "pocket_per_height": [
+                -0.02631508,
+                -0.066916526,
+                0.014933357
+              ],
+              "fingers": {
+                "thumb": [
+                  33.7,
+                  65,
+                  30,
+                  15,
+                  2
+                ],
+                "index": [
+                  0,
+                  32,
+                  43.6,
+                  18
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.024352,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.596789,
+                    "contacts_mm": {
+                      "thumb": -0.431113,
+                      "index": -0.424402
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.584694,
+                    "contacts_mm": {
+                      "thumb": -0.481803,
+                      "index": -0.411333
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.400590994,
+                0.585501528,
+                0.408279038,
+                0.574476321
+              ],
+              "pocket_per_height": [
+                0.02631508,
+                -0.064630812,
+                0.014933357
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  65,
+                  42,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  32,
+                  43.6,
+                  18
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.046836,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.564446,
+                    "contacts_mm": {
+                      "thumb": 0.742781,
+                      "index": -0.509061
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.516812,
+                    "contacts_mm": {
+                      "thumb": 0.663343,
+                      "index": -0.516812
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "two": [
+        {
+          "name": "edge_left",
+          "point": "edge_left",
+          "grip": "pinch",
+          "shape": "slab",
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "position": [
+            -0.3,
+            0,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                -0.446184893,
+                0.546664589,
+                -0.437783069,
+                0.557156041
+              ],
+              "pocket_per_height": [
+                -0.02631508,
+                -0.066916526,
+                0.014933357
+              ],
+              "fingers": {
+                "thumb": [
+                  33.7,
+                  65,
+                  30,
+                  15,
+                  2
+                ],
+                "index": [
+                  0,
+                  32,
+                  43.6,
+                  18
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.024352,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.596789,
+                    "contacts_mm": {
+                      "thumb": -0.431113,
+                      "index": -0.424402
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.584694,
+                    "contacts_mm": {
+                      "thumb": -0.481803,
+                      "index": -0.411333
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.400590994,
+                0.585501528,
+                0.408279038,
+                0.574476321
+              ],
+              "pocket_per_height": [
+                0.02631508,
+                -0.064630812,
+                0.014933357
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  65,
+                  42,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  32,
+                  43.6,
+                  18
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.046836,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.564446,
+                    "contacts_mm": {
+                      "thumb": 0.742781,
+                      "index": -0.509061
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.516812,
+                    "contacts_mm": {
+                      "thumb": 0.663343,
+                      "index": -0.516812
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "edge_right",
+          "point": "edge_right",
+          "grip": "pinch",
+          "shape": "slab",
+          "axis": [
+            0,
+            0,
+            -1
+          ],
+          "position": [
+            0.3,
+            0,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                -0.446184893,
+                0.546664589,
+                -0.437783069,
+                0.557156041
+              ],
+              "pocket_per_height": [
+                -0.02631508,
+                -0.066916526,
+                0.014933357
+              ],
+              "fingers": {
+                "thumb": [
+                  33.7,
+                  65,
+                  30,
+                  15,
+                  2
+                ],
+                "index": [
+                  0,
+                  32,
+                  43.6,
+                  18
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.024352,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.596789,
+                    "contacts_mm": {
+                      "thumb": -0.431113,
+                      "index": -0.424402
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.584694,
+                    "contacts_mm": {
+                      "thumb": -0.481803,
+                      "index": -0.411333
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.400590994,
+                0.585501528,
+                0.408279038,
+                0.574476321
+              ],
+              "pocket_per_height": [
+                0.02631508,
+                -0.064630812,
+                0.014933357
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  65,
+                  42,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  32,
+                  43.6,
+                  18
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.046836,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.564446,
+                    "contacts_mm": {
+                      "thumb": 0.742781,
+                      "index": -0.509061
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.516812,
+                    "contacts_mm": {
+                      "thumb": 0.663343,
+                      "index": -0.516812
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "roller_set": {
+      "refuse": "Bộ con lăn là đầu máy lắp trên máy uốn — không cầm mang bằng tay."
+    },
+    "bending_die": {
+      "refuse": "Khuôn uốn là đầu máy lắp trên máy — không cầm mang bằng tay (tay quay của nó dùng động tác uốn ống)."
+    },
+    "tube_stock": {
+      "one": [
+        {
+          "name": "middle",
+          "position": [
+            0.6,
+            0,
+            0
+          ],
+          "grip": "power",
+          "shape": "cylinder",
+          "part": "tube",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "symmetric": true,
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                0.502885232,
+                -0.573875699,
+                0.485899783,
+                -0.426232949
+              ],
+              "pocket_per_height": [
+                -0.029642857,
+                -0.030285714,
+                -0.009857143
+              ],
+              "fingers": {
+                "thumb": [
+                  35.2,
+                  89.1,
+                  13.25,
+                  -10,
+                  69.75
+                ],
+                "index": [
+                  0,
+                  54,
+                  62.6,
+                  47
+                ],
+                "middle": [
+                  0,
+                  59,
+                  65,
+                  47
+                ],
+                "ring": [
+                  2,
+                  55.5,
+                  63,
+                  49.25
+                ],
+                "little": [
+                  4,
+                  61,
+                  66.4,
+                  49.5
+                ]
+              },
+              "residual": {
+                "cost": 0.720771,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.664912,
+                    "contacts_mm": {
+                      "thumb": 1.168861,
+                      "index": 0.664912,
+                      "middle": 1.297703,
+                      "ring": 0.745697,
+                      "little": 1.335658
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.55153,
+                    "contacts_mm": {
+                      "thumb": -0.521706,
+                      "index": -0.376599,
+                      "middle": -0.45036,
+                      "ring": -0.55153,
+                      "little": 0.75269
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                -0.485899783,
+                -0.426232949,
+                -0.502885232,
+                -0.573875699
+              ],
+              "pocket_per_height": [
+                0.029642857,
+                -0.030285714,
+                -0.009714286
+              ],
+              "fingers": {
+                "thumb": [
+                  35.2,
+                  91.2,
+                  15,
+                  -10,
+                  26
+                ],
+                "index": [
+                  0,
+                  54,
+                  62.6,
+                  47
+                ],
+                "middle": [
+                  0,
+                  59,
+                  65,
+                  47
+                ],
+                "ring": [
+                  2,
+                  71.5,
+                  75.8,
+                  57.25
+                ],
+                "little": [
+                  4,
+                  61,
+                  66.4,
+                  49.5
+                ]
+              },
+              "residual": {
+                "cost": 1.112223,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.695484,
+                    "contacts_mm": {
+                      "thumb": 1.205134,
+                      "index": 0.695484,
+                      "middle": 1.333114,
+                      "ring": 0.718161,
+                      "little": 1.345539
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.540211,
+                    "contacts_mm": {
+                      "thumb": -0.493409,
+                      "index": -0.346989,
+                      "middle": -0.415116,
+                      "ring": -0.540211,
+                      "little": 0.761183
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "two": [
+        {
+          "name": "grip_left",
+          "position": [
+            0.35,
+            0,
+            0
+          ],
+          "grip": "power",
+          "shape": "cylinder",
+          "part": "tube",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "symmetric": true,
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                0.502885232,
+                -0.573875699,
+                0.485899783,
+                -0.426232949
+              ],
+              "pocket_per_height": [
+                -0.029642857,
+                -0.030285714,
+                -0.009857143
+              ],
+              "fingers": {
+                "thumb": [
+                  35.2,
+                  89.1,
+                  13.25,
+                  -10,
+                  69.75
+                ],
+                "index": [
+                  0,
+                  54,
+                  62.6,
+                  47
+                ],
+                "middle": [
+                  0,
+                  59,
+                  65,
+                  47
+                ],
+                "ring": [
+                  2,
+                  55.5,
+                  63,
+                  49.25
+                ],
+                "little": [
+                  4,
+                  61,
+                  66.4,
+                  49.5
+                ]
+              },
+              "residual": {
+                "cost": 0.720771,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.664912,
+                    "contacts_mm": {
+                      "thumb": 1.168861,
+                      "index": 0.664912,
+                      "middle": 1.297703,
+                      "ring": 0.745697,
+                      "little": 1.335658
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.55153,
+                    "contacts_mm": {
+                      "thumb": -0.521706,
+                      "index": -0.376599,
+                      "middle": -0.45036,
+                      "ring": -0.55153,
+                      "little": 0.75269
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                -0.485899783,
+                -0.426232949,
+                -0.502885232,
+                -0.573875699
+              ],
+              "pocket_per_height": [
+                0.029642857,
+                -0.030285714,
+                -0.009714286
+              ],
+              "fingers": {
+                "thumb": [
+                  35.2,
+                  91.2,
+                  15,
+                  -10,
+                  26
+                ],
+                "index": [
+                  0,
+                  54,
+                  62.6,
+                  47
+                ],
+                "middle": [
+                  0,
+                  59,
+                  65,
+                  47
+                ],
+                "ring": [
+                  2,
+                  71.5,
+                  75.8,
+                  57.25
+                ],
+                "little": [
+                  4,
+                  61,
+                  66.4,
+                  49.5
+                ]
+              },
+              "residual": {
+                "cost": 1.112223,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.695484,
+                    "contacts_mm": {
+                      "thumb": 1.205134,
+                      "index": 0.695484,
+                      "middle": 1.333114,
+                      "ring": 0.718161,
+                      "little": 1.345539
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.540211,
+                    "contacts_mm": {
+                      "thumb": -0.493409,
+                      "index": -0.346989,
+                      "middle": -0.415116,
+                      "ring": -0.540211,
+                      "little": 0.761183
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "grip_right",
+          "position": [
+            0.85,
+            0,
+            0
+          ],
+          "grip": "power",
+          "shape": "cylinder",
+          "part": "tube",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "symmetric": true,
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                0.502885232,
+                -0.573875699,
+                0.485899783,
+                -0.426232949
+              ],
+              "pocket_per_height": [
+                -0.029642857,
+                -0.030285714,
+                -0.009857143
+              ],
+              "fingers": {
+                "thumb": [
+                  35.2,
+                  89.1,
+                  13.25,
+                  -10,
+                  69.75
+                ],
+                "index": [
+                  0,
+                  54,
+                  62.6,
+                  47
+                ],
+                "middle": [
+                  0,
+                  59,
+                  65,
+                  47
+                ],
+                "ring": [
+                  2,
+                  55.5,
+                  63,
+                  49.25
+                ],
+                "little": [
+                  4,
+                  61,
+                  66.4,
+                  49.5
+                ]
+              },
+              "residual": {
+                "cost": 0.720771,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.664912,
+                    "contacts_mm": {
+                      "thumb": 1.168861,
+                      "index": 0.664912,
+                      "middle": 1.297703,
+                      "ring": 0.745697,
+                      "little": 1.335658
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.55153,
+                    "contacts_mm": {
+                      "thumb": -0.521706,
+                      "index": -0.376599,
+                      "middle": -0.45036,
+                      "ring": -0.55153,
+                      "little": 0.75269
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                -0.485899783,
+                -0.426232949,
+                -0.502885232,
+                -0.573875699
+              ],
+              "pocket_per_height": [
+                0.029642857,
+                -0.030285714,
+                -0.009714286
+              ],
+              "fingers": {
+                "thumb": [
+                  35.2,
+                  91.2,
+                  15,
+                  -10,
+                  26
+                ],
+                "index": [
+                  0,
+                  54,
+                  62.6,
+                  47
+                ],
+                "middle": [
+                  0,
+                  59,
+                  65,
+                  47
+                ],
+                "ring": [
+                  2,
+                  71.5,
+                  75.8,
+                  57.25
+                ],
+                "little": [
+                  4,
+                  61,
+                  66.4,
+                  49.5
+                ]
+              },
+              "residual": {
+                "cost": 1.112223,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.695484,
+                    "contacts_mm": {
+                      "thumb": 1.205134,
+                      "index": 0.695484,
+                      "middle": 1.333114,
+                      "ring": 0.718161,
+                      "little": 1.345539
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.540211,
+                    "contacts_mm": {
+                      "thumb": -0.493409,
+                      "index": -0.346989,
+                      "middle": -0.415116,
+                      "ring": -0.540211,
+                      "little": 0.761183
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "lathe_chuck": {
+      "refuse": "Mâm cặp là đầu máy tiện — không cầm mang bằng tay."
+    },
+    "lathe_tool": {
+      "refuse": "Bàn dao là đầu máy tiện — không cầm mang bằng tay (vô lăng của nó dùng động tác tiện)."
+    },
+    "hex_key": {
+      "one": [
+        {
+          "name": "grip",
+          "point": "grip",
+          "grip": "key",
+          "shape": "cylinder",
+          "part": "long_arm",
+          "axis": [
+            -1,
+            0,
+            0
+          ],
+          "position": [
+            0.065,
+            0.028,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                0.21211588,
+                -0.637819174,
+                -0.270702916,
+                0.689139671
+              ],
+              "pocket_per_height": [
+                -0.011162551,
+                -0.066338011,
+                0.011473502
+              ],
+              "fingers": {
+                "thumb": [
+                  12,
+                  51,
+                  11,
+                  15,
+                  -2
+                ],
+                "index": [
+                  0,
+                  55,
+                  75,
+                  35
+                ],
+                "middle": [
+                  0,
+                  70,
+                  95,
+                  55
+                ],
+                "ring": [
+                  2,
+                  75,
+                  95,
+                  55
+                ],
+                "little": [
+                  5,
+                  78,
+                  95,
+                  55
+                ]
+              },
+              "residual": {
+                "cost": 0,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.305543,
+                    "contacts_mm": {
+                      "thumb": 0.442544,
+                      "index": -0.305543
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.493063,
+                    "contacts_mm": {
+                      "thumb": -0.474591,
+                      "index": -0.493063
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                -0.270702916,
+                -0.689139671,
+                0.21211588,
+                0.637819174
+              ],
+              "pocket_per_height": [
+                0.011162551,
+                -0.066338011,
+                0.011473502
+              ],
+              "fingers": {
+                "thumb": [
+                  12,
+                  51,
+                  11,
+                  15,
+                  -2
+                ],
+                "index": [
+                  0,
+                  55,
+                  75,
+                  35
+                ],
+                "middle": [
+                  0,
+                  70,
+                  95,
+                  55
+                ],
+                "ring": [
+                  2,
+                  75,
+                  95,
+                  55
+                ],
+                "little": [
+                  5,
+                  78,
+                  95,
+                  55
+                ]
+              },
+              "residual": {
+                "cost": 0.277076,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.305543,
+                    "contacts_mm": {
+                      "thumb": 0.442544,
+                      "index": -0.305543
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.493063,
+                    "contacts_mm": {
+                      "thumb": -0.474591,
+                      "index": -0.493063
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "bolt_driver": {
+      "one": [
+        {
+          "name": "grip",
+          "point": "grip",
+          "grip": "power",
+          "shape": "cylinder",
+          "part": "handle",
+          "axis": [
+            -1,
+            0,
+            0
+          ],
+          "position": [
+            0.15,
+            0,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                -0.377850825,
+                0.614899282,
+                -0.322229428,
+                0.612613926
+              ],
+              "pocket_per_height": [
+                -0.027928571,
+                -0.034857143,
+                -0.002285714
+              ],
+              "fingers": {
+                "thumb": [
+                  30,
+                  88.65,
+                  -3.95,
+                  -10,
+                  58
+                ],
+                "index": [
+                  0,
+                  71,
+                  76.2,
+                  55.5
+                ],
+                "middle": [
+                  0,
+                  59,
+                  65,
+                  47
+                ],
+                "ring": [
+                  2,
+                  54,
+                  61.8,
+                  48.5
+                ],
+                "little": [
+                  4,
+                  60,
+                  65.6,
+                  49
+                ]
+              },
+              "residual": {
+                "cost": 0.557645,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.205195,
+                    "contacts_mm": {
+                      "thumb": 1.414822,
+                      "index": -0.205195,
+                      "middle": 1.175259,
+                      "ring": 0.875283,
+                      "little": 0.625945
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.537813,
+                    "contacts_mm": {
+                      "thumb": -0.537813,
+                      "index": -0.343443,
+                      "middle": -0.525311,
+                      "ring": -0.210448,
+                      "little": 0.272461
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                -0.321073847,
+                -0.610732969,
+                -0.378833255,
+                -0.616767534
+              ],
+              "pocket_per_height": [
+                0.027928571,
+                -0.034857143,
+                -0.002285714
+              ],
+              "fingers": {
+                "thumb": [
+                  30,
+                  89,
+                  -4.3,
+                  -10,
+                  58
+                ],
+                "index": [
+                  0,
+                  55,
+                  63.4,
+                  47.5
+                ],
+                "middle": [
+                  0,
+                  59,
+                  65,
+                  47
+                ],
+                "ring": [
+                  2,
+                  54,
+                  61.8,
+                  48.5
+                ],
+                "little": [
+                  4,
+                  60,
+                  65.6,
+                  49
+                ]
+              },
+              "residual": {
+                "cost": 0.914099,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.637663,
+                    "contacts_mm": {
+                      "thumb": 1.409455,
+                      "index": 1.07236,
+                      "middle": 1.143148,
+                      "ring": 0.945052,
+                      "little": 0.637663
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.556679,
+                    "contacts_mm": {
+                      "thumb": -0.537486,
+                      "index": -0.202561,
+                      "middle": -0.556679,
+                      "ring": -0.137923,
+                      "little": 0.27687
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "torque_wrench": {
+      "one": [
+        {
+          "name": "grip",
+          "point": "grip",
+          "grip": "power",
+          "shape": "cylinder",
+          "part": "grip",
+          "axis": [
+            -1,
+            0,
+            0
+          ],
+          "position": [
+            0.42,
+            0,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                -0.288967229,
+                0.681710429,
+                -0.203147133,
+                0.640702797
+              ],
+              "pocket_per_height": [
+                -0.028357143,
+                -0.034285714,
+                0.004428571
+              ],
+              "fingers": {
+                "thumb": [
+                  30,
+                  82.4,
+                  4.25,
+                  -10,
+                  46
+                ],
+                "index": [
+                  0,
+                  54,
+                  62.6,
+                  47
+                ],
+                "middle": [
+                  0,
+                  59,
+                  65,
+                  47
+                ],
+                "ring": [
+                  2,
+                  55,
+                  62.6,
+                  49
+                ],
+                "little": [
+                  4,
+                  59.5,
+                  65.2,
+                  48.75
+                ]
+              },
+              "residual": {
+                "cost": 0.553759,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.783719,
+                    "contacts_mm": {
+                      "thumb": 1.394486,
+                      "index": 0.799866,
+                      "middle": 1.193923,
+                      "ring": 0.783719,
+                      "little": 0.918775
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.537008,
+                    "contacts_mm": {
+                      "thumb": -0.537008,
+                      "index": -0.292228,
+                      "middle": -0.523913,
+                      "ring": -0.407419,
+                      "little": 0.345784
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                -0.203147133,
+                -0.640702797,
+                -0.288967229,
+                -0.681710429
+              ],
+              "pocket_per_height": [
+                0.028357143,
+                -0.034285714,
+                0.004428571
+              ],
+              "fingers": {
+                "thumb": [
+                  30,
+                  82.4,
+                  3.1,
+                  -10,
+                  46
+                ],
+                "index": [
+                  0,
+                  54,
+                  62.6,
+                  47
+                ],
+                "middle": [
+                  0,
+                  59,
+                  65,
+                  47
+                ],
+                "ring": [
+                  2,
+                  55,
+                  62.6,
+                  49
+                ],
+                "little": [
+                  4,
+                  59.5,
+                  65.2,
+                  48.75
+                ]
+              },
+              "residual": {
+                "cost": 1.134582,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.783719,
+                    "contacts_mm": {
+                      "thumb": 1.388491,
+                      "index": 0.799866,
+                      "middle": 1.193923,
+                      "ring": 0.783719,
+                      "little": 0.918775
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.543093,
+                    "contacts_mm": {
+                      "thumb": -0.543093,
+                      "index": -0.292228,
+                      "middle": -0.523913,
+                      "ring": -0.407419,
+                      "little": 0.345784
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "hex_bolt": {
+      "one": [
+        {
+          "name": "head",
+          "position": [
+            0,
+            0.003,
+            0
+          ],
+          "grip": "pinch",
+          "shape": "cylinder",
+          "part": "head",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "symmetric": true,
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                0.387824366,
+                -0.566993064,
+                -0.420409783,
+                0.592761959
+              ],
+              "pocket_per_height": [
+                -0.03031508,
+                -0.063916526,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  66.4,
+                  42,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  53,
+                  60.4,
+                  28.5
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.228373,
+                    "contacts_mm": {
+                      "thumb": 0.683089,
+                      "index": 0.228373
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.403486,
+                    "contacts_mm": {
+                      "thumb": -0.403486,
+                      "index": 0.681275
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                -0.420409783,
+                -0.592761959,
+                0.387824366,
+                0.566993064
+              ],
+              "pocket_per_height": [
+                0.03031508,
+                -0.063916526,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  66.4,
+                  42,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  53,
+                  60.4,
+                  28.5
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.003843,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.228373,
+                    "contacts_mm": {
+                      "thumb": 0.683089,
+                      "index": 0.228373
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.403486,
+                    "contacts_mm": {
+                      "thumb": -0.403486,
+                      "index": 0.681275
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "hex_nut": {
+      "one": [
+        {
+          "name": "rim",
+          "position": [
+            0,
+            0.008,
+            0
+          ],
+          "grip": "pinch",
+          "shape": "cylinder",
+          "part": "nut",
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "symmetric": true,
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                0.507552168,
+                -0.495657121,
+                -0.287797989,
+                0.643340604
+              ],
+              "pocket_per_height": [
+                -0.039172223,
+                -0.059345098,
+                0.014361928
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  71,
+                  63,
+                  15,
+                  2
+                ],
+                "index": [
+                  0,
+                  56,
+                  62.8,
+                  30
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.055494,
+                    "contacts_mm": {
+                      "thumb": -0.055494,
+                      "index": 0.360328
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.494412,
+                    "contacts_mm": {
+                      "thumb": -0.494412,
+                      "index": 0.736951
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                -0.287797989,
+                -0.643340604,
+                0.507552168,
+                0.495657121
+              ],
+              "pocket_per_height": [
+                0.039172223,
+                -0.059345098,
+                0.014361928
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  71,
+                  63,
+                  15,
+                  2
+                ],
+                "index": [
+                  0,
+                  56,
+                  62.8,
+                  30
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.363002,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.055494,
+                    "contacts_mm": {
+                      "thumb": -0.055494,
+                      "index": 0.360328
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.494412,
+                    "contacts_mm": {
+                      "thumb": -0.494412,
+                      "index": 0.736951
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "buffing_cloth": {
+      "one": [
+        {
+          "name": "palm",
+          "point": "palm",
+          "grip": "flat",
+          "shape": "slab",
+          "part": "pad",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ],
+          "position": [
+            0,
+            0.018,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                0.092295956,
+                0.092295956,
+                0.701057385,
+                0.701057385
+              ],
+              "pocket_per_height": [
+                -0.015357143,
+                -0.031571429,
+                0
+              ],
+              "fingers": {
+                "thumb": [
+                  56,
+                  24,
+                  -24,
+                  36,
+                  0
+                ],
+                "index": [
+                  0,
+                  28,
+                  22.4,
+                  14
+                ],
+                "middle": [
+                  0,
+                  31,
+                  24.8,
+                  15.5
+                ],
+                "ring": [
+                  0,
+                  20,
+                  16,
+                  10
+                ],
+                "little": [
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "residual": {
+                "cost": 0,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -1.002196,
+                    "contacts_mm": {
+                      "palm": 0.597192,
+                      "index": 0.102794,
+                      "middle": 0.554317,
+                      "ring": 0.791347
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -1.023689,
+                    "contacts_mm": {
+                      "palm": 0.529869,
+                      "index": 0.005292,
+                      "middle": -0.21934,
+                      "ring": 0.520291
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.701057385,
+                -0.701057385,
+                0.092295956,
+                -0.092295956
+              ],
+              "pocket_per_height": [
+                0.015357143,
+                -0.031571429,
+                0
+              ],
+              "fingers": {
+                "thumb": [
+                  56,
+                  24,
+                  -24,
+                  36,
+                  0
+                ],
+                "index": [
+                  0,
+                  28,
+                  22.4,
+                  14
+                ],
+                "middle": [
+                  0,
+                  31,
+                  24.8,
+                  15.5
+                ],
+                "ring": [
+                  0,
+                  20,
+                  16,
+                  10
+                ],
+                "little": [
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "residual": {
+                "cost": 0.12745,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -1.002196,
+                    "contacts_mm": {
+                      "palm": 0.597192,
+                      "index": 0.102794,
+                      "middle": 0.554317,
+                      "ring": 0.791347
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -1.023689,
+                    "contacts_mm": {
+                      "palm": 0.529869,
+                      "index": 0.005292,
+                      "middle": -0.21934,
+                      "ring": 0.520291
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "needle_thread": {
+      "one": [
+        {
+          "name": "grip",
+          "point": "grip",
+          "grip": "pinch",
+          "shape": "cylinder",
+          "part": "needle_shaft",
+          "axis": [
+            -1,
+            0,
+            0
+          ],
+          "position": [
+            0.05,
+            0,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                0.404185257,
+                -0.584147506,
+                -0.404740785,
+                0.575839271
+              ],
+              "pocket_per_height": [
+                -0.025743652,
+                -0.063487955,
+                0.011647643
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  65,
+                  42,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  40,
+                  50,
+                  22
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.430484,
+                    "contacts_mm": {
+                      "thumb": 0.332138,
+                      "index": -0.430484
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.319573,
+                    "contacts_mm": {
+                      "thumb": -0.319573,
+                      "index": -0.315436
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                -0.404740785,
+                -0.575839271,
+                0.404185257,
+                0.584147506
+              ],
+              "pocket_per_height": [
+                0.025743652,
+                -0.063487955,
+                0.011647643
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  65,
+                  42,
+                  15,
+                  14
+                ],
+                "index": [
+                  0,
+                  40,
+                  50,
+                  22
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.068926,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.430484,
+                    "contacts_mm": {
+                      "thumb": 0.332138,
+                      "index": -0.430484
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.319573,
+                    "contacts_mm": {
+                      "thumb": -0.319573,
+                      "index": -0.315436
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "harness_connector": {
+      "one": [
+        {
+          "name": "grip",
+          "point": "grip",
+          "grip": "pinch",
+          "shape": "slab",
+          "part": "housing",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "position": [
+            0.017,
+            0,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                -0.551826382,
+                0.318908187,
+                -0.300043932,
+                0.709759713
+              ],
+              "pocket_per_height": [
+                -0.037172223,
+                -0.064773669,
+                0.0097905
+              ],
+              "fingers": {
+                "thumb": [
+                  46.5,
+                  65,
+                  79.5,
+                  3,
+                  38
+                ],
+                "index": [
+                  0,
+                  54,
+                  61.2,
+                  29
+                ],
+                "middle": [
+                  0,
+                  61,
+                  67.8,
+                  33
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.493321,
+                    "contacts_mm": {
+                      "thumb": -0.488648,
+                      "index": -0.493321
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.099388,
+                    "contacts_mm": {
+                      "thumb": -0.099388,
+                      "index": -0.078718
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.300043932,
+                0.709759713,
+                0.551826382,
+                0.318908187
+              ],
+              "pocket_per_height": [
+                0.037172223,
+                -0.064773669,
+                0.0097905
+              ],
+              "fingers": {
+                "thumb": [
+                  46.5,
+                  65,
+                  79.5,
+                  3,
+                  38
+                ],
+                "index": [
+                  0,
+                  54,
+                  61.2,
+                  29
+                ],
+                "middle": [
+                  0,
+                  61,
+                  67.8,
+                  33
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.45576,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.493321,
+                    "contacts_mm": {
+                      "thumb": -0.488648,
+                      "index": -0.493321
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.099388,
+                    "contacts_mm": {
+                      "thumb": -0.099388,
+                      "index": -0.078718
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "test_lead": {
+      "one": [
+        {
+          "name": "grip",
+          "point": "grip",
+          "grip": "pinch",
+          "shape": "slab",
+          "part": "clip",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "position": [
+            0.032,
+            0,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                -0.528613454,
+                0.467034598,
+                -0.256531028,
+                0.660786148
+              ],
+              "pocket_per_height": [
+                -0.034886509,
+                -0.057487955,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  38,
+                  66,
+                  27,
+                  11
+                ],
+                "index": [
+                  0,
+                  56,
+                  62.8,
+                  30
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.005167,
+                    "contacts_mm": {
+                      "thumb": 0.666646,
+                      "index": 0.200664
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -1.158883,
+                    "contacts_mm": {
+                      "thumb": -0.362872,
+                      "index": 0.003055
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.256531028,
+                0.660786148,
+                0.528613454,
+                0.467034598
+              ],
+              "pocket_per_height": [
+                0.034886509,
+                -0.057487955,
+                0.014076214
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  38,
+                  66,
+                  27,
+                  11
+                ],
+                "index": [
+                  0,
+                  56,
+                  62.8,
+                  30
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.31454,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.005167,
+                    "contacts_mm": {
+                      "thumb": 0.666646,
+                      "index": 0.200445
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -1.158883,
+                    "contacts_mm": {
+                      "thumb": -0.362872,
+                      "index": 0.000014
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "switch_panel": {
+      "two": [
+        {
+          "name": "side_left",
+          "position": [
+            -0.12,
+            0.06,
+            0
+          ],
+          "grip": "flat",
+          "shape": "slab",
+          "part": "case",
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "normal": [
+            -1,
+            0,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                -0.129538938,
+                -0.116032508,
+                0.698477296,
+                0.694179795
+              ],
+              "pocket_per_height": [
+                -0.014071429,
+                -0.039,
+                0
+              ],
+              "fingers": {
+                "thumb": [
+                  44.7,
+                  12,
+                  -84,
+                  80,
+                  0
+                ],
+                "index": [
+                  0,
+                  16,
+                  12.8,
+                  8
+                ],
+                "middle": [
+                  0,
+                  32,
+                  25.6,
+                  16
+                ],
+                "ring": [
+                  0,
+                  36,
+                  28.8,
+                  18
+                ],
+                "little": [
+                  0,
+                  16,
+                  12.8,
+                  8
+                ]
+              },
+              "residual": {
+                "cost": 0,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.486679,
+                    "contacts_mm": {
+                      "palm": -0.486679,
+                      "index": 0.437594,
+                      "middle": -0.201832,
+                      "ring": 0.251915
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.634799,
+                    "contacts_mm": {
+                      "palm": 0.042015,
+                      "index": 0.181871,
+                      "middle": -0.4984,
+                      "ring": -0.11409
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.698477296,
+                -0.694179795,
+                -0.129538938,
+                0.116032508
+              ],
+              "pocket_per_height": [
+                0.014071429,
+                -0.039,
+                0
+              ],
+              "fingers": {
+                "thumb": [
+                  44.7,
+                  12,
+                  -84,
+                  80,
+                  0
+                ],
+                "index": [
+                  0,
+                  16,
+                  12.8,
+                  8
+                ],
+                "middle": [
+                  0,
+                  32,
+                  25.6,
+                  16
+                ],
+                "ring": [
+                  0,
+                  36,
+                  28.8,
+                  18
+                ],
+                "little": [
+                  0,
+                  16,
+                  12.8,
+                  8
+                ]
+              },
+              "residual": {
+                "cost": 0.403167,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.486679,
+                    "contacts_mm": {
+                      "palm": -0.486679,
+                      "index": 0.437594,
+                      "middle": -0.201832,
+                      "ring": 0.251915
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.634799,
+                    "contacts_mm": {
+                      "palm": 0.042015,
+                      "index": 0.181871,
+                      "middle": -0.4984,
+                      "ring": -0.11409
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "side_right",
+          "position": [
+            0.12,
+            0.06,
+            0
+          ],
+          "grip": "flat",
+          "shape": "slab",
+          "part": "case",
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "normal": [
+            1,
+            0,
+            0
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                -0.129538938,
+                -0.116032508,
+                0.698477296,
+                0.694179795
+              ],
+              "pocket_per_height": [
+                -0.014071429,
+                -0.039,
+                0
+              ],
+              "fingers": {
+                "thumb": [
+                  44.7,
+                  12,
+                  -84,
+                  80,
+                  0
+                ],
+                "index": [
+                  0,
+                  16,
+                  12.8,
+                  8
+                ],
+                "middle": [
+                  0,
+                  32,
+                  25.6,
+                  16
+                ],
+                "ring": [
+                  0,
+                  36,
+                  28.8,
+                  18
+                ],
+                "little": [
+                  0,
+                  16,
+                  12.8,
+                  8
+                ]
+              },
+              "residual": {
+                "cost": 0,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.486679,
+                    "contacts_mm": {
+                      "palm": -0.486679,
+                      "index": 0.437594,
+                      "middle": -0.201832,
+                      "ring": 0.251915
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.634799,
+                    "contacts_mm": {
+                      "palm": 0.042015,
+                      "index": 0.181871,
+                      "middle": -0.4984,
+                      "ring": -0.11409
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.698477296,
+                -0.694179795,
+                -0.129538938,
+                0.116032508
+              ],
+              "pocket_per_height": [
+                0.014071429,
+                -0.039,
+                0
+              ],
+              "fingers": {
+                "thumb": [
+                  44.7,
+                  12,
+                  -84,
+                  80,
+                  0
+                ],
+                "index": [
+                  0,
+                  16,
+                  12.8,
+                  8
+                ],
+                "middle": [
+                  0,
+                  32,
+                  25.6,
+                  16
+                ],
+                "ring": [
+                  0,
+                  36,
+                  28.8,
+                  18
+                ],
+                "little": [
+                  0,
+                  16,
+                  12.8,
+                  8
+                ]
+              },
+              "residual": {
+                "cost": 0.403167,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.486679,
+                    "contacts_mm": {
+                      "palm": -0.486679,
+                      "index": 0.437594,
+                      "middle": -0.201832,
+                      "ring": 0.251915
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.634799,
+                    "contacts_mm": {
+                      "palm": 0.042015,
+                      "index": 0.181871,
+                      "middle": -0.4984,
+                      "ring": -0.11409
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "helmet": {
+      "two": [
+        {
+          "name": "side_left",
+          "position": [
+            0.134784,
+            -0.065821,
+            0
+          ],
+          "grip": "flat",
+          "shape": "sphere",
+          "part": "shell",
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                -0.999981342,
+                0,
+                -0.006108614,
+                0
+              ],
+              "pocket_per_height": [
+                -0.011357143,
+                -0.035285714,
+                -0.002142857
+              ],
+              "fingers": {
+                "thumb": [
+                  -7,
+                  6,
+                  3,
+                  6,
+                  0
+                ],
+                "index": [
+                  0,
+                  22.5,
+                  18,
+                  11.25
+                ],
+                "middle": [
+                  0,
+                  23.5,
+                  18.8,
+                  11.75
+                ],
+                "ring": [
+                  0,
+                  22,
+                  17.6,
+                  11
+                ],
+                "little": [
+                  0,
+                  16,
+                  12.8,
+                  8
+                ]
+              },
+              "residual": {
+                "cost": 0,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.618488,
+                    "contacts_mm": {
+                      "palm": -0.481276,
+                      "index": 0.276968,
+                      "middle": 0.677436,
+                      "ring": 0.787329
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.290469,
+                    "contacts_mm": {
+                      "palm": -0.168166,
+                      "index": -0.127833,
+                      "middle": -0.035311,
+                      "ring": 0.087916
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                -0.006108614,
+                0,
+                -0.999981342,
+                0
+              ],
+              "pocket_per_height": [
+                0.011357143,
+                -0.035285714,
+                -0.002142857
+              ],
+              "fingers": {
+                "thumb": [
+                  -7,
+                  6,
+                  3,
+                  6,
+                  0
+                ],
+                "index": [
+                  0,
+                  22.5,
+                  18,
+                  11.25
+                ],
+                "middle": [
+                  0,
+                  23.5,
+                  18.8,
+                  11.75
+                ],
+                "ring": [
+                  0,
+                  22,
+                  17.6,
+                  11
+                ],
+                "little": [
+                  0,
+                  16,
+                  12.8,
+                  8
+                ]
+              },
+              "residual": {
+                "cost": 0.142198,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.618488,
+                    "contacts_mm": {
+                      "palm": -0.481276,
+                      "index": 0.276968,
+                      "middle": 0.677357,
+                      "ring": 0.787329
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.290469,
+                    "contacts_mm": {
+                      "palm": -0.168166,
+                      "index": -0.127833,
+                      "middle": -0.035311,
+                      "ring": 0.087916
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "side_right",
+          "position": [
+            -0.134784,
+            -0.065821,
+            0
+          ],
+          "grip": "flat",
+          "shape": "sphere",
+          "part": "shell",
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                -0.999981342,
+                0,
+                -0.006108614,
+                0
+              ],
+              "pocket_per_height": [
+                -0.011357143,
+                -0.035285714,
+                -0.002142857
+              ],
+              "fingers": {
+                "thumb": [
+                  -7,
+                  6,
+                  3,
+                  6,
+                  0
+                ],
+                "index": [
+                  0,
+                  22.5,
+                  18,
+                  11.25
+                ],
+                "middle": [
+                  0,
+                  23.5,
+                  18.8,
+                  11.75
+                ],
+                "ring": [
+                  0,
+                  22,
+                  17.6,
+                  11
+                ],
+                "little": [
+                  0,
+                  16,
+                  12.8,
+                  8
+                ]
+              },
+              "residual": {
+                "cost": 0,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.618488,
+                    "contacts_mm": {
+                      "palm": -0.481276,
+                      "index": 0.276968,
+                      "middle": 0.677436,
+                      "ring": 0.787329
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.290469,
+                    "contacts_mm": {
+                      "palm": -0.168166,
+                      "index": -0.127833,
+                      "middle": -0.035311,
+                      "ring": 0.087916
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                -0.006108614,
+                0,
+                -0.999981342,
+                0
+              ],
+              "pocket_per_height": [
+                0.011357143,
+                -0.035285714,
+                -0.002142857
+              ],
+              "fingers": {
+                "thumb": [
+                  -7,
+                  6,
+                  3,
+                  6,
+                  0
+                ],
+                "index": [
+                  0,
+                  22.5,
+                  18,
+                  11.25
+                ],
+                "middle": [
+                  0,
+                  23.5,
+                  18.8,
+                  11.75
+                ],
+                "ring": [
+                  0,
+                  22,
+                  17.6,
+                  11
+                ],
+                "little": [
+                  0,
+                  16,
+                  12.8,
+                  8
+                ]
+              },
+              "residual": {
+                "cost": 0.142198,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.618488,
+                    "contacts_mm": {
+                      "palm": -0.481276,
+                      "index": 0.276968,
+                      "middle": 0.677357,
+                      "ring": 0.787329
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.290469,
+                    "contacts_mm": {
+                      "palm": -0.168166,
+                      "index": -0.127833,
+                      "middle": -0.035311,
+                      "ring": 0.087916
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "riding_glove_left": {
+      "one": [
+        {
+          "name": "palm_edge",
+          "position": [
+            0.045,
+            0,
+            0.11
+          ],
+          "grip": "pinch",
+          "shape": "slab",
+          "part": "palm",
+          "axis": [
+            0,
+            0,
+            -1
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                0.382545351,
+                -0.664410179,
+                -0.420131221,
+                0.485497606
+              ],
+              "pocket_per_height": [
+                -0.034886509,
+                -0.064630812,
+                0.017219071
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  59,
+                  36,
+                  3,
+                  8
+                ],
+                "index": [
+                  0,
+                  40,
+                  50,
+                  22
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.113816,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.407137,
+                    "contacts_mm": {
+                      "thumb": 0.743699,
+                      "index": -0.407137
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.475851,
+                    "contacts_mm": {
+                      "thumb": 0.792425,
+                      "index": -0.475851
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.382545351,
+                0.664410179,
+                0.420131221,
+                0.485497606
+              ],
+              "pocket_per_height": [
+                0.034886509,
+                -0.064630812,
+                0.017219071
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  59,
+                  36,
+                  3,
+                  8
+                ],
+                "index": [
+                  0,
+                  40,
+                  50,
+                  22
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.113816,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.407137,
+                    "contacts_mm": {
+                      "thumb": 0.743699,
+                      "index": -0.407137
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.475851,
+                    "contacts_mm": {
+                      "thumb": 0.792425,
+                      "index": -0.475851
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "riding_glove_right": {
+      "one": [
+        {
+          "name": "palm_edge",
+          "position": [
+            0.045,
+            0,
+            0.11
+          ],
+          "grip": "pinch",
+          "shape": "slab",
+          "part": "palm",
+          "axis": [
+            0,
+            0,
+            -1
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                0.382545351,
+                -0.664410179,
+                -0.420131221,
+                0.485497606
+              ],
+              "pocket_per_height": [
+                -0.034886509,
+                -0.064630812,
+                0.017219071
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  59,
+                  36,
+                  3,
+                  8
+                ],
+                "index": [
+                  0,
+                  40,
+                  50,
+                  22
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.113816,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.407137,
+                    "contacts_mm": {
+                      "thumb": 0.743699,
+                      "index": -0.407137
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.475851,
+                    "contacts_mm": {
+                      "thumb": 0.792425,
+                      "index": -0.475851
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                0.382545351,
+                0.664410179,
+                0.420131221,
+                0.485497606
+              ],
+              "pocket_per_height": [
+                0.034886509,
+                -0.064630812,
+                0.017219071
+              ],
+              "fingers": {
+                "thumb": [
+                  33,
+                  59,
+                  36,
+                  3,
+                  8
+                ],
+                "index": [
+                  0,
+                  40,
+                  50,
+                  22
+                ],
+                "middle": [
+                  0,
+                  45,
+                  55,
+                  25
+                ],
+                "ring": [
+                  2,
+                  55,
+                  65,
+                  30
+                ],
+                "little": [
+                  6,
+                  62,
+                  70,
+                  32
+                ]
+              },
+              "residual": {
+                "cost": 0.113816,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": -0.407137,
+                    "contacts_mm": {
+                      "thumb": 0.743699,
+                      "index": -0.407137
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.475851,
+                    "contacts_mm": {
+                      "thumb": 0.792425,
+                      "index": -0.475851
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "tool_cabinet": {
+      "refuse": "Tủ dụng cụ là đồ nội thất — không mang bằng tay (ngăn kéo, cửa dùng động tác trượt, xoay khớp)."
+    },
+    "toolbox": {
+      "one": [
+        {
+          "name": "swing_handle",
+          "point": "swing_handle",
+          "grip": "hook",
+          "shape": "cylinder",
+          "part": "lid_handle",
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "symmetric": true,
+          "position": [
+            0,
+            0.205,
+            0.142
+          ],
+          "fit": {
+            "hand_l": {
+              "rotation": [
+                -0.422782782,
+                0.538194791,
+                -0.293590233,
+                0.667387339
+              ],
+              "pocket_per_height": [
+                -0.023928571,
+                -0.049142857,
+                -0.004428571
+              ],
+              "fingers": {
+                "thumb": [
+                  30,
+                  15,
+                  5,
+                  10,
+                  8
+                ],
+                "index": [
+                  0,
+                  12,
+                  90,
+                  55
+                ],
+                "middle": [
+                  0,
+                  28,
+                  104.8,
+                  66
+                ],
+                "ring": [
+                  1,
+                  12,
+                  92,
+                  58
+                ],
+                "little": [
+                  3,
+                  12,
+                  90,
+                  56
+                ]
+              },
+              "residual": {
+                "cost": 0.090868,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.819308,
+                    "contacts_mm": {
+                      "index": 1.080489,
+                      "middle": 0.819308,
+                      "ring": 0.905735
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.506333,
+                    "contacts_mm": {
+                      "index": -0.506333,
+                      "middle": -0.474518,
+                      "ring": -0.373406
+                    }
+                  }
+                ]
+              }
+            },
+            "hand_r": {
+              "rotation": [
+                -0.293590233,
+                -0.667387339,
+                -0.422782782,
+                -0.538194791
+              ],
+              "pocket_per_height": [
+                0.023928571,
+                -0.049142857,
+                -0.004428571
+              ],
+              "fingers": {
+                "thumb": [
+                  30,
+                  15,
+                  5,
+                  10,
+                  8
+                ],
+                "index": [
+                  0,
+                  12,
+                  90,
+                  55
+                ],
+                "middle": [
+                  0,
+                  28,
+                  104.8,
+                  66
+                ],
+                "ring": [
+                  1,
+                  12,
+                  92,
+                  58
+                ],
+                "little": [
+                  3,
+                  12,
+                  90,
+                  56
+                ]
+              },
+              "residual": {
+                "cost": 0.44763,
+                "gate_ok": true,
+                "rows": [
+                  {
+                    "asset": "character.neutral_male_v2",
+                    "lowest_mm": 0.819308,
+                    "contacts_mm": {
+                      "index": 1.080489,
+                      "middle": 0.819308,
+                      "ring": 0.905735
+                    }
+                  },
+                  {
+                    "asset": "character.neutral_female_v2",
+                    "lowest_mm": -0.506333,
+                    "contacts_mm": {
+                      "index": -0.506333,
+                      "middle": -0.474518,
+                      "ring": -0.373406
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

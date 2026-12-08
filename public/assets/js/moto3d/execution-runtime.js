@@ -740,7 +740,7 @@ export function gripAt(compiled, key, t) {
     if (activeAt(t, row.start_ms, row.end_ms, compiled.duration_ms)) {
         const from = before && before.end_ms >= row.start_ms ? before.grip : REST_GRIP;
         const weight = blend > 0 ? smoothstep((t - row.start_ms) / blend) : 1;
-        const orientation = ['1.5.0', '1.6.0'].includes(compiled.execution?.schema_version) ? handOrientationAt(row, t) : null;
+        const orientation = ['1.5.0', '1.6.0', '1.7.0'].includes(compiled.execution?.schema_version) ? handOrientationAt(row, t) : null;
         // A fitted hold fades in with its grip, unless the hand action before it ends on the same hold (receive, then carry).
         const sameHold = before && before.end_ms >= row.start_ms && before.hold && row.hold && before.hold.resource === row.hold.resource && before.hold.name === row.hold.name;
         return { grip: row.grip, weight, from, holds: row.holds ?? null, hand_action: row.id ?? null, ...(orientation || {}), ...(row.hold ? { hold: row.hold, hold_weight: sameHold ? 1 : weight } : {}) };
@@ -1068,7 +1068,7 @@ export function executionStateAt(compiled, t, baseState, solved = {}) {
         deformations,
         surfaces,
         hands,
-        ...(['1.3.0', '1.4.0', '1.5.0', '1.6.0'].includes(compiled.execution.schema_version) ? { hand_profile: compiled.execution.schema_version === '1.3.0' ? NEUTRAL_GRIP_PROFILE_ID : NEUTRAL_SURFACE_GRIP_PROFILE_ID } : {}),
+        ...(['1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.7.0'].includes(compiled.execution.schema_version) ? { hand_profile: compiled.execution.schema_version === '1.3.0' ? NEUTRAL_GRIP_PROFILE_ID : NEUTRAL_SURFACE_GRIP_PROFILE_ID } : {}),
         mechanisms: mechanismsAt(compiled, t),
         wear: wearAt(compiled, t),
         feet,

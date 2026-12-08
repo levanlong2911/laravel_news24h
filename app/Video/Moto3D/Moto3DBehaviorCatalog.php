@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Video\Moto3D;
 
 use RuntimeException;
+use Throwable;
 
 /**
  * The behavior library of the 3D execution (moto-3d-behavior-catalog-v1): what each behavior a binding plays takes
@@ -28,6 +29,12 @@ final class Moto3DBehaviorCatalog
 
     /** Studio 1.9.0: receive_object 2, carry_place 2 and fasten 4 take catalog props at their fitted holds (prop_holds). */
     public const HOLD_FIT_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.4.0.json';
+
+    /** Studio 1.10.0: the refined holds (canonical hold points, receive_object 3, carry_place 3, fasten 5; execution 1.7.0). */
+    public const HOLD_POINT_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.5.0.json';
+
+    /** @var array<string, array{json: string, document: array<string, mixed>, sha256: string, by_id: array<string, array<string, mixed>>}> libraries a saved revision froze, by the hash it pinned */
+    private static array $frozen = [];
 
     public const FORMAT = 'moto-3d-behavior-catalog-v1';
 
@@ -60,6 +67,9 @@ final class Moto3DBehaviorCatalog
 
     /** @var array<string, array{json: string, document: array<string, mixed>, sha256: string, by_id: array<string, array<string, mixed>>}> */
     private static array $loaded = [];
+
+    /** @var ?string the directory release files are read under (tests), null for the application */
+    private static ?string $root = null;
 
     /** @return string the file as released, line ends as LF */
     public static function json(?string $sha256 = null): string
@@ -118,6 +128,44 @@ final class Moto3DBehaviorCatalog
         $holds = self::document($sha256)['prop_holds'] ?? null;
 
         return is_array($holds) ? $holds : null;
+    }
+
+    /** @return bool whether a pinned hash names a library this process can read (a released file or a frozen snapshot) */
+    public static function known(string $sha256): bool
+    {
+        try {
+            self::load($sha256);
+
+            return true;
+        } catch (RuntimeException) {
+            return false;
+        }
+    }
+
+    /**
+     * Makes the library a saved revision froze readable under the hash the revision pinned, when no released file has that
+     * hash (a release rewritten after it was pinned): the revision then recompiles with exactly the library it saved,
+     * never with a newer one. A released file of that hash always wins.
+     *
+     * @param  array<string, mixed>  $document  the behavior library as the revision snapshot holds it
+     *
+     * @throws RuntimeException when the document is not a behavior library
+     */
+    public static function remember(string $sha256, array $document): void
+    {
+        if (self::known($sha256)) {
+            return;
+        }
+        if (($document['format'] ?? null) !== self::FORMAT) {
+            throw new RuntimeException('Thư viện động tác đóng băng trong revision không đúng format '.self::FORMAT.'.');
+        }
+        $byId = [];
+        foreach ((array) ($document['behaviors'] ?? []) as $entry) {
+            if (is_array($entry) && is_string($entry['id'] ?? null)) {
+                $byId[$entry['id']] ??= $entry;
+            }
+        }
+        self::$frozen[$sha256] = ['json' => json_encode($document, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR), 'document' => $document, 'sha256' => $sha256, 'by_id' => $byId];
     }
 
     /** Studio opts into this release; the default remains 1.0.0 for existing execution callers. */
@@ -913,14 +961,41 @@ final class Moto3DBehaviorCatalog
         if ($sha256 === null) {
             return self::loadFile(self::FILE);
         }
-        foreach (array_unique([self::FILE, self::PREVIOUS_STUDIO_FILE, self::TOOL_STUDIO_FILE, self::STUDIO_FILE, self::KEY_STROKE_FILE, self::HOLD_FIT_FILE]) as $file) {
-            $released = self::loadFile($file);
+        // A release file that is missing or unreadable does not stop the lookup: the other releases, then the library a
+        // revision froze under this hash, are still tried; only when none of them has the hash is the pin refused.
+        $unreadable = [];
+        foreach (array_unique([self::FILE, self::PREVIOUS_STUDIO_FILE, self::TOOL_STUDIO_FILE, self::STUDIO_FILE, self::KEY_STROKE_FILE, self::HOLD_FIT_FILE, self::HOLD_POINT_FILE]) as $file) {
+            try {
+                $released = self::loadFile($file);
+            } catch (Throwable) {
+                $unreadable[] = basename($file);
+
+                continue;
+            }
             if (hash_equals($released['sha256'], $sha256)) {
                 return $released;
             }
         }
 
-        throw new RuntimeException('Unknown pinned 3D behavior library: '.$sha256);
+        if (isset(self::$frozen[$sha256])) {
+            return self::$frozen[$sha256];
+        }
+
+        throw new RuntimeException('Unknown pinned 3D behavior library: '.$sha256
+            .($unreadable === [] ? '' : ' (no frozen copy of it, and these release files could not be read: '.implode(', ', $unreadable).')'));
+    }
+
+    /**
+     * Points the store at another directory of release files (tests), or back at the application when null; drops what
+     * was read, and the frozen libraries too when asked.
+     */
+    public static function useRoot(?string $root, bool $forgetFrozen = false): void
+    {
+        self::$root = $root === null ? null : rtrim($root, '/\\');
+        self::$loaded = [];
+        if ($forgetFrozen) {
+            self::$frozen = [];
+        }
     }
 
     private static function loadFile(string $file): array
@@ -929,7 +1004,8 @@ final class Moto3DBehaviorCatalog
             return self::$loaded[$file];
         }
 
-        $content = file_get_contents(base_path($file));
+        $path = self::$root === null ? base_path($file) : self::$root.DIRECTORY_SEPARATOR.$file;
+        $content = is_file($path) && is_readable($path) ? file_get_contents($path) : false;
 
         if ($content === false || trim($content) === '') {
             throw new RuntimeException('Thư viện động tác 3D ('.$file.') không đọc được.');

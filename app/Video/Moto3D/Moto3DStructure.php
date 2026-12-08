@@ -87,6 +87,7 @@ final class Moto3DStructure
             '1.1.0' => 'resources/ai/moto/3d/Moto3DExecution-1.1.0.schema.json',
             '1.2.0' => 'resources/ai/moto/3d/Moto3DExecution-1.2.0.schema.json',
             '1.6.0' => 'resources/ai/moto/3d/Moto3DExecution-1.6.0.schema.json',
+            '1.7.0' => 'resources/ai/moto/3d/Moto3DExecution-1.7.0.schema.json',
             default => self::EXECUTION_SCHEMA_FILE,
         });
     }

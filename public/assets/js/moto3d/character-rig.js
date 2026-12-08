@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { clamp, lerpValue, smoothstep } from './interpolation.js';
 import { buildHand, fingerTip, handKey, handPose, palmFrame, palmMatrix, setHandGlove, neutralGripPocket } from './hand-rig.js';
-import { heldHandRotation } from './grip-fit.js';
+import { heldHandRotation, heldHandRotationV1 } from './grip-fit.js';
 
 /**
  * Code-built mannequin: skeleton (pelvis, spine, chest, neck, head, shoulders, upper/lower arms, hands, thighs, shins, feet),
@@ -544,6 +544,9 @@ export function pocketDepth(key, dims) {
     return Math.max(0, -palm.y);
 }
 
+/** @var {number} share of the arm length a held hand's wrist may need before another free roll or half-turn of its hold is taken */
+export const HOLD_REACH_SHARE = 0.97;
+
 let canonicalHands = null;
 
 /**
@@ -616,8 +619,11 @@ export function solveCharacter(input, options = undefined) {
         const handTarget = targets[`hand_${side}`];
         const outward = left.clone().multiplyScalar(sign);
         const elbowPole = outward.clone().multiplyScalar(0.45).add(up.clone().multiplyScalar(-0.6)).add(forward.clone().multiplyScalar(-0.45));
-        const pocket = !placements[`hand_${side}`] && Boolean(settings.pockets?.[`hand_${side}`]);
         const pocketSpec = settings.pockets?.[`hand_${side}`];
+        // A refined fitted hold (execution 1.7.0) places its hand even where a two-hand hold would: the held prop is rigid in
+        // the holder's hand, so each hand on its own hold point is the two-hand hold. Execution 1.6.0 keeps the released order.
+        const refined = pocketSpec?.hold?.policy === 'refined' && Boolean(pocketSpec.hold.fit && Array.isArray(pocketSpec.hold.frame));
+        const pocket = (refined || !placements[`hand_${side}`]) && Boolean(pocketSpec);
         const localGrip = pocketSpec?.profile ? neutralGripPocket(side, dims, pocketSpec.grip, pocketSpec.profile) : null;
         // Execution 1.6.0: a hand on a fitted hold is turned to the hold frame (grip-fit.js) and carries the hold point
         // at its fitted pocket, both faded in with the grip; the logical hand point stays the target.
@@ -626,13 +632,20 @@ export function solveCharacter(input, options = undefined) {
         if (pocket && holdSpec) {
             const weight = clamp(holdSpec.weight ?? 1, 0, 1);
             const frame = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().fromArray(holdSpec.frame));
-            const rotation = heldHandRotation(frame, holdSpec, new THREE.Quaternion().fromArray(holdSpec.fit.rotation), rootRotation.clone().multiply(canonicalHeldHand(`hand_${side}`)));
-            holdPlacement = { position: handTarget, rotation: null, point: 'wrist', local: holdSpec.fit.pocket_per_height.map((value) => value * dims.height * weight), source: 'hold_fit', orientation: rotation, orientationWeight: weight };
+            const local = holdSpec.fit.pocket_per_height.map((value) => value * dims.height);
+            const fit = new THREE.Quaternion().fromArray(holdSpec.fit.rotation);
+            const canonical = rootRotation.clone().multiply(canonicalHeldHand(`hand_${side}`));
+            // 1.7.0: the free roll / half-turn closest to the canonical held hand whose wrist the arm can still reach;
+            // 1.6.0: the released choice (closest to the canonical hand, without the arm).
+            const rotation = refined
+                ? heldHandRotation(frame, holdSpec, fit, canonical, { shoulder: shoulderJoint.toArray(), target: handTarget, local, limit: HOLD_REACH_SHARE * (dims.upper_arm + dims.lower_arm) })
+                : heldHandRotationV1(frame, holdSpec, fit, canonical);
+            holdPlacement = { position: handTarget, rotation: null, point: 'wrist', local: local.map((value) => value * weight), source: 'hold_fit', orientation: rotation, orientationWeight: weight };
         }
         // Solve the complete palm offset, including its lateral component, with the same deterministic
         // placement solver used by explicit palm contacts. One backwards shift along the first forearm
         // direction leaves a gap because solving the shortened reach changes that direction again.
-        const placement = placements[`hand_${side}`] || holdPlacement || (pocket ? {
+        const placement = (refined ? holdPlacement || placements[`hand_${side}`] : placements[`hand_${side}`] || holdPlacement) || (pocket ? {
             position: handTarget, rotation: null, point: localGrip ? 'wrist' : 'palm', local: localGrip || [0, 0, 0], source: localGrip ? 'grip_pocket' : 'palm_pocket',
             ...(pocketSpec?.orientation_quaternion ? { orientation: new THREE.Quaternion().fromArray(pocketSpec.orientation_quaternion), orientationWeight: pocketSpec.orientation_weight ?? 1 } : {}),
         } : null);

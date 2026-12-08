@@ -43,6 +43,7 @@ final class Moto3DExecutionCheck
             '1.4.0' => 'resources/ai/moto/3d/Moto3DExecution-1.4.0.schema.json',
             '1.5.0' => 'resources/ai/moto/3d/Moto3DExecution-1.5.0.schema.json',
             '1.6.0' => 'resources/ai/moto/3d/Moto3DExecution-1.6.0.schema.json',
+            '1.7.0' => 'resources/ai/moto/3d/Moto3DExecution-1.7.0.schema.json',
             default => self::SCHEMA_FILE,
         };
     }

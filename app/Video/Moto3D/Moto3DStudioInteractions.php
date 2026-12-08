@@ -124,6 +124,7 @@ final class Moto3DStudioInteractions
         }
         $execution = [
             'format' => Moto3DExecutionCheck::FORMAT, 'schema_version' => match ($studio['hands'] ?? null) {
+                'neutral_fit_v2' => '1.7.0',
                 'neutral_fit_v1' => '1.6.0',
                 'neutral_key_strokes_v1' => '1.5.0',
                 'neutral_grip_pocket_v2' => '1.4.0',

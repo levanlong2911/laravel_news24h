@@ -44,7 +44,7 @@ final class Video3DStudioService
 {
     public const CAMERA_CATALOG = 'resources/ai/camera/CameraShotCatalog-1.2.0.json';
 
-    public const STUDIO_CATALOG = 'resources/ai/studio/StudioSceneCatalog-1.9.0.json';
+    public const STUDIO_CATALOG = 'resources/ai/studio/StudioSceneCatalog-1.10.0.json';
 
     public const COMPILER = 'scripts/moto3d/studio-compile.mjs';
 
@@ -627,6 +627,10 @@ final class Video3DStudioService
                     try {
                         $libraries = $snapshot['interaction_libraries'] ?? [];
                         $behaviorHash = $libraries['behaviors_sha256'] ?? null;
+                        // A revision recompiles with the library it froze, even when no released file has that hash any more.
+                        if (is_string($behaviorHash) && is_array($libraries['behaviors'] ?? null)) {
+                            Moto3DBehaviorCatalog::remember($behaviorHash, $libraries['behaviors']);
+                        }
                         if ($libraries !== self::interactionLibraries($behaviorHash)) {
                             throw new RuntimeException('Thư viện thực thi đã đổi so với revision; không tự thay hành vi của bản đã lưu.');
                         }

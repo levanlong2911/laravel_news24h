@@ -17,6 +17,7 @@
 import { EXECUTION_SCHEMA_1_1 } from './execution-schema-1.1.js';
 import { EXECUTION_SCHEMA_1_5 } from './execution-schema-1.5.js';
 import { EXECUTION_SCHEMA_1_6 } from './execution-schema-1.6.js';
+import { EXECUTION_SCHEMA_1_7 } from './execution-schema-1.7.js';
 export { EXECUTION_SCHEMA_1_5 };
 
 /** @var {object} execution schema 1.2.0: the structure of 1.1.0; held things sit in the palm pocket of the rendered hand (character-rig.js pockets) */
@@ -352,7 +353,7 @@ function schemaNode(value, schema, path, out, rootSchema = EXECUTION_SCHEMA) {
  */
 export function schemaProblems(execution, shotId = null) {
     const out = [];
-    const rootSchema = ({ '1.1.0': EXECUTION_SCHEMA_1_1, '1.2.0': EXECUTION_SCHEMA_1_2, '1.3.0': EXECUTION_SCHEMA_1_3, '1.4.0': EXECUTION_SCHEMA_1_4, '1.5.0': EXECUTION_SCHEMA_1_5, '1.6.0': EXECUTION_SCHEMA_1_6 })[execution?.schema_version] || EXECUTION_SCHEMA;
+    const rootSchema = ({ '1.1.0': EXECUTION_SCHEMA_1_1, '1.2.0': EXECUTION_SCHEMA_1_2, '1.3.0': EXECUTION_SCHEMA_1_3, '1.4.0': EXECUTION_SCHEMA_1_4, '1.5.0': EXECUTION_SCHEMA_1_5, '1.6.0': EXECUTION_SCHEMA_1_6, '1.7.0': EXECUTION_SCHEMA_1_7 })[execution?.schema_version] || EXECUTION_SCHEMA;
     schemaNode(execution, rootSchema, '', out, rootSchema);
     return out.slice(0, MAX_SCHEMA_ERRORS).map((error) => executionProblem({ code: 'execution.schema', shot_id: shotId, path: error.path, message: `Sai schema execution: ${error.message}` }));
 }
