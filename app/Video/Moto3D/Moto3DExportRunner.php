@@ -34,6 +34,15 @@ class Moto3DExportRunner
     /** @var string the file of a key frame of a report, sprintf pattern of the frame index */
     public const KEYFRAME_FILE = 'keyframe_%06d.png';
 
+    /** @var list<string> the values of --verify-seek (export-lib.mjs): keyframes re-renders the key frames of the report and 25 frames spread over the shot, true every frame, each in reverse and in a shuffled order, and compares them byte for byte with the sequential export */
+    public const VERIFY_SEEK_MODES = ['keyframes', 'true'];
+
+    /** @var string the result the executor writes beside the frames once every re-rendered frame matched (export.mjs verifyFrames) */
+    public const SEEK_CHECK_FILE = 'seek-check.json';
+
+    /** @var string the error code of the executor when a re-rendered frame differs from the sequential export */
+    public const SEEK_MISMATCH = 'seek_mismatch';
+
     /** @var string the executor, relative to the project root */
     public const SCRIPT = 'scripts/moto3d/export.mjs';
 
@@ -230,7 +239,7 @@ class Moto3DExportRunner
     }
 
     /**
-     * @param  array{url: string, out: string, mode: string, width: int, height: int, frames?: int, state_at_ms?: int, views?: list<string>, total_seconds?: int}  $job
+     * @param  array{url: string, out: string, mode: string, width: int, height: int, frames?: int, state_at_ms?: int, views?: list<string>, total_seconds?: int, verify_seek?: ?string}  $job  verify_seek is the seek check the request pinned (VERIFY_SEEK_MODES), null or absent for none
      * @return list<string> the arguments of the executor for that job, every option in the --name=value form, with the configured timeouts and Chrome flags
      */
     public static function nodeArguments(array $job): array
@@ -255,6 +264,10 @@ class Moto3DExportRunner
 
             if ($job['mode'] === 'shot' && isset($job['state_at_ms'])) {
                 $arguments[] = '--state-at='.(int) $job['state_at_ms'];
+            }
+
+            if (in_array($job['verify_seek'] ?? null, self::VERIFY_SEEK_MODES, true)) {
+                $arguments[] = '--verify-seek='.$job['verify_seek'];
             }
         } else {
             $views = (array) ($job['views'] ?? config('video.moto3d.standard_views'));
@@ -286,6 +299,109 @@ class Moto3DExportRunner
             '-pix_fmt', (string) $preset['pix_fmt'], '-colorspace', $colorspace, '-color_primaries', $colorspace, '-color_trc', $colorspace, '-color_range', (string) $preset['range'],
             '-an', '-movflags', '+faststart', $target,
         ];
+    }
+
+    /**
+     * @param  string  $dir  the folder of the run
+     * @param  ?string  $mode  the seek check the request pinned (VERIFY_SEEK_MODES), null for none
+     * @param  array{ok: bool, code?: ?string, message?: ?string}  $result  what capture() gave
+     * @param  int  $frames  the frames the request pinned for the run
+     * @return array{status: string, mode: ?string, scope?: string, frames?: int, reverse?: int, shuffled?: int, message?: string} passed only when seek-check.json is the result of the pinned check of this run: the scope of the pinned mode, the pinned number of frames, the same samples in reverse and in shuffled order, every one identical, and at least the samples that mode re-renders (every frame for true; the 25 spread samples, frame 0 and the last frame for keyframes); failed when a frame differed (seek_mismatch) or the run finished without such a result; not_checked when the request pinned no check or the run stopped before it
+     */
+    public static function seekCheck(string $dir, ?string $mode, array $result, int $frames): array
+    {
+        if (! in_array($mode, self::VERIFY_SEEK_MODES, true)) {
+            return ['status' => 'not_checked', 'mode' => null];
+        }
+
+        if (! $result['ok']) {
+            $mismatch = ($result['code'] ?? null) === self::SEEK_MISMATCH;
+
+            return $mismatch
+                ? ['status' => 'failed', 'mode' => $mode, 'message' => (string) ($result['message'] ?? '')]
+                : ['status' => 'not_checked', 'mode' => $mode];
+        }
+
+        $file = $dir.DIRECTORY_SEPARATOR.self::SEEK_CHECK_FILE;
+        $verification = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+        $problem = self::seekCheckProblem(is_array($verification) ? $verification : null, $mode, $frames);
+
+        if ($problem !== null) {
+            return ['status' => 'failed', 'mode' => $mode, 'message' => self::SEEK_CHECK_FILE.' '.$problem];
+        }
+
+        return [
+            'status' => 'passed',
+            'mode' => $mode,
+            'scope' => (string) $verification['scope'],
+            'frames' => (int) $verification['total_frames'],
+            'reverse' => (int) $verification['reverse']['frames'],
+            'shuffled' => (int) $verification['shuffled']['frames'],
+        ];
+    }
+
+    /**
+     * @param  ?array<string, mixed>  $verification  seek-check.json as written by export.mjs verifyFrames()
+     * @return ?string why it is not the whole result of the pinned check of a run of $frames frames, null when it is
+     */
+    private static function seekCheckProblem(?array $verification, string $mode, int $frames): ?string
+    {
+        if ($verification === null) {
+            return 'thiếu hoặc không đọc được.';
+        }
+
+        $expectedScope = $mode === 'true' ? 'all_frames' : 'keyframes_and_uniform_samples';
+        $reverse = is_array($verification['reverse'] ?? null) ? $verification['reverse'] : null;
+        $shuffled = is_array($verification['shuffled'] ?? null) ? $verification['shuffled'] : null;
+
+        if (($verification['scope'] ?? null) !== $expectedScope) {
+            return 'kiểm theo phạm vi '.json_encode($verification['scope'] ?? null).', lượt này ghim '.$expectedScope.'.';
+        }
+
+        if ((int) ($verification['total_frames'] ?? -1) !== $frames) {
+            return 'ghi '.json_encode($verification['total_frames'] ?? null).' khung, lượt xuất ghim '.$frames.' khung.';
+        }
+
+        if ($reverse === null || $shuffled === null) {
+            return 'thiếu một trong hai lượt tua (ngược, xáo trộn).';
+        }
+
+        $reverseSamples = (int) ($reverse['frames'] ?? 0);
+        $shuffledSamples = (int) ($shuffled['frames'] ?? 0);
+
+        if ($reverseSamples !== $shuffledSamples) {
+            return 'hai lượt tua kiểm số khung khác nhau ('.$reverseSamples.' và '.$shuffledSamples.').';
+        }
+
+        if ($reverseSamples !== (int) ($reverse['identical'] ?? -1) || $shuffledSamples !== (int) ($shuffled['identical'] ?? -1)) {
+            return 'có khung tua lại không trùng lượt xuất tuần tự.';
+        }
+
+        $required = $mode === 'true' ? $frames : self::spreadSampleCount($frames);
+
+        if ($reverseSamples < $required || $reverseSamples > $frames) {
+            return 'kiểm '.$reverseSamples.' khung mỗi lượt, chế độ '.$mode.' cần ít nhất '.$required.' và không quá '.$frames.'.';
+        }
+
+        return null;
+    }
+
+    /**
+     * @return int how many distinct frames the keyframes mode re-renders at least: frame 0, the last frame and the 25 frames spread over the shot (export.mjs verifyFrames), before the key frames of the report are added
+     */
+    private static function spreadSampleCount(int $frames): int
+    {
+        if ($frames < 1) {
+            return 0;
+        }
+
+        $samples = [0, $frames - 1];
+
+        for ($index = 0; $index <= 24; $index++) {
+            $samples[] = intdiv(($frames - 1) * $index, 24);
+        }
+
+        return count(array_unique($samples));
     }
 
     /**

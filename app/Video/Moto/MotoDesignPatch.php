@@ -88,7 +88,7 @@ final class MotoDesignPatch
     }
 
     /**
-     * @param  object  $answer  the stored answer as JSON decodes it; it is not changed
+     * @param  object  $answer  the stored answer as JSON decodes it, or for moto-design-v4 the design its rows decode to, which has no build state: only set_text applies to it; it is not changed
      * @param  array<string, mixed>  $patch  reason and changes, each change an operation of OPERATIONS with an optional reason of its own
      * @param  list<string>  $textPaths  the result of textPaths() for that answer
      * @return array{answer: ?object, changes: list<array{path: string, before: string, after: string, reason: string}>, problem: ?string} the revised answer and what changed; problem says why nothing was revised
@@ -109,9 +109,10 @@ final class MotoDesignPatch
 
         $revised = self::copy($answer);
         $data = is_object($revised->data ?? null) ? $revised->data : null;
+        $rowsDesign = ($revised->format ?? null) === MotoContract::DESIGN_FORMAT_V4;
 
-        if ($data === null || ! is_array($data->build_states ?? null)) {
-            return $refuse('Câu trả lời đã lưu không có data.build_states để sửa.');
+        if ($data === null || (! $rowsDesign && ! is_array($data->build_states ?? null))) {
+            return $refuse($rowsDesign ? 'Câu trả lời đã lưu không có data để sửa.' : 'Câu trả lời đã lưu không có data.build_states để sửa.');
         }
 
         $registry = MotoDesignRefs::registry((array) json_decode((string) json_encode($data), true));
@@ -249,7 +250,7 @@ final class MotoDesignPatch
     /** @return ?object the build state with this id, found by id and never by its place */
     private static function state(object $data, mixed $id): ?object
     {
-        foreach ((array) $data->build_states as $state) {
+        foreach ((array) ($data->build_states ?? []) as $state) {
             if (is_object($state) && ($state->id ?? null) === $id && is_string($id)) {
                 return $state;
             }

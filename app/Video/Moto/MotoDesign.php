@@ -77,11 +77,12 @@ final class MotoDesign implements DesignWorkflow
 
     /**
      * @param  ?array<string, mixed>  $manifest  the bundle a run is sent with
-     * @return string the answer format the run pins: moto-design-v3 under MotoDesign 3.x (seven stages with checkpoints), moto-design-v2 under 2.x, moto-design-v1 before
+     * @return string the answer format the run pins: moto-design-v4 under MotoDesign 4.x (the finished motorcycle as rows, no stage), moto-design-v3 under 3.x (seven stages with checkpoints), moto-design-v2 under 2.x, moto-design-v1 before
      */
     public static function format(?array $manifest): string
     {
         return match (true) {
+            MotoContract::generation($manifest ?? [], 'MotoDesign') >= 4 => MotoContract::DESIGN_FORMAT_V4,
             MotoContract::generation($manifest ?? [], 'MotoDesign') >= 3 => MotoContract::DESIGN_FORMAT_V3,
             self::themed($manifest) => MotoContract::DESIGN_FORMAT_V2,
             default => MotoContract::DESIGN_FORMAT,
@@ -159,6 +160,10 @@ final class MotoDesign implements DesignWorkflow
 
         $format = self::format($manifest);
 
+        if ($format === MotoContract::DESIGN_FORMAT_V4) {
+            return $this->evaluateRows($raw, $run, $manifest);
+        }
+
         if ($error !== null || ! is_object($decoded)) {
             return [null, MotoDesignCheck::evaluate(null, $run['project_id'], $run['prompt_version'], $run['dna'], $run['source_identity'], $run['model_sheet'], [], [], $format)];
         }
@@ -191,5 +196,102 @@ final class MotoDesign implements DesignWorkflow
             $format,
             $assembled,
         )) + ['technical_schema' => $assembled ? MotoDesignAssembly::FINAL_SCHEMA_CHECK : MotoContract::TECHNICAL_SCHEMA_VERSION]];
+    }
+
+    /**
+     * @param  array<string, mixed>  $input  the input a run pinned
+     * @return array<string, mixed> the fixed values of the moto-design-v4 design that run writes, as it pinned them (MotoDesignAssembly::sourcesV4())
+     *
+     * @throws RuntimeException when the input pins none, or they no longer match the hash it pinned with them
+     */
+    public static function rowsSources(array $input): array
+    {
+        $sources = $input[MotoDesignAssembly::SOURCES_V4] ?? null;
+
+        if (! is_array($sources) || ! hash_equals((string) ($input[MotoDesignAssembly::SOURCES_V4.'_sha256'] ?? ''), CanonicalJson::hash($sources))) {
+            throw new RuntimeException('Lượt thiết kế không ghim '.MotoDesignAssembly::SOURCES_V4.' khớp mã băm đã lưu — không đọc được bản '.MotoContract::DESIGN_FORMAT_V4.'.');
+        }
+
+        return $sources;
+    }
+
+    /**
+     * @param  array<string, mixed>  $input  the input a run pinned
+     * @return string the version of MotoDesign that run sent the API and checks its answer with, which its answer is read and written in (MotoDesignAssembly::schemaVersionV4())
+     *
+     * @throws RuntimeException when the input pins no MotoDesign 4.0.0 or 4.1.0 schema
+     */
+    public static function rowsSchemaVersion(array $input): string
+    {
+        return MotoDesignAssembly::schemaVersionV4((string) ($input['output_schema_label'] ?? ''));
+    }
+
+    /**
+     * @param  string  $raw  a stored design answer
+     * @param  array<string, mixed>  $input  the input of the run that stored it
+     * @return ?array<string, mixed> the design a moto-design-v4 answer writes, decoded in the schema version and with the fixed values its own run pinned (MotoDesignAssembly::decodeV4()); null for an answer of another format, which is read as it is
+     *
+     * @throws RuntimeException when the run pinned no fixed values or no MotoDesign 4.x schema, or the answer cannot be read
+     */
+    public static function decodedRows(string $raw, array $input): ?array
+    {
+        if ((JsonAnswer::object($raw)['format'] ?? null) !== MotoContract::DESIGN_FORMAT_V4) {
+            return null;
+        }
+
+        return MotoDesignAssembly::decodeV4($raw, self::rowsSources($input), self::rowsSchemaVersion($input));
+    }
+
+    /**
+     * @param  array{project_id: string, prompt_version: string, dna: array<mixed>, source_identity: array<mixed>, model_sheet: array<string, mixed>, forbidden: list<string>, input: array<string, mixed>}  $run
+     * @param  ?array<string, mixed>  $manifest
+     * @return array{0: ?object, 1: array<string, mixed>} the answer as it is, never a copy of another shape, and its check: the answer held to the one pinned schema the API was sent, its rows decoded with the fixed values the run pinned, and the design they write checked
+     */
+    private function evaluateRows(string $raw, array $run, ?array $manifest): array
+    {
+        $format = MotoContract::DESIGN_FORMAT_V4;
+        $schemaVersion = null;
+        $check = static function (?array $design, array $schemaErrors, array $forbidden = []) use ($run, $format, &$schemaVersion): array {
+            return MotoDesignCheck::evaluate($design, $run['project_id'], $run['prompt_version'], $run['dna'], $run['source_identity'], $run['model_sheet'], $forbidden, $schemaErrors, $format, true, $schemaVersion === null ? null : "MotoDesign {$schemaVersion}");
+        };
+        [$answer, $error] = JsonAnswer::parse($raw);
+
+        if ($error !== null || ! is_object($answer)) {
+            return [null, $check(null, [])];
+        }
+
+        try {
+            $sources = self::rowsSources((array) ($run['input'] ?? []));
+            $schemaVersion = self::rowsSchemaVersion((array) ($run['input'] ?? []));
+            $schemas = $this->pinnedSchemas($manifest);
+            $sent = $run['input']['output_schema_sha256'] ?? null;
+
+            if (count($schemas) !== 1 || (is_string($sent) && ! hash_equals($sent, (string) $schemas[0]['sha256']))) {
+                throw new RuntimeException('Schema gửi API của lượt ('.json_encode($sent).') không phải schema kiểm '.implode(', ', array_column($schemas, 'label')).' — bản '.$format.' dùng một schema duy nhất cho API và PHP.');
+            }
+        } catch (\Throwable $e) {
+            return [$answer, ['error' => $e->getMessage(), 'config_fault' => true] + $check(null, []) + ['technical_schema' => MotoDesignAssembly::FINAL_SCHEMA_CHECK]];
+        }
+
+        try {
+            $schemaErrors = MotoDesignRefs::schemaIssues(PhaseOneEvidence::schemaDiagnostics($answer, $schemas), [], false);
+        } catch (\Throwable $e) {
+            $fault = MotoContract::structureFault($e);
+
+            if ($fault !== null) {
+                return [$answer, ['error' => $fault, 'config_fault' => true] + $check(null, []) + ['technical_schema' => MotoDesignAssembly::FINAL_SCHEMA_CHECK]];
+            }
+
+            $schemaErrors = ['không kiểm được schema: '.$e->getMessage()];
+        }
+
+        try {
+            $design = MotoDesignAssembly::decodeV4($raw, $sources, $schemaVersion);
+        } catch (\RuntimeException $e) {
+            $design = $sources['envelope'] + ['status' => $answer->status ?? null, 'data' => [], 'flags' => []];
+            $schemaErrors[] = $e->getMessage();
+        }
+
+        return [$answer, MotoCheckRules::apply($check($design, $schemaErrors, $run['forbidden'])) + ['technical_schema' => MotoDesignAssembly::FINAL_SCHEMA_CHECK]];
     }
 }

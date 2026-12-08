@@ -271,7 +271,7 @@ final class LocationSourceService
     }
 
     /**
-     * @return array{stage: VideoPlanningStage, evaluation: array<string, mixed>, flow: array<string, mixed>, selection: array<string, mixed>, prompts: array<string, mixed>, stale: list<string>, current: array<string, mixed>}
+     * @return array{stage: VideoPlanningStage, evaluation: array<string, mixed>, flow: array<string, mixed>, selection: array<string, mixed>, prompts: array<string, mixed>} the set in use with the prompts the code composes for it now (prompts()): the prompt of every background follows the composer and its configuration, never a copy kept from an earlier render. The prompts stored with the decision stay the record of what the page showed when the set was put in use
      *
      * @throws RuntimeException when no background set is in use or it no longer serves
      */
@@ -311,12 +311,8 @@ final class LocationSourceService
         }
 
         $current = self::prompts((array) $evaluation['derived'], (array) $flow['adapter']->settings()['reference']);
-        $stale = array_values(array_filter(
-            array_keys($current['images']),
-            static fn (string $id): bool => ($prompts['images'][$id]['sha256'] ?? null) !== $current['images'][$id]['sha256'],
-        ));
 
-        return ['stage' => $stage, 'evaluation' => $evaluation, 'flow' => $flow, 'selection' => $selection, 'prompts' => $prompts, 'stale' => $stale, 'current' => $current];
+        return ['stage' => $stage, 'evaluation' => $evaluation, 'flow' => $flow, 'selection' => $selection, 'prompts' => $current];
     }
 
     /**
@@ -569,7 +565,7 @@ final class LocationSourceService
     }
 
     /**
-     * @param  array<string, mixed>  $text  approvedText(); or, for a set on screen that is not in use, the same keys it reads — stage, evaluation, selection (with no chosen image), prompts.images and stale
+     * @param  array<string, mixed>  $text  approvedText(); or, for a set on screen that is not in use, the same keys it reads — stage, evaluation, selection (with no chosen image) and prompts.images
      * @return array{mechanism: ?string, selection_version: int, places: list<array<string, mixed>>, images: array<string, array<string, mixed>>} the image plan of a set as a page shows it, read without opening an image file and with two queries however many plates there are. Each place: its plates, the first of them that may render, the plate a person chose in its place with who chose and when, the standard plate and why it is the standard, the artifact in use as the reference, and its state — no_standard_plate, no_standard_image, source_unusable or ready. Each plate (rows): its role, the capability and the sources its request needs, whether it may be rendered now and why not, the image chosen for it and whether that image still belongs to the plan, and — while it has no chosen image — the last choice the plan took back from it (released). images: for every image of the set, its role, the source it was really made from and whether it still belongs to the plan — source_changed for an image made from a standard that is no longer in use. mechanism null: every plate renders on its own
      */
     public function imagePlan(array $text): array
@@ -601,11 +597,7 @@ final class LocationSourceService
                 $verdict = $this->judge($text, $places, $plate, null, $found, $standards, $cells, $artifacts);
                 $pick = is_array($chosen[$plate] ?? null) ? $chosen[$plate] : null;
                 $held = $pick === null ? null : $this->judge($text, $places, $plate, (array) ($cells->get((string) ($pick['image_id'] ?? ''))?->prompt_spec_json ?? []), $found, $standards, $cells, $artifacts);
-                $own = match (true) {
-                    (bool) ($requests[$plate]['blocked'] ?? true) => "Bối cảnh {$plate} còn xung đột kịch bản / thiết kế chưa giải quyết — không render.",
-                    ! isset($text['prompts']['images'][$plate]) || in_array($plate, $text['stale'], true) => "Prompt của {$plate} đã đổi so với prompt đang dùng — tải lại trang rồi bấm Render Plate.",
-                    default => null,
-                };
+                $own = (bool) ($requests[$plate]['blocked'] ?? true) ? "Bối cảnh {$plate} còn xung đột kịch bản / thiết kế chưa giải quyết — không render." : null;
                 $rows[$plate] = [
                     'plate' => $plate,
                     'role' => $verdict['role'],
@@ -724,11 +716,9 @@ final class LocationSourceService
 
             if ($request['blocked']) {
                 $problem = 'còn xung đột kịch bản / thiết kế chưa giải quyết';
-            } elseif ($approved === null || in_array($id, $text['stale'], true)) {
-                $problem = 'prompt đã đổi sau lần render trước — bấm Render Plate để render lại';
             } elseif ($pick === null) {
                 $problem = 'chưa duyệt ảnh';
-            } elseif (($pick['prompt_sha256'] ?? null) !== $approved['sha256']) {
+            } elseif (($pick['prompt_sha256'] ?? null) !== ($approved['sha256'] ?? null)) {
                 $problem = 'ảnh đã duyệt render từ prompt cũ — render lại';
             } else {
                 $artifact = $artifacts->get((string) ($pick['artifact_id'] ?? ''));
@@ -893,7 +883,7 @@ final class LocationSourceService
             return $stop(MotoLocationImagePlan::SOURCE_UNUSABLE, "Ảnh chuẩn {$plate} của {$location} còn xung đột kịch bản / thiết kế chưa giải quyết — chưa dùng làm nguồn được.");
         }
 
-        if ($approved === null || in_array($plate, $text['stale'], true) || ($pick['prompt_sha256'] ?? null) !== $approved['sha256']) {
+        if ($approved === null || ($pick['prompt_sha256'] ?? null) !== $approved['sha256']) {
             return $stop(MotoLocationImagePlan::SOURCE_UNUSABLE, "Ảnh đang dùng của ảnh chuẩn {$plate} dựng từ prompt cũ — render và duyệt lại {$plate}".($alone ? '.' : " trước khi dựng các ảnh nền khác của {$location}."));
         }
 

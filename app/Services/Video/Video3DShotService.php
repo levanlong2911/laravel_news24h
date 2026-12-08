@@ -9,8 +9,11 @@ use App\Models\Video3DShotPlan;
 use App\Repositories\Interfaces\Video3DModelRepositoryInterface;
 use App\Repositories\Interfaces\Video3DShotPlanRepositoryInterface;
 use App\Video\Moto3D\Moto3DBehaviorCatalog;
+use App\Video\Moto\MotoShotFilmSource;
 use App\Video\Moto3D\Moto3DBehaviorCompiler;
+use App\Video\Moto3D\Moto3DCameraBindings;
 use App\Video\Moto3D\Moto3DCameraCheck;
+use App\Video\Moto3D\Moto3DCameraCompiler;
 use App\Video\Moto3D\Moto3DCharacterBody;
 use App\Video\Moto3D\Moto3DCoordinates;
 use App\Video\Moto3D\Moto3DEnvironmentCatalog;
@@ -70,6 +73,7 @@ final class Video3DShotService
     /**
      * @param  ?Video3DModelRepositoryInterface  $models  the 3D model revisions a stored plan and its execution are compiled and checked on; null takes the bound repository
      * @param  ?\Closure(array<string, mixed>, array<string, mixed>, array<string, mixed>): array<string, mixed>  $planner  the code planner of a shot (Moto3DShotPlanner::plan()); null takes it
+     * @param  ?Moto3DCameraBindings  $cameraBindings  what reads the bindings of a typed camera from the runtime and compiles it; null takes one
      */
     public function __construct(
         private readonly Video3DShotPlanRepositoryInterface $plans,
@@ -77,6 +81,7 @@ final class Video3DShotService
         private readonly Video3DTaskSupport $support,
         private readonly ?Video3DModelRepositoryInterface $models = null,
         private readonly ?\Closure $planner = null,
+        private readonly ?Moto3DCameraBindings $cameraBindings = null,
     ) {}
 
     /**
@@ -257,6 +262,31 @@ final class Video3DShotService
             return self::codeBlocked($shotId, $key, array_map(static fn (string $error): array => Moto3DExecutionCheck::problem(['code' => 'planner.check_failed', 'shot_id' => $shotId, 'message' => 'Kế hoạch bộ lập bằng code trả về chưa đạt kiểm cấu trúc: '.$error]), array_values((array) ($check['errors'] ?? []))));
         }
 
+        if (MotoShotFilmSource::typedCamera((array) $read['shot'])) {
+            try {
+                $camera = self::withCameraPlan(
+                    $this->cameraBindings ?? new Moto3DCameraBindings,
+                    (array) $read['shot'],
+                    (array) ($read['execution_inputs']['pins']['camera_catalog'] ?? []),
+                    (array) $result['plan'],
+                    (array) $result['execution'],
+                    (array) $model['manifest'],
+                    array_values((array) ($draft['context']['steps'] ?? [])),
+                    ['policy' => $policy, 'bodies' => $draft['context']['bodies'] ?? []] + ($unperformed === [] ? [] : ['layout_only' => $unperformed]),
+                );
+            } catch (\Throwable $e) {
+                Log::error(self::LOG.': the camera compiler stopped', ['project_id' => $projectId, 'shot_id' => $shotId, 'exception' => $e]);
+
+                throw new RuntimeException('Bộ biên dịch camera dừng vì lỗi khi lập '.$shotId.': '.Str::limit($e->getMessage(), 400).' — chưa lưu gì, không gọi AI.', 0, $e);
+            }
+
+            if ($camera['problems'] !== []) {
+                return self::codeBlocked($shotId, $key, $camera['problems']);
+            }
+
+            $result['plan'] = $camera['plan'];
+        }
+
         $reused = false;
         [$plan, $outcome, $refused] = $this->storeWithExecution($projectId, $record, (array) $result['plan'], (array) $result['execution'], [
             'applied' => self::appliedOn($planContext, Moto3DCameraCheck::sourceContext((array) $read['shot'])) + ['policy' => $policy],
@@ -329,6 +359,37 @@ final class Video3DShotService
     }
 
     /**
+     * The plan of a shot whose camera is typed (moto-shots-handoff-v2) with its compiled camera: the pair is compiled as the
+     * gate compiles it, the runtime gives where every reference the camera binds is on each frame, Moto3DCameraCompiler
+     * solves the camera of the shot on them, and the plan takes it as camera.plan with camera.start set to the camera of its
+     * first frame. Nothing is bent to pass: every error of the compiler is a problem and the plan is given back unchanged.
+     *
+     * @param  array<string, mixed>  $shot  the approved shot of moto-shots-handoff-v2
+     * @param  array<string, mixed>  $pin  the pin of the camera catalog its shot plan was checked under
+     * @param  array<string, mixed>  $plan  the plan the code planner laid out
+     * @param  array<string, mixed>  $execution  its execution
+     * @param  array<string, mixed>  $manifest  the manifest of the 3D model in use
+     * @param  list<array<string, mixed>>  $steps  the approved action timeline of the shot
+     * @param  array<string, mixed>  $context  policy, bodies and, for a plan of camera and layout only, layout_only
+     * @return array{plan: array<string, mixed>, problems: list<array<string, mixed>>}
+     */
+    private static function withCameraPlan(Moto3DCameraBindings $bindings, array $shot, array $pin, array $plan, array $execution, array $manifest, array $steps, array $context): array
+    {
+        [$compiledPlan, $compiledExecution] = Moto3DRuntimeCheck::compiled($plan, $execution, $manifest, $steps, Moto3DCameraCheck::sourceContext($shot), $context);
+        $camera = $bindings->plan($shot, $pin, $compiledPlan, $compiledExecution, $manifest, $context);
+
+        if ($camera['plan'] === null || $camera['problems'] !== []) {
+            return ['plan' => $plan, 'problems' => $camera['problems']];
+        }
+
+        $opening = Moto3DCameraCompiler::stateAtFrame($camera['plan'], 0.0);
+        $plan['camera']['plan'] = $camera['plan'];
+        $plan['camera']['start'] = ['position' => $opening['position'], 'look_at' => $opening['look_at'], 'focal_mm' => $opening['focal_mm'], 'focus_m' => $opening['focus_m'], 'aperture' => $opening['aperture']];
+
+        return ['plan' => $plan, 'problems' => []];
+    }
+
+    /**
      * @return array{planner: string, solver: string, rules_sha256: string} the code that plans a shot now: the planner, the layout solver and the recognition rules it reads
      */
     private static function codeVersions(): array
@@ -382,7 +443,7 @@ final class Video3DShotService
      */
     private function continuityIn(string $projectId, string $shotId, array $read): ?array
     {
-        $timeline = array_values(array_filter((array) ($read['execution_inputs']['timeline'] ?? []), 'is_array'));
+        $timeline = array_values(array_filter((array) ($read['execution_inputs']['timeline'] ?? $read['execution_inputs']['timeline_index'] ?? []), 'is_array'));
         $at = array_search($shotId, array_map(static fn (array $row): string => (string) ($row['id'] ?? ''), $timeline), true);
 
         if ($at === false || $at === 0) {
@@ -740,7 +801,7 @@ final class Video3DShotService
                     'shot_id' => $projectShot,
                     'model_id' => (string) $model->id,
                     'status' => $record['stale'] ? Video3DShotPlan::STATUS_STALE : Video3DShotPlan::STATUS_PROPOSED,
-                    'schema_version' => Moto3DShotDraft::SCHEMA_VERSION,
+                    'schema_version' => is_string($document['schema_version'] ?? null) ? $document['schema_version'] : Moto3DShotDraft::SCHEMA_VERSION,
                     'plan_json' => $document,
                     'plan_sha256' => substr($hash, 7),
                     'execution_json' => $execution,
@@ -1114,6 +1175,13 @@ final class Video3DShotService
         $planCheck = Moto3DShotPlanCheck::check($compiledPlan, $planContext + (isset($applied['policy']) ? ['policy'=>$applied['policy']] : []));
         $layers = Video3DTaskSupport::executionLayers($compiledExecution, $compiledPlan, $manifest, Video3DTaskSupport::executionContext($steps, $compiledPlan, $manifest, $extra));
         $apart = $compileApart;
+        $uncompiled = Moto3DCameraCheck::cameraPlanMissing($compiledPlan);
+
+        if ($uncompiled !== []) {
+            $layers['layers']['camera'] = ['ok' => false, 'problems' => [...$uncompiled, ...$layers['layers']['camera']['problems']]];
+            $layers['problems'] = [...$layers['problems'], ...$uncompiled];
+            $layers['ok'] = false;
+        }
 
         if ($unperformed !== []) {
             foreach ($layers['layers'] as $name => $layer) {

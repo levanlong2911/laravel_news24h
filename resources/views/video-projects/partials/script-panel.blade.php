@@ -4,6 +4,20 @@
         $doc = $shown['document']['data'] ?? null;
         $check = $shown['check'] ?? null;
         $brief = $step['brief'];
+        $storyFilm = $step['story_film'] ?? null;
+        $twoStep = $step['two_step'] ?? null;
+        $estimate = $twoStep['estimate'] ?? null;
+        $estimateText = $estimate === null ? null : $estimate['ideas']['model'].' ≈ $'.number_format($estimate['ideas']['usd'], 3).' (nếu dùng hết trần token ra ≈ $'.number_format($estimate['ideas']['max_usd'], 3).') · '.$estimate['writer']['model'].' ≈ $'.number_format($estimate['writer']['usd'], 3).' (nếu dùng hết trần token ra ≈ $'.number_format($estimate['writer']['max_usd'], 3).') · tổng ≈ $'.number_format($estimate['total_usd'], 3).' (nếu dùng hết trần ≈ $'.number_format($estimate['total_max_usd'], 3).'); token vào ước theo độ dài chữ, không phải mức phí bảo đảm';
+        $latestIdeas = $twoStep['latest_ideas'] ?? null;
+        $progress = $twoStep === null ? null : ($twoStep['progress'] ?? ($shown !== null && $shown['approvable'] && ! $shown['selected'] ? 'Chờ duyệt' : null));
+        $shownIdeasSet = $shown['ideas'] ?? null;
+        $rewriteFrom = $shownIdeasSet !== null && ! $shownIdeasSet['missing'] && $shownIdeasSet['rewritable']
+            ? ['id' => $shownIdeasSet['id'], 'revision' => $shownIdeasSet['revision']]
+            : ($latestIdeas !== null && $latestIdeas['rewritable'] ? ['id' => $latestIdeas['id'], 'revision' => $latestIdeas['revision']] : null);
+        $seconds = static fn (int $milliseconds): string => rtrim(rtrim(number_format($milliseconds / 1000, 1, ',', ''), '0'), ',');
+        $filmLimit = $storyFilm === null ? null : (isset($storyFilm['duration_mode'])
+            ? 'phim tối đa '.$seconds((int) $storyFilm['max_total_duration_ms']).' giây: thiết kế + lắp ráp '.$storyFilm['design_assembly_share_percent'].'%, ra mắt + chạy '.$storyFilm['reveal_ride_share_percent'].'% thời lượng thực'
+            : 'phim '.$storyFilm['total_duration_ms'].' ms: thiết kế + lắp ráp '.$storyFilm['design_assembly_duration_ms'].' ms, ra mắt + chạy '.$storyFilm['reveal_ride_duration_ms'].' ms');
     @endphp
 
     <div class="vp-panel va-anchor" id="scriptPanel" data-ajax-part>
@@ -15,7 +29,7 @@
             @if($step['selection'] !== null && $step['selected_error'] === null)<span class="va-tag ok">Đang dùng: bản rev {{ collect($step['history'])->firstWhere('selected', true)['revision'] ?? '—' }}</span>
                 <a class="vp-btn sm" href="{{ route('video-projects.locations', $project->id) }}">Phase 5 — Địa điểm →</a>@endif
             @if($step['running'])
-                <button class="vp-btn sm" disabled>Đang viết…</button>
+                <button class="vp-btn sm" disabled>{{ $twoStep['progress'] ?? 'Đang viết' }}…</button>
             @elseif($step['pending'])
                 @include('video-projects.partials.task-pending', ['reset' => route('video-projects.script-reset', $project->id)])
             @elseif($step['stuck'])
@@ -23,6 +37,62 @@
                     @csrf
                     <button class="vp-btn sm dg">Reset lượt bị kẹt</button>
                 </form>
+            @elseif($twoStep !== null && ($step['can_run'] || $step['can_rewrite']))
+                @if($twoStep['continue'] !== null)
+                    <form method="POST" action="{{ route('video-projects.script', $project->id) }}"
+                          id="scriptContinueForm" data-modal="confirmScriptContinue" onsubmit="return vpLockForm(this)">
+                        @csrf
+                        <input type="hidden" name="operation_id" value="{{ $twoStep['operation_ids']['continue'] }}">
+                        <input type="hidden" name="mode" value="continue">
+                    </form>
+                    <button type="button" class="vp-btn sm" data-toggle="modal" data-target="#confirmScriptContinue"
+                            data-busy="Đang chạy…">Tiếp tục bước lỗi (tính phí)</button>
+                    @include('modal.confirm_action', [
+                        'id' => 'confirmScriptContinue',
+                        'form' => 'scriptContinueForm',
+                        'content' => $twoStep['continue'] === 'script'
+                            ? 'Dùng lại bộ ý tưởng rev '.($latestIdeas['revision'] ?? '—').' đã đạt kiểm tra; chỉ gọi '.$twoStep['writer_model'].' chọn một ý tưởng và viết kịch bản — tác vụ này tính tiền.'
+                            : 'Bước đề xuất ý tưởng lần trước lỗi: gọi '.$twoStep['ideas_model'].' đề xuất ba ý tưởng (dùng lại bộ cùng nguồn đã đạt nếu có) rồi '.$twoStep['writer_model'].' chọn và viết — tác vụ này tính tiền.',
+                        'detail' => $estimateText === null ? '' : 'Dự toán: '.$estimateText.'.',
+                    ])
+                @endif
+                <form method="POST" action="{{ route('video-projects.script', $project->id) }}"
+                      id="scriptCreateForm" data-modal="confirmScriptCreate" onsubmit="return vpLockForm(this)">
+                    @csrf
+                    <input type="hidden" name="operation_id" value="{{ $twoStep['operation_ids']['create'] }}">
+                    <input type="hidden" name="mode" value="create">
+                </form>
+                <button type="button" class="vp-btn sm pri" data-toggle="modal" data-target="#confirmScriptCreate"
+                        data-busy="Đang đề xuất ý tưởng…">Tạo kịch bản</button>
+                @include('modal.confirm_action', [
+                    'id' => 'confirmScriptCreate',
+                    'form' => 'scriptCreateForm',
+                    'content' => 'Gọi '.$twoStep['ideas_model'].' đề xuất ba ý tưởng, rồi '.$twoStep['writer_model'].' chọn một và viết kịch bản — hai lượt gọi tính tiền. Bộ ý tưởng cùng thiết kế, brief, lịch sử, ràng buộc, prompt và model đã có thì dùng lại, không gọi lại bước đó; kịch bản cùng nguồn đã có cũng dùng lại. Bản đang dùng giữ nguyên đến khi duyệt bản mới.',
+                    'detail' => ($estimateText === null ? '' : 'Dự toán: '.$estimateText.'. ').'Tối đa '.number_format((int) ($estimate['ideas']['max_output_tokens'] ?? 0), 0, ',', '.').' + '.number_format((int) ($estimate['writer']['max_output_tokens'] ?? 0), 0, ',', '.').' token đầu ra (tính cả phần suy nghĩ); tiến độ xem được khi tải lại trang.',
+                ])
+                <form method="POST" action="{{ route('video-projects.script', $project->id) }}"
+                      id="scriptNewIdeasForm" data-modal="confirmScriptNewIdeas" onsubmit="return vpLockForm(this)">
+                    @csrf
+                    <input type="hidden" name="operation_id" value="{{ $twoStep['operation_ids']['new_ideas'] }}">
+                    <input type="hidden" name="mode" value="new_ideas">
+                </form>
+                <button type="button" class="vp-btn sm" data-toggle="modal" data-target="#confirmScriptNewIdeas"
+                        data-busy="Đang đề xuất ý tưởng…">Tạo hướng ý tưởng mới (tính phí)</button>
+                @include('modal.confirm_action', [
+                    'id' => 'confirmScriptNewIdeas',
+                    'form' => 'scriptNewIdeasForm',
+                    'content' => 'Gọi '.$twoStep['ideas_model'].' đề xuất BA Ý TƯỞNG MỚI (không dùng lại bộ cũ), rồi '.$twoStep['writer_model'].' chọn một và viết kịch bản — hai lượt gọi tính tiền. Bản đang dùng giữ nguyên đến khi duyệt bản mới.',
+                    'detail' => $estimateText === null ? '' : 'Dự toán: '.$estimateText.'.',
+                ])
+                @if($rewriteFrom !== null)
+                    @include('video-projects.partials.script-rewrite', [
+                        'operationId' => $twoStep['operation_ids']['rewrite_script'],
+                        'ideasStageId' => $rewriteFrom['id'],
+                        'revision' => $rewriteFrom['revision'],
+                        'writerModel' => $twoStep['writer_model'] ?? 'Sonnet',
+                        'writerEstimate' => $estimate['writer'] ?? null,
+                    ])
+                @endif
             @elseif($step['can_run'] || $step['can_rewrite'])
                 <form method="POST" action="{{ route('video-projects.script', $project->id) }}"
                       id="scriptWriteForm" data-modal="confirmScriptWrite" onsubmit="return vpLockForm(this)">
@@ -41,7 +111,7 @@
                     'detail' => 'Tối đa '.number_format((int) $step['max_tokens'], 0, ',', '.').' token đầu ra (tính cả phần suy nghĩ), chờ tối đa '.$step['timeout_minutes'].' phút; trả về dạng stream, tiến độ xem được khi tải lại trang ở tab khác.',
                 ])
             @else
-                <button class="vp-btn sm" disabled title="{{ $step['run_error'] }}">Viết kịch bản</button>
+                <button class="vp-btn sm" disabled title="{{ $step['run_error'] }}">{{ $twoStep !== null ? 'Tạo kịch bản' : 'Viết kịch bản' }}</button>
             @endif
         </div>
 
@@ -50,10 +120,24 @@
                 @if($step['run_error'] !== null)
                     <div class="line"><span class="k">Chưa viết được</span><span class="v" style="color:var(--vp-red)">{{ $step['run_error'] }}</span></div>
                 @endif
-                @if($brief !== null)
+                @if($brief !== null && $storyFilm !== null)
+                    <div class="line"><span class="k">Brief</span><span class="v">{{ $filmLimit }} · {{ \App\Video\Moto\MotoScript::FILM_STORY_ASPECT_RATIO }} · {{ $brief['platform'] }}@if(($brief['tone_notes'] ?? '') !== '') · {{ $brief['tone_notes'] }}@endif</span></div>
+                @elseif($brief !== null)
                     <div class="line"><span class="k">Brief</span><span class="v">{{ \App\Video\Moto\MotoPipelineRelease::cinematic($project) ? 'mỗi shot 3 s, không đặt tổng thời lượng' : $brief['video_length'].' s' }} · {{ $brief['aspect_ratio'] }} · {{ $brief['platform'] }}@if(($brief['tone_notes'] ?? '') !== '') · {{ $brief['tone_notes'] }}@endif</span></div>
                 @endif
-                @if($step['prompt'] !== null)
+                @if($twoStep !== null)
+                    <div class="line"><span class="k">Hai bước</span><span class="v">{{ $twoStep['ideas_model'] ?? '—' }} đề xuất ba ý tưởng → {{ $twoStep['writer_model'] ?? '—' }} chọn một và viết kịch bản</span></div>
+                    @if($step['prompt'] !== null)
+                        <div class="line"><span class="k">Prompt ý tưởng</span><span class="v">{{ $step['prompt'] }}</span></div>
+                    @endif
+                    <div class="line"><span class="k">Lịch sử phim</span><span class="v">Cùng chủ sở hữu, cùng workflow, tối đa 5 kịch bản đã duyệt — đọc và ghim khi bấm tạo</span></div>
+                    @if($estimateText !== null)
+                        <div class="line"><span class="k">Dự toán một lần tạo</span><span class="v">{{ $estimateText }} — {{ $twoStep['history_from_revision'] === null ? 'chưa tính lịch sử phim' : 'tính '.$twoStep['history_count'].' kịch bản lịch sử đã ghim ở lượt ý tưởng rev '.$twoStep['history_from_revision'] }}</span></div>
+                    @endif
+                    @if($progress !== null)
+                        <div class="line"><span class="k">Tiến độ</span><span class="v">{{ $progress }}</span></div>
+                    @endif
+                @elseif($step['prompt'] !== null)
                     <div class="line"><span class="k">Prompt</span><span class="v">{{ $step['prompt'] }} · {{ $step['model'] }}</span></div>
                     <div class="line"><span class="k">Lịch sử kênh</span><span class="v">Tắt — chưa có nguồn xác định kênh, không so với phim khác</span></div>
                 @endif
@@ -61,6 +145,21 @@
                 @include('video-projects.partials.stream-state', ['stream' => $step['stream']])
                 @if($step['error'] !== null)
                     <div class="line"><span class="k">Lượt gần nhất lỗi</span><span class="v" style="color:var(--vp-red)">{{ $step['error'] }}</span></div>
+                @endif
+                @if($latestIdeas !== null)
+                    <div class="line"><span class="k">Ý tưởng rev {{ $latestIdeas['revision'] }}</span><span class="v">{{ $latestIdeas['status'] }}@if($latestIdeas['verdict'] !== null) · {{ $latestIdeas['verdict'] === 'PASS' ? 'đạt RULE' : 'chưa đạt RULE' }}@endif · {{ $latestIdeas['model'] ?? '—' }}@if($latestIdeas['provider_model'] !== null) ({{ $latestIdeas['provider_model'] }})@endif @if($latestIdeas['cost_usd'] !== null) · {{ $latestIdeas['tokens']['in'] }}/{{ $latestIdeas['tokens']['out'] }} token · ${{ number_format($latestIdeas['cost_usd'], 3) }}@endif</span></div>
+                    @if($latestIdeas['error'] !== null)
+                        <div class="line"><span class="k">Bước ý tưởng lỗi</span><span class="v" style="color:var(--vp-red)">{{ $latestIdeas['error'] }}</span></div>
+                    @endif
+                    @if($latestIdeas['problem'] !== null)
+                        <div class="line"><span class="k">Bộ ý tưởng</span><span class="v" style="color:var(--vp-red)">{{ $latestIdeas['problem'] }} Không viết kịch bản từ bộ này.</span></div>
+                    @endif
+                    @foreach($latestIdeas['warnings'] as $warning)
+                        <div class="line"><span class="k">Cảnh báo ý tưởng</span><span class="v" style="color:var(--vp-amber-fg)">{{ $warning }}</span></div>
+                    @endforeach
+                    @if($latestIdeas['ideas'] !== [])
+                        @include('video-projects.partials.script-ideas', ['ideas' => $latestIdeas['ideas'], 'selectedIdeaId' => null, 'label' => 'Ba ý tưởng rev '.$latestIdeas['revision']])
+                    @endif
                 @endif
                 @if($step['selected_error'] !== null)
                     <div class="line"><span class="k">Bản đang chọn</span><span class="v" style="color:var(--vp-red)">rev {{ $step['selected_revision'] ?? '—' }} — {{ $step['selected_error'] }}</span></div>
@@ -73,7 +172,9 @@
                         <summary class="va-lbl">Brief {{ $step['brief_form']['custom'] ? 'theo dự án' : 'mặc định' }} — sửa</summary>
                         <form method="POST" action="{{ route('video-projects.script-brief', $project->id) }}" onsubmit="return vpLockForm(this)">
                             @csrf
-                            @if(\App\Video\Moto\MotoPipelineRelease::cinematic($project))
+                            @if($storyFilm !== null)
+                                <div class="line"><span class="k">Thời lượng</span><span class="v">Bản phát hành đặt {{ $filmLimit }}; kịch bản viết cho khung {{ \App\Video\Moto\MotoScript::FILM_STORY_ASPECT_RATIO }}, bước dựng đổi khung.</span></div>
+                            @elseif(\App\Video\Moto\MotoPipelineRelease::cinematic($project))
                                 <div class="line"><span class="k">Thời lượng</span><span class="v">Mỗi shot 3 s; tổng thời lượng cộng từ các shot. Mốc thời gian muốn cố định cho một shot ghi ở ô ghi chú bên dưới.</span></div>
                             @elseif($step['brief_form']['options']['video_length'][0] === $step['brief_form']['options']['video_length'][1])
                                 <div class="line"><span class="k">Thời lượng</span><span class="v">{{ $step['brief_form']['options']['video_length'][0] }} s (phim final cố định)</span></div>
@@ -115,6 +216,7 @@
                     @if($shown['selected'])<span class="va-tag ok">Đang dùng</span>@endif
                     @if($check !== null)
                         <span class="va-tag {{ $check['verdict'] === 'PASS' ? 'ok' : 'dg' }}">{{ $check['verdict'] === 'PASS' ? 'Đạt RULE' : ($check['verdict'] === 'FAIL' ? 'Chưa đạt RULE' : 'Chưa kiểm được') }}</span>
+                        @if($shown['has_requirements'])<span class="va-tag dg">Chưa đủ điều kiện duyệt</span>@endif
                         @if($check['status'] !== null && $check['status'] !== 'ok')<span class="va-tag amber">status {{ $check['status'] }}</span>@endif
                         <span class="va-tag mute">JUDGE: chưa chạy</span>
                     @endif
@@ -128,6 +230,30 @@
                     <div class="va-lbl" style="font-weight:400;color:var(--vp-red)">Không dùng được bản này: {{ $shown['integrity_error'] }}</div>
                 @endif
                 <div class="va-lbl" style="font-weight:400;color:{{ $shown['source_problem'] === null ? 'var(--vp-dim)' : 'var(--vp-red)' }}">Nguồn của bản rev {{ $shown['revision'] }}: {{ $shown['source_problem'] === null ? 'thiết kế và model sheet đang duyệt' : 'cũ — '.$shown['source_problem'] }}</div>
+                @if($shown['duration'] !== null)
+                    @php
+                        $shownFilm = $shown['duration']['film'];
+                    @endphp
+                    <div class="va-lbl" style="font-weight:400">
+                        Giới hạn: {{ isset($shownFilm['duration_mode']) ? 'tối đa '.$seconds((int) $shownFilm['max_total_duration_ms']).' giây' : 'đúng '.$seconds((int) $shownFilm['total_duration_ms']).' giây' }}
+                        · Thời lượng bản viết: {{ $seconds($shown['duration']['total_ms']) }} giây
+                        · Thiết kế + lắp ráp: {{ $seconds($shown['duration']['design_assembly_ms']) }} giây
+                        · Reveal + vận hành: {{ $seconds($shown['duration']['reveal_ride_ms']) }} giây
+                    </div>
+                @endif
+                @if($shown['ideas'] !== null)
+                    @php
+                        $shownIdeas = $shown['ideas'];
+                        $chosenIdea = collect($shownIdeas['ideas'] ?? [])->firstWhere('id', $shownIdeas['selected_idea_id']);
+                    @endphp
+                    @if($shownIdeas['missing'])
+                        <div class="va-lbl" style="font-weight:400;color:var(--vp-red)">Lượt ý tưởng {{ $shownIdeas['stage_id'] }} mà bản này viết từ đó không còn.</div>
+                    @else
+                        <div class="va-lbl" style="font-weight:400">Ý tưởng đã chọn: {{ $shownIdeas['selected_idea_id'] ?? '—' }}@if($chosenIdea !== null) — {{ $chosenIdea['title'] ?? '' }}@endif (từ bộ ý tưởng rev {{ $shownIdeas['revision'] }})</div>
+                        <div class="va-lbl" style="font-weight:400;color:var(--vp-dim)">Chi phí: {{ $shownIdeas['model'] ?? '—' }}@if($shownIdeas['provider_model'] !== null) ({{ $shownIdeas['provider_model'] }})@endif ${{ number_format((float) ($shownIdeas['cost_usd'] ?? 0), 3) }} · {{ $shown['model'] ?? '—' }}@if($shown['provider_model'] !== null) ({{ $shown['provider_model'] }})@endif ${{ number_format((float) ($shown['cost_usd'] ?? 0), 3) }} · tổng ${{ number_format($shownIdeas['total_cost_usd'], 3) }}</div>
+                        @include('video-projects.partials.script-ideas', ['ideas' => $shownIdeas['ideas'], 'selectedIdeaId' => $shownIdeas['selected_idea_id'], 'label' => 'Ba ý tưởng của bộ rev '.$shownIdeas['revision']])
+                    @endif
+                @endif
                 @if($shown['revised'] !== null)
                     <div class="va-lbl" style="font-weight:400">Bản sửa tay từ rev {{ $shown['revised']['revision'] }} (không gọi AI): {{ $shown['revised']['reason'] }}</div>
                     @foreach($shown['revised']['changes'] as $change)
@@ -230,6 +356,46 @@
                         <div class="line"><span class="k">Nhạc</span><span class="v">{{ implode('–', $doc['music_brief']['bpm']) }} BPM · {{ implode(', ', $doc['music_brief']['instruments']) }}</span></div>
                         <div class="line"><span class="k">Năng lượng</span><span class="v">{{ $doc['music_brief']['energy'] }}</span></div>
                         <div class="line"><span class="k">Điểm nhấn</span><span class="v">{{ collect($doc['music_brief']['hits'])->map(fn ($h) => $h['moment'].' '.$h['beat'])->implode(' · ') }}</span></div>
+                    </div>
+                @elseif(is_array($doc) && ($shown['document']['format'] ?? null) === \App\Video\Moto\MotoContract::SCRIPT_FORMAT_V4)
+                    @php
+                        $story = $doc['story'];
+                        $named = static fn (array $ids): string => collect($ids)->map(fn ($id) => isset($shown['places'][$id]) ? $id.' '.$shown['places'][$id] : $id)->implode(', ') ?: '—';
+                    @endphp
+                    <div class="va-brief">
+                        <div class="line"><span class="k">Ý chính</span><span class="v">{{ $story['main_idea'] }}</span></div>
+                        <div class="line"><span class="k">Logline</span><span class="v">{{ $story['logline'] }}</span></div>
+                        <div class="line"><span class="k">Hero</span><span class="v">{{ $story['hero_beat'] }}</span></div>
+                        <div class="line"><span class="k">Khép lại</span><span class="v">{{ $story['final_payoff'] }}</span></div>
+                        @foreach($doc['characters'] as $character)
+                            <div class="line"><span class="k">{{ $character['id'] }} · {{ $character['role_id'] }}</span><span class="v">{{ $character['description'] }}</span></div>
+                        @endforeach
+                    </div>
+
+                    <div class="vs-script-scroll">
+                        <table class="vr-needs">
+                            <thead>
+                                <tr><th>Beat</th><th>Mục đích · hình</th><th>Hành động → kết quả</th><th>Nhân vật</th><th>Bộ phận · tính năng</th><th>Chuyển cảnh</th><th>Âm thanh</th><th>Chữ</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach($doc['beats'] as $beat)
+                                    <tr>
+                                        <td><b>{{ $beat['id'] }}</b><br>hồi: {{ $beat['act'] }}<br>{{ $beat['duration_ms'] }} ms</td>
+                                        <td><em>{{ $beat['purpose'] }}</em><br>{{ $beat['visual_intent'] }}</td>
+                                        <td>{{ $beat['action'] }} → {{ $beat['result'] }}</td>
+                                        <td>{{ implode(', ', $beat['character_ids']) ?: '—' }}</td>
+                                        <td>{{ $named($beat['part_refs']) }}<br><em>{{ $named($beat['feature_refs']) }}</em></td>
+                                        <td>{{ $beat['transition_intent'] !== '' ? $beat['transition_intent'] : '—' }}</td>
+                                        <td>{{ $beat['sound_intent'] }}</td>
+                                        <td>{{ $beat['overlay_text'] !== '' ? $beat['overlay_text'] : '—' }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="va-brief">
+                        <div class="line"><span class="k">Nhạc</span><span class="v">{{ $doc['music_brief'] }}</span></div>
                     </div>
                 @elseif(is_array($doc))
                     @php

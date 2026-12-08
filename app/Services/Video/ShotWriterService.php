@@ -12,27 +12,19 @@ use App\Models\VideoPlanningStage;
 use App\Models\VideoProject;
 use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
 use App\Services\Admin\ClaudeWriterService;
+use App\Video\Llm\AnthropicSchemaCompatibility;
 use App\Video\Llm\LlmClient;
 use App\Video\Moto\MotoContract;
+use App\Video\Moto\MotoPipelineRelease;
+use App\Video\Moto\MotoShotFilmPresenter;
 use App\Video\Script\ScriptEvaluation;
 use App\Video\Superyacht\Spec\PhaseResolver;
-use App\Video\Superyacht\Support\CanonicalJson;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use RuntimeException;
 
 final class ShotWriterService implements QueuedStageService
 {
-    /** @var list<string> the timing fields of a shot a hand revision may replace */
-    private const REVISABLE = ['used_start_ms', 'used_duration_ms', 'render_duration_ms', 'coverage'];
-
-    /** @var list<string> the timing fields of a coverage part a hand revision may replace */
-    private const REVISABLE_COVERAGE = ['used_duration_ms', 'result_at_ms'];
-
-    /** @var array<string, list<string>> the wording of a shot a hand revision may replace, with the keys of each object it may touch: a sentence naming another shot by its code means nothing to the model that renders this one, so it is written out; every number of the camera stays */
-    private const WORDING = ['first_frame' => [], 'camera' => ['start_pose', 'end_pose'], 'continuity' => ['carries']];
-
     public function __construct(
         private readonly PlanningStageStore $stageStore,
         private readonly ShotSourceService $sources,
@@ -77,11 +69,11 @@ final class ShotWriterService implements QueuedStageService
         return $result;
     }
 
-    /** @return bool whether the project has an approved shot plan, another run than this one, that the next steps can still read: its approval, its content and its sources hold */
+    /** @return bool whether the project keeps the shot plan it selected (ShotSourceService::planInUse()): another run than this one that is still valid, read by the contract it pinned, or one this code has no reader for; the approval by rule pass asks the same again inside the transaction that holds the project lock */
     private function keepsPlanInUse(string $projectId, string $stageId): bool
     {
         try {
-            return $this->sources->approvedSource($projectId)['stage_id'] !== $stageId;
+            return $this->sources->planInUse($projectId, $stageId) !== null;
         } catch (RuntimeException) {
             return false;
         }
@@ -111,248 +103,6 @@ final class ShotWriterService implements QueuedStageService
     public function reset(string $projectId): array
     {
         return $this->stageStore->resetLatest($projectId, PlanningStageName::SHOTS, 'Chưa có lượt lập kế hoạch shot nào.');
-    }
-
-    /**
-     * @param  array{reason?: mixed, shots?: mixed}  $patch  why the shot list is revised and, per shot id, the used_start_ms, used_duration_ms, render_duration_ms or coverage timing (one entry per coverage part, with used_duration_ms or result_at_ms), or the wording of first_frame, camera.start_pose, camera.end_pose or continuity.carries, that replace its own
-     * @param  ?string  $expected  the patch hash of the preview the reviewer approved; required to write
-     * @return array{passed: bool, reason: string, source: ?array<string, mixed>, prompt: ?string, changes: list<array{path: string, purpose: string, first_frame: string, action: string, result: string, before: string, after: string}>, check: ?array<string, mixed>, content_hash: ?string, patch_hash: ?string, revision_stage_id: ?string, revision: ?int} the revised moto shot list checked against the current contract like a run of the model, only for a run written from the sources the project uses now and only in its timing; previewed or, with $write and the approved patch hash, stored as a new run that names the run it revises, under the project lock and only while the sources are still those it was checked against; the revised run is not approved and the run it revises stays as it was
-     */
-    public function revise(string $projectId, string $stageId, array $patch, bool $write, ?string $expected, ?string $actor): array
-    {
-        $report = ['passed' => false, 'reason' => '', 'source' => null, 'prompt' => null, 'changes' => [], 'check' => null, 'content_hash' => null, 'patch_hash' => null, 'revision_stage_id' => null, 'revision' => null];
-        $stage = $this->sources->shotStage($projectId, $stageId);
-
-        if ($stage === null) {
-            return ['reason' => 'Bản kế hoạch shot này không thuộc dự án hoặc chưa chạy thành công.'] + $report;
-        }
-
-        [$evaluation, $problem] = $this->sources->inspect($projectId, $stage);
-
-        if ($problem !== null) {
-            return ['reason' => $problem] + $report;
-        }
-
-        $document = (array) $evaluation['document'];
-
-        if (($document['format'] ?? null) !== MotoContract::SHOTS_FORMAT) {
-            return ['reason' => 'Sửa tay chỉ áp dụng cho kế hoạch shot '.MotoContract::SHOTS_FORMAT.'.'] + $report;
-        }
-
-        $shots = $patch['shots'] ?? null;
-        $known = array_column((array) $document['data']['shots'], null, 'id');
-
-        if (! is_string($patch['reason'] ?? null) || trim($patch['reason']) === '' || ! is_array($shots) || $shots === [] || array_is_list($shots)) {
-            return ['reason' => 'Bản sửa cần reason và shots theo mã shot.'] + $report;
-        }
-
-        foreach ($shots as $id => $fields) {
-            $refused = "Bản sửa {$id}: chỉ sửa ".implode(', ', self::REVISABLE).', first_frame, camera.start_pose, camera.end_pose hoặc continuity.carries của một shot có trong kế hoạch; coverage giữ đúng số phần, mỗi phần chỉ sửa '.implode(', ', self::REVISABLE_COVERAGE).'; carries giữ đúng số câu; mỗi câu không rỗng.';
-
-            if (! isset($known[$id]) || ! is_array($fields) || $fields === [] || array_is_list($fields) || array_diff(array_keys($fields), self::REVISABLE, array_keys(self::WORDING)) !== []) {
-                return ['reason' => $refused] + $report;
-            }
-
-            if (self::wordingProblem($fields, $known[$id])) {
-                return ['reason' => $refused] + $report;
-            }
-
-            $coverage = $fields['coverage'] ?? [];
-
-            if (! is_array($coverage) || ! array_is_list($coverage) || (isset($fields['coverage']) && count($coverage) !== count((array) $known[$id]['coverage']))) {
-                return ['reason' => $refused] + $report;
-            }
-
-            foreach ($coverage as $part) {
-                if (! is_array($part) || ($part !== [] && array_is_list($part)) || array_diff(array_keys($part), self::REVISABLE_COVERAGE) !== []) {
-                    return ['reason' => $refused] + $report;
-                }
-            }
-        }
-
-        $selection = $this->sources->selection($projectId);
-        $report['source'] = [
-            'stage_id' => (string) $stage->id,
-            'revision' => (int) $stage->planning_revision,
-            'content_hash' => (string) $evaluation['content_hash'],
-            'approved' => $selection !== null && $selection['stage_id'] === (string) $stage->id,
-        ];
-
-        try {
-            $run = $this->prepare($projectId);
-        } catch (\Throwable $e) {
-            return ['reason' => 'Chưa dựng được hợp đồng và nguồn hiện hành: '.$e->getMessage()] + $report;
-        }
-
-        $pinned = $this->sources->source($stage);
-        $current = $run['metadata']['source'];
-
-        if (CanonicalJson::hash($pinned) !== CanonicalJson::hash($current)) {
-            return ['reason' => "Bản rev {$stage->planning_revision} viết từ nguồn (scene, kịch bản, bối cảnh, thiết kế) khác nguồn dự án đang dùng — không chuyển kế hoạch shot sang nguồn khác bằng bản sửa tay; chạy lại để có bản mới."] + $report;
-        }
-
-        $report['prompt'] = 'Prompt '.$run['phase']->phase_code.' revision '.$run['phase']->revision;
-        $revised = $document;
-        $revised['prompt_version'] = $run['prompt_version'];
-        $encode = static fn (mixed $value): string => (string) json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-
-        foreach ($revised['data']['shots'] as &$shot) {
-            $describe = static fn (string $path, mixed $before, mixed $after): array => [
-                'path' => $path,
-                'purpose' => (string) $shot['purpose'],
-                'first_frame' => (string) $shot['first_frame'],
-                'action' => (string) $shot['action'],
-                'result' => (string) ($shot['result'] ?? $shot['end_frame'] ?? ''),
-                'before' => $encode($before),
-                'after' => $encode($after),
-            ];
-
-            foreach ((array) ($shots[$shot['id']] ?? []) as $key => $value) {
-                if ($key === 'camera') {
-                    foreach ($value as $field => $text) {
-                        if ($shot['camera'][$field] !== $text) {
-                            $report['changes'][] = $describe("{$shot['id']}.camera.{$field}", $shot['camera'][$field], $text);
-                            $shot['camera'][$field] = $text;
-                        }
-                    }
-
-                    continue;
-                }
-
-                if ($key === 'continuity') {
-                    foreach ($value['carries'] as $index => $line) {
-                        if ($shot['continuity']['carries'][$index] !== $line) {
-                            $report['changes'][] = $describe("{$shot['id']}.continuity.carries[{$index}]", $shot['continuity']['carries'][$index], $line);
-                            $shot['continuity']['carries'][$index] = $line;
-                        }
-                    }
-
-                    continue;
-                }
-
-                if ($key !== 'coverage') {
-                    if ($shot[$key] !== $value) {
-                        $report['changes'][] = $describe("{$shot['id']}.{$key}", $shot[$key], $value);
-                        $shot[$key] = $value;
-                    }
-
-                    continue;
-                }
-
-                foreach ($value as $index => $part) {
-                    foreach ($part as $field => $number) {
-                        if ($shot['coverage'][$index][$field] !== $number) {
-                            $report['changes'][] = $describe("{$shot['id']}.coverage[{$index}].{$field}", $shot['coverage'][$index][$field], $number);
-                            $shot['coverage'][$index][$field] = $number;
-                        }
-                    }
-                }
-            }
-        }
-
-        unset($shot);
-
-        if ($report['changes'] === []) {
-            return ['reason' => 'Bản sửa không đổi trường nào của kế hoạch shot.'] + $report;
-        }
-
-        $raw = (string) json_encode($revised, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $result = $this->evaluation->of($raw, $run['metadata']['manifest'], $run['metadata']['context'], $current, $run['adapter']);
-        $report['check'] = $result['check'];
-        $report['content_hash'] = $result['content_hash'];
-        $report['patch_hash'] = CanonicalJson::hash(['of' => $report['source'], 'patch' => $patch, 'contract' => $result['contract'], 'source' => $current, 'content_hash' => $result['content_hash']]);
-        $report['passed'] = $result['content_hash'] !== null && MotoCheckRules::usable((array) $result['check']) && ($result['check']['status'] ?? null) === 'ok';
-
-        if (! $report['passed']) {
-            return ['reason' => 'Bản sửa chưa qua kiểm của hợp đồng hiện hành.'] + $report;
-        }
-
-        if (! $write) {
-            return ['reason' => 'preview'] + $report;
-        }
-
-        if ($expected === null || ! hash_equals($report['patch_hash'], $expected)) {
-            return ['reason' => 'Mã xem trước không khớp bản sửa này — xem trước lại rồi duyệt đúng mã.'] + $report;
-        }
-
-        $metadata = $run['metadata'] + ['revision' => [
-            'of' => $report['source'],
-            'reason' => trim($patch['reason']),
-            'patch' => $patch,
-            'patch_hash' => $report['patch_hash'],
-            'changes' => $report['changes'],
-            'actor' => $actor,
-            'revised_at' => now()->toIso8601String(),
-        ]];
-        [$claimed, $token, $claimReason] = $this->stageStore->claimProjectStage($projectId, PlanningStageName::SHOTS, $run['input'] + ['revision_of' => (string) $stage->id, 'patch_hash' => $report['patch_hash']], false, $metadata);
-
-        if ($token === null) {
-            return $claimReason === 'already_succeeded'
-                ? ['reason' => 'already_applied', 'revision_stage_id' => (string) $claimed->id, 'revision' => (int) $claimed->planning_revision] + $report
-                : ['reason' => $claimReason === 'claimed_by_other' ? 'Đang có một lượt lập kế hoạch shot chạy cho dự án này — đợi xong rồi thử lại.' : $claimReason] + $report;
-        }
-
-        try {
-            $recorded = DB::transaction(function () use ($projectId, $claimed, $token, $raw, $run, $result, $current): ?bool {
-                VideoProject::query()->whereKey($projectId)->lockForUpdate()->firstOrFail();
-
-                if ($run['adapter']->sourceProblem($projectId, $current) !== null) {
-                    return null;
-                }
-
-                return $this->stageStore->finishSucceeded((string) $claimed->id, $token, $raw, $this->output($run, $result), ['instruction_version' => $run['prompt_version'], 'tokens_in' => 0, 'tokens_out' => 0, 'cost_usd' => 0]);
-            });
-        } catch (\Throwable $e) {
-            $this->stageStore->releaseClaim((string) $claimed->id, 'Bản sửa kế hoạch shot không lưu được', (string) $token);
-
-            throw $e;
-        }
-
-        if ($recorded === null) {
-            $this->stageStore->releaseClaim((string) $claimed->id, 'Nguồn của kế hoạch shot đổi trong lúc lưu bản sửa tay', (string) $token);
-
-            return ['reason' => 'Bản chia scene đã duyệt hoặc nguồn của nó đổi trong lúc lưu bản sửa — không lưu; xem trước lại từ nguồn hiện hành.'] + $report;
-        }
-
-        return ['reason' => $recorded ? 'applied' : 'Lượt lưu bị giành mất — tải lại rồi thử lại.', 'revision_stage_id' => (string) $claimed->id, 'revision' => (int) $claimed->planning_revision] + $report;
-    }
-
-    /**
-     * @param  array<string, mixed>  $fields  what a hand revision gives for one shot
-     * @param  array<string, mixed>  $known  that shot as the run wrote it
-     * @return bool whether its wording breaks the shape the run has: a first frame is a sentence, a camera only changes its poses, and the carries keep their count, each a sentence
-     */
-    private static function wordingProblem(array $fields, array $known): bool
-    {
-        $sentence = static fn (mixed $text): bool => is_string($text) && trim($text) !== '';
-
-        if (array_key_exists('first_frame', $fields) && ! $sentence($fields['first_frame'])) {
-            return true;
-        }
-
-        foreach (['camera', 'continuity'] as $key) {
-            if (! array_key_exists($key, $fields)) {
-                continue;
-            }
-
-            $value = $fields[$key];
-
-            if (! is_array($value) || $value === [] || array_is_list($value) || array_diff(array_keys($value), self::WORDING[$key]) !== [] || ! is_array($known[$key] ?? null)) {
-                return true;
-            }
-
-            foreach ($value as $field => $text) {
-                $problem = $key === 'continuity'
-                    ? ! is_array($text) || ! array_is_list($text) || count($text) !== count((array) ($known[$key][$field] ?? [])) || array_filter($text, static fn (mixed $line): bool => ! $sentence($line)) !== []
-                    : ! $sentence($text);
-
-                if ($problem) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 
     /** @return ?array{revision: int, reason: string, changes: list<array<string, string>>} the run a hand revision revises, why and what it changed; null for a run of the model */
@@ -395,14 +145,14 @@ final class ShotWriterService implements QueuedStageService
         $document = $integrity === null && is_array($evaluation['document'] ?? null) ? $evaluation['document'] : null;
         $plan = $integrity === null && is_array($evaluation['derived'] ?? null) ? $evaluation['derived'] : null;
         $derivedProblem = $integrity === null ? ($evaluation['derived_problem'] ?? null) : null;
-        $resources = $plan === null ? [] : $flow['adapter']->resources($projectId, $plan);
+        $resources = $plan === null ? [] : $flow['adapter']->resources($projectId, $plan + ['resource_stage_id' => (string) $shown?->id]);
         $sourceProblem = $shown === null ? null : $flow['adapter']->sourceProblem($projectId, $this->sources->source($shown));
         $approved = $shown !== null && $selection !== null && $selection['stage_id'] === (string) $shown->id;
         $approvedError = null;
 
         if ($selection !== null) {
             try {
-                $this->sources->approvedSource($projectId);
+                $this->sources->approvedHandoff($projectId);
             } catch (RuntimeException $e) {
                 $approvedError = $e->getMessage();
             }
@@ -452,7 +202,7 @@ final class ShotWriterService implements QueuedStageService
                 'check' => $check,
                 'stored_check' => array_intersect_key((array) ($shown->output_json['check'] ?? []), array_flip(['verdict', 'version', 'technical_schema'])),
                 'flags' => array_values(array_filter(is_array($document['flags'] ?? null) ? $document['flags'] : [], 'is_string')),
-                'plan' => $plan,
+                'plan' => $plan !== null && \App\Video\Moto\MotoShotFilmSource::isPlan($plan) ? MotoShotFilmPresenter::panel($plan) : $plan,
                 'resources' => $resources,
                 'readiness' => array_count_values(array_column($resources, 'readiness')),
                 'source_problem' => $sourceProblem,
@@ -496,8 +246,39 @@ final class ShotWriterService implements QueuedStageService
         $project = VideoProject::query()->with('article.category')->findOrFail($projectId);
         $inputs = $adapter->inputs($project, (string) $phase->prompt_content);
         $promptVersion = "{$flow['workflow']}/{$phase->phase_code}@rev{$phase->revision}";
-        $payload = (string) json_encode(['project_id' => $projectId, 'prompt_version' => $promptVersion] + $inputs['payload'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $apiOutput = MotoContract::is($flow['workflow']) ? MotoPipelineRelease::structuredOutput($project, $flow['action'], $bundle, (string) $settings['model']) : null;
+        $outputSchema = $apiOutput === null ? null : self::singleSchema($apiOutput, $bundle->outputSchemas(), $phase);
+        $payload = (string) json_encode(($apiOutput === null ? ['project_id' => $projectId, 'prompt_version' => $promptVersion] : []) + $inputs['payload'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $context = ['project_id' => $projectId, 'prompt_version' => $promptVersion] + $inputs['context'];
+
+        $compact = in_array($adapter->format(), [MotoContract::SHOTS_FORMAT_V5, MotoContract::SHOTS_FORMAT_V6, MotoContract::SHOTS_FORMAT_V8], true);
+
+        if ($compact || $adapter->format() === MotoContract::SHOTS_FORMAT_V4) {
+            $context['contract_pins'] = [
+                'prompt' => ['id' => (string) $phase->id, 'revision' => (int) $phase->revision, 'sha256' => (string) $phase->content_sha256],
+                'schema' => array_map(static fn (array $schema): array => array_intersect_key($schema, array_flip(['label', 'json_schema_id', 'sha256'])), $bundle->outputSchemas()),
+                'bundle_hash' => $bundle->bundleHash(),
+            ];
+        }
+
+        if ($compact) {
+            $problem = in_array($adapter->format(), [MotoContract::SHOTS_FORMAT_V6, MotoContract::SHOTS_FORMAT_V8], true)
+                ? \App\Video\Moto\MotoShotsCameraCodec::schemaProblem((string) $outputSchema, (array) ($context['camera_catalog'] ?? []), $adapter->format())
+                : \App\Video\Moto\MotoShotsCompactCodec::schemaProblem((string) $outputSchema);
+
+            if ($problem !== null) {
+                throw new RuntimeException("Schema gửi API của {$phase->phase_code} revision {$phase->revision} không dùng được: {$problem} — không gọi model.");
+            }
+
+            $context['prompt_hash'] = (string) $phase->content_sha256;
+            $context['schema_hash'] = (string) ($bundle->outputSchemas()[0]['sha256'] ?? '');
+        }
+
+        $incompatible = $outputSchema === null ? [] : AnthropicSchemaCompatibility::problems($outputSchema);
+
+        if ($incompatible !== []) {
+            throw new RuntimeException("Schema gửi API của {$phase->phase_code} revision {$phase->revision} không tương thích Anthropic: ".implode('; ', array_map(static fn (array $problem): string => "{$problem['path']} — {$problem['message']} ({$problem['code']})", $incompatible)).' — chưa gửi API, không tạo lượt chạy.');
+        }
 
         if (($problem = $adapter->contextProblem($context, ScriptEvaluation::contract($manifest))) !== null) {
             throw new RuntimeException("Hợp đồng {$flow['action']} không khớp code lập shot: {$problem} — cần phát hành gói Phase 7 tương thích trước, không gọi model.");
@@ -506,11 +287,12 @@ final class ShotWriterService implements QueuedStageService
         return [
             'adapter' => $adapter,
             'phase' => $phase,
-            'system' => $adapter->systemText(array_column($bundle->parts(), 'content'), $bundle->outputSchemas()),
+            'system' => $adapter->systemText(array_column($bundle->parts(), 'content'), $apiOutput === null ? $bundle->outputSchemas() : []),
             'payload' => $payload,
             'prompt_version' => $promptVersion,
             'settings' => $settings,
-            'input' => [
+            'output_schema' => $outputSchema,
+            'input' => ($apiOutput === null ? [] : StageQueue::apiOutputInput($apiOutput, (string) $outputSchema)) + [
                 'execution' => $settings['execution'],
                 'workflow' => $flow['workflow'],
                 'category_id' => $flow['category_id'],
@@ -532,8 +314,26 @@ final class ShotWriterService implements QueuedStageService
                 'source' => $inputs['source'],
                 'context' => $context,
                 'payload' => $payload,
-            ],
+            ] + ($apiOutput === null ? [] : ['payload_bytes' => strlen($payload)]),
         ];
+    }
+
+    /**
+     * @param  array{id: string, label: string, json_schema_id: string, sha256: string, content: string}  $apiOutput  the schema the phase links as api_output_template
+     * @param  list<array{label: string, json_schema_id: string, sha256: string, content: string}>  $outputSchemas  the schemas the phase checks its answer against
+     * @return string the schema a run answered through the API sends in output_config.format: the one schema PHP checks the answer against, as it is pinned, never changed at run time
+     *
+     * @throws RuntimeException when the phase checks against more than one schema, or the schema it sends is not the schema it checks by label, hash and content: no model is called
+     */
+    private static function singleSchema(array $apiOutput, array $outputSchemas, AiPhase $phase): string
+    {
+        $checked = $outputSchemas[0] ?? null;
+
+        if (count($outputSchemas) !== 1 || $checked['label'] !== $apiOutput['label'] || ! hash_equals((string) $checked['sha256'], (string) $apiOutput['sha256']) || $checked['content'] !== $apiOutput['content']) {
+            throw new RuntimeException("Schema gửi API {$apiOutput['label']} không phải đúng schema PHP kiểm (".implode(', ', array_column($outputSchemas, 'label')).") của {$phase->phase_code} revision {$phase->revision} — kế hoạch shot trả qua API dùng một schema duy nhất cho API và PHP, không gọi model.");
+        }
+
+        return $apiOutput['content'];
     }
 
     /**
@@ -554,6 +354,6 @@ final class ShotWriterService implements QueuedStageService
             'derived' => $evaluation['derived'],
             'check' => $evaluation['check'],
             'content_hash' => $evaluation['content_hash'],
-        ];
+        ] + (in_array($run['adapter']->format(), [MotoContract::SHOTS_FORMAT_V5, MotoContract::SHOTS_FORMAT_V6, MotoContract::SHOTS_FORMAT_V8], true) ? ['wire_format' => $run['adapter']->format(), 'canonical' => $evaluation['check']['canonical'] ?? null] : []);
     }
 }

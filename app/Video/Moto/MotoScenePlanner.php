@@ -20,6 +20,199 @@ final class MotoScenePlanner
     /** @var list<string> the situations of a beat that shows a drawing or a model, never the real motorcycle */
     private const DRAWN = ['representation', 'mockup'];
 
+    /** @var string the hand-off of a film staging (moto-scenes-v4): every action as the record a later step reads, keyed by its source_action_id, with the operation, its execution mapping from the pinned catalog (each binding bound to a staging reference only when the behavior takes its kind, otherwise named as a conversion, unresolved or absent and listed in missing), actors, subjects, roles, uses, evidence, detail, placements, states and connection changes; every scene with its beats, staging, transition and assumptions; the length, visual intent, transition, sound and overlay of every beat and the music brief, which PHP passes on from the approved script; and the id, path and value of every evidence entry the staging cites, as the run pinned them */
+    public const FILM_VERSION = 'moto-scenes-handoff-v1';
+
+    /**
+     * @param  array<string, mixed>  $document  a moto-scenes-v4 document that passed its schema
+     * @param  array<string, mixed>  $context  the check context pinned with the run (MotoSceneFilmInput::build())
+     * @return array{version: string, format: string, operations: array{version: string}, total_ms: ?int, music_brief: mixed, beats: list<array<string, mixed>>, uses: list<array<string, mixed>>, resources: list<array<string, mixed>>, scenes: list<array<string, mixed>>, actions: list<array<string, mixed>>, conflicts: list<array<string, mixed>>, blocking: bool, execution_gaps: list<array<string, mixed>>, evidence: list<array{id: string, path: string, value: mixed}>} the staging as the answer states it, read into named cells and never changed; times are summed from the approved beat lengths and never divided among actions; no coordinate is made
+     */
+    public static function film(array $document, array $context): array
+    {
+        $data = MotoScenesFilmCheck::decode((array) $document['data']);
+        $catalog = (array) $context['operations'];
+        $operations = MotoSceneOperations::operations($catalog);
+        $script = (array) $context['script'];
+        $beats = [];
+        $cursor = 0;
+
+        foreach ((array) $script['beats'] as $beat) {
+            $length = is_int($beat['duration_ms'] ?? null) ? $beat['duration_ms'] : 0;
+            $beats[(string) $beat['id']] = $beat + ['start_ms' => $cursor, 'end_ms' => $cursor + $length];
+            $cursor += $length;
+        }
+
+        $uses = (array) $context['uses'];
+        $conversions = MotoSceneOperations::conversions($catalog);
+        $scenes = [];
+        $actions = [];
+        $gaps = [];
+        $cited = [...array_column($data['resources'], 'evidence_ref'), ...array_column($data['conflicts'], 'evidence_ref')];
+
+        foreach ($data['scenes'] as $scene) {
+            $sceneBeats = array_values(array_intersect_key($beats, array_flip($scene['beats'])));
+            $start = $sceneBeats === [] ? null : $sceneBeats[0]['start_ms'];
+            $end = $sceneBeats === [] ? null : $sceneBeats[count($sceneBeats) - 1]['end_ms'];
+            $cited = [
+                ...$cited,
+                ...array_column($scene['placements'], 'evidence_ref'),
+                ...array_column($scene['states'], 'evidence_ref'),
+                ...array_column($scene['connections'], 'evidence_ref'),
+                ...($scene['transition'] === null ? [] : [$scene['transition']['evidence_ref']]),
+            ];
+
+            foreach ($scene['actions'] as $action) {
+                $cited = [...$cited, ...$action['evidence_refs']];
+                $operation = $operations[$action['detail']['operation'] ?? ''] ?? null;
+                $roles = array_column($action['roles'], 'ref', 'role');
+                $bindings = $operation === null ? [] : array_values(array_map(
+                    static fn (array $binding): array => self::binding($binding, $roles, $conversions),
+                    (array) ($operation['execution_requirements']['bindings'] ?? []),
+                ));
+                $missing = array_values(array_map(
+                    static fn (array $binding): array => array_intersect_key($binding, array_flip(['behavior_role', 'from', 'staging_ref', 'status', 'conversion'])),
+                    array_filter($bindings, static fn (array $binding): bool => in_array($binding['status'], ['needs_conversion', 'unresolved', 'absent'], true)),
+                ));
+                $execution = $operation === null ? null : [
+                    'execution_kind' => $operation['execution_kind'],
+                    'behavior_id' => $operation['behavior_id'],
+                    'support_status' => $operation['support_status'],
+                    'limits' => array_values((array) $operation['limits']),
+                    'bindings' => $bindings,
+                    'missing' => $missing,
+                    'supplied_later' => array_values((array) ($operation['execution_requirements']['supplied_later'] ?? [])),
+                ];
+                $anchored = static fn (array $row): bool => in_array($row['moment'], ['before:'.$action['id'], 'after:'.$action['id']], true);
+                $record = [
+                    'scene_id' => $scene['id'],
+                    'source_beat_ids' => [$action['beat']],
+                    'source_action_id' => $action['id'],
+                    'operation' => $action['detail']['operation'] ?? null,
+                    'execution' => $execution,
+                    'actor_refs' => $action['actor_refs'],
+                    'subject_refs' => $action['subject_refs'],
+                    'roles' => $action['roles'],
+                    'use_ids' => $action['use_ids'],
+                    'evidence_refs' => $action['evidence_refs'],
+                    'hand' => $action['detail']['hand'] ?? null,
+                    'start_condition' => $action['detail']['start_condition'] ?? null,
+                    'end_condition' => $action['detail']['end_condition'] ?? null,
+                    'result' => $action['detail']['result'] ?? null,
+                    'placements' => array_values(array_filter($scene['placements'], $anchored)),
+                    'states' => array_values(array_filter($scene['states'], $anchored)),
+                    'connection_changes' => array_values(array_filter($scene['connections'], static fn (array $row): bool => $row['action'] === $action['id'])),
+                    'assumptions' => $scene['assumptions'],
+                ];
+                $actions[] = $record;
+
+                if ($execution !== null && (! in_array($execution['support_status'], ['mapped_unverified', 'state_only'], true) || $missing !== [])) {
+                    $gaps[] = ['source_action_id' => $action['id'], 'operation' => $record['operation'], 'behavior_id' => $execution['behavior_id'], 'support_status' => $execution['support_status'], 'limits' => $execution['limits'], 'missing' => $missing];
+                }
+            }
+
+            $scenes[] = [
+                'id' => $scene['id'],
+                'beats' => $scene['beats'],
+                'start_ms' => $start,
+                'end_ms' => $end,
+                'duration_ms' => $start === null || $end === null ? null : $end - $start,
+                'staging' => $scene['staging'],
+                'transition' => $scene['transition'],
+                'placements' => $scene['placements'],
+                'states' => $scene['states'],
+                'connections' => $scene['connections'],
+                'assumptions' => $scene['assumptions'],
+                'action_ids' => array_values(array_map(static fn (array $action): string => $action['id'], $scene['actions'])),
+                'conflicts' => array_values(array_filter($data['conflicts'], static fn (array $conflict): bool => $conflict['scene'] === $scene['id'])),
+            ];
+        }
+
+        $citedIds = array_flip(array_filter($cited, static fn (string $id): bool => $id !== ''));
+        $evidence = [];
+
+        foreach ((array) $context['evidence'] as $id => $entry) {
+            if (isset($citedIds[$id])) {
+                $evidence[] = ['id' => (string) $id, 'path' => $entry['path'], 'value' => $entry['value']];
+            }
+        }
+
+        return [
+            'version' => self::FILM_VERSION,
+            'format' => MotoContract::SCENES_FORMAT_V4,
+            'operations' => ['version' => (string) ($catalog['version'] ?? '')],
+            'total_ms' => is_int($script['total_ms'] ?? null) ? $script['total_ms'] : null,
+            'music_brief' => $script['music_brief'] ?? null,
+            'beats' => array_values($beats),
+            'uses' => array_values($uses),
+            'resources' => array_values(array_map(static fn (array $resource): array => ['ref' => 'prop:'.$resource['id']] + $resource, $data['resources'])),
+            'scenes' => $scenes,
+            'actions' => $actions,
+            'conflicts' => $data['conflicts'],
+            'blocking' => array_filter($data['conflicts'], static fn (array $conflict): bool => $conflict['blocking'] === 'true') !== [],
+            'execution_gaps' => $gaps,
+            'evidence' => $evidence,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $binding  a binding of the pinned catalog
+     * @param  array<string, string>  $roles  the reference the action gave each staging role
+     * @param  array<string, array<string, mixed>>  $conversions  the reference conversions of the pinned catalog
+     * @return array{behavior_role: string, from: string, needs: ?string, staging_ref: ?string, status: string, ref: ?string, conversion: ?string, to_kinds: ?list<string>, converter: ?string} the binding as the execution step reads it: ref is the staging reference only when the behavior takes its kind as it is (bound); a kind the behavior takes through a conversion is needs_conversion with no ref, an unknown reference is unresolved, an optional role the action did not give is absent, and a binding not read from a staging role is supplied_later
+     */
+    private static function binding(array $binding, array $roles, array $conversions): array
+    {
+        $from = (string) $binding['from'];
+        $read = [
+            'behavior_role' => (string) $binding['behavior_role'],
+            'from' => $from,
+            'needs' => isset($binding['needs']) ? (string) $binding['needs'] : null,
+            'staging_ref' => null,
+            'status' => 'supplied_later',
+            'ref' => null,
+            'conversion' => null,
+            'to_kinds' => null,
+            'converter' => null,
+        ];
+
+        if (! str_starts_with($from, 'role:')) {
+            return $read;
+        }
+
+        $stagingRef = $roles[substr($from, 5)] ?? null;
+        $read['staging_ref'] = $stagingRef;
+
+        if ($stagingRef === null) {
+            $read['status'] = 'absent';
+
+            return $read;
+        }
+
+        $refKind = $stagingRef === 'vehicle' ? 'vehicle' : explode(':', $stagingRef, 2)[0];
+        $accepted = $stagingRef === MotoScenesFilmCheck::UNKNOWN ? null : ($binding['accepts'][$refKind] ?? null);
+
+        if ($accepted === MotoSceneOperations::DIRECT) {
+            $read['status'] = 'bound';
+            $read['ref'] = $stagingRef;
+
+            return $read;
+        }
+
+        if (is_string($accepted) && isset($conversions[$accepted])) {
+            $read['status'] = 'needs_conversion';
+            $read['conversion'] = $accepted;
+            $read['to_kinds'] = array_values((array) $conversions[$accepted]['to_kinds']);
+            $read['converter'] = $conversions[$accepted]['converter'];
+
+            return $read;
+        }
+
+        $read['status'] = 'unresolved';
+
+        return $read;
+    }
+
     /**
      * @param  array<string, mixed>  $document  a moto Phase 6 document that passed its schema
      * @param  array<string, mixed>  $context  the check context pinned with the run
@@ -29,6 +222,10 @@ final class MotoScenePlanner
      */
     public static function plan(array $document, array $context): array
     {
+        if (($context['format'] ?? null) === MotoContract::SCENES_FORMAT_V4) {
+            return self::film($document, $context);
+        }
+
         if (($unread = MotoScenesCheck::unreadStaging($context)) !== null) {
             throw new \RuntimeException($unread);
         }

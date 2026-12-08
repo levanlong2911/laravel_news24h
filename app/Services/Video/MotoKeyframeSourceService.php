@@ -180,18 +180,28 @@ final class MotoKeyframeSourceService
      */
     public function cards(array $context, array $shot, bool $deep = false, bool $keyframe = true): array
     {
-        $needs = collect((array) $shot['reference_needs'])->groupBy('kind');
+        $film = \App\Video\Moto\MotoShotFilmSource::isShot($shot);
+        $allNeeds = $film ? \App\Video\Moto\MotoShotFilmSource::needs($shot) : (array) $shot['reference_needs'];
+
+        if ($film && $keyframe) {
+            $openingBackground = $shot['uses'][0]['background'] ?? null;
+            $allNeeds = array_values(array_filter($allNeeds, static fn (array $need): bool => $need['kind'] !== 'environment' || $need['target'] === $openingBackground));
+        }
+
+        $needs = collect($allNeeds)->groupBy('kind');
         $choice = (array) ($context['choices'][$shot['id']]['sources'] ?? []);
 
         if (! $keyframe) {
             unset($choice['design_off']);
         }
         $planned = $needs->has('environment');
-        $places = array_values(array_map('strval', (array) ($shot['places'] ?? [])));
+        $places = $film ? array_values(array_filter([$shot['location']])) : array_values(array_map('strval', (array) ($shot['places'] ?? [])));
         $cards = [
-            ...($needs->has('identity') || $context['sheet']['source'] !== null ? [$this->identityCard($context, $needs->get('identity', collect())->all())] : []),
+            ...($needs->has('identity') || (! $film && $context['sheet']['source'] !== null) ? [$this->identityCard($context, $needs->get('identity', collect())->all())] : []),
             ...$this->designCards($context, $shot, $needs->get('design', collect())->all(), $choice),
-            ...($planned || is_string($choice['environment'] ?? null) ? [$this->environmentCard($context, $needs->get('environment', collect())->all(), $choice, $planned, $places)] : []),
+            ...($film && $planned
+                ? array_map(fn (array $need): array => $this->environmentCard($context, [$need], $keyframe ? $choice : [], true, $places), $needs->get('environment')->all())
+                : ($planned || is_string($choice['environment'] ?? null) ? [$this->environmentCard($context, $needs->get('environment', collect())->all(), $choice, $planned, $places)] : [])),
             ...array_map(fn (array $need): array => $this->continuityCard($context, $need, $deep), $needs->get('continuity', collect())->all()),
             ...$this->characterCards($context, $shot, $keyframe),
         ];
@@ -503,6 +513,19 @@ final class MotoKeyframeSourceService
         }
 
         if ($kind === 'character') {
+            if (($entry['reference_mode'] ?? null) === 'identity_master') {
+                $character = (string) ($entry['character'] ?? '');
+                $face = ($entry['view'] ?? null) === 'face_visible';
+                $found = $this->identities[$character.'|'.(int) $face] ??= $this->characters->identityMaster((string) $context['project_id'], $character, $context['people_descriptions'][$character] ?? null, (array) $context['people_settings'], $face);
+                $master = $found['source'];
+
+                if ($master === null || $master['master_artifact_id'] !== $artifactId || $master['master_sha256'] !== $sha || ($master['identity_fingerprint'] ?? null) !== ($entry['fingerprint'] ?? null) || ($master['decision_id'] ?? null) !== ($entry['decision_id'] ?? null)) {
+                    return 'Master nhận diện của '.$character.' đã đổi hoặc bị thu hồi';
+                }
+
+                return $this->fileProblem($context, $artifactId, $sha, $deep);
+            }
+
             $image = $context['people_images'][$entry['cell_id'] ?? ''] ?? null;
 
             if ($image === null || $image['master_artifact_id'] !== $artifactId || $image['master_sha256'] !== $sha || $image['fingerprint'] !== ($entry['fingerprint'] ?? null)
@@ -578,7 +601,11 @@ final class MotoKeyframeSourceService
         $missing = [];
         $shown = [];
 
-        foreach ((array) ($shot['parts'] ?? []) as $item) {
+        $items = \App\Video\Moto\MotoShotFilmSource::isShot($shot)
+            ? array_map(static fn (string $id): array => ['part' => $id, 'presentation' => $shot['states']['before']['placements']['part:'.$id]['relation'] ?? 'not_stated'], \App\Video\Moto\MotoShotFilmSource::parts($shot))
+            : (array) ($shot['parts'] ?? []);
+
+        foreach ($items as $item) {
             if (is_string($item['part'] ?? null)) {
                 $shown[$item['part']] ??= (string) ($item['presentation'] ?? '');
             }
@@ -792,6 +819,12 @@ final class MotoKeyframeSourceService
         $cards = [];
 
         foreach ((array) ($context['people']['bindings'][$shotId] ?? []) as $binding) {
+            if ($binding['type'] === 'identity_master') {
+                $cards[] = $this->personIdentityCard($context, $shot, $binding);
+
+                continue;
+            }
+
             if ($binding['type'] === 'continuity') {
                 continue;
             }

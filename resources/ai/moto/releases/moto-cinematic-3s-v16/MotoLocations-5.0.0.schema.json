@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://superyacht.local/schemas/MotoLocations",
+  "title": "MotoLocations 5.0.0",
+  "description": "The physical locations, working zones and empty background views one approved custom motorcycle film script needs. Locations hold the fixed design of a place once; each background is one static view of a location with its conditions and the changes from the base state of its objects. The images are empty environments: no people, motorcycles, motorcycle components, physical studies, models or design content of drawings and screens.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "status", "data", "flags"],
+  "properties": {
+    "format": {"type": "string", "const": "moto-locations-v5"},
+    "status": {"type": "string", "enum": ["ok", "partial", "fail"], "description": "ok for a complete proposal; partial when some beat portions remain unassigned and are listed in unplated; fail when no usable proposal can be produced, with the reason in flags."},
+    "data": {"$ref": "#/$defs/data"},
+    "flags": {"$ref": "#/$defs/strings"}
+  },
+  "$defs": {
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["locations", "backgrounds", "continuity", "unplated"],
+      "properties": {
+        "locations": {"type": "array", "items": {"$ref": "#/$defs/location"}, "description": "Each physical place once."},
+        "backgrounds": {"type": "array", "items": {"$ref": "#/$defs/background"}, "description": "The empty background views; one view may serve several beats."},
+        "continuity": {"type": "array", "items": {"$ref": "#/$defs/continuity"}, "description": "What connected backgrounds keep and what may change between them."},
+        "unplated": {"type": "array", "items": {"$ref": "#/$defs/unplated"}, "description": "Beat portions no background serves, each with its reason. Empty when status is ok."}
+      }
+    },
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "setting", "space", "zones", "set_design"],
+      "properties": {
+        "id": {"type": "string", "description": "LOC01, LOC02, … unique in the answer."},
+        "name": {"type": "string"},
+        "setting": {"type": "string", "enum": ["interior", "exterior", "mixed"]},
+        "space": {"type": "string", "description": "What kind of physical space this is."},
+        "zones": {"type": "array", "items": {"$ref": "#/$defs/zone"}, "description": "The working areas of this location."},
+        "set_design": {"$ref": "#/$defs/set_design"}
+      }
+    },
+    "zone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "purpose", "description"],
+      "properties": {
+        "id": {"type": "string", "description": "Z01, Z02, … unique within its location."},
+        "name": {"type": "string"},
+        "purpose": {"type": "string", "description": "What the story uses this area for."},
+        "description": {"type": "string"}
+      }
+    },
+    "set_design": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["architecture", "objects", "identity_rules"],
+      "properties": {
+        "architecture": {"type": "string", "description": "The fixed architecture, surfaces and materials of the place, stated once."},
+        "objects": {"type": "array", "items": {"$ref": "#/$defs/object"}, "description": "The environmental equipment and props of the place in their base state."},
+        "identity_rules": {"type": "array", "items": {"type": "string"}, "description": "What keeps every view recognisably this place."}
+      }
+    },
+    "object": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "zone", "description", "material", "position", "condition", "present"],
+      "properties": {
+        "id": {"type": "string", "description": "Unique within its location."},
+        "name": {"type": "string"},
+        "zone": {"type": "string", "description": "Id of the zone of this location the object stands in; \"\" when it stands in none."},
+        "description": {"type": "string"},
+        "material": {"type": "string"},
+        "position": {"type": "string", "description": "Where it stands in the base state."},
+        "condition": {"type": "string", "description": "Its condition in the base state."},
+        "present": {"type": "boolean", "description": "Whether it stands in the place in the base state."}
+      }
+    },
+    "background": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "location", "uses", "sharing", "composition", "camera", "time_of_day", "lighting", "weather", "atmosphere", "ground", "visible_objects", "set_state", "avoid"],
+      "properties": {
+        "id": {"type": "string", "description": "BG01, BG02, … unique in the answer."},
+        "name": {"type": "string"},
+        "location": {"type": "string", "description": "Id of the location this view shows."},
+        "uses": {"type": "array", "items": {"$ref": "#/$defs/use"}, "description": "Every beat portion this view serves."},
+        "sharing": {"type": "string", "description": "Why these beat portions share this view."},
+        "composition": {"type": "string", "description": "The arrangement of the frame and the empty surfaces and space left for later steps."},
+        "camera": {"type": "string", "description": "One static reference view in words: viewpoint and framing. No camera movement."},
+        "time_of_day": {"type": "string"},
+        "lighting": {"type": "string", "description": "Identifiable light sources and their direction."},
+        "weather": {"type": "string"},
+        "atmosphere": {"type": "string"},
+        "ground": {"type": "string", "enum": ["dry", "wet", "unspecified"]},
+        "visible_objects": {"type": "array", "items": {"type": "string"}, "description": "Ids of the objects of the location this view shows."},
+        "set_state": {"$ref": "#/$defs/set_state"},
+        "avoid": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "use": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["beat", "part", "sequence", "zone"],
+      "properties": {
+        "beat": {"type": "string", "description": "Id of the beat of the script."},
+        "part": {"type": "string", "description": "The name of the portion of the beat: whole when the view serves all of it."},
+        "sequence": {"type": "integer", "description": "The order of this portion within its beat, from 1."},
+        "zone": {"type": "string", "description": "Id of the zone of the location where this portion takes place."}
+      }
+    },
+    "set_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "changes"],
+      "properties": {
+        "name": {"type": "string", "description": "A short name of the state of the place in this view."},
+        "changes": {"type": "array", "items": {"$ref": "#/$defs/state_change"}, "description": "Only the objects that differ from their base state; empty when nothing differs."}
+      }
+    },
+    "state_change": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "zone", "position", "condition", "present"],
+      "properties": {
+        "ref": {"type": "string", "description": "Id of an object of the location."},
+        "zone": {"type": "string", "description": "The zone it stands in for this view; \"\" when unchanged."},
+        "position": {"type": "string", "description": "Where it stands for this view; \"\" when unchanged."},
+        "condition": {"type": "string", "description": "Its condition for this view; \"\" when unchanged."},
+        "present": {"type": "boolean", "description": "Whether it stands in the place in this view."}
+      }
+    },
+    "continuity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["backgrounds", "same_layout", "same_camera", "may_change", "requirement"],
+      "properties": {
+        "backgrounds": {"type": "array", "items": {"type": "string"}, "description": "Ids of the connected backgrounds."},
+        "same_layout": {"type": "boolean"},
+        "same_camera": {"type": "boolean"},
+        "may_change": {"type": "array", "items": {"type": "string", "enum": ["camera", "light", "time_of_day", "weather", "atmosphere", "ground", "objects"]}},
+        "requirement": {"type": "string", "description": "What stays the same between these backgrounds."}
+      }
+    },
+    "unplated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["beat", "part", "sequence", "reason"],
+      "properties": {
+        "beat": {"type": "string"},
+        "part": {"type": "string"},
+        "sequence": {"type": "integer"},
+        "reason": {"type": "string"}
+      }
+    }
+  }
+}

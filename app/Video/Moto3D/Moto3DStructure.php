@@ -66,10 +66,10 @@ final class Moto3DStructure
         return self::typed($manifest, Moto3DModelDraft::SCHEMA_FILE);
     }
 
-    /** @return mixed a 3D shot plan (Moto3DShotPlan@1.0.0) typed by its schema, see typed() */
+    /** @return mixed a 3D shot plan (Moto3DShotPlan@1.0.0, or @1.1.0 when it states that schema_version) typed by its schema, see typed() */
     public static function plan(mixed $plan): mixed
     {
-        return self::typed($plan, Moto3DShotDraft::SCHEMA_FILE);
+        return self::typed($plan, Moto3DShotDraft::schemaFile($plan));
     }
 
     /** @var string the internal schema of the execution that goes with a 3D plan revision (format moto-3d-execution-v1, contract moto/Moto3DExecution@1.0.0) */

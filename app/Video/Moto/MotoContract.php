@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Video\Moto;
 
+use App\Services\Video\StageAnswerRejected;
 use App\Video\Inspiration\PhaseOneEvidence;
+use App\Video\Llm\JsonAnswer;
 use App\Video\Schema\JsonStructureSchema;
 use App\Video\Schema\JsonStructureSchemaException;
 use Opis\JsonSchema\Exceptions\SchemaException;
@@ -17,11 +19,51 @@ final class MotoContract
 
     public const EVIDENCE_FORMAT = 'moto-evidence-v1';
 
+    /** @var string the Phase 1 answer as the API holds it in MotoEvidenceApiOutput 2.x: the single values as inspiration.facts, the five feature lists as inspiration.features */
+    public const EVIDENCE_ENTRIES_FORMAT = 'moto-evidence-entries-v1';
+
+    /** @var string the code that turns an answer of EVIDENCE_ENTRIES_FORMAT into the record EVIDENCE_FORMAT; a run pins it in its input */
+    public const EVIDENCE_API_CONVERTER = 'moto-evidence-api-entries-v1';
+
+    /** @var array<string, ?string> the converter a Phase 1 run pins for each schema the API holds its answer to, by the label of that schema; null stores the answer as it came */
+    private const EVIDENCE_API_CONVERTERS = [
+        'moto/MotoEvidenceApiOutput@1.0.0' => null,
+        'moto/MotoEvidenceApiOutput@2.0.0' => self::EVIDENCE_API_CONVERTER,
+    ];
+
+    /** @var array<string, string> the object of the record each field of inspiration.facts goes to */
+    private const EVIDENCE_FACTS = [
+        'name' => 'source_identity',
+        'builder' => 'source_identity',
+        'designers' => 'source_identity',
+        'style' => 'source_identity',
+        'silhouette' => 'source_identity',
+        'colors' => 'source_identity',
+        'make' => 'base',
+        'model' => 'base',
+        'model_year' => 'base',
+        'engine_family' => 'base',
+        'engine' => 'base',
+        'intent' => 'inspiration',
+    ];
+
+    /** @var array<string, string> the id prefix of each group of inspiration.features */
+    private const EVIDENCE_FEATURE_GROUPS = [
+        'signature' => 'S',
+        'styling' => 'X',
+        'chassis' => 'K',
+        'powertrain' => 'P',
+        'technology' => 'T',
+    ];
+
     public const DNA_INPUT = 'moto-dna-input-v1';
 
     public const DNA_FORMAT = 'moto-dna-v1';
 
     public const DNA_INPUT_V2 = 'moto-dna-input-v2';
+
+    /** @var string the Phase 2 input whose concept_history also gives every earlier concept its colour direction, motif placement and emotion, so the new concept can differ from it in palette and ornament as well as in theme and silhouette */
+    public const DNA_INPUT_V3 = 'moto-dna-input-v3';
 
     public const DNA_FORMAT_V2 = 'moto-dna-v2';
 
@@ -35,6 +77,9 @@ final class MotoContract
 
     /** @var string the answer of a design of seven stages whose physical stages pass through checkpoints (MotoDesign 3.x, MotoDesignStates) */
     public const DESIGN_FORMAT_V3 = 'moto-design-v3';
+
+    /** @var string the design of the finished motorcycle alone, written as rows by kind: the answer the API holds to MotoDesign 4.x, checked by PHP against that same schema and stored as it is; it has no stages, checkpoints or part lifespans and three fixed roles */
+    public const DESIGN_FORMAT_V4 = 'moto-design-v4';
 
     public const SCRIPT_INPUT = 'moto-script-input-v3';
 
@@ -52,6 +97,27 @@ final class MotoContract
 
     /** @var string the answer of such a script: the beats of moto-script-v2, each also naming the checkpoint it opens on and the one it ends on (MotoDesignStates) */
     public const SCRIPT_FORMAT_V3 = 'moto-script-v3';
+
+    /** @var string the input of a script written from a design of moto-design-v4: variables with the film of the release, the film_subject PHP selects field by field from the approved design (never the whole design) and the style_reference the release pins */
+    public const SCRIPT_INPUT_V7 = 'moto-script-input-v7';
+
+    /** @var string the answer of such a script (MotoScript 4.x): one story of a 20-second film in four acts — design, assembly, reveal, ride — told in beats with their screen time in milliseconds, three characters by role and a music brief; no build state, checkpoint, inventory or operating procedure */
+    public const SCRIPT_FORMAT_V4 = 'moto-script-v4';
+
+    /** @var string the input of the script a two-step release writes from one of three proposed directions: the seventh input with execution_constraints, story_history and the idea_candidates of the script_ideas run it pins; its answer is a MotoScript 4.1 document that names the chosen idea */
+    public const SCRIPT_INPUT_V8 = 'moto-script-input-v8';
+
+    /** @var string the input of the step that proposes three directions for such a script: variables, film_subject and style_reference as the seventh input gives them, with execution_constraints and story_history */
+    public const SCRIPT_IDEAS_INPUT_V1 = 'moto-script-ideas-input-v1';
+
+    /** @var string the answer of that step (MotoScriptIdeas 1.x): exactly three ideas IDEA01–IDEA03, each grounded in the film subject, and no script */
+    public const SCRIPT_IDEAS_FORMAT = 'moto-script-ideas-v1';
+
+    /** @var string the input of the script of a release whose film has a maximum length (MotoPipelineRelease::DURATION_MODE_MAXIMUM): the eighth input with variables.film giving the longest film and the share of design and assembly in the actual length, in place of fixed lengths */
+    public const SCRIPT_INPUT_V9 = 'moto-script-input-v9';
+
+    /** @var string the input of the ideas step of such a release: the first ideas input with variables.film giving the longest film and the shares, in place of fixed lengths */
+    public const SCRIPT_IDEAS_INPUT_V2 = 'moto-script-ideas-input-v2';
 
     public const LOCATIONS_INPUT = 'moto-locations-input-v1';
 
@@ -75,6 +141,14 @@ final class MotoContract
 
     /** @var string the answer of such a dossier: each place states the one design of its set — architecture, materials and objects with their base state — and each plate states only its use: a camera, a lighting plan, the state of the set as changes from the base state, and a continuity that says what plates of one place keep and what may differ */
     public const LOCATIONS_FORMAT_V4 = 'moto-locations-v4';
+
+    /** @var string the input of the locations of a script of moto-script-v4 (MotoLocations 5.x): variables with the aspect ratio, the actual length of the film from its stored timeline and the visual style; the main idea, hero beat and final payoff of the story; and each beat with its id, act, length, purpose, visual intent, action, result, transition and sound intent in the order of the script. Nothing of the design is sent */
+    public const LOCATIONS_INPUT_V6 = 'moto-locations-input-v6';
+
+    /** @var string the answer of such locations: places with their zones and the one design of their set, empty background views that each map the beat portions they serve (beat, part, sequence, zone), the continuity of connected views and the beat portions no view serves */
+    public const LOCATIONS_FORMAT_V5 = 'moto-locations-v5';
+
+    public const LOCATIONS_FORMAT_V6 = 'moto-locations-v6';
 
     public const SCENES_INPUT = 'moto-scenes-input-v2';
 
@@ -101,6 +175,15 @@ final class MotoContract
 
     /** @var string the input of a scene plan that states the pace of each scene and the emotion it opens and ends on (MotoScenes 3.1.0): the seventh input whose story also carries its theme, spine and emotional goal, and whose places also carry their size, their coordinate system, the footprint of each zone, the clear width of each access route and the footprint and facing of each object of the set; the answer stays moto-scenes-v3 */
     public const SCENES_INPUT_V8 = 'moto-scenes-input-v8';
+
+    /** @var string the input of the staging of a script of moto-script-v4 (MotoScenes 4.x): selected fields of the script, of the design the script pinned and of the approved location text, the uses (U001, …) and the evidence index (SRC_…) PHP builds, and the operation catalog the release pins */
+    public const SCENES_INPUT_V9 = 'moto-scenes-input-v9';
+
+    /** @var string the ninth input with the whole design the script pinned: every part and every connection of it, each as the design holds it, and the features the beats reference; never only the parts the beats reference. An answer to it may be asked again once with a repair block: the answer it gave and the findings of its content review */
+    public const SCENES_INPUT_V10 = 'moto-scenes-input-v10';
+
+    /** @var string the answer of such a staging: resources, scenes with their staging, actions with operation and roles, placements, states, connection changes, incoming transition and assumptions, and conflicts, its repeated records in compact string rows */
+    public const SCENES_FORMAT_V4 = 'moto-scenes-v4';
 
     public const SHOTS_INPUT = 'moto-shots-input-v4';
 
@@ -139,6 +222,33 @@ final class MotoContract
 
     /** @var string the answer of such a shot plan: every shot of moto-shots-v2 also pins the checkpoint its first frame shows and the one its last frame shows */
     public const SHOTS_FORMAT_V3 = 'moto-shots-v3';
+
+    /** @var string the input of a shot plan made from the scene handoff of a moto-scenes-v4 plan: film, story, beats, characters, roles, the scene plan, the design fields a shot shows, the locations and plates, the operation vocabulary and the evidence the scene run cited */
+    public const SHOTS_INPUT_V15 = 'moto-shots-input-v15';
+
+    /** @var string the answer of such a shot plan: shots by scene with the uses and action spans each one plays, what is in and out of frame, what it must show, its camera, composition, first and end frame, the results it shows and its incoming transition, and conflicts; its repeated records in compact string rows */
+    public const SHOTS_FORMAT_V4 = 'moto-shots-v4';
+
+    /** @var string the input of a shot plan answered as moto-shots-v5: the input of moto-shots-input-v15 without the repeated evidence index, with the policy PHP sets (shots_max, concurrency) and the source facts no other group holds; every evidence id the source cites is sent as the IN: path of the field that holds its value */
+    public const SHOTS_INPUT_V16 = 'moto-shots-input-v16';
+
+    /** @var string the answer of a shot plan as the model sends it: uses and actions scheduled once on the film timeline, and every shot with its end, what it frames, its camera, composition, first and end frame, results, cut and evidence; PHP decodes it, checks its schedule and converts it to the shot structure of moto-shots-v4 that the check, the planner and every later step read. The stored answer keeps this format */
+    public const SHOTS_FORMAT_V5 = 'moto-shots-v5';
+
+    /** @var string the input of a shot plan answered as moto-shots-v6: the input of moto-shots-input-v16 with the camera policy PHP sets — the techniques of the pinned camera catalog with the directions, path shapes, look modes, parameters and references each takes — and the result policy (the read times a warning is given under and the results marked hero or payoff) */
+    public const SHOTS_INPUT_V17 = 'moto-shots-input-v17';
+
+    /** @var string the answer of a shot plan whose camera is typed: the schedule of moto-shots-v5, and for every shot an opening camera object, camera path segments and camera effects with a technique of the camera catalog, a direction, a path shape, a look mode, numeric parameters and references. The stored answer keeps this format */
+    public const SHOTS_FORMAT_V6 = 'moto-shots-v6';
+
+    /** @var string the answer of moto-shots-v6 with each of its eight nullable camera fields — frame_ref, distance_m, azimuth_deg, vertical_mode, vertical_value, focus_ref and aperture_f of the opening camera, look_at_ref of a path segment — written as a slot: [] for null, [value] for one value of its type. Its schema holds no union. The stored answer keeps this format */
+    public const SHOTS_FORMAT_V7 = 'moto-shots-v7';
+
+    /** @var string the answer of moto-shots-v6 whose opening camera, path segments and effects keep their choices as typed enums — pose_mode, scale, vertical_mode as [] or [mode]; technique, framing, look_mode, direction, path_shape, easing, join and param_keys — and write every other value as a string cell in a fixed order: nine cells for the camera, then for a segment its end, framing_ref, look_at_ref, description, one value per param key and the references its technique requires, for an effect its start, end, description, parameters and references. PHP reads it (moto-shots-compact-codec-v4) back to the typed objects of moto-shots-v6. Its schema holds no union. The stored answer keeps this format */
+    public const SHOTS_FORMAT_V8 = 'moto-shots-v8';
+
+    /** @var string the document PHP converts an answer of moto-shots-v6 to: the shot structure of moto-shots-v4 for everything but the camera, the camera kept as the typed objects of the answer with the ids and starts PHP derives; the check, the planner and nothing else read it, and it is never stored in place of the answer */
+    public const SHOTS_CANONICAL_V1 = 'moto-shots-canonical-v1';
 
     /** @var string the way of making the clip of a shot from reference images, with no keyframe */
     public const REFERENCE_TO_VIDEO = 'reference_to_video';
@@ -344,6 +454,229 @@ final class MotoContract
         $labels = implode(', ', array_map(static fn (array $schema): string => (string) ($schema['label'] ?? basename((string) ($schema['json_schema_id'] ?? '?'))), $schemas));
 
         return 'Bộ kiểm cấu trúc không chạy được trên schema đã ghim'.($labels === '' ? '' : " ({$labels})").': '.$e->getMessage().' — lỗi cấu hình bộ kiểm, không phải lỗi câu trả lời AI.';
+    }
+
+    /**
+     * @param  string  $label  the label of the schema Phase 1 links as api_output_template, such as moto/MotoEvidenceApiOutput@2.0.0
+     * @return ?string the converter a run answered through that schema pins; null when its answer is stored as it came
+     *
+     * @throws \RuntimeException when the code has no converter decided for that schema: no model is called
+     */
+    public static function evidenceApiConverter(string $label): ?string
+    {
+        if (! array_key_exists($label, self::EVIDENCE_API_CONVERTERS)) {
+            throw new \RuntimeException("Code chưa có cách đổi phản hồi theo schema API {$label} về bản ghi ".self::EVIDENCE_FORMAT.' — không gọi model.');
+        }
+
+        return self::EVIDENCE_API_CONVERTERS[$label];
+    }
+
+    /**
+     * @param  string  $raw  the answer the API held to MotoEvidenceApiOutput 2.x
+     * @return string the record moto-evidence-v1 of that answer: each fact in its place in source_identity, base or intent, a fact the answer does not give as null; the names of designers in the order of their entries with their quotes joined, a quote given twice kept once; each feature in the list of its group, in the order of the answer, without its group; subject, specs, visuals, claims, issues and self_check as they came
+     *
+     * @throws StageAnswerRejected when the answer is not an object of format moto-evidence-entries-v1 with lists of facts and features, holds a key the format does not have, gives a fact of an unknown field, a field other than designers twice, a fact with an empty value or no quote, or a feature of an unknown group or with an id without the prefix of its group: nothing of it is dropped, merged or left empty to make it fit
+     */
+    public static function evidenceFromApiEntries(string $raw): string
+    {
+        [$answer, $parseError] = JsonAnswer::parse($raw);
+        $prefix = 'Không đổi được phản hồi API về bản ghi '.self::EVIDENCE_FORMAT.': ';
+
+        if ($parseError !== null || ! is_object($answer)) {
+            throw new StageAnswerRejected($prefix.'phản hồi của model không phải một object JSON đọc được'.($parseError === null ? '' : " ({$parseError})").'.');
+        }
+
+        if (($answer->format ?? null) !== self::EVIDENCE_ENTRIES_FORMAT) {
+            throw new StageAnswerRejected($prefix.'format phải là '.self::EVIDENCE_ENTRIES_FORMAT.', phản hồi ghi '.json_encode($answer->format ?? null, JSON_UNESCAPED_UNICODE).'.');
+        }
+
+        $inspiration = $answer->inspiration ?? null;
+
+        if (! is_object($inspiration) || ! is_array($inspiration->facts ?? null) || ! is_array($inspiration->features ?? null)) {
+            throw new StageAnswerRejected($prefix.'inspiration phải có danh sách facts và features.');
+        }
+
+        $problems = [];
+        self::unknownKeys($problems, '', $answer, ['format', 'subject', 'inspiration', 'issues', 'self_check']);
+        self::unknownKeys($problems, 'inspiration', $inspiration, ['facts', 'features', 'specs', 'visuals', 'claims']);
+        [$identity, $base, $intent] = self::evidenceFacts($problems, $inspiration->facts);
+        $lists = self::evidenceFeatures($problems, $inspiration->features);
+
+        if ($problems !== []) {
+            throw new StageAnswerRejected($prefix.implode('; ', $problems).'.');
+        }
+
+        $identity->signatures = $lists['signature'];
+        $record = (object) ['format' => self::EVIDENCE_FORMAT];
+
+        if (property_exists($answer, 'subject')) {
+            $record->subject = $answer->subject;
+        }
+
+        $record->inspiration = (object) [
+            'source_identity' => $identity,
+            'base' => $base,
+            'styling' => $lists['styling'],
+            'chassis' => $lists['chassis'],
+            'powertrain' => $lists['powertrain'],
+            'technology' => $lists['technology'],
+        ];
+
+        if (property_exists($inspiration, 'specs')) {
+            $record->inspiration->specs = $inspiration->specs;
+        }
+
+        $record->inspiration->intent = $intent;
+
+        foreach (['visuals', 'claims'] as $key) {
+            if (property_exists($inspiration, $key)) {
+                $record->inspiration->{$key} = $inspiration->{$key};
+            }
+        }
+
+        foreach (['issues', 'self_check'] as $key) {
+            if (property_exists($answer, $key)) {
+                $record->{$key} = $answer->{$key};
+            }
+        }
+
+        return (string) json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param  list<string>  $problems  receives each fact that cannot take its place
+     * @param  array<int, mixed>  $facts  inspiration.facts of the answer
+     * @return array{0: object, 1: object, 2: ?object} source_identity without its signatures, base and intent of the record
+     */
+    private static function evidenceFacts(array &$problems, array $facts): array
+    {
+        $identity = (object) ['name' => null, 'builder' => null, 'designers' => null, 'style' => null, 'silhouette' => null, 'colors' => null];
+        $base = (object) ['make' => null, 'model' => null, 'model_year' => null, 'engine_family' => null, 'engine' => null];
+        $intent = null;
+        $given = [];
+        $designerQuotes = [];
+
+        foreach ($facts as $index => $fact) {
+            $path = "inspiration.facts[{$index}]";
+
+            if (! is_object($fact)) {
+                $problems[] = "{$path} phải là một object {field, value, evidence}";
+
+                continue;
+            }
+
+            self::unknownKeys($problems, $path, $fact, ['field', 'value', 'evidence']);
+            $field = $fact->field ?? null;
+            $value = $fact->value ?? null;
+            $evidence = $fact->evidence ?? null;
+
+            if (! is_string($field) || ! array_key_exists($field, self::EVIDENCE_FACTS)) {
+                $problems[] = "{$path}.field ".json_encode($field, JSON_UNESCAPED_UNICODE).' không phải trường nào của bản ghi';
+
+                continue;
+            }
+
+            if (! is_string($value) || trim($value) === '') {
+                $problems[] = "{$path} ({$field}) có value rỗng";
+
+                continue;
+            }
+
+            if (! is_array($evidence) || $evidence === []) {
+                $problems[] = "{$path} ({$field}) không có trích dẫn";
+
+                continue;
+            }
+
+            if ($field === 'designers') {
+                $identity->designers ??= (object) ['value' => [], 'evidence' => []];
+                $identity->designers->value[] = $value;
+
+                foreach ($evidence as $quote) {
+                    $key = (string) json_encode($quote, JSON_UNESCAPED_UNICODE);
+
+                    if (! isset($designerQuotes[$key])) {
+                        $designerQuotes[$key] = true;
+                        $identity->designers->evidence[] = $quote;
+                    }
+                }
+
+                continue;
+            }
+
+            if (isset($given[$field])) {
+                $problems[] = "trường {$field} có hai entry trong inspiration.facts (".$given[$field]." và {$path})";
+
+                continue;
+            }
+
+            $given[$field] = $path;
+            $place = self::EVIDENCE_FACTS[$field];
+
+            if ($place === 'source_identity') {
+                $identity->{$field} = (object) ['value' => $value, 'evidence' => $evidence];
+            } elseif ($place === 'base') {
+                $base->{$field} = (object) ['value' => $value, 'evidence' => $evidence];
+            } else {
+                $intent = (object) ['text' => $value, 'evidence' => $evidence];
+            }
+        }
+
+        return [$identity, $base, $intent];
+    }
+
+    /**
+     * @param  list<string>  $problems  receives each feature that cannot take its place
+     * @param  array<int, mixed>  $features  inspiration.features of the answer
+     * @return array<string, list<object>> the items of each group, in the order of the answer, without their group
+     */
+    private static function evidenceFeatures(array &$problems, array $features): array
+    {
+        $lists = array_fill_keys(array_keys(self::EVIDENCE_FEATURE_GROUPS), []);
+
+        foreach ($features as $index => $feature) {
+            $path = "inspiration.features[{$index}]";
+
+            if (! is_object($feature)) {
+                $problems[] = "{$path} phải là một object có group";
+
+                continue;
+            }
+
+            self::unknownKeys($problems, $path, $feature, ['group', 'id', 'feature', 'applies_to', 'evidence']);
+            $group = $feature->group ?? null;
+
+            if (! is_string($group) || ! isset(self::EVIDENCE_FEATURE_GROUPS[$group])) {
+                $problems[] = "{$path}.group ".json_encode($group, JSON_UNESCAPED_UNICODE).' không phải nhóm nào của bản ghi';
+
+                continue;
+            }
+
+            $id = $feature->id ?? null;
+
+            if (! is_string($id) || ! str_starts_with($id, self::EVIDENCE_FEATURE_GROUPS[$group])) {
+                $problems[] = "{$path} thuộc nhóm {$group} mà id ".json_encode($id, JSON_UNESCAPED_UNICODE).' không mang tiền tố '.self::EVIDENCE_FEATURE_GROUPS[$group];
+
+                continue;
+            }
+
+            $item = clone $feature;
+            unset($item->group);
+            $lists[$group][] = $item;
+        }
+
+        return $lists;
+    }
+
+    /**
+     * @param  list<string>  $problems  receives each key of the object the format does not have
+     * @param  list<string>  $known  the keys the format has there
+     */
+    private static function unknownKeys(array &$problems, string $path, object $object, array $known): void
+    {
+        foreach (array_diff(array_keys(get_object_vars($object)), $known) as $key) {
+            $problems[] = ($path === '' ? '' : "{$path}.")."{$key} không có trong format ".self::EVIDENCE_ENTRIES_FORMAT;
+        }
     }
 
     /** @return list<string> the name with its spaces collapsed and, when it starts with the make, the same name without it */

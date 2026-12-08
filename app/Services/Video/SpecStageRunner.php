@@ -28,11 +28,26 @@ final class SpecStageRunner
      * @param  \Closure(array<string, mixed>, array<string, mixed>): array<string, mixed>  $output  the output_json of a run from its prepared run and evaluation
      * @param  string  $label  what the run does, as the messages name it
      * @param  ?array{id: string, name: string}  $requester  who sent the run
+     * @param  ?\Closure(array<string, mixed>): ?string  $guard  read under the project lock before the claim (StageQueue::submit()); a text refuses the run with that reason
+     * @param  ?\Closure(?VideoPlanningStage, string, array<string, mixed>): ?array{0: ?VideoPlanningStage, 1: string}  $refusal  the answer to a refused claim (StageQueue::submit()); null keeps the default one
      * @return array{0: ?VideoPlanningStage, 1: string} reason queued|cached|replayed|ok|requeued, or why nothing ran
      */
-    public function submit(string $step, string $projectId, PlanningStageName $name, \Closure $prepare, bool $regenerate, string $operationId, LlmClient $llm, \Closure $output, string $label, string $log, ?array $requester): array
+    public function submit(string $step, string $projectId, PlanningStageName $name, \Closure $prepare, bool $regenerate, string $operationId, LlmClient $llm, \Closure $output, string $label, string $log, ?array $requester, ?\Closure $guard = null, ?\Closure $refusal = null): array
     {
-        return (new StageQueue($this->stageStore, $this->stages))->submit($step, $projectId, $name, $prepare, $regenerate, $operationId, $requester, $this->perform($llm, $output, $label, $log), $label, $log);
+        return (new StageQueue($this->stageStore, $this->stages))->submit(
+            step: $step,
+            projectId: $projectId,
+            name: $name,
+            prepare: $prepare,
+            force: $regenerate,
+            operationId: $operationId,
+            requester: $requester,
+            perform: $this->perform($llm, $output, $label, $log),
+            label: $label,
+            log: $log,
+            refusal: $refusal,
+            guard: $guard,
+        );
     }
 
     /**
@@ -71,18 +86,19 @@ final class SpecStageRunner
                     1,
                     fn (array $state): bool => $this->stageStore->recordStream($stageId, $token, $state),
                     (array) ($run['images'] ?? []),
+                    StageQueue::outputSchemaOf($run),
                 ));
                 $raw = $response->text;
                 $usage = ClaudeInspirationAnalyst::usageOf($response, $version);
                 $evaluation = $this->evaluation->of($raw, $run['metadata']['manifest'], $run['metadata']['context'], $run['metadata']['source'], $run['adapter']);
 
                 if ($evaluation['document'] === null) {
-                    $this->stageStore->finishFailed($stageId, $token, 'Phản hồi không đọc được JSON: '.$evaluation['parse_error'], $usage, $raw, $output($run, $evaluation));
+                    $this->stageStore->finishFailed($stageId, $token, 'Phản hồi không đọc được JSON: '.$evaluation['parse_error'], $usage, $raw, $output($run, $evaluation) + StageQueue::apiOutputRecord((array) $run['input'], $usage));
 
                     return [null, 'Phản hồi không đọc được JSON — phản hồi và usage đã được lưu.'];
                 }
 
-                $stored = $output($run, $evaluation);
+                $stored = $output($run, $evaluation) + StageQueue::apiOutputRecord((array) $run['input'], $usage);
 
                 if (! $this->stageStore->finishSucceeded($stageId, $token, $raw, $stored, $usage)) {
                     try {

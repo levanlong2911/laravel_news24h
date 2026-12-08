@@ -1,0 +1,354 @@
+{
+    "format": "moto-scene-operations-v1",
+    "version": "1.0.0",
+    "description": "The staging operations of Phase 6 (moto-scenes-v4) and the one vocabulary of its compact cells. Each operation names the staging roles Phase 6 fills with source references and, apart from them, what the 3D execution step must still supply. A mapped behavior is not proof that the action can be played: support_status says how far the mapping goes.",
+    "ref_kinds": {
+        "character": {"form": "character:<character id>", "description": "A character of the approved script, such as character:CH01.", "runtime_kind": "character"},
+        "vehicle": {"form": "vehicle", "description": "The whole motorcycle of the approved design.", "runtime_kind": "vehicle"},
+        "part": {"form": "part:<part id>", "description": "A part of the motorcycle sent in design.parts, such as part:P13. The part itself, never a study, drawing or model of it.", "runtime_kind": "part"},
+        "object": {"form": "object:<location id>/<object id>", "description": "An object of the set of that location, such as object:LOC01/O02. The same object id in two locations names two different objects.", "runtime_kind": "object"},
+        "prop": {"form": "prop:<resource id>", "description": "A resource this answer declares in resources, such as prop:PR01. Its own physical identity: a design_ref links it to a design reference without making it that part, and it takes no geometry, size or assembly state from it.", "runtime_kind": "tool", "runtime_note": "A prop becomes a runtime tool only once a prop profile is made for it from its description and design reference; without one the execution step reports a missing asset."}
+    },
+    "vocabulary": {
+        "basis": {
+            "source": "Stated by the supplied source; cite the evidence ID that states it.",
+            "staging_assumption": "A staging choice the source does not state."
+        },
+        "hand": {
+            "left": "The left hand does the operation.",
+            "right": "The right hand does the operation.",
+            "both": "Both hands do the operation.",
+            "none": "A person does the operation without the hands."
+        },
+        "paces": {
+            "slow": "The scene moves slowly.",
+            "steady": "The scene moves at an even pace.",
+            "brisk": "The scene moves quickly."
+        },
+        "resource_kinds": {
+            "study_piece": "A physical study or mock-up of a design element; not the motorcycle part it studies.",
+            "hand_tool": "A tool held in the hand, such as a marker, a pencil or a wrench.",
+            "material": "Stock or a piece made in the scene that is not a part of design.parts, such as a strip or a sheet.",
+            "cloth": "A cloth or rag used on a surface.",
+            "wearable": "Something a character wears, such as a glove or a helmet."
+        },
+        "relations": {
+            "on": "Rests on top of the anchor.",
+            "in": "Sits inside the anchor, such as in a cradle, tray or groove.",
+            "held_by": "Held by the anchor character.",
+            "clamped_in": "Fixed in the anchor fixture or machine.",
+            "mounted_on": "Attached to the anchor part or vehicle.",
+            "beside": "Next to the anchor.",
+            "seated_on": "A character seated on the anchor.",
+            "standing_at": "A character standing at the anchor.",
+            "worn_by": "Worn by the anchor character."
+        },
+        "poses": {
+            "standing": "A character standing.",
+            "seated": "A character seated.",
+            "crouching": "A character crouching.",
+            "kneeling": "A character kneeling.",
+            "riding": "A character riding the vehicle.",
+            "upright": "An object or the vehicle held upright or level.",
+            "leaning": "An object or the vehicle leaning.",
+            "lying": "An object lying down.",
+            "face_up": "A panel or sheet with its working face up.",
+            "face_down": "A panel or sheet with its working face down."
+        },
+        "presence": {
+            "present": "Physically in the set at that moment, whether or not a background view shows it.",
+            "absent": "Not in the set at that moment."
+        },
+        "state_properties": {
+            "engine": {"description": "The engine of the vehicle.", "subject_kinds": ["vehicle"], "values": {"off": "Not running.", "idling": "Running at idle.", "running": "Running above idle."}},
+            "light": {"description": "A lamp part or all lamps of the vehicle.", "subject_kinds": ["part", "vehicle"], "values": {"off": "Not lit.", "on": "Lit."}},
+            "motion": {"description": "Whether the subject moves.", "subject_kinds": ["vehicle", "character", "part", "prop"], "values": {"stationary": "Does not move.", "moving": "Moves."}},
+            "machine": {"description": "A machine of the set.", "subject_kinds": ["object"], "values": {"off": "Switched off.", "running": "Running."}},
+            "surface": {"description": "The working surface of the subject.", "subject_kinds": ["part", "prop", "object"], "values": {"clean": "Clean.", "wiped": "Just wiped.", "marked": "Carries drawn marks.", "machined": "Carries a machined cut.", "inlaid": "Carries a seated inlay."}},
+            "completion": {"description": "How finished the subject is.", "subject_kinds": ["part", "prop", "vehicle"], "values": {"in_progress": "Not finished.", "finished": "Finished."}},
+            "side_stand": {"description": "The side stand of the vehicle.", "subject_kinds": ["vehicle"], "values": {"up": "Retracted.", "down": "Deployed."}}
+        },
+        "connection_changes": {
+            "attach": "The child joins the parent during the action.",
+            "detach": "The child leaves the parent during the action."
+        },
+        "transition_kinds": {
+            "opening": "The first scene of the film; it has no incoming scene.",
+            "cut": "A cut from the previous scene.",
+            "match_cut": "A cut that matches a shape, line or motion of the previous scene.",
+            "continuous": "The action of the previous scene continues without a jump."
+        },
+        "blocking": {
+            "true": "The conflict stops the staging from being handed on.",
+            "false": "The conflict is a note; the staging can be handed on."
+        },
+        "moments": {
+            "start": "The start of the scene.",
+            "end": "The end of the scene.",
+            "before": "before:<action id>: just before that action of the same scene.",
+            "after": "after:<action id>: just after that action of the same scene."
+        }
+    },
+    "execution_kinds": {
+        "behavior": "A behavior of the 3D behavior catalog plays the action once the execution step binds it.",
+        "scene_state": "No actor moves: the runtime keeps or changes the states the scene declares."
+    },
+    "support_statuses": {
+        "mapped_unverified": "A behavior with this id exists in the 3D behavior catalog; playing this staging with it is not yet verified.",
+        "mapped_mechanism_limited": "A behavior exists but plays another mechanism; its limits say what it cannot play.",
+        "no_behavior": "No behavior plays this operation yet; the staging is handed on and the execution step reports the missing capability.",
+        "state_only": "A scene state; no behavior is needed."
+    },
+    "binding_sources": {
+        "role": "role:<staging role>: the reference Phase 6 gave that role.",
+        "states": "states:<property>: the subjects whose state of that property the scene declares.",
+        "execution_geometry": "A point or path the execution step reads from the design or lays out in the set.",
+        "prop_profile": "The runtime tool a prop becomes once its prop profile exists."
+    },
+    "binding_accepts": "A binding read from a staging role maps every reference kind of that role either to direct, when the behavior takes that kind as it is, or to a reference conversion. A staging reference is never passed to a behavior that does not take its kind.",
+    "reference_conversions": {
+        "mount_point": {"description": "A point on the referenced object, vehicle or prop where the part is mounted. Phase 6 gives no coordinates; the execution step sets the point.", "to_kinds": ["point"], "converter": null},
+        "part_from_prop": {"description": "A prop fitted as a part: the execution step needs a part model made from the prop profile.", "to_kinds": ["part"], "converter": null},
+        "vehicle_surface_part": {"description": "A surface of the whole motorcycle: the execution step names the part of the vehicle whose surface it is.", "to_kinds": ["part"], "converter": null},
+        "tool_from_object": {"description": "A set object used as the cutting tool of a machine: the execution step needs a tool profile for it.", "to_kinds": ["tool"], "converter": null}
+    },
+    "parent_relations": ["on", "in", "held_by", "clamped_in", "mounted_on", "seated_on", "worn_by"],
+    "behavior_catalog": {"file": "resources/ai/moto/3d/Moto3DBehaviorCatalog-1.0.0.json", "version": "1.0.0"},
+    "operations": [
+        {
+            "id": "observe",
+            "description": "A character looks at a subject.",
+            "actor_kinds": ["character"],
+            "actor_role": "actor",
+            "actor_count": 1,
+            "staging_roles": [
+                {"role": "actor", "ref_kinds": ["character"], "required": true, "unknown_allowed": false},
+                {"role": "target", "ref_kinds": ["character", "vehicle", "part", "object", "prop"], "required": true, "unknown_allowed": false}
+            ],
+            "detail_unknown_allowed": ["hand"],
+            "execution_kind": "behavior",
+            "behavior_id": "observe",
+            "execution_requirements": {
+                "bindings": [
+                    {"behavior_role": "target", "from": "role:target", "accepts": {"character": "direct", "vehicle": "direct", "part": "direct", "object": "direct", "prop": "direct"}}
+                ],
+                "supplied_later": ["gaze direction", "body pose", "timing within the beat"]
+            },
+            "support_status": "mapped_unverified",
+            "limits": []
+        },
+        {
+            "id": "wipe_surface",
+            "description": "A character wipes a surface with a cloth or a gloved hand.",
+            "actor_kinds": ["character"],
+            "actor_role": "actor",
+            "actor_count": 1,
+            "staging_roles": [
+                {"role": "actor", "ref_kinds": ["character"], "required": true, "unknown_allowed": false},
+                {"role": "surface", "ref_kinds": ["part", "prop", "object", "vehicle"], "required": true, "unknown_allowed": false},
+                {"role": "tool", "ref_kinds": ["prop"], "required": true, "unknown_allowed": true}
+            ],
+            "detail_unknown_allowed": ["hand"],
+            "execution_kind": "behavior",
+            "behavior_id": "wipe_surface",
+            "execution_requirements": {
+                "bindings": [
+                    {"behavior_role": "surface", "from": "role:surface", "accepts": {"part": "direct", "prop": "direct", "object": "direct", "vehicle": "vehicle_surface_part"}},
+                    {"behavior_role": "tool", "from": "role:tool", "needs": "prop_profile", "accepts": {"prop": "direct"}}
+                ],
+                "supplied_later": ["wipe path on the surface", "contact points", "timing within the beat"]
+            },
+            "support_status": "mapped_unverified",
+            "limits": []
+        },
+        {
+            "id": "draw_stroke",
+            "description": "A character draws marks or lines on a surface.",
+            "actor_kinds": ["character"],
+            "actor_role": "actor",
+            "actor_count": 1,
+            "staging_roles": [
+                {"role": "actor", "ref_kinds": ["character"], "required": true, "unknown_allowed": false},
+                {"role": "surface", "ref_kinds": ["part", "prop", "object"], "required": true, "unknown_allowed": false},
+                {"role": "tool", "ref_kinds": ["prop"], "required": true, "unknown_allowed": true}
+            ],
+            "detail_unknown_allowed": ["hand"],
+            "execution_kind": "behavior",
+            "behavior_id": "draw_stroke",
+            "execution_requirements": {
+                "bindings": [
+                    {"behavior_role": "surface", "from": "role:surface", "accepts": {"part": "direct", "prop": "direct", "object": "direct"}},
+                    {"behavior_role": "tool", "from": "role:tool", "needs": "prop_profile", "accepts": {"prop": "direct"}}
+                ],
+                "supplied_later": ["stroke paths on the surface", "stroke order", "timing within the beat"]
+            },
+            "support_status": "mapped_unverified",
+            "limits": []
+        },
+        {
+            "id": "machine_groove",
+            "description": "A character cuts a groove or recess in a workpiece with a machine.",
+            "actor_kinds": ["character"],
+            "actor_role": "actor",
+            "actor_count": 1,
+            "staging_roles": [
+                {"role": "actor", "ref_kinds": ["character"], "required": true, "unknown_allowed": false},
+                {"role": "machine", "ref_kinds": ["object"], "required": true, "unknown_allowed": false},
+                {"role": "workpiece", "ref_kinds": ["part", "prop"], "required": true, "unknown_allowed": false},
+                {"role": "tool", "ref_kinds": ["prop", "object"], "required": false, "unknown_allowed": true}
+            ],
+            "detail_unknown_allowed": ["hand"],
+            "execution_kind": "behavior",
+            "behavior_id": "machine_groove",
+            "execution_requirements": {
+                "bindings": [
+                    {"behavior_role": "machine", "from": "role:machine", "accepts": {"object": "direct"}},
+                    {"behavior_role": "target_1", "from": "role:workpiece", "accepts": {"part": "direct", "prop": "direct"}},
+                    {"behavior_role": "tool", "from": "role:tool", "needs": "prop_profile", "accepts": {"prop": "direct", "object": "tool_from_object"}},
+                    {"behavior_role": "chuck", "from": "execution_geometry"}
+                ],
+                "supplied_later": ["machine mechanism", "cutting path", "machine motion", "resulting geometry"]
+            },
+            "support_status": "mapped_mechanism_limited",
+            "limits": ["The behavior machine_groove plays a lathe groove: the workpiece turns in a lathe chuck under a lathe tool. A milling cut on a formed panel is not played by it."]
+        },
+        {
+            "id": "fit_part",
+            "description": "A character fits a part or a made piece onto where it belongs.",
+            "actor_kinds": ["character"],
+            "actor_role": "actor",
+            "actor_count": 1,
+            "staging_roles": [
+                {"role": "actor", "ref_kinds": ["character"], "required": true, "unknown_allowed": false},
+                {"role": "part", "ref_kinds": ["part", "prop"], "required": true, "unknown_allowed": false},
+                {"role": "mount", "ref_kinds": ["part", "object", "vehicle", "prop"], "required": true, "unknown_allowed": false}
+            ],
+            "detail_unknown_allowed": ["hand"],
+            "execution_kind": "behavior",
+            "behavior_id": "fit_part",
+            "execution_requirements": {
+                "bindings": [
+                    {"behavior_role": "part", "from": "role:part", "accepts": {"part": "direct", "prop": "part_from_prop"}},
+                    {"behavior_role": "mount", "from": "role:mount", "accepts": {"part": "direct", "object": "mount_point", "vehicle": "mount_point", "prop": "mount_point"}}
+                ],
+                "supplied_later": ["mount points", "fitting path", "attachment"]
+            },
+            "support_status": "mapped_unverified",
+            "limits": []
+        },
+        {
+            "id": "fasten",
+            "description": "A character fastens a joint with a tool.",
+            "actor_kinds": ["character"],
+            "actor_role": "actor",
+            "actor_count": 1,
+            "staging_roles": [
+                {"role": "actor", "ref_kinds": ["character"], "required": true, "unknown_allowed": false},
+                {"role": "target", "ref_kinds": ["part"], "required": true, "unknown_allowed": false},
+                {"role": "tool", "ref_kinds": ["prop"], "required": true, "unknown_allowed": true}
+            ],
+            "detail_unknown_allowed": ["hand"],
+            "execution_kind": "behavior",
+            "behavior_id": "fasten",
+            "execution_requirements": {
+                "bindings": [
+                    {"behavior_role": "target", "from": "role:target", "accepts": {"part": "direct"}},
+                    {"behavior_role": "tool", "from": "role:tool", "needs": "prop_profile", "accepts": {"prop": "direct"}}
+                ],
+                "supplied_later": ["work point", "tool direction", "tool motion"]
+            },
+            "support_status": "mapped_unverified",
+            "limits": []
+        },
+        {
+            "id": "ride_in_stop",
+            "description": "A rider already on the motorcycle rides in and brings it to a stop.",
+            "actor_kinds": ["character"],
+            "actor_role": "rider",
+            "actor_count": 1,
+            "staging_roles": [
+                {"role": "rider", "ref_kinds": ["character"], "required": true, "unknown_allowed": false},
+                {"role": "vehicle", "ref_kinds": ["vehicle"], "required": true, "unknown_allowed": false}
+            ],
+            "detail_unknown_allowed": ["hand"],
+            "execution_kind": "behavior",
+            "behavior_id": "ride_in_stop",
+            "execution_requirements": {
+                "bindings": [
+                    {"behavior_role": "grip_l", "from": "execution_geometry"},
+                    {"behavior_role": "grip_r", "from": "execution_geometry"},
+                    {"behavior_role": "seat", "from": "execution_geometry"},
+                    {"behavior_role": "peg_l", "from": "execution_geometry"},
+                    {"behavior_role": "peg_r", "from": "execution_geometry"}
+                ],
+                "supplied_later": ["riding path", "speed", "stopping point", "body contact"]
+            },
+            "support_status": "mapped_unverified",
+            "limits": []
+        },
+        {
+            "id": "ride_through",
+            "description": "A rider already on the motorcycle rides it along a path without stopping.",
+            "actor_kinds": ["character"],
+            "actor_role": "rider",
+            "actor_count": 1,
+            "staging_roles": [
+                {"role": "rider", "ref_kinds": ["character"], "required": true, "unknown_allowed": false},
+                {"role": "vehicle", "ref_kinds": ["vehicle"], "required": true, "unknown_allowed": false}
+            ],
+            "detail_unknown_allowed": ["hand"],
+            "execution_kind": "behavior",
+            "behavior_id": null,
+            "execution_requirements": {
+                "bindings": [],
+                "supplied_later": ["riding path", "speed", "lean", "body contact"]
+            },
+            "support_status": "no_behavior",
+            "limits": ["No behavior of the 3D behavior catalog 1.0.0 rides along a path without stopping: ride_in_stop ends at a stop and ride_off starts from rest."]
+        },
+        {
+            "id": "vehicle_hold",
+            "description": "The motorcycle stays where it is, with its engine and lamps in the states the scene declares.",
+            "actor_kinds": ["vehicle"],
+            "actor_role": "vehicle",
+            "actor_count": 1,
+            "staging_roles": [
+                {"role": "vehicle", "ref_kinds": ["vehicle"], "required": true, "unknown_allowed": false}
+            ],
+            "detail_unknown_allowed": [],
+            "execution_kind": "behavior",
+            "behavior_id": "vehicle_hold",
+            "execution_requirements": {
+                "bindings": [
+                    {"behavior_role": "engine", "from": "states:engine"},
+                    {"behavior_role": "light_1", "from": "states:light"},
+                    {"behavior_role": "light_2", "from": "states:light"},
+                    {"behavior_role": "light_3", "from": "states:light"},
+                    {"behavior_role": "light_4", "from": "states:light"}
+                ],
+                "supplied_later": ["hold length within the shot"]
+            },
+            "support_status": "mapped_unverified",
+            "limits": []
+        },
+        {
+            "id": "hold_state",
+            "description": "Nothing acts: a subject keeps or shows the states the scene declares, such as a set or an object at rest.",
+            "actor_kinds": [],
+            "actor_role": "",
+            "actor_count": 0,
+            "staging_roles": [
+                {"role": "subject", "ref_kinds": ["character", "vehicle", "part", "object", "prop"], "required": true, "unknown_allowed": false}
+            ],
+            "detail_unknown_allowed": [],
+            "execution_kind": "scene_state",
+            "behavior_id": null,
+            "execution_requirements": {
+                "bindings": [],
+                "supplied_later": []
+            },
+            "support_status": "state_only",
+            "limits": []
+        }
+    ]
+}

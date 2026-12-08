@@ -1,0 +1,11 @@
+{
+  "format": "moto-shots-v5",
+  "status": "fail",
+  "data": {
+    "uses": [],
+    "actions": [],
+    "shots": [],
+    "conflicts": []
+  },
+  "flags": ["Use U009 names background BG06, which the backgrounds of the input do not hold, so SC05 cannot be filmed."]
+}

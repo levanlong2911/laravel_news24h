@@ -13,6 +13,7 @@ use App\Video\Inspiration\PhaseOneEvidence;
 use App\Video\Llm\JsonAnswer;
 use App\Video\Moto\MotoContract;
 use App\Video\Moto\MotoDesign;
+use App\Video\Moto\MotoDesignAssembly;
 use App\Video\Moto\MotoDesignCheck;
 use App\Video\Moto\MotoDesignPatch;
 use App\Video\Moto\MotoDesignRefs;
@@ -65,16 +66,27 @@ final class MotoDesignRevisionService
 
         $data = self::dataOf($answer);
         $themed = MotoDesign::themed($manifest);
+        $rowsDesign = MotoDesign::format($manifest) === MotoContract::DESIGN_FORMAT_V4;
 
         try {
-            $report['schema'] = PhaseOneEvidence::schemaDiagnostics($answer, $this->design->schemas($manifest));
-            $report['schema_lines'] = MotoDesignRefs::schemaIssues($report['schema'], $data, $themed);
+            $report['schema'] = PhaseOneEvidence::schemaDiagnostics($answer, $rowsDesign ? $this->design->pinnedSchemas($manifest) : $this->design->schemas($manifest));
+            $report['schema_lines'] = $rowsDesign
+                ? MotoDesignRefs::schemaIssues($report['schema'], [], false)
+                : MotoDesignRefs::schemaIssues($report['schema'], $data, $themed);
         } catch (\Throwable $e) {
             $report['schema_lines'] = ['không kiểm được schema: '.$e->getMessage()];
         }
 
         if (! $themed) {
             return ['reason' => 'Lượt này theo hợp đồng '.MotoContract::DESIGN_FORMAT.'; chẩn đoán refs và bản vá chỉ áp cho '.MotoContract::DESIGN_FORMAT_V2.'.'] + $report;
+        }
+
+        if ($rowsDesign) {
+            try {
+                $data = self::rowsData($stage);
+            } catch (\Throwable $e) {
+                return ['reason' => 'Không đọc được các hàng '.MotoContract::DESIGN_FORMAT_V4.' của lượt này: '.$e->getMessage()] + $report;
+            }
         }
 
         $report['refs'] = MotoDesignRefs::storyRefProblems($data);
@@ -148,6 +160,19 @@ final class MotoDesignRevisionService
             return ['reason' => 'Phản hồi đã lưu không đọc được JSON.'] + $report;
         }
 
+        $rowsSources = null;
+        $rowsSchemaVersion = null;
+
+        if (MotoDesign::format($manifest) === MotoContract::DESIGN_FORMAT_V4) {
+            try {
+                $rowsSources = MotoDesign::rowsSources((array) $stage->input_json);
+                $rowsSchemaVersion = MotoDesign::rowsSchemaVersion((array) $stage->input_json);
+                $answer = json_decode(MotoDesignPatch::encode((object) MotoDesignAssembly::decodeV4((string) $stage->raw_response, $rowsSources, $rowsSchemaVersion)), false, 512, JSON_THROW_ON_ERROR);
+            } catch (\Throwable $e) {
+                return ['reason' => 'Không đọc được các hàng '.MotoContract::DESIGN_FORMAT_V4.' của lượt này: '.$e->getMessage()] + $report;
+            }
+        }
+
         [$paths] = self::textPaths(self::dataOf($answer));
         $applied = MotoDesignPatch::apply($answer, $patch, $paths);
 
@@ -156,7 +181,9 @@ final class MotoDesignRevisionService
         }
 
         $report['changes'] = $applied['changes'];
-        $raw = MotoDesignPatch::encode($applied['answer']);
+        $raw = $rowsSources === null || $rowsSchemaVersion === null
+            ? MotoDesignPatch::encode($applied['answer'])
+            : MotoDesignAssembly::encodeV4((array) json_decode(MotoDesignPatch::encode($applied['answer']), true, 512, JSON_THROW_ON_ERROR), $rowsSources, $rowsSchemaVersion);
         [, $check] = $this->runs->evaluateAnswer($raw, $run, $manifest);
         $report['check'] = $check;
         $report['patch_hash'] = CanonicalJson::hash([
@@ -355,6 +382,18 @@ final class MotoDesignRevisionService
         $manifest = PlanningStageStore::metadataOf(is_array($stage->input_json) ? $stage->input_json : null)['manifest'] ?? null;
 
         return is_array($manifest) ? $manifest : null;
+    }
+
+    /**
+     * @return array<string, mixed> the data of a stored moto-design-v4 design, read from its rows with the sources its run pinned
+     *
+     * @throws \RuntimeException when the rows or the pinned sources cannot be read
+     */
+    private static function rowsData(VideoPlanningStage $stage): array
+    {
+        $design = MotoDesign::decodedRows((string) $stage->raw_response, is_array($stage->input_json) ? $stage->input_json : []);
+
+        return is_array($design['data'] ?? null) ? $design['data'] : [];
     }
 
     /** @return array<string, mixed> */

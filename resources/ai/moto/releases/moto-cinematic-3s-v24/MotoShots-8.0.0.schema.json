@@ -1,0 +1,371 @@
+{
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+        "format",
+        "status",
+        "data",
+        "flags"
+    ],
+    "properties": {
+        "format": {
+            "type": "string",
+            "const": "moto-shots-v8"
+        },
+        "status": {
+            "type": "string",
+            "enum": [
+                "ok",
+                "partial",
+                "fail"
+            ]
+        },
+        "data": {
+            "$ref": "#/$defs/data"
+        },
+        "flags": {
+            "$ref": "#/$defs/strings"
+        }
+    },
+    "$defs": {
+        "strings": {
+            "type": "array",
+            "items": {
+                "type": "string"
+            }
+        },
+        "rows": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/strings"
+            }
+        },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "uses",
+                "actions",
+                "shots",
+                "conflicts"
+            ],
+            "properties": {
+                "uses": {
+                    "$ref": "#/$defs/rows"
+                },
+                "actions": {
+                    "$ref": "#/$defs/rows"
+                },
+                "shots": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/shot"
+                    }
+                },
+                "conflicts": {
+                    "$ref": "#/$defs/rows"
+                }
+            }
+        },
+        "shot": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "id",
+                "end_ms",
+                "purpose",
+                "in_frame",
+                "off_frame",
+                "must_show",
+                "camera",
+                "camera_path",
+                "camera_effects",
+                "composition",
+                "first_frame",
+                "end_frame",
+                "results",
+                "cut",
+                "assumptions",
+                "evidence_refs"
+            ],
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "end_ms": {
+                    "type": "integer"
+                },
+                "purpose": {
+                    "type": "string"
+                },
+                "in_frame": {
+                    "$ref": "#/$defs/strings"
+                },
+                "off_frame": {
+                    "$ref": "#/$defs/rows"
+                },
+                "must_show": {
+                    "$ref": "#/$defs/rows"
+                },
+                "camera": {
+                    "$ref": "#/$defs/camera"
+                },
+                "camera_path": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/segment"
+                    }
+                },
+                "camera_effects": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/effect"
+                    }
+                },
+                "composition": {
+                    "$ref": "#/$defs/rows"
+                },
+                "first_frame": {
+                    "type": "string"
+                },
+                "end_frame": {
+                    "type": "string"
+                },
+                "results": {
+                    "$ref": "#/$defs/rows"
+                },
+                "cut": {
+                    "$ref": "#/$defs/rows"
+                },
+                "assumptions": {
+                    "$ref": "#/$defs/strings"
+                },
+                "evidence_refs": {
+                    "$ref": "#/$defs/strings"
+                }
+            }
+        },
+        "camera": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "pose_mode",
+                "scale",
+                "vertical_mode",
+                "cells"
+            ],
+            "properties": {
+                "pose_mode": {
+                    "type": "string",
+                    "enum": [
+                        "spherical",
+                        "rig"
+                    ]
+                },
+                "scale": {
+                    "type": "string",
+                    "enum": [
+                        "extreme_wide",
+                        "wide",
+                        "medium",
+                        "close",
+                        "macro"
+                    ]
+                },
+                "vertical_mode": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "height",
+                            "elevation"
+                        ]
+                    }
+                },
+                "cells": {
+                    "$ref": "#/$defs/strings"
+                }
+            }
+        },
+        "segment": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "technique",
+                "framing",
+                "look_mode",
+                "direction",
+                "path_shape",
+                "easing",
+                "join",
+                "param_keys",
+                "cells"
+            ],
+            "properties": {
+                "technique": {
+                    "type": "string",
+                    "enum": [
+                        "static",
+                        "pan",
+                        "tilt",
+                        "dolly",
+                        "truck",
+                        "pedestal",
+                        "orbit",
+                        "tracking",
+                        "crane",
+                        "follow",
+                        "pov",
+                        "macro_slide",
+                        "rack_focus",
+                        "handheld",
+                        "zoom",
+                        "drone"
+                    ]
+                },
+                "framing": {
+                    "type": "string",
+                    "enum": [
+                        "extreme_wide",
+                        "wide",
+                        "medium",
+                        "close",
+                        "macro"
+                    ]
+                },
+                "look_mode": {
+                    "type": "string",
+                    "enum": [
+                        "fixed",
+                        "lock",
+                        "transition",
+                        "rig"
+                    ]
+                },
+                "direction": {
+                    "type": "string",
+                    "enum": [
+                        "none",
+                        "left",
+                        "right",
+                        "in",
+                        "out",
+                        "up",
+                        "down",
+                        "clockwise",
+                        "counterclockwise",
+                        "forward",
+                        "backward"
+                    ]
+                },
+                "path_shape": {
+                    "type": "string",
+                    "enum": [
+                        "hold",
+                        "line",
+                        "curve",
+                        "orbit",
+                        "rig"
+                    ]
+                },
+                "easing": {
+                    "type": "string",
+                    "enum": [
+                        "linear",
+                        "smooth"
+                    ]
+                },
+                "join": {
+                    "type": "string",
+                    "enum": [
+                        "continue",
+                        "settle",
+                        "cut"
+                    ]
+                },
+                "param_keys": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "travel_m",
+                            "angle_deg",
+                            "end_height_m",
+                            "curve_bulge_m",
+                            "end_lens_mm",
+                            "amplitude_m",
+                            "amplitude_deg",
+                            "frequency_hz"
+                        ]
+                    }
+                },
+                "cells": {
+                    "$ref": "#/$defs/strings"
+                }
+            }
+        },
+        "effect": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "technique",
+                "direction",
+                "easing",
+                "param_keys",
+                "cells"
+            ],
+            "properties": {
+                "technique": {
+                    "type": "string",
+                    "enum": [
+                        "rack_focus",
+                        "zoom",
+                        "handheld"
+                    ]
+                },
+                "direction": {
+                    "type": "string",
+                    "enum": [
+                        "none",
+                        "left",
+                        "right",
+                        "in",
+                        "out",
+                        "up",
+                        "down",
+                        "clockwise",
+                        "counterclockwise",
+                        "forward",
+                        "backward"
+                    ]
+                },
+                "easing": {
+                    "type": "string",
+                    "enum": [
+                        "linear",
+                        "smooth"
+                    ]
+                },
+                "param_keys": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "travel_m",
+                            "angle_deg",
+                            "end_height_m",
+                            "curve_bulge_m",
+                            "end_lens_mm",
+                            "amplitude_m",
+                            "amplitude_deg",
+                            "frequency_hz"
+                        ]
+                    }
+                },
+                "cells": {
+                    "$ref": "#/$defs/strings"
+                }
+            }
+        }
+    }
+}

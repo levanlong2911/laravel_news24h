@@ -47,7 +47,8 @@ final class ShotRenderPlanService
 
         $shot = $shots[$position];
         $inScene = array_column(array_filter($shots, static fn (array $row): bool => $row['scene'] === $shot['scene']), 'id');
-        $continuity = collect((array) $shot['reference_needs'])->firstWhere('kind', 'continuity');
+        $film = \App\Video\Moto\MotoShotFilmSource::isShot($shot);
+        $continuity = collect($film ? \App\Video\Moto\MotoShotFilmSource::needs($shot) : (array) $shot['reference_needs'])->firstWhere('kind', 'continuity');
 
         return VideoRenderScene::create([
             'project_id' => $projectId,
@@ -56,9 +57,13 @@ final class ShotRenderPlanService
             'scene_index' => $position + 1,
             'shot_index' => (int) array_search($shotId, $inScene, true) + 1,
             'purpose' => (string) $shot['purpose'],
-            'duration_ms' => (int) $shot['render_duration_ms'],
+            'duration_ms' => $film ? (int) $shot['timeline']['duration_ms'] : (int) $shot['render_duration_ms'],
             'delta_prompt' => '',
-            'prompt_version' => MotoShotPlanner::VERSION,
+            'prompt_version' => match (true) {
+                $film && \App\Video\Moto\MotoShotFilmSource::typedCamera($shot) => \App\Video\Moto\MotoShotFilmPlanner::VERSION_CAMERA,
+                $film => \App\Video\Moto\MotoShotFilmPlanner::VERSION,
+                default => MotoShotPlanner::VERSION,
+            },
             'transition_mode' => $continuity === null ? 'hard_cut_edit' : 'continuation_edit',
             'source_scene_code' => $continuity['target'] ?? null,
             'state_json' => [self::SOURCE_KEY => [
@@ -67,8 +72,8 @@ final class ShotRenderPlanService
                 'content_hash' => (string) $approved['token']['content_hash'],
                 'shot_id' => $shotId,
                 'scene_id' => (string) $shot['scene'],
-                'fingerprint' => (string) $shot['fingerprint'],
-            ]],
+                'fingerprint' => $film ? \App\Video\Moto\MotoShotFilmSource::fingerprint($shot) : (string) $shot['fingerprint'],
+            ] + ($film ? ['format' => $shot['format'], 'timeline' => $shot['timeline']] : [])],
         ]);
     }
 

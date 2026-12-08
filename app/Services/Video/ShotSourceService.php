@@ -18,6 +18,7 @@ use App\Video\Superyacht\Support\CanonicalJson;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use App\Video\Moto\MotoCheckRules;
+use App\Video\Moto\MotoContract;
 use RuntimeException;
 
 final class ShotSourceService
@@ -135,11 +136,75 @@ final class ShotSourceService
             return [null, 'already_approved'];
         }
 
-        return $this->approve($projectId, $stageId, (string) $evaluation['content_hash'], (int) ($selection['version'] ?? 0), (string) Str::uuid(), null);
+        return $this->approve($projectId, $stageId, (string) $evaluation['content_hash'], (int) ($selection['version'] ?? 0), (string) Str::uuid(), null, true);
     }
 
-    /** @return array{0: ?VideoReviewDecision, 1: string} */
-    public function approve(string $projectId, string $stageId, string $expectedHash, int $expectedVersion, string $operationId, ?string $reviewerId): array
+    /**
+     * @return ?string why the project keeps the shot plan it selected when another run passes: the selected plan is still valid — its approval, its content, its derived plan and its sources hold, read by the contract its own run pinned — or it cannot be read again because this code has no reader for the version it pinned, which is no proof that it is invalid. Null when no other run is selected or the selected one is readable and no longer valid, so a run that passes may take the selection
+     */
+    public function planInUse(string $projectId, string $stageId): ?string
+    {
+        $selectedId = (string) ($this->selection($projectId)['stage_id'] ?? '');
+
+        if ($selectedId === '' || $selectedId === $stageId) {
+            return null;
+        }
+
+        try {
+            $this->readApprovedSource($projectId, true);
+
+            return 'Dự án đang dùng một kế hoạch shot đã duyệt còn hợp lệ — lượt này là ứng viên, không tự thay bản đang dùng.';
+        } catch (RuntimeException) {
+            $selected = $this->shotStage($projectId, $selectedId);
+            $unsupported = $selected === null ? null : $this->unsupported($projectId, $selected);
+
+            return $unsupported === null ? null : 'Không đọc lại được kế hoạch shot đang chọn nên giữ nguyên lựa chọn: '.$unsupported;
+        }
+    }
+
+    /**
+     * @return ?string why this code has no reader for the contract a stored run pinned: it stored no manifest, context or source, its context does not fit its contract, or its answer is stored in another format than the one its context pinned; null when the run can be read again by its own contract
+     */
+    private function unsupported(string $projectId, VideoPlanningStage $stage): ?string
+    {
+        $meta = PlanningStageStore::metadataOf(is_array($stage->input_json) ? $stage->input_json : null);
+
+        if (! is_array($meta['manifest'] ?? null) || ! is_array($meta['context'] ?? null) || ! is_array($meta['source'] ?? null)) {
+            return 'lượt này không lưu đủ manifest, ngữ cảnh kiểm và nguồn.';
+        }
+
+        try {
+            $adapter = $this->workflowFor($projectId)['adapter'];
+            $problem = $adapter->contextProblem($meta['context'], ScriptEvaluation::contract($meta['manifest']));
+        } catch (RuntimeException $e) {
+            return $e->getMessage();
+        }
+
+        if ($problem !== null) {
+            return $problem.'.';
+        }
+
+        $expected = self::formatOf($meta['context'], $adapter);
+
+        return (($stage->output_json['format'] ?? null) !== $expected) ? 'định dạng đã lưu '.json_encode($stage->output_json['format'] ?? null).' không phải '.$expected.' mà lượt này ghim.' : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $context  the check context a run pinned
+     * @return string the format the answer of that run is stored in: the format its own context pinned when it is one this code reads by the pinned contract (moto-shots-v4, moto-shots-v5, moto-shots-v6, moto-shots-v8), whatever release the project has now; for a run that pinned none, the format of the release of the project
+     */
+    private static function formatOf(array $context, ShotWorkflow $adapter): string
+    {
+        $pinned = $context['format'] ?? null;
+
+        return in_array($pinned, [MotoContract::SHOTS_FORMAT_V4, MotoContract::SHOTS_FORMAT_V5, MotoContract::SHOTS_FORMAT_V6, MotoContract::SHOTS_FORMAT_V8], true) ? $pinned : $adapter->format();
+    }
+
+    /**
+     * @param  bool  $onlyWhenFree  an approval by rule pass: refused, inside the transaction that holds the project lock, while planInUse() gives a reason — so a run that finishes late never takes the selection another run was given meanwhile
+     * @return array{0: ?VideoReviewDecision, 1: string}
+     */
+    public function approve(string $projectId, string $stageId, string $expectedHash, int $expectedVersion, string $operationId, ?string $reviewerId, bool $onlyWhenFree = false): array
     {
         if (! Str::isUuid($operationId)) {
             return [null, 'Mã thao tác duyệt không hợp lệ — tải lại trang.'];
@@ -151,11 +216,15 @@ final class ShotSourceService
             return [null, $e->getMessage()];
         }
 
-        return DB::transaction(function () use ($projectId, $stageId, $expectedHash, $expectedVersion, $operationId, $reviewerId, $flow): array {
+        return DB::transaction(function () use ($projectId, $stageId, $expectedHash, $expectedVersion, $operationId, $reviewerId, $flow, $onlyWhenFree): array {
             $project = VideoProject::query()->whereKey($projectId)->lockForUpdate()->first();
 
             if ($project === null) {
                 return [null, 'Không tìm thấy dự án.'];
+            }
+
+            if ($onlyWhenFree && ($kept = $this->planInUse($projectId, $stageId)) !== null) {
+                return [null, $kept];
             }
 
             $payloadHash = hash('sha256', json_encode([$projectId, $stageId, 'approved', $expectedHash, $expectedVersion], JSON_THROW_ON_ERROR));
@@ -223,7 +292,7 @@ final class ShotSourceService
                     'operation_payload_hash' => $payloadHash,
                     'content_hash' => $evaluation['content_hash'],
                     'contract' => $evaluation['contract'],
-                    'format' => $flow['adapter']->format(),
+                    'format' => $evaluation['document']['format'] ?? $flow['adapter']->format(),
                     'check_version' => $check['version'],
                     'planner_version' => $evaluation['derived']['version'] ?? null,
                     'planning_revision' => $stage->planning_revision,
@@ -257,7 +326,20 @@ final class ShotSourceService
         return ModelSheetService::sourceOnce(self::class, $projectId, fn (): array => $this->readApprovedSource($projectId));
     }
 
-    private function readApprovedSource(string $projectId): array
+    /**
+     * @return array{stage_id: string, document: array<string, mixed>, plan: array<string, mixed>, token: array{version: string, stage_id: string, content_hash: string, selection_version: int, source_fingerprint: string}} the approved shot plan as the shot screen and the run that may replace it read it: approvedSource() with every check it makes, in any format. A plan of moto-shots-v4 is read here; every step after Phase 7 still refuses that format through approvedSource()
+     *
+     * @throws RuntimeException when no shot plan is approved, it no longer matches its approval, its derived plan changed or its sources changed
+     */
+    public function approvedHandoff(string $projectId): array
+    {
+        return ModelSheetService::sourceOnce(self::class.'::handoff', $projectId, fn (): array => $this->readApprovedSource($projectId, true));
+    }
+
+    /**
+     * @param  bool  $handoff  read for the shot screen and the run that may replace the plan (approvedHandoff()): a plan of moto-shots-v4 is not refused
+     */
+    private function readApprovedSource(string $projectId, bool $handoff = false): array
     {
         $flow = $this->workflowFor($projectId);
         $selection = $this->selection($projectId) ?? throw new RuntimeException('Dự án chưa có kế hoạch shot đã duyệt.');
@@ -308,13 +390,13 @@ final class ShotSourceService
     /**
      * @param  array<string, mixed>  $check  the check of the shot run
      * @param  VideoPlanningStage  $stage  the run, with the context it pinned
-     * @return bool whether the status the model gave its plan holds a usable plan back. Not for a run that pinned the full-coverage policy (MotoShotsCheck::COVERAGE): code itself holds such a plan to every event of the source, the shot budget and the limits of a shot, so a plan that passes and is usable is approved by rule pass whatever status the model gave, and what the model calls a blocking conflict stays on the screen as its own warning for the reviewer. For any other run a status other than ok holds the plan back as before
+     * @return bool whether the status the model gave its plan holds a usable plan back. Not for a run that pinned the full-coverage policy (MotoShotsCheck::COVERAGE): code itself holds such a plan to every event of the source, the shot budget and the limits of a shot, so a plan that passes and is usable is approved by rule pass whatever status the model gave, and what the model calls a blocking conflict stays on the screen as its own warning for the reviewer. A run of moto-shots-v4 and any other run: a status other than ok holds the plan back
      */
     public static function heldByStatus(array $check, VideoPlanningStage $stage): bool
     {
         $context = (array) (PlanningStageStore::metadataOf(is_array($stage->input_json) ? $stage->input_json : null)['context'] ?? []);
 
-        return ($check['status'] ?? null) !== 'ok' && ($context['shot_editing_policy'] ?? null) !== \App\Video\Moto\MotoShotsCheck::COVERAGE;
+        return ($check['status'] ?? null) !== 'ok' && (in_array($context['format'] ?? null, [MotoContract::SHOTS_FORMAT_V4, MotoContract::SHOTS_FORMAT_V5, MotoContract::SHOTS_FORMAT_V6, MotoContract::SHOTS_FORMAT_V8], true) ||($context['shot_editing_policy'] ?? null) !== \App\Video\Moto\MotoShotsCheck::COVERAGE);
     }
 
     /** @return array{0: array<string, mixed>, 1: ?string} the evaluation with derived_problem, ShotSourceService::derivedProblem(), or why the stage cannot be evaluated */
@@ -327,8 +409,10 @@ final class ShotSourceService
             return [[], 'Kế hoạch shot này không lưu đủ manifest, ngữ cảnh kiểm và nguồn của lượt chạy.'];
         }
 
-        if (($output['format'] ?? null) !== $adapter->format()) {
-            return [[], 'Kế hoạch shot này theo định dạng '.json_encode($output['format'] ?? null).', bước này chỉ hỗ trợ '.$adapter->format().'.'];
+        $expected = self::formatOf($meta['context'], $adapter);
+
+        if (($output['format'] ?? null) !== $expected) {
+            return [[], 'Kế hoạch shot này theo định dạng '.json_encode($output['format'] ?? null).', lượt này chỉ đọc lại được theo '.$expected.' mà nó ghim.'];
         }
 
         try {

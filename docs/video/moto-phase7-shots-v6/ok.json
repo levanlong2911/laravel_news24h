@@ -1,0 +1,1028 @@
+{
+    "format": "moto-shots-v6",
+    "status": "ok",
+    "data": {
+        "uses": [
+            [
+                "U001",
+                "2000"
+            ],
+            [
+                "U002",
+                "4200"
+            ],
+            [
+                "U003",
+                "6200"
+            ],
+            [
+                "U004",
+                "8000"
+            ],
+            [
+                "U005",
+                "10400"
+            ],
+            [
+                "U006",
+                "12000"
+            ],
+            [
+                "U007",
+                "13300"
+            ],
+            [
+                "U008",
+                "14600"
+            ],
+            [
+                "U009",
+                "16000"
+            ]
+        ],
+        "actions": [
+            [
+                "AC01",
+                "0",
+                "1600"
+            ],
+            [
+                "AC02",
+                "2000",
+                "3760"
+            ],
+            [
+                "AC03",
+                "4200",
+                "5000"
+            ],
+            [
+                "AC04",
+                "5000",
+                "5800"
+            ],
+            [
+                "AC05",
+                "6200",
+                "6488"
+            ],
+            [
+                "AC06",
+                "6488",
+                "6776"
+            ],
+            [
+                "AC07",
+                "6776",
+                "7064"
+            ],
+            [
+                "AC08",
+                "7064",
+                "7352"
+            ],
+            [
+                "AC09",
+                "7352",
+                "7640"
+            ],
+            [
+                "AC10",
+                "8000",
+                "9920"
+            ],
+            [
+                "AC11",
+                "10400",
+                "11680"
+            ],
+            [
+                "AC12",
+                "12000",
+                "14340"
+            ],
+            [
+                "AC13",
+                "14600",
+                "15720"
+            ]
+        ],
+        "shots": [
+            {
+                "id": "SC01_SH01",
+                "end_ms": 2000,
+                "purpose": "Show wipe of the dished study panel.",
+                "in_frame": [
+                    "character:CH01",
+                    "prop:PR01",
+                    "prop:PR02"
+                ],
+                "off_frame": [],
+                "must_show": [
+                    [
+                        "character:CH01",
+                        "0",
+                        "2000",
+                        "The character:CH01 reads clearly."
+                    ]
+                ],
+                "camera": {
+                    "pose_mode": "spherical",
+                    "target_ref": "character:CH01",
+                    "framing_ref": "character:CH01",
+                    "frame_ref": "location:LOC01",
+                    "scale": "medium",
+                    "lens_mm": 35,
+                    "distance_m": 2.5,
+                    "azimuth_deg": 20,
+                    "vertical_mode": "height",
+                    "vertical_value": 1.4,
+                    "focus_ref": null,
+                    "aperture_f": null
+                },
+                "camera_path": [
+                    {
+                        "end_ms": 2000,
+                        "technique": "dolly",
+                        "framing": "medium",
+                        "framing_ref": "character:CH01",
+                        "look_mode": "lock",
+                        "look_at_ref": "character:CH01",
+                        "direction": "in",
+                        "path_shape": "line",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "travel_m",
+                                "value": 0.4
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Dolly in 0.4 m toward the designer and settle."
+                    }
+                ],
+                "camera_effects": [],
+                "composition": [
+                    [
+                        "The character:CH01",
+                        "Clear foreground",
+                        "The set of BG01",
+                        "The subject at the centre",
+                        "Shallow depth"
+                    ]
+                ],
+                "first_frame": "The character:CH01 at the start of wipe of the dished study panel.",
+                "end_frame": "The character:CH01 at the end of wipe of the dished study panel.",
+                "results": [
+                    [
+                        "action:AC01:result beat:B01:result",
+                        "1600",
+                        "2000",
+                        "character:CH01"
+                    ]
+                ],
+                "cut": [
+                    [
+                        "",
+                        ""
+                    ]
+                ],
+                "assumptions": [],
+                "evidence_refs": [
+                    "IN:beats.B01.action"
+                ]
+            },
+            {
+                "id": "SC01_SH02",
+                "end_ms": 4200,
+                "purpose": "Show drawing the fan on the study panel.",
+                "in_frame": [
+                    "character:CH01",
+                    "prop:PR01",
+                    "prop:PR04"
+                ],
+                "off_frame": [],
+                "must_show": [
+                    [
+                        "character:CH01",
+                        "2000",
+                        "4200",
+                        "The character:CH01 reads clearly."
+                    ]
+                ],
+                "camera": {
+                    "pose_mode": "spherical",
+                    "target_ref": "character:CH01",
+                    "framing_ref": "character:CH01",
+                    "frame_ref": "location:LOC01",
+                    "scale": "medium",
+                    "lens_mm": 35,
+                    "distance_m": 2.1,
+                    "azimuth_deg": 20,
+                    "vertical_mode": "height",
+                    "vertical_value": 1.4,
+                    "focus_ref": null,
+                    "aperture_f": null
+                },
+                "camera_path": [
+                    {
+                        "end_ms": 3200,
+                        "technique": "truck",
+                        "framing": "medium",
+                        "framing_ref": "character:CH01",
+                        "look_mode": "fixed",
+                        "look_at_ref": null,
+                        "direction": "right",
+                        "path_shape": "line",
+                        "easing": "smooth",
+                        "join": "continue",
+                        "params": [
+                            {
+                                "key": "travel_m",
+                                "value": 0.3
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Truck right 0.3 m and keep moving into the next stretch."
+                    },
+                    {
+                        "end_ms": 4200,
+                        "technique": "truck",
+                        "framing": "medium",
+                        "framing_ref": "character:CH01",
+                        "look_mode": "fixed",
+                        "look_at_ref": null,
+                        "direction": "right",
+                        "path_shape": "line",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "travel_m",
+                                "value": 0.2
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Truck right 0.2 m more and settle on the drawn fan."
+                    }
+                ],
+                "camera_effects": [
+                    {
+                        "start_ms": 2400,
+                        "end_ms": 3800,
+                        "technique": "handheld",
+                        "direction": "none",
+                        "easing": "smooth",
+                        "params": [
+                            {
+                                "key": "frequency_hz",
+                                "value": 1.5
+                            },
+                            {
+                                "key": "amplitude_m",
+                                "value": 0.004
+                            },
+                            {
+                                "key": "amplitude_deg",
+                                "value": 0.3
+                            }
+                        ],
+                        "refs": [],
+                        "description": "A light sway that runs across the join of the two moves."
+                    }
+                ],
+                "composition": [
+                    [
+                        "The character:CH01",
+                        "Clear foreground",
+                        "The set of BG01",
+                        "The subject at the centre",
+                        "Shallow depth"
+                    ]
+                ],
+                "first_frame": "The character:CH01 at the start of drawing the fan on the study panel.",
+                "end_frame": "The character:CH01 at the end of drawing the fan on the study panel.",
+                "results": [
+                    [
+                        "action:AC02:result beat:B02:result",
+                        "3760",
+                        "4200",
+                        "character:CH01"
+                    ]
+                ],
+                "cut": [
+                    [
+                        "continuous",
+                        "The take runs on."
+                    ]
+                ],
+                "assumptions": [],
+                "evidence_refs": [
+                    "IN:beats.B02.action"
+                ]
+            },
+            {
+                "id": "SC02_SH01",
+                "end_ms": 6200,
+                "purpose": "Show machining the recess and seating the strip.",
+                "in_frame": [
+                    "character:CH02",
+                    "object:LOC01/O04",
+                    "part:P13",
+                    "prop:PR05"
+                ],
+                "off_frame": [],
+                "must_show": [
+                    [
+                        "character:CH02",
+                        "4200",
+                        "6200",
+                        "The character:CH02 reads clearly."
+                    ]
+                ],
+                "camera": {
+                    "pose_mode": "spherical",
+                    "target_ref": "part:P13",
+                    "framing_ref": "part:P13",
+                    "frame_ref": "object:LOC01/O04",
+                    "scale": "close",
+                    "lens_mm": 35,
+                    "distance_m": 0.6,
+                    "azimuth_deg": 40,
+                    "vertical_mode": "elevation",
+                    "vertical_value": 25,
+                    "focus_ref": "part:P13",
+                    "aperture_f": 2.8
+                },
+                "camera_path": [
+                    {
+                        "end_ms": 5200,
+                        "technique": "macro_slide",
+                        "framing": "close",
+                        "framing_ref": "part:P13",
+                        "look_mode": "lock",
+                        "look_at_ref": "part:P13",
+                        "direction": "right",
+                        "path_shape": "line",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "travel_m",
+                                "value": 0.06
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Macro slide right 6 cm along the recess and settle."
+                    },
+                    {
+                        "end_ms": 6200,
+                        "technique": "pedestal",
+                        "framing": "close",
+                        "framing_ref": "part:P13",
+                        "look_mode": "lock",
+                        "look_at_ref": "part:P13",
+                        "direction": "up",
+                        "path_shape": "line",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "travel_m",
+                                "value": 0.1
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Rise 10 cm and settle over the seated strip."
+                    }
+                ],
+                "camera_effects": [
+                    {
+                        "start_ms": 4800,
+                        "end_ms": 5600,
+                        "technique": "rack_focus",
+                        "direction": "none",
+                        "easing": "smooth",
+                        "params": [],
+                        "refs": [
+                            {
+                                "role": "focus_from",
+                                "ref": "part:P13"
+                            },
+                            {
+                                "role": "focus_to",
+                                "ref": "character:CH02"
+                            }
+                        ],
+                        "description": "Shift the focus from the panel to the fabricator across the join."
+                    }
+                ],
+                "composition": [
+                    [
+                        "The character:CH02",
+                        "Clear foreground",
+                        "The set of BG02",
+                        "The subject at the centre",
+                        "Shallow depth"
+                    ]
+                ],
+                "first_frame": "The character:CH02 at the start of machining the recess and seating the strip.",
+                "end_frame": "The character:CH02 at the end of machining the recess and seating the strip.",
+                "results": [
+                    [
+                        "action:AC03:result action:AC04:result beat:B03:result",
+                        "5800",
+                        "6200",
+                        "character:CH02"
+                    ]
+                ],
+                "cut": [
+                    [
+                        "",
+                        ""
+                    ]
+                ],
+                "assumptions": [],
+                "evidence_refs": [
+                    "IN:beats.B03.action"
+                ]
+            },
+            {
+                "id": "SC03_SH01",
+                "end_ms": 8000,
+                "purpose": "Show bringing the tank, spine and tail pieces together.",
+                "in_frame": [
+                    "character:CH02",
+                    "part:P13",
+                    "part:P01",
+                    "part:P14",
+                    "part:P17",
+                    "part:P24",
+                    "part:P26"
+                ],
+                "off_frame": [],
+                "must_show": [
+                    [
+                        "character:CH02",
+                        "6200",
+                        "8000",
+                        "The character:CH02 reads clearly."
+                    ]
+                ],
+                "camera": {
+                    "pose_mode": "spherical",
+                    "target_ref": "character:CH02",
+                    "framing_ref": "character:CH02",
+                    "frame_ref": "location:LOC01",
+                    "scale": "medium",
+                    "lens_mm": 35,
+                    "distance_m": 2.5,
+                    "azimuth_deg": 300,
+                    "vertical_mode": "height",
+                    "vertical_value": 1.3,
+                    "focus_ref": null,
+                    "aperture_f": null
+                },
+                "camera_path": [
+                    {
+                        "end_ms": 7400,
+                        "technique": "orbit",
+                        "framing": "medium",
+                        "framing_ref": "character:CH02",
+                        "look_mode": "lock",
+                        "look_at_ref": "character:CH02",
+                        "direction": "counterclockwise",
+                        "path_shape": "orbit",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "angle_deg",
+                                "value": 30
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Orbit 30 degrees counterclockwise around the fabricator."
+                    },
+                    {
+                        "end_ms": 8000,
+                        "technique": "tilt",
+                        "framing": "medium",
+                        "framing_ref": "character:CH02",
+                        "look_mode": "transition",
+                        "look_at_ref": "character:CH02",
+                        "direction": "up",
+                        "path_shape": "hold",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "angle_deg",
+                                "value": 8
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Tilt up 8 degrees to the face of the fabricator."
+                    }
+                ],
+                "camera_effects": [],
+                "composition": [
+                    [
+                        "The character:CH02",
+                        "Clear foreground",
+                        "The set of BG03",
+                        "The subject at the centre",
+                        "Shallow depth"
+                    ]
+                ],
+                "first_frame": "The character:CH02 at the start of bringing the tank, spine and tail pieces together.",
+                "end_frame": "The character:CH02 at the end of bringing the tank, spine and tail pieces together.",
+                "results": [
+                    [
+                        "action:AC05:result action:AC06:result action:AC07:result action:AC08:result action:AC09:result beat:B04:result",
+                        "7640",
+                        "8000",
+                        "character:CH02"
+                    ]
+                ],
+                "cut": [
+                    [
+                        "",
+                        ""
+                    ]
+                ],
+                "assumptions": [],
+                "evidence_refs": [
+                    "IN:beats.B04.action"
+                ]
+            },
+            {
+                "id": "SC04_SH01",
+                "end_ms": 10400,
+                "purpose": "Show full view of the finished motorcycle.",
+                "in_frame": [
+                    "vehicle"
+                ],
+                "off_frame": [],
+                "must_show": [
+                    [
+                        "vehicle",
+                        "8000",
+                        "10400",
+                        "The vehicle reads clearly."
+                    ]
+                ],
+                "camera": {
+                    "pose_mode": "spherical",
+                    "target_ref": "vehicle",
+                    "framing_ref": "vehicle",
+                    "frame_ref": "vehicle",
+                    "scale": "wide",
+                    "lens_mm": 35,
+                    "distance_m": 4,
+                    "azimuth_deg": 90,
+                    "vertical_mode": "height",
+                    "vertical_value": 0.9,
+                    "focus_ref": null,
+                    "aperture_f": null
+                },
+                "camera_path": [
+                    {
+                        "end_ms": 10400,
+                        "technique": "crane",
+                        "framing": "wide",
+                        "framing_ref": "vehicle",
+                        "look_mode": "lock",
+                        "look_at_ref": "vehicle",
+                        "direction": "forward",
+                        "path_shape": "curve",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "travel_m",
+                                "value": 1
+                            },
+                            {
+                                "key": "end_height_m",
+                                "value": 2
+                            },
+                            {
+                                "key": "curve_bulge_m",
+                                "value": 0.3
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Crane forward 1 m while rising to 2 m over the finished motorcycle."
+                    }
+                ],
+                "camera_effects": [],
+                "composition": [
+                    [
+                        "The vehicle",
+                        "Clear foreground",
+                        "The set of BG04",
+                        "The subject at the centre",
+                        "Shallow depth"
+                    ]
+                ],
+                "first_frame": "The vehicle at the start of full view of the finished motorcycle.",
+                "end_frame": "The vehicle at the end of full view of the finished motorcycle.",
+                "results": [
+                    [
+                        "action:AC10:result beat:B05:result",
+                        "9920",
+                        "10400",
+                        "vehicle"
+                    ]
+                ],
+                "cut": [
+                    [
+                        "",
+                        ""
+                    ]
+                ],
+                "assumptions": [],
+                "evidence_refs": [
+                    "IN:beats.B05.action"
+                ]
+            },
+            {
+                "id": "SC04_SH02",
+                "end_ms": 12000,
+                "purpose": "Show glide along the tank and tail.",
+                "in_frame": [
+                    "vehicle"
+                ],
+                "off_frame": [],
+                "must_show": [
+                    [
+                        "vehicle",
+                        "10400",
+                        "12000",
+                        "The vehicle reads clearly."
+                    ]
+                ],
+                "camera": {
+                    "pose_mode": "spherical",
+                    "target_ref": "vehicle",
+                    "framing_ref": "vehicle",
+                    "frame_ref": "vehicle",
+                    "scale": "medium",
+                    "lens_mm": 35,
+                    "distance_m": 2.5,
+                    "azimuth_deg": 90,
+                    "vertical_mode": "height",
+                    "vertical_value": 1.1,
+                    "focus_ref": null,
+                    "aperture_f": null
+                },
+                "camera_path": [
+                    {
+                        "end_ms": 12000,
+                        "technique": "static",
+                        "framing": "medium",
+                        "framing_ref": "vehicle",
+                        "look_mode": "fixed",
+                        "look_at_ref": null,
+                        "direction": "none",
+                        "path_shape": "hold",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [],
+                        "refs": [],
+                        "description": "A deliberate hold on the tank and tail."
+                    }
+                ],
+                "camera_effects": [
+                    {
+                        "start_ms": 10800,
+                        "end_ms": 11600,
+                        "technique": "zoom",
+                        "direction": "in",
+                        "easing": "smooth",
+                        "params": [
+                            {
+                                "key": "end_lens_mm",
+                                "value": 50
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Zoom in from 35 mm to 50 mm on the batten fan."
+                    }
+                ],
+                "composition": [
+                    [
+                        "The vehicle",
+                        "Clear foreground",
+                        "The set of BG04",
+                        "The subject at the centre",
+                        "Shallow depth"
+                    ]
+                ],
+                "first_frame": "The vehicle at the start of glide along the tank and tail.",
+                "end_frame": "The vehicle at the end of glide along the tank and tail.",
+                "results": [
+                    [
+                        "action:AC11:result beat:B06:result",
+                        "11680",
+                        "12000",
+                        "vehicle"
+                    ]
+                ],
+                "cut": [
+                    [
+                        "continuous",
+                        "The take runs on."
+                    ]
+                ],
+                "assumptions": [],
+                "evidence_refs": [
+                    "IN:beats.B06.action"
+                ]
+            },
+            {
+                "id": "SC05_SH01",
+                "end_ms": 13300,
+                "purpose": "Show arc through the curve.",
+                "in_frame": [
+                    "character:CH03",
+                    "vehicle"
+                ],
+                "off_frame": [],
+                "must_show": [
+                    [
+                        "vehicle",
+                        "12000",
+                        "13300",
+                        "The vehicle reads clearly."
+                    ]
+                ],
+                "camera": {
+                    "pose_mode": "rig",
+                    "target_ref": "vehicle",
+                    "framing_ref": "vehicle",
+                    "frame_ref": null,
+                    "scale": "close",
+                    "lens_mm": 24,
+                    "distance_m": null,
+                    "azimuth_deg": null,
+                    "vertical_mode": null,
+                    "vertical_value": null,
+                    "focus_ref": null,
+                    "aperture_f": null
+                },
+                "camera_path": [
+                    {
+                        "end_ms": 13300,
+                        "technique": "pov",
+                        "framing": "close",
+                        "framing_ref": "vehicle",
+                        "look_mode": "rig",
+                        "look_at_ref": null,
+                        "direction": "none",
+                        "path_shape": "rig",
+                        "easing": "linear",
+                        "join": "cut",
+                        "params": [],
+                        "refs": [
+                            {
+                                "role": "rig",
+                                "ref": "character:CH03"
+                            }
+                        ],
+                        "description": "The view of the rider through the curve."
+                    }
+                ],
+                "camera_effects": [],
+                "composition": [
+                    [
+                        "The vehicle",
+                        "Clear foreground",
+                        "The set of BG05",
+                        "The subject at the centre",
+                        "Shallow depth"
+                    ]
+                ],
+                "first_frame": "The vehicle at the start of arc through the curve.",
+                "end_frame": "The vehicle at the end of arc through the curve.",
+                "results": [],
+                "cut": [
+                    [
+                        "",
+                        ""
+                    ]
+                ],
+                "assumptions": [],
+                "evidence_refs": [
+                    "IN:beats.B07.action"
+                ]
+            },
+            {
+                "id": "SC05_SH02",
+                "end_ms": 14600,
+                "purpose": "Show arc finishing and easing to a stop.",
+                "in_frame": [
+                    "character:CH03",
+                    "vehicle"
+                ],
+                "off_frame": [],
+                "must_show": [
+                    [
+                        "vehicle",
+                        "13300",
+                        "14600",
+                        "The vehicle reads clearly."
+                    ]
+                ],
+                "camera": {
+                    "pose_mode": "spherical",
+                    "target_ref": "vehicle",
+                    "framing_ref": "vehicle",
+                    "frame_ref": "location:LOC02",
+                    "scale": "wide",
+                    "lens_mm": 35,
+                    "distance_m": 6,
+                    "azimuth_deg": 120,
+                    "vertical_mode": "height",
+                    "vertical_value": 1.2,
+                    "focus_ref": null,
+                    "aperture_f": null
+                },
+                "camera_path": [
+                    {
+                        "end_ms": 13900,
+                        "technique": "pan",
+                        "framing": "wide",
+                        "framing_ref": "vehicle",
+                        "look_mode": "transition",
+                        "look_at_ref": "vehicle",
+                        "direction": "left",
+                        "path_shape": "hold",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "angle_deg",
+                                "value": 20
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Pan left 20 degrees with the motorcycle."
+                    },
+                    {
+                        "end_ms": 14600,
+                        "technique": "tracking",
+                        "framing": "wide",
+                        "framing_ref": "vehicle",
+                        "look_mode": "lock",
+                        "look_at_ref": "vehicle",
+                        "direction": "none",
+                        "path_shape": "rig",
+                        "easing": "linear",
+                        "join": "cut",
+                        "params": [],
+                        "refs": [],
+                        "description": "Keep pace beside the motorcycle and cut while it still rolls."
+                    }
+                ],
+                "camera_effects": [],
+                "composition": [
+                    [
+                        "The vehicle",
+                        "Clear foreground",
+                        "The set of BG06",
+                        "The subject at the centre",
+                        "Shallow depth"
+                    ]
+                ],
+                "first_frame": "The vehicle at the start of arc finishing and easing to a stop.",
+                "end_frame": "The vehicle at the end of arc finishing and easing to a stop.",
+                "results": [
+                    [
+                        "action:AC12:result beat:B07:result",
+                        "14340",
+                        "14600",
+                        "vehicle"
+                    ]
+                ],
+                "cut": [
+                    [
+                        "continuous",
+                        "The take runs on."
+                    ]
+                ],
+                "assumptions": [],
+                "evidence_refs": [
+                    "IN:beats.B07.action"
+                ]
+            },
+            {
+                "id": "SC05_SH03",
+                "end_ms": 16000,
+                "purpose": "Show stop and hold in low sun.",
+                "in_frame": [
+                    "character:CH03",
+                    "vehicle"
+                ],
+                "off_frame": [],
+                "must_show": [
+                    [
+                        "vehicle",
+                        "14600",
+                        "16000",
+                        "The vehicle reads clearly."
+                    ]
+                ],
+                "camera": {
+                    "pose_mode": "spherical",
+                    "target_ref": "vehicle",
+                    "framing_ref": "vehicle",
+                    "frame_ref": "location:LOC02",
+                    "scale": "wide",
+                    "lens_mm": 35,
+                    "distance_m": 5,
+                    "azimuth_deg": 60,
+                    "vertical_mode": "height",
+                    "vertical_value": 1.5,
+                    "focus_ref": null,
+                    "aperture_f": null
+                },
+                "camera_path": [
+                    {
+                        "end_ms": 15200,
+                        "technique": "follow",
+                        "framing": "wide",
+                        "framing_ref": "vehicle",
+                        "look_mode": "lock",
+                        "look_at_ref": "vehicle",
+                        "direction": "none",
+                        "path_shape": "rig",
+                        "easing": "linear",
+                        "join": "settle",
+                        "params": [],
+                        "refs": [],
+                        "description": "Trail the motorcycle as it turns in and eases to a stop."
+                    },
+                    {
+                        "end_ms": 16000,
+                        "technique": "drone",
+                        "framing": "wide",
+                        "framing_ref": "vehicle",
+                        "look_mode": "lock",
+                        "look_at_ref": "vehicle",
+                        "direction": "backward",
+                        "path_shape": "line",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "travel_m",
+                                "value": 0.5
+                            },
+                            {
+                                "key": "end_height_m",
+                                "value": 1.8
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Fly backward 0.5 m while rising to 1.8 m, the motorcycle held in the low sun."
+                    }
+                ],
+                "camera_effects": [],
+                "composition": [
+                    [
+                        "The vehicle",
+                        "Clear foreground",
+                        "The set of BG06",
+                        "The subject at the centre",
+                        "Shallow depth"
+                    ]
+                ],
+                "first_frame": "The vehicle at the start of stop and hold in low sun.",
+                "end_frame": "The vehicle at the end of stop and hold in low sun.",
+                "results": [
+                    [
+                        "action:AC13:result beat:B08:result",
+                        "15720",
+                        "16000",
+                        "vehicle"
+                    ]
+                ],
+                "cut": [
+                    [
+                        "continuous",
+                        "The take runs on."
+                    ]
+                ],
+                "assumptions": [],
+                "evidence_refs": [
+                    "IN:beats.B08.action"
+                ]
+            }
+        ],
+        "conflicts": []
+    },
+    "flags": []
+}

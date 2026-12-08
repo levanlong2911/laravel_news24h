@@ -317,6 +317,23 @@ interface VideoPlanningStageRepositoryInterface extends RepositoryInterface
     public function findListedScriptRuns(string $projectId): Collection;
 
     /**
+     * @return ?VideoPlanningStage the newest run of that stage of the project that is no attempt recorded apart, of any status, with its input, answer and output and without the request it was queued with
+     */
+    public function findLatestStageOfKind(string $projectId, PlanningStageName $stage): ?VideoPlanningStage;
+
+    /**
+     * @return Collection<int, VideoPlanningStage> the script runs of the project, of any status and none recorded apart, whose input pins that script_ideas run as their source, newest first, with id, planning_revision and status only
+     */
+    public function findScriptRunsFromIdeas(string $projectId, string $ideasStageId): Collection;
+
+    /**
+     * @param  int  $graceSeconds  a run that finished more recently is left to the worker that ran it
+     * @param  int  $windowSeconds  a run that finished longer ago is no longer resumed
+     * @return Collection<int, VideoPlanningStage> the script_ideas runs, none recorded apart, that succeeded with a check that passed with status ok and no requirement, that recorded the script step as the step after them, are the newest ideas run of their project and from which no script run was ever opened, the oldest first, without the request they were queued with
+     */
+    public function findScriptIdeasAwaitingScript(int $limit, int $graceSeconds, int $windowSeconds): Collection;
+
+    /**
      * @param  array<string, mixed>  $attributes  fillable attributes, cast by the model
      * @return VideoPlanningStage the new stage with its generated id
      */

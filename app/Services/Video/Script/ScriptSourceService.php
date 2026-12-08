@@ -13,6 +13,7 @@ use App\Repositories\Interfaces\VideoReviewDecisionRepositoryInterface;
 use App\Services\Video\ModelSheet\ModelSheetService;
 use App\Services\Video\PlanningStageStore;
 use App\Video\Moto\MotoCheckRules;
+use App\Video\Moto\MotoContract;
 use App\Video\Script\ProjectsScriptDocument;
 use App\Video\Script\ScriptEvaluation;
 use App\Video\Script\ScriptWorkflow;
@@ -82,7 +83,7 @@ final class ScriptSourceService
      *
      * @param  ?VideoPlanningStage  $read  a run the page of the step has just read whole, in the same run of reads: when it is the selected run it is not read a second time. Only a page that writes nothing passes it; every step that acts on the script, and the approval, leave it out and the run is read here. A check given that run belongs to its caller and is never shared; without it the check is shared inside one chain of reads (ModelSheetService::sourceOnce())
      *
-     * @throws RuntimeException when there is no usable approved script
+     * @throws RuntimeException when there is no usable approved script, or, for a step that acts on the script (no $read), the approved script is moto-script-v4, which no step after Phase 4 reads yet
      */
     public function approvedSource(string $projectId, ?VideoPlanningStage $read = null): array
     {
@@ -91,7 +92,30 @@ final class ScriptSourceService
             : $this->readApprovedSource($projectId, $read);
     }
 
-    private function readApprovedSource(string $projectId, ?VideoPlanningStage $read = null): array
+    /**
+     * @return array{stage_id: string, document: array<string, mixed>, answer: array<string, mixed>, derived: array<string, mixed>, validation: ?array<string, mixed>, token: array<string, mixed>, stage: VideoPlanningStage} the approved and selected script as Phase 5 reads it: approvedSource() with every check it makes, the same token and the run itself, so its pinned payload is read from that run without reading the run again. A script of moto-script-v4 is read here too, and by Phase 6 through approvedForScenes(); every other step after Phase 4 still refuses that format through approvedSource()
+     *
+     * @throws RuntimeException when there is no usable approved script
+     */
+    public function approvedForLocations(string $projectId): array
+    {
+        return ModelSheetService::sourceOnce(self::class.'::locations', $projectId, fn (): array => $this->readApprovedSource($projectId, null, true));
+    }
+
+    /**
+     * @return array{stage_id: string, document: array<string, mixed>, answer: array<string, mixed>, derived: array<string, mixed>, validation: ?array<string, mixed>, token: array<string, mixed>, stage: VideoPlanningStage} the approved and selected script as Phase 6 reads it: approvedSource() with every check it makes, the same token and the run itself, so the design it pinned and its pinned payload are read from that run. A script of moto-script-v4 is read here too; every step after Phase 6 still refuses that format through approvedSource()
+     *
+     * @throws RuntimeException when there is no usable approved script
+     */
+    public function approvedForScenes(string $projectId): array
+    {
+        return ModelSheetService::sourceOnce(self::class.'::scenes', $projectId, fn (): array => $this->readApprovedSource($projectId, null, true));
+    }
+
+    /**
+     * @param  bool  $locations  read for Phase 5 or Phase 6 (approvedForLocations(), approvedForScenes()): a script of moto-script-v4 is not refused and the run is returned with it
+     */
+    private function readApprovedSource(string $projectId, ?VideoPlanningStage $read = null, bool $locations = false): array
     {
         $flow = $this->workflowFor($projectId);
         $project = $this->projects->findProjectOrFail($projectId);
@@ -122,6 +146,10 @@ final class ScriptSourceService
 
         // The next step reads this script only when every condition it needs still holds — before any paid call.
         MotoCheckRules::requireUsable((array) $evaluation['check'], 'Bản kịch bản đã duyệt');
+
+        if ($read === null && ! $locations && ($evaluation['document']['format'] ?? null) === MotoContract::SCRIPT_FORMAT_V4) {
+            throw new RuntimeException('Kịch bản đã duyệt theo định dạng '.MotoContract::SCRIPT_FORMAT_V4.' (phim 20 giây: thiết kế, lắp ráp, ra mắt, chạy) — các bước sau Phase 4 chưa hỗ trợ định dạng này; không tạo lượt, không gọi model.');
+        }
 
         if ($evaluation['derived'] === null || $evaluation['derived'] != ($stage->output_json['derived'] ?? null)) {
             throw new RuntimeException('Dữ liệu dẫn xuất (reveal_plan, emotion_curve) không khớp nội dung đã duyệt.');
@@ -158,7 +186,7 @@ final class ScriptSourceService
                 'content_hash' => $evaluation['content_hash'],
                 'source_fingerprint' => $token['source_fingerprint'],
             ])]),
-        ];
+        ] + ($locations ? ['stage' => $stage] : []);
     }
 
     /** @return ?array{stage_id: string, content_hash: string, approval_id: string, version: int, selected_at: string} */

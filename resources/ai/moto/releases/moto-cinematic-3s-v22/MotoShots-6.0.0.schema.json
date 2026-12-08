@@ -1,0 +1,130 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "status", "data", "flags"],
+  "properties": {
+    "format": {"type": "string", "const": "moto-shots-v6"},
+    "status": {"type": "string", "enum": ["ok", "partial", "fail"]},
+    "data": {"$ref": "#/$defs/data"},
+    "flags": {"$ref": "#/$defs/strings"}
+  },
+  "$defs": {
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "rows": {"type": "array", "items": {"$ref": "#/$defs/strings"}},
+    "scale": {"type": "string", "enum": ["extreme_wide", "wide", "medium", "close", "macro"]},
+    "direction": {"type": "string", "enum": ["none", "left", "right", "in", "out", "up", "down", "clockwise", "counterclockwise", "forward", "backward"]},
+    "easing": {"type": "string", "enum": ["linear", "smooth"]},
+    "params": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "value"],
+        "properties": {
+          "key": {"type": "string", "enum": ["travel_m", "angle_deg", "end_height_m", "curve_bulge_m", "end_lens_mm", "amplitude_m", "amplitude_deg", "frequency_hz"]},
+          "value": {"type": "number"}
+        }
+      }
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["role", "ref"],
+        "properties": {
+          "role": {"type": "string", "enum": ["rig", "focus_from", "focus_to"]},
+          "ref": {"type": "string"}
+        }
+      }
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["uses", "actions", "shots", "conflicts"],
+      "properties": {
+        "uses": {"$ref": "#/$defs/rows"},
+        "actions": {"$ref": "#/$defs/rows"},
+        "shots": {"type": "array", "items": {"$ref": "#/$defs/shot"}},
+        "conflicts": {"$ref": "#/$defs/rows"}
+      }
+    },
+    "camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pose_mode", "target_ref", "framing_ref", "frame_ref", "scale", "lens_mm", "distance_m", "azimuth_deg", "vertical_mode", "vertical_value", "focus_ref", "aperture_f"],
+      "properties": {
+        "pose_mode": {"type": "string", "enum": ["spherical", "rig"]},
+        "target_ref": {"type": "string"},
+        "framing_ref": {"type": "string"},
+        "frame_ref": {"type": ["string", "null"]},
+        "scale": {"$ref": "#/$defs/scale"},
+        "lens_mm": {"type": "number"},
+        "distance_m": {"type": ["number", "null"]},
+        "azimuth_deg": {"type": ["number", "null"]},
+        "vertical_mode": {"type": ["string", "null"], "enum": ["height", "elevation", null]},
+        "vertical_value": {"type": ["number", "null"]},
+        "focus_ref": {"type": ["string", "null"]},
+        "aperture_f": {"type": ["number", "null"]}
+      }
+    },
+    "segment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["end_ms", "technique", "framing", "framing_ref", "look_mode", "look_at_ref", "direction", "path_shape", "easing", "join", "params", "refs", "description"],
+      "properties": {
+        "end_ms": {"type": "integer"},
+        "technique": {"type": "string", "enum": ["static", "pan", "tilt", "dolly", "truck", "pedestal", "orbit", "tracking", "crane", "follow", "pov", "macro_slide", "rack_focus", "handheld", "zoom", "drone"]},
+        "framing": {"$ref": "#/$defs/scale"},
+        "framing_ref": {"type": "string"},
+        "look_mode": {"type": "string", "enum": ["fixed", "lock", "transition", "rig"]},
+        "look_at_ref": {"type": ["string", "null"]},
+        "direction": {"$ref": "#/$defs/direction"},
+        "path_shape": {"type": "string", "enum": ["hold", "line", "curve", "orbit", "rig"]},
+        "easing": {"$ref": "#/$defs/easing"},
+        "join": {"type": "string", "enum": ["continue", "settle", "cut"]},
+        "params": {"$ref": "#/$defs/params"},
+        "refs": {"$ref": "#/$defs/refs"},
+        "description": {"type": "string"}
+      }
+    },
+    "effect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start_ms", "end_ms", "technique", "direction", "easing", "params", "refs", "description"],
+      "properties": {
+        "start_ms": {"type": "integer"},
+        "end_ms": {"type": "integer"},
+        "technique": {"type": "string", "enum": ["rack_focus", "zoom", "handheld"]},
+        "direction": {"$ref": "#/$defs/direction"},
+        "easing": {"$ref": "#/$defs/easing"},
+        "params": {"$ref": "#/$defs/params"},
+        "refs": {"$ref": "#/$defs/refs"},
+        "description": {"type": "string"}
+      }
+    },
+    "shot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "end_ms", "purpose", "in_frame", "off_frame", "must_show", "camera", "camera_path", "camera_effects", "composition", "first_frame", "end_frame", "results", "cut", "assumptions", "evidence_refs"],
+      "properties": {
+        "id": {"type": "string"},
+        "end_ms": {"type": "integer"},
+        "purpose": {"type": "string"},
+        "in_frame": {"$ref": "#/$defs/strings"},
+        "off_frame": {"$ref": "#/$defs/rows"},
+        "must_show": {"$ref": "#/$defs/rows"},
+        "camera": {"$ref": "#/$defs/camera"},
+        "camera_path": {"type": "array", "items": {"$ref": "#/$defs/segment"}},
+        "camera_effects": {"type": "array", "items": {"$ref": "#/$defs/effect"}},
+        "composition": {"$ref": "#/$defs/rows"},
+        "first_frame": {"type": "string"},
+        "end_frame": {"type": "string"},
+        "results": {"$ref": "#/$defs/rows"},
+        "cut": {"$ref": "#/$defs/rows"},
+        "assumptions": {"$ref": "#/$defs/strings"},
+        "evidence_refs": {"$ref": "#/$defs/strings"}
+      }
+    }
+  }
+}

@@ -34,6 +34,7 @@
             : $row + ['cells' => $shown['cells'][$row['request']['id']] ?? [], 'chosen' => null, 'problem' => null, 'can_render' => false]);
         $renderable = $shown !== null && $shown['renderable'] && ! $media['error'] && $media['default'] !== null;
         $moto = ($step['workflow'] ?? null) === \App\Video\Moto\MotoContract::WORKFLOW;
+        $film = in_array($check['format'] ?? null, [\App\Video\Moto\MotoContract::LOCATIONS_FORMAT_V5, \App\Video\Moto\MotoContract::LOCATIONS_FORMAT_V6], true);
         $kinds = $moto
             ? ['location' => 'địa điểm', 'interior' => 'không gian trong nhà', 'exterior' => 'khu ngoài trời']
             : ['location' => 'địa điểm ngoài tàu', 'interior' => 'phòng nội thất', 'exterior' => 'khu ngoài trời trên tàu'];
@@ -71,7 +72,7 @@
                     ? 'Phase 5 — thiết kế bối cảnh từng địa điểm và các ảnh bối cảnh của từng lần dùng, lập từ kịch bản đã duyệt; mỗi ảnh bối cảnh dựng riêng từ prompt, không ảnh nguồn'
                     : 'Phase 5 — địa điểm ngoài tàu, phòng nội thất theo trạng thái thi công và khu ngoài trời trên tàu, lập từ kịch bản đã duyệt; mỗi ảnh bối cảnh dựng riêng từ prompt, không ảnh nguồn') }}</p>
             <p style="margin:0;color:var(--vp-dim)">
-                Nguồn: kịch bản đã duyệt và bản thiết kế mà kịch bản đã ghim
+                {{ in_array($step['format'] ?? null, [\App\Video\Moto\MotoContract::LOCATIONS_FORMAT_V5, \App\Video\Moto\MotoContract::LOCATIONS_FORMAT_V6], true) ? 'Nguồn: kịch bản đã duyệt' : 'Nguồn: kịch bản đã duyệt và bản thiết kế mà kịch bản đã ghim' }}
                 @if($step['prompt'] !== null) &middot; {{ $step['prompt'] }} &middot; {{ $step['model'] }} (effort mặc định {{ $step['effort'] }}) @endif
             </p>
         </div>
@@ -193,7 +194,17 @@
                                         <td><b>{{ $location['id'] ?? '—' }}</b><br><em>{{ $location['name'] ?? '' }}</em></td>
                                         <td>{{ $location['kind'] ?? '—' }}</td>
                                         <td>{{ $location['space'] ?? '—' }}
-                                            @if(isset($location['set_design']))
+                                            @if($film)
+                                                <br><em>Bối cảnh:</em> {{ $location['setting'] }}
+                                                <br><em>Kiến trúc và bề mặt:</em> {{ $location['set_design']['architecture'] }}
+                                                <br><em>Nhận ra cùng địa điểm nhờ:</em> {{ implode('; ', (array) $location['set_design']['identity_rules']) }}
+                                                @foreach((array) $location['zones'] as $zone)
+                                                    <br><b>{{ $zone['id'] }}</b> {{ $zone['name'] }} — {{ $zone['purpose'] }} · {{ $zone['description'] }}
+                                                @endforeach
+                                                @foreach((array) $location['set_design']['objects'] as $object)
+                                                    <br><b>{{ $object['id'] }}</b> {{ $object['name'] }} — {{ $object['description'] }} · {{ $object['material'] }} · {{ $object['zone'] !== '' ? $object['zone'] : 'không trong vùng nào' }}: {{ $object['position'] }} · {{ $object['condition'] }} · {{ $object['present'] ? 'có ở trạng thái chuẩn' : 'không có ở trạng thái chuẩn' }}
+                                                @endforeach
+                                            @elseif(isset($location['set_design']))
                                                 <br><em>Bối cảnh:</em> {{ $location['setting'] }} · {{ $location['provenance']['kind'] }}{{ $location['provenance']['source'] !== null ? ' ('.$location['provenance']['source'].')' : '' }}
                                                 <br><em>Chức năng:</em> {{ $location['function'] }}
                                                 <br><em>Beat dùng:</em> {{ implode(', ', (array) $location['source_beats']) }}
@@ -281,7 +292,7 @@
                                         <td>@if($fit !== null)<b>{{ $fit['subject'] }}</b>{{ $fit['beats'] !== [] ? ' · '.implode(', ', $fit['beats']) : '' }}<br>
                                             <em>{{ $fit['footprint'] }} · trên đầu {{ $fit['overhead'] }} · thông thủy {{ $fit['clear_height_m']['value'] ?? '—' }} ({{ $fit['clear_height_m']['basis'] }})</em><br>
                                             {{ $fit['basis'] }}@else — @endif</td>
-                                        <td>@if(isset($location['set_design'])){{ count((array) $location['set_design']['architecture']) }} thành phần kiến trúc<br><em>{{ count((array) $location['set_design']['objects']) }} vật thể</em>@else{{ implode(', ', (array) ($location['surfaces'] ?? [])) }}@if(($location['fixed_equipment'] ?? []) !== [])<br><em>{{ implode(', ', (array) $location['fixed_equipment']) }}</em>@endif @endif</td>
+                                        <td>@if($film)<em>{{ count((array) $location['set_design']['objects']) }} vật thể</em>@elseif(isset($location['set_design'])){{ count((array) $location['set_design']['architecture']) }} thành phần kiến trúc<br><em>{{ count((array) $location['set_design']['objects']) }} vật thể</em>@else{{ implode(', ', (array) ($location['surfaces'] ?? [])) }}@if(($location['fixed_equipment'] ?? []) !== [])<br><em>{{ implode(', ', (array) $location['fixed_equipment']) }}</em>@endif @endif</td>
                                         <td>@foreach((array) ($location['assumptions'] ?? []) as $assumption){{ $assumption['subject'] }}: {{ $assumption['value'] }} — {{ $assumption['reason'] }}<br>@endforeach</td>
                                     </tr>
                                 @endforeach
@@ -325,7 +336,7 @@
                 @if(($plan['unplated'] ?? []) !== [])
                     <div class="va-lbl">PHÂN ĐOẠN KHÔNG CẦN ẢNH RIÊNG</div>
                     @foreach($plan['unplated'] as $entry)
-                        <div class="va-lbl" style="font-weight:400">· {{ $entry['beat'] }}{{ $entry['tour_stop'] !== null ? ' #'.$entry['tour_stop'] : '' }}{{ $entry['space'] !== null ? ' · '.$entry['space']['kind'].' '.$spaceLabel($entry['space']) : '' }} {{ $entry['part'] }}: {{ $entry['reason'] }} · bàn giao: {{ $entry['handoff'] }}</div>
+                        <div class="va-lbl" style="font-weight:400">· {{ $entry['beat'] }}{{ $entry['tour_stop'] !== null ? ' #'.$entry['tour_stop'] : '' }}{{ $entry['space'] !== null ? ' · '.$entry['space']['kind'].' '.$spaceLabel($entry['space']) : '' }} {{ $entry['part'] }}{{ isset($entry['sequence']) ? ' (thứ tự '.$entry['sequence'].')' : '' }}: {{ $entry['reason'] }}{{ isset($entry['handoff']) ? ' · bàn giao: '.$entry['handoff'] : '' }}</div>
                     @endforeach
                 @endif
                 @if(($plan['continuity'] ?? []) !== [] || ($plan['script_continuity'] ?? []) !== [])
@@ -334,7 +345,7 @@
                         <div class="va-lbl" style="font-weight:400">· kịch bản: điểm dừng #{{ $match['index'] }} {{ $match['room'] }} giữ góc máy của {{ $match['beat'] }} ({{ implode(', ', [...$match['bare'], ...$match['stop']]) }}): "{{ $match['requirement'] }}"</div>
                     @endforeach
                     @foreach($plan['continuity'] ?? [] as $entry)
-                        <div class="va-lbl" style="font-weight:400">· {{ implode(', ', $entry['backgrounds']) }} ({{ implode(', ', $entry['beats']) }}): {{ $entry['requirement'] }}@isset($entry['same_layout']) · giữ cùng địa điểm{{ $entry['same_layout'] ? ', cùng bố trí' : '' }}{{ $entry['same_camera'] ? ', cùng camera' : '' }} · được đổi: {{ implode(', ', (array) $entry['may_change']) ?: 'không gì' }} · {{ $entry['basis'] }}{{ ($entry['evidence'] ?? null) !== null ? ' '.$entry['evidence']['beat'].'.'.$entry['evidence']['field'].': "'.$entry['evidence']['quote'].'"' : '' }}@endisset</div>
+                        <div class="va-lbl" style="font-weight:400">· {{ implode(', ', $entry['backgrounds']) }} ({{ implode(', ', $entry['beats']) }}): {{ $entry['requirement'] }}@isset($entry['same_layout']) · giữ cùng địa điểm{{ $entry['same_layout'] ? ', cùng bố trí' : '' }}{{ $entry['same_camera'] ? ', cùng camera' : '' }} · được đổi: {{ implode(', ', (array) $entry['may_change']) ?: 'không gì' }}{{ isset($entry['basis']) ? ' · '.$entry['basis'] : '' }}{{ ($entry['evidence'] ?? null) !== null ? ' '.$entry['evidence']['beat'].'.'.$entry['evidence']['field'].': "'.$entry['evidence']['quote'].'"' : '' }}@endisset</div>
                     @endforeach
                 @endif
                 @if($shown['images_error'] !== null)
@@ -344,7 +355,6 @@
                 @if($gridRows->isNotEmpty())
                     <div class="va-lbl" id="locationsGridHead" data-ajax-part>
                         YÊU CẦU ẢNH BỐI CẢNH — {{ $gridRows->count() }} ẢNH
-                        @if($shown['stale'] !== [])<span class="va-tag dg">PROMPT ĐÃ ĐỔI: {{ implode(', ', $shown['stale']) }}</span>@endif
                     </div>
 
                     @if($media['error'])
@@ -364,7 +374,6 @@
                                 $form = 'locForm_'.$key;
                                 $modal = 'confirmLoc_'.$key;
                                 $promptId = 'prompt_'.$key;
-                                $stale = in_array($key, $shown['stale'], true);
                                 $source = $request['source'];
                                 $cards = collect($row['cells'])->flatMap(fn ($cell) => collect($cell['candidates'])->map(fn ($candidate) => ['cell' => $cell, 'candidate' => $candidate]))->values();
                                 $pending = collect($row['cells'])->where('candidates', []);
@@ -379,7 +388,7 @@
                                     <span class="ve-name">{{ $key }} · {{ $request['name'] }}</span>
                                     <span class="ve-key">{{ $kinds[$request['kind']] }} {{ $source['id'] }}{{ $request['state'] !== null ? ' · '.$request['state'] : '' }}</span>
                                     <span id="locTags_{{ $key }}" data-ajax-part>@if($row['chosen'] !== null && $row['problem'] === null)<span class="va-tag ok" style="margin-left:6px">ĐÃ DUYỆT</span>@endif
-                                    @if($row['problem'] !== null && ($row['chosen'] !== null || $stale || $request['blocked']))<span class="va-tag dg">{{ $row['problem'] }}</span>@endif</span>
+                                    @if($row['problem'] !== null && ($row['chosen'] !== null || $request['blocked']))<span class="va-tag dg">{{ $row['problem'] }}</span>@endif</span>
                                     @if($planRow !== null)
                                         <div class="ve-key" id="locPlan_{{ $key }}" data-ajax-part>
                                             @if($planRow['role'] !== null)
@@ -402,9 +411,21 @@
                                     @endif
                                     <div class="ve-key"><b>Nguồn:</b> {{ $sourceTypes[$source['type']] }} {{ $source['id'] }}{{ $source['reason'] !== null ? ' — '.$source['reason'] : '' }}@foreach($source['evidence'] as $evidence) · {{ $quoteOf($evidence) }}@endforeach</div>
                                     <div class="ve-key"><b>Không gian · trạng thái:</b> {{ $request['location']['name'] ?? $request['name'] }} · {{ $request['kind'] }} {{ $source['id'] }}{{ $request['state'] !== null ? ' · '.$request['state'] : '' }}{{ $request['condition'] !== [] ? ' · tình trạng: '.implode('; ', array_column($request['condition'], 'text')) : '' }}</div>
-                                    <div class="ve-key"><b>Beat · phần:</b> {{ collect($request['parts'])->map(fn ($part) => $part['beat'].($part['tour_stop'] === null ? '' : ' #'.$part['tour_stop']).' '.$part['part'])->implode(' · ') }}</div>
+                                    <div class="ve-key"><b>Beat · phần:</b> {{ collect($request['parts'])->map(fn ($part) => $part['beat'].($part['tour_stop'] === null ? '' : ' #'.$part['tour_stop']).' '.$part['part'].(isset($part['sequence']) ? ' (thứ tự '.$part['sequence'].', vùng '.$part['zone'].')' : ''))->implode(' · ') }}</div>
                                     <div class="ve-key"><b>Dùng chung / tách:</b> {{ $request['sharing'] }}</div>
-                                    <div class="ve-key"><b>Ánh sáng nền:</b> {{ $request['light']['description'] }} ({{ $quoteOf($request['light']['evidence']) }})</div>
+                                    @if(isset($request['view']))
+                                        @php $plateView = $request['view']; @endphp
+                                        <div class="ve-key"><b>Bố cục:</b> {{ $plateView['composition'] ?: '—' }}</div>
+                                        <div class="ve-key"><b>Camera:</b> {{ $plateView['camera'] ?: '—' }}</div>
+                                        <div class="ve-key"><b>Điều kiện:</b> buổi {{ $plateView['time_of_day'] ?: '—' }} · ánh sáng {{ $plateView['lighting'] ?: '—' }} · thời tiết {{ $plateView['weather'] ?: '—' }} · khí quyển {{ $plateView['atmosphere'] ?: '—' }} · mặt đất {{ $plateView['ground'] }}</div>
+                                        <div class="ve-key"><b>Trong khung:</b> {{ collect($request['objects'])->map(fn (array $object): string => $object['id'].' '.$object['name'].' — '.$object['position'].' · '.$object['condition'].' · '.($object['present'] ? 'có mặt' : 'không có mặt').($object['changed'] ? ' (khác trạng thái chuẩn)' : ''))->implode('; ') ?: '—' }}</div>
+                                        <div class="ve-key"><b>Trạng thái bối cảnh:</b> {{ $plateView['set_state']['name'] ?: '—' }}{{ $plateView['set_state']['changes'] === [] ? ' · không đổi gì so với thiết kế chung' : ' · '.collect($plateView['set_state']['changes'])->map(fn (array $change): string => $change['ref'].': '.implode(', ', array_filter([$change['zone'], $change['position'], $change['condition']], fn (string $text): bool => $text !== '')).' · '.($change['present'] ? 'có mặt' : 'không có mặt'))->implode('; ') }}</div>
+                                        @if($plateView['avoid'] !== [])
+                                            <div class="ve-key"><b>Tránh:</b> {{ implode(' · ', $plateView['avoid']) }}</div>
+                                        @endif
+                                    @else
+                                        <div class="ve-key"><b>Ánh sáng nền:</b> {{ $request['light']['description'] }} ({{ $quoteOf($request['light']['evidence']) }})</div>
+                                    @endif
                                     @if(isset($request['conditions']))
                                         <div class="ve-key"><b>Điều kiện sử dụng:</b> buổi {{ $request['conditions']['time_of_day'] ?? '—' }} · hướng sáng {{ $request['conditions']['light_direction'] ?? '—' }} · ánh sáng {{ $request['conditions']['light_quality'] ?? '—' }} · thời tiết {{ $request['conditions']['weather'] ?? '—' }} · khí quyển {{ $request['conditions']['atmosphere'] ?? '—' }} · âm thanh nền {{ $request['conditions']['ambient_sound'] ?? '—' }}</div>
                                         <div class="ve-key"><b>Vùng chủ thể:</b> {{ $request['subject_zone'] === null ? '—' : $request['subject_zone']['id'].' '.$request['subject_zone']['name'].' — '.$request['subject_zone']['position'] }} · <b>Mốc trong khung:</b> {{ implode('; ', $request['landmarks']) ?: '—' }}</div>
@@ -444,11 +465,6 @@
                                     <textarea class="va-ta" style="margin-top:8px" id="{{ $promptId }}" readonly>{{ $row['prompt'] }}</textarea>
                                     <div class="va-count">{{ mb_strlen($row['prompt']) }} ký tự</div>
                                     <div class="ve-key"><b>Nguồn prompt:</b> {{ implode(' · ', array_values(array_unique(array_column($request['prompt_parts'], 'source')))) }}</div>
-                                    <div id="locStale_{{ $key }}" data-ajax-part>
-                                        @if($stale)
-                                            <div class="ve-key" style="color:var(--vp-red)">Prompt đã đổi so với lần render trước — Render Plate sẽ gửi prompt trên.</div>
-                                        @endif
-                                    </div>
                                 </div>
 
                                 <div class="vs-c">

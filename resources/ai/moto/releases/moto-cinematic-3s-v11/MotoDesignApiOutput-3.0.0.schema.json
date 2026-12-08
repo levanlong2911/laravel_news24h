@@ -1,0 +1,215 @@
+{
+    "title": "MotoDesignApiOutput 3.0.0 - design rows by kind, lossless assembly",
+    "description": "One Phase 3 response in rows. Every value sits in a cell: a list of strings, [] for null or absent, [value] for one value, [a, b, ...] for a list. Numbers and booleans are strings in their cell (\"1625\", \"-12.5\", \"true\", \"false\"). PHP restores names, types, maps and nesting, then validates the full generation and MotoDesign schemas; it writes no design content.",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+        "format",
+        "status",
+        "data",
+        "flags",
+        "dna_coverage"
+    ],
+    "properties": {
+        "format": {
+            "enum": [
+                "moto-design-rows-v1"
+            ]
+        },
+        "status": {
+            "enum": [
+                "ok",
+                "partial",
+                "fail"
+            ],
+            "description": "ok: no blocking source issue; partial: a design with at least one blocking source issue; fail: no usable design, the motorcycle row and every list of data are [] and flags names the input fault"
+        },
+        "data": {
+            "$ref": "#/$defs/data"
+        },
+        "flags": {
+            "type": "array",
+            "items": {
+                "type": "string"
+            }
+        },
+        "dna_coverage": {
+            "description": "Assembly metadata, not part of the design record: one entry for every coverage key of the input, naming the identity rules of this answer that carry that DNA item.",
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": [
+                    "source",
+                    "rules"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                    "source": {
+                        "type": "string"
+                    },
+                    "rules": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "$defs": {
+        "row": {
+            "type": "array",
+            "items": {
+                "type": "array",
+                "items": {
+                    "type": "string"
+                }
+            }
+        },
+        "rows": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/row"
+            }
+        },
+        "data": {
+            "type": "object",
+            "required": [
+                "motorcycle",
+                "parts",
+                "features",
+                "build_states",
+                "rows"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "motorcycle": {
+                    "$ref": "#/$defs/motorcycle"
+                },
+                "parts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/part"
+                    }
+                },
+                "features": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/feature"
+                    }
+                },
+                "build_states": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/stage"
+                    }
+                },
+                "rows": {
+                    "description": "Every other row of the design. Each row starts with its kind cell, then the columns of that kind in this order. Columns by kind — role: id, description; moment: id, description, time_light, hero, parts (list), configurations (list), limits (list); spec: key, value, basis; justification: key, text; profile: values (the x and z of one point of the profile curve); color: id, role, name, hex, finish, applied_to; material: element, material, finish; marking: part, kind, description, technique, placement, coverage, from_state, color_ids (list), shown_in_model_sheet; system: id, kind, name, function, service_access, parts (list); line: system, id, kind, function, from, to, routing, exposure; rider: riding_position, controls_use, heat, passenger_allowed, passenger_parts (list), lean_angle_left, lean_angle_left_basis, lean_angle_right, lean_angle_right_basis, steering_lock, steering_lock_basis; rider_point: key, x, y, z; contact: part, contact, description; connection: id, kind, description, between (list), x, y, z; limit: id, feature, otherwise, basis, applies_to_kind, applies_to_id, requires (list), procedures (list), governs (list), otherwise_configurations (list), static_display; condition: limit, quantity, comparator, value; rule: id, kind, description, from_state, scope (list), refs (list); issue: id, problem, impact, blocking, paths (list); display: configurations (list); view: id, target, visible (list), partial (list), uncertain (list), issues (list), camera ([] for a fixed view, else azimuth_deg and elevation_deg).",
+                    "$ref": "#/$defs/rows"
+                }
+            }
+        },
+        "motorcycle": {
+            "type": "object",
+            "required": [
+                "row",
+                "departures"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "row": {
+                    "description": "Columns — name, concept, symmetry, silhouette, engineering_notes, base_engine, lighting_text, lighting_sources (list of light ids).",
+                    "$ref": "#/$defs/row"
+                },
+                "departures": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": [
+                            "departure",
+                            "refs",
+                            "note"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                            "departure": {
+                                "type": "string"
+                            },
+                            "refs": {
+                                "type": "array",
+                                "minItems": 1,
+                                "items": {
+                                    "type": "string"
+                                }
+                            },
+                            "note": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "part": {
+            "type": "object",
+            "required": [
+                "row",
+                "rows"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "row": {
+                    "description": "Columns — id, kind, name, origin, parent, description, from_state, until_state, present, extent ([] for none, else x_from, x_to, y_min, y_max, z_min, z_max).",
+                    "$ref": "#/$defs/row"
+                },
+                "rows": {
+                    "description": "The details of the part. Each row starts with its kind cell, then the columns of that kind in this order. Columns by kind — face: facing, description; surface: element, color_id, material, finish; relation: type, target, note; element: count, element, arrangement, size; configuration: id, name, description, default; light: id, source, position, serves, installed, operable; point: key, x, y, z.",
+                    "$ref": "#/$defs/rows"
+                }
+            }
+        },
+        "feature": {
+            "type": "object",
+            "required": [
+                "id",
+                "row",
+                "rows"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "row": {
+                    "description": "Columns — purpose, principle, visible_expression, effect, from_state, parts (list), use_sequence (list), risks (list).",
+                    "$ref": "#/$defs/row"
+                },
+                "rows": {
+                    "description": "The modes and measures of the feature. Each row starts with its kind cell, then the columns of that kind in this order. Columns by kind — mode: id, name, effect, configurations (list); measure: key, value, unit, basis.",
+                    "$ref": "#/$defs/rows"
+                }
+            }
+        },
+        "stage": {
+            "type": "object",
+            "required": [
+                "row",
+                "rows"
+            ],
+            "additionalProperties": false,
+            "properties": {
+                "row": {
+                    "description": "Columns — id, text, setting_brief, outcome, refs (list), participant_roles (list), model_medium ([] except at a design stage), scale_denominator ([] except for a physical scale model).",
+                    "$ref": "#/$defs/row"
+                },
+                "rows": {
+                    "description": "The checkpoints of a physical stage; [] at a design stage. Each row starts with its kind cell, then the columns of that kind in this order. Columns by kind — checkpoint: id, label, surface, frame, bodywork, engine, wheels, temporary (list); in_progress: checkpoint, part, description; exception: checkpoint, part, presence, configuration, description.",
+                    "$ref": "#/$defs/rows"
+                }
+            }
+        }
+    }
+}

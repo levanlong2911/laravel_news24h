@@ -160,7 +160,19 @@ final class Video3DTaskSupport
     }
 
     /**
-     * The checks an execution passes with its plan, before it is stored and again whenever it is approved or exported: the data and executable layers of Moto3DExecutionCheck and the numeric camera check of Moto3DCameraCheck. Warnings are kept and do not fail.
+     * @param  int  $fps  the frame rate a plan exports at, or the one of the film its shots belong to
+     * @return array<string, mixed> the render preset of that rate: config video.moto3d.preset at its own rate, else that preset with what config video.moto3d.presets changes for the rate (its id, its rate, the tolerance of half a frame). A rate with no preset gets the preset of config unchanged, so whoever compares a plan with it refuses the rate
+     */
+    public static function preset(int $fps = Moto3DShotDraft::FPS): array
+    {
+        $preset = (array) config('video.moto3d.preset');
+        $other = config('video.moto3d.presets.'.$fps);
+
+        return (int) ($preset['fps'] ?? 0) !== $fps && is_array($other) ? array_replace($preset, $other) : $preset;
+    }
+
+    /**
+     * The checks an execution passes with its plan, before it is stored and again whenever it is approved or exported: the data and executable layers of Moto3DExecutionCheck and the numeric camera check of Moto3DCameraCheck. Warnings are kept and do not fail. A stored plan of a typed camera (Moto3DShotPlan@1.1.0) without its compiled camera fails the camera layer (camera.plan_missing); a draft (context draft) is not asked for one.
      *
      * @param  array<string, mixed>  $execution
      * @param  array<string, mixed>  $plan
@@ -172,7 +184,7 @@ final class Video3DTaskSupport
     {
         $checked = Moto3DExecutionCheck::check($execution, $plan, $manifest, $context);
         $answered = (array) Moto3DCameraCheck::check($plan, $execution, $manifest, $context);
-        $camera = array_values(array_filter(array_is_list($answered) ? $answered : (array) ($answered['problems'] ?? []), 'is_array'));
+        $camera = [...(($context['draft'] ?? false) === true ? [] : Moto3DCameraCheck::cameraPlanMissing($plan)), ...array_values(array_filter(array_is_list($answered) ? $answered : (array) ($answered['problems'] ?? []), 'is_array'))];
         $errors = static fn (array $problems): bool => array_filter($problems, static fn (array $problem): bool => ($problem['severity'] ?? 'error') === 'error') === [];
         $layers = [
             'data' => ['ok' => (bool) ($checked['layers']['data']['ok'] ?? false), 'problems' => array_values((array) ($checked['layers']['data']['problems'] ?? []))],

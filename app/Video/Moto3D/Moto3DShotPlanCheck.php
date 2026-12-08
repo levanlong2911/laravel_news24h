@@ -93,7 +93,7 @@ final class Moto3DShotPlanCheck
      */
     public static function check(array $document, array $draft): array
     {
-        $schema = Moto3DStructure::schemaProblems($document, Moto3DShotDraft::SCHEMA_FILE, Moto3DShotDraft::SCHEMA_ID);
+        $schema = Moto3DStructure::schemaProblems($document, Moto3DShotDraft::schemaFile($document), Moto3DShotDraft::SCHEMA_ID);
 
         if ($schema !== []) {
             return self::result([...$schema, ...self::tracks($document['tracks'] ?? null, null)]);
@@ -118,7 +118,7 @@ final class Moto3DShotPlanCheck
      */
     public static function problems(array $plan, array $model): array
     {
-        $schema = Moto3DStructure::schemaProblems($plan, Moto3DShotDraft::SCHEMA_FILE, Moto3DShotDraft::SCHEMA_ID);
+        $schema = Moto3DStructure::schemaProblems($plan, Moto3DShotDraft::schemaFile($plan), Moto3DShotDraft::SCHEMA_ID);
 
         if ($schema !== []) {
             return [...$schema, ...self::tracks($plan['tracks'] ?? null, null)];

@@ -1,0 +1,169 @@
+{
+    "title": "MotoEvidenceApiOutput 2.0.0 — the Phase 1 answer as entries, in the JSON Schema subset of structured outputs",
+    "description": "The fields of MotoEvidence 1.0.0 in a compact form the API can compile: the single values of source_identity and base, and intent, are entries of inspiration.facts; signatures, styling, chassis, powertrain and technology are items of inspiration.features, each with its group. Code (converter moto-evidence-api-entries-v1) turns the answer into the record moto-evidence-v1 and checks that record against MotoEvidence 1.0.0.",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["format", "subject", "inspiration", "issues", "self_check"],
+    "properties": {
+        "format": {"const": "moto-evidence-entries-v1"},
+        "subject": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["article_kind", "status", "primary", "platform", "basis", "others"],
+            "properties": {
+                "article_kind": {"enum": ["single_bike", "multiple_bikes", "product_line", "not_a_motorcycle"]},
+                "status": {"enum": ["identified", "ambiguous", "none"]},
+                "primary": {"type": ["string", "null"], "description": "The name of the subject when status is identified; null when it is ambiguous or none."},
+                "platform": {"enum": ["harley_davidson", "other", "unknown"]},
+                "basis": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+                "others": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["name", "relation", "evidence"],
+                        "properties": {
+                            "name": {"$ref": "#/$defs/nonEmpty"},
+                            "relation": {"enum": ["donor", "base_model", "earlier_build", "sister", "comparison", "other"]},
+                            "evidence": {"$ref": "#/$defs/evidenceList"}
+                        }
+                    }
+                }
+            }
+        },
+        "inspiration": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["facts", "features", "specs", "visuals", "claims"],
+            "properties": {
+                "facts": {
+                    "type": "array",
+                    "description": "One entry for each single value the article states: name, builder, style, silhouette and colors of source_identity; make, model, model_year, engine_family and engine of base; intent. designers takes one entry per person credited, in the order the article names them. A value the article does not state has no entry; any other field appears at most once.",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["field", "value", "evidence"],
+                        "properties": {
+                            "field": {"enum": ["name", "builder", "designers", "style", "silhouette", "colors", "make", "model", "model_year", "engine_family", "engine", "intent"]},
+                            "value": {"$ref": "#/$defs/nonEmpty"},
+                            "evidence": {"$ref": "#/$defs/evidenceList"}
+                        }
+                    }
+                },
+                "features": {
+                    "type": "array",
+                    "description": "Every signature, styling, chassis, powertrain and technology item, each with its group. The id has the prefix of its group — signature S, styling X, chassis K, powertrain P, technology T — and each group is numbered in order.",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["group", "id", "feature", "applies_to", "evidence"],
+                        "properties": {
+                            "group": {"enum": ["signature", "styling", "chassis", "powertrain", "technology"]},
+                            "id": {"type": "string", "pattern": "^[SXKPT][0-9][0-9]+$"},
+                            "feature": {"$ref": "#/$defs/nonEmpty"},
+                            "applies_to": {"$ref": "#/$defs/scope"},
+                            "evidence": {"$ref": "#/$defs/evidenceList"}
+                        }
+                    }
+                },
+                "specs": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["id", "quantity", "value", "applies_to", "evidence"],
+                        "properties": {
+                            "id": {"type": "string", "pattern": "^M[0-9][0-9]+$"},
+                            "quantity": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+                            "value": {"$ref": "#/$defs/nonEmpty"},
+                            "applies_to": {"$ref": "#/$defs/scope"},
+                            "evidence": {"$ref": "#/$defs/evidenceList"}
+                        }
+                    }
+                },
+                "visuals": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["id", "description", "evidence"],
+                        "properties": {
+                            "id": {"type": "string", "pattern": "^V[0-9][0-9]+$"},
+                            "description": {"$ref": "#/$defs/nonEmpty"},
+                            "evidence": {
+                                "type": "array",
+                                "minItems": 1,
+                                "items": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": ["quote", "source"],
+                                    "properties": {
+                                        "quote": {"$ref": "#/$defs/nonEmpty"},
+                                        "source": {"const": "caption"}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "claims": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["id", "claim", "evidence"],
+                        "properties": {
+                            "id": {"type": "string", "pattern": "^C[0-9][0-9]+$"},
+                            "claim": {"$ref": "#/$defs/nonEmpty"},
+                            "evidence": {"$ref": "#/$defs/evidenceList"}
+                        }
+                    }
+                }
+            }
+        },
+        "issues": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["kind", "field", "message", "evidence"],
+                "properties": {
+                    "kind": {"enum": ["missing", "ambiguous", "conflict"]},
+                    "field": {"type": "string", "description": "The path of the field the issue is about in the record moto-evidence-v1 the entries become, never a path into facts or features: subject or subject.<key>, inspiration.intent, inspiration.base.<key>, inspiration.source_identity.<key> or inspiration.source_identity.signatures.<S id>, or inspiration.<list> with an optional item id, such as inspiration.styling.X02."},
+                    "message": {"$ref": "#/$defs/nonEmpty"},
+                    "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}}
+                }
+            }
+        },
+        "self_check": {
+            "type": "array",
+            "minItems": 1,
+            "description": "The eight checks in this order: subject, evidence, completeness, no_inference, no_duplicates, measurements, captions, contract.",
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["check", "result", "note"],
+                "properties": {
+                    "check": {"enum": ["subject", "evidence", "completeness", "no_inference", "no_duplicates", "measurements", "captions", "contract"]},
+                    "result": {"enum": ["passed", "open"]},
+                    "note": {"type": "string"}
+                }
+            }
+        }
+    },
+    "$defs": {
+        "nonEmpty": {"type": "string", "description": "Text that is not empty."},
+        "source": {"enum": ["headline", "body", "caption", "table", "metadata"]},
+        "scope": {"enum": ["primary", "base", "product_line"]},
+        "evidence": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["quote", "source"],
+            "properties": {
+                "quote": {"$ref": "#/$defs/nonEmpty"},
+                "source": {"$ref": "#/$defs/source"}
+            }
+        },
+        "evidenceList": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidence"}}
+    }
+}

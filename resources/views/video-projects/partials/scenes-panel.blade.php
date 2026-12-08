@@ -19,7 +19,7 @@
     $shotShown = $shots['shown'] ?? null;
     $shotCheck = $shotShown['check'] ?? null;
     $shotPlan = $shotShown['plan'] ?? null;
-    $readinessLabels = ['ready' => ['ok', 'ĐỦ TÀI NGUYÊN'], 'waiting_background' => ['amber', 'CHỜ NỀN'], 'waiting_reference' => ['amber', 'CHỜ ẢNH THAM CHIẾU']];
+    $readinessLabels = ['ready' => ['ok', 'ĐỦ TÀI NGUYÊN'], 'waiting_background' => ['amber', 'CHỜ NỀN'], 'waiting_reference' => ['amber', 'CHỜ ẢNH THAM CHIẾU'], 'unknown' => ['mute', 'CHƯA XÁC ĐỊNH TÀI NGUYÊN']];
     $presentationLabels = ['installed' => 'đã lắp', 'being_made' => 'đang làm', 'awaiting_install' => 'chờ lắp', 'removed' => 'đã tháo', 'drawing' => 'bản vẽ', 'model' => 'mô hình'];
     $shotNotes = static fn (string $shotId, ?array $check): array => $check === null ? [] : array_values(array_filter([...$check['issues'], ...$check['warnings']], static fn (string $line): bool => str_contains($line, $shotId)));
 @endphp
@@ -77,7 +77,7 @@
                 @include('modal.confirm_action', [
                     'id' => 'confirmScenesWrite',
                     'form' => 'scenesWriteForm',
-                    'content' => 'Gọi '.$step['model'].' (effort '.$step['effort'].') một lần để gom các beat của kịch bản đã duyệt thành scene và mô tả continuity — tác vụ này tính tiền. Chia xong không tự duyệt và không thay bản đang dùng.',
+                    'content' => 'Gọi '.$step['model'].' (effort '.$step['effort'].') một lần để dàn dựng scene từ kịch bản đã duyệt — 1 lượt gọi, tính tiền. Tự duyệt khi bản scene đạt kiểm cấu trúc và model trả status ok; không đạt thì giữ để xem, không tự sửa.',
                     'detail' => 'Tối đa '.number_format((int) $step['max_tokens'], 0, ',', '.').' token đầu ra, chờ tối đa '.$step['timeout_minutes'].' phút; trả về dạng stream, tiến độ xem được khi tải lại trang.',
                 ])
             @else
@@ -155,7 +155,143 @@
 
 
 
-    @if($plan !== null)
+    @if($plan !== null && ($plan['version'] ?? null) === \App\Video\Moto\MotoScenePlanner::FILM_VERSION)
+        @php
+            $cells = static fn (?array $row, array $keys): string => $row === null ? '—' : implode(' · ', array_map(static fn (string $key): string => $key.': '.$row[$key], array_values(array_filter($keys, static fn (string $key): bool => ($row[$key] ?? '') !== ''))));
+            $refs = static fn (array $items): string => $items === [] ? '—' : implode(', ', $items);
+            $paces = ['slow' => 'chậm', 'steady' => 'đều', 'brisk' => 'nhanh'];
+            $filmBeats = array_column($plan['beats'], null, 'id');
+        @endphp
+        <div class="vs-c vs-timeline-box">
+            <b>Dòng thời gian {{ $seconds($plan['total_ms']) }} s</b>
+            <div class="vs-timeline">
+                @foreach($plan['scenes'] as $row)
+                    <span style="flex:{{ max(1, (int) $row['duration_ms']) }}" title="{{ $row['id'] }} · {{ $seconds($row['start_ms']) }}–{{ $seconds($row['end_ms']) }} s · {{ implode(', ', $row['beats']) }}">{{ $row['id'] }}</span>
+                @endforeach
+            </div>
+            <div class="d">Danh mục thao tác {{ $plan['operations']['version'] }} · {{ count($plan['actions']) }} thao tác · nhạc: {{ is_string($plan['music_brief']) ? $plan['music_brief'] : json_encode($plan['music_brief'], JSON_UNESCAPED_UNICODE) }}</div>
+        </div>
+
+        @if($plan['resources'] !== [])
+            <div class="vs-c vs-timeline-box">
+                <b>Đạo cụ</b>
+                @foreach($plan['resources'] as $resource)
+                    <div>{{ $resource['ref'] }} — {{ $cells($resource, ['name', 'kind', 'design_ref', 'evidence_ref', 'basis']) }}</div>
+                @endforeach
+            </div>
+        @endif
+
+        @if($plan['conflicts'] !== [])
+            <div class="vs-c vs-timeline-box">
+                <b>Xung đột</b>
+                @foreach($plan['conflicts'] as $conflict)
+                    <div>
+                        <span class="va-tag {{ $conflict['blocking'] === 'true' ? 'dg' : 'mute' }}">{{ $conflict['blocking'] === 'true' ? 'CHẶN' : 'GHI CHÚ' }}</span>
+                        {{ $cells($conflict, ['scene', 'beat', 'action']) }} — {{ $conflict['note'] }}
+                        <span style="color:var(--vp-dim)">({{ $conflict['evidence_ref'] }})</span>
+                    </div>
+                @endforeach
+            </div>
+        @endif
+
+        @if($plan['execution_gaps'] !== [])
+            <div class="vs-c vs-timeline-box">
+                <b>Thao tác chưa có hành vi dựng đầy đủ</b>
+                @foreach($plan['execution_gaps'] as $gap)
+                    <div>{{ $gap['source_action_id'] }} · {{ $gap['operation'] }} · {{ $gap['behavior_id'] ?? 'không có behavior' }} · {{ $gap['support_status'] }}{{ $gap['limits'] === [] ? '' : ' — '.implode('; ', $gap['limits']) }}{{ $gap['missing'] === [] ? '' : ' · còn thiếu: '.implode('; ', array_map(static fn (array $missing): string => $missing['behavior_role'].' ← '.($missing['staging_ref'] ?? $missing['from']).' ('.$missing['status'].($missing['conversion'] !== null ? ' '.$missing['conversion'] : '').')', $gap['missing'])) }}</div>
+                @endforeach
+            </div>
+        @endif
+
+        @if($plan['evidence'] !== [])
+            <div class="vs-c vs-timeline-box">
+                <b>Dẫn chứng của lượt này</b>
+                @foreach($plan['evidence'] as $entry)
+                    <div>{{ $entry['id'] }} · {{ $entry['path'] }} — {{ is_string($entry['value']) ? $entry['value'] : json_encode($entry['value'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}</div>
+                @endforeach
+            </div>
+        @endif
+
+        <div class="vs-grid vs-scenes">
+            <div class="vs-h"><b>1</b> Scene</div>
+            <div class="vs-h"><b>2</b> Beat · nền · thao tác</div>
+            <div class="vs-h"><b>3</b> Vị trí · trạng thái · liên kết</div>
+
+            @foreach($plan['scenes'] as $row)
+                @php($staging = $row['staging'] ?? null)
+                <div class="vs-row">
+                    <div class="vs-c vs-plan">
+                        <span class="o">{{ $row['id'] }}</span>
+                        <span class="t">{{ $staging['purpose'] ?? '—' }}</span>
+                        <span class="ph">{{ $seconds($row['start_ms']) }}–{{ $seconds($row['end_ms']) }} s</span>
+                        <div class="d">Beat: {{ $refs($row['beats']) }}</div>
+                        @if($staging !== null)
+                            <div class="d">Nhịp: {{ $paces[$staging['pace']] ?? $staging['pace'] }} · Cảm xúc mở cảnh: {{ $staging['emotion_start'] }} · Cảm xúc kết cảnh: {{ $staging['emotion_end'] }}</div>
+                            <div class="d">Bố trí: {{ $staging['set_brief'] }}</div>
+                            <div class="d">Dàn cảnh: {{ $staging['blocking'] }}</div>
+                        @endif
+                        <div class="d">Vào cảnh: {{ $cells($row['transition'] ?? null, ['from_scene', 'kind', 'description', 'evidence_ref']) }}</div>
+                        @foreach($row['assumptions'] as $assumption)<div class="d">Giả định: {{ $assumption }}</div>@endforeach
+                        @foreach($row['conflicts'] as $conflict)
+                            <div class="d" style="color:{{ $conflict['blocking'] === 'true' ? 'var(--vp-red)' : 'var(--vp-amber-fg)' }}">Xung đột: {{ $conflict['note'] }}</div>
+                        @endforeach
+                    </div>
+                    <div class="vs-c">
+                        @foreach($row['beats'] as $beatId)
+                            @php($beat = $filmBeats[$beatId] ?? null)
+                            <div class="d" style="margin-bottom:6px">
+                                <b>{{ $beatId }}</b>
+                                @if($beat !== null)
+                                    {{ $seconds($beat['start_ms']) }}–{{ $seconds($beat['end_ms']) }} s · {{ $beat['act'] }}
+                                    <div style="color:var(--vp-dim)">Hình: {{ $beat['visual_intent'] }}</div>
+                                    <div style="color:var(--vp-dim)">Chuyển: {{ $beat['transition_intent'] }}</div>
+                                    <div style="color:var(--vp-dim)">Âm thanh: {{ $beat['sound_intent'] }}</div>
+                                    @if(($beat['overlay_text'] ?? '') !== '')<div style="color:var(--vp-dim)">Chữ trên hình: "{{ $beat['overlay_text'] }}"</div>@endif
+                                @endif
+                                @foreach(array_filter($plan['uses'], static fn (array $use): bool => $use['beat'] === $beatId) as $use)
+                                    <div>{{ $use['id'] }} · {{ $use['background'] === '' ? 'không nền' : $use['background'].' · '.$use['location'].($use['zone'] !== '' ? ' '.$use['zone'] : '') }} — phần {{ $use['sequence'] }}: {{ $use['portion'] }}</div>
+                                @endforeach
+                                @foreach(array_filter($plan['actions'], static fn (array $action): bool => $action['scene_id'] === $row['id'] && in_array($beatId, $action['source_beat_ids'], true)) as $action)
+                                    <div style="margin-top:4px">
+                                        <b>{{ $action['source_action_id'] }}</b> · {{ $action['operation'] }}{{ ($action['hand'] ?? '') !== '' ? ' · tay '.$action['hand'] : '' }} · người làm: {{ $refs($action['actor_refs']) }} · đối tượng: {{ $refs($action['subject_refs']) }}
+                                        <div style="color:var(--vp-dim)">Vai: {{ implode('; ', array_map(static fn (array $role): string => $role['role'].' = '.$role['ref'].' ('.$role['basis'].')', $action['roles'])) }}</div>
+                                        <div style="color:var(--vp-dim)">Bắt đầu: {{ $action['start_condition'] }} → Kết thúc: {{ $action['end_condition'] }} → Kết quả: {{ $action['result'] }}</div>
+                                        <div style="color:var(--vp-faint)">Use: {{ $refs($action['use_ids']) }} · bằng chứng: {{ $refs($action['evidence_refs']) }}</div>
+                                        @if($action['execution'] !== null)
+                                            <div style="color:var(--vp-faint)">Thực thi: {{ $action['execution']['execution_kind'] }} · {{ $action['execution']['behavior_id'] ?? 'không có behavior' }} · {{ $action['execution']['support_status'] }}{{ $action['execution']['limits'] === [] ? '' : ' — '.implode('; ', $action['execution']['limits']) }}</div>
+                                            @if($action['execution']['bindings'] !== [])
+                                                <div style="color:var(--vp-faint)">Gắn vai hành vi: {{ implode('; ', array_map(static fn (array $binding): string => $binding['behavior_role'].' ← '.($binding['staging_ref'] ?? $binding['from']).' · '.$binding['status'].($binding['conversion'] !== null ? ' '.$binding['conversion'].' → '.implode('/', $binding['to_kinds']).($binding['converter'] === null ? ' (chưa có bộ chuyển)' : ' ('.$binding['converter'].')') : '').($binding['needs'] !== null ? ' · cần '.$binding['needs'] : ''), $action['execution']['bindings'])) }}</div>
+                                            @endif
+                                        @endif
+                                    </div>
+                                @endforeach
+                            </div>
+                        @endforeach
+                    </div>
+                    <div class="vs-c">
+                        <div class="va-lbl">Vị trí</div>
+                        @forelse($row['placements'] as $placement)
+                            <div class="d">{{ $cells($placement, \App\Video\Moto\MotoScenesFilmCheck::COLUMNS['placements']) }}</div>
+                        @empty
+                            <div class="d">—</div>
+                        @endforelse
+                        <div class="va-lbl">Trạng thái</div>
+                        @forelse($row['states'] as $state)
+                            <div class="d">{{ $cells($state, \App\Video\Moto\MotoScenesFilmCheck::COLUMNS['states']) }}</div>
+                        @empty
+                            <div class="d">—</div>
+                        @endforelse
+                        @if($row['connections'] !== [])
+                            <div class="va-lbl">Liên kết</div>
+                            @foreach($row['connections'] as $connection)
+                                <div class="d">{{ $cells($connection, \App\Video\Moto\MotoScenesFilmCheck::COLUMNS['connections']) }}</div>
+                            @endforeach
+                        @endif
+                    </div>
+                </div>
+            @endforeach
+        </div>
+    @elseif($plan !== null)
         <div class="vs-c vs-timeline-box">
             <b>Dòng thời gian {{ $seconds($plan['total_ms']) }} s</b>
             <div class="vs-timeline">
@@ -271,7 +407,9 @@
                                 <span class="o">{{ $shot['id'] }}</span>
                                 <span class="t">{{ $shot['purpose'] }}</span>
                                 <span class="ph">{{ $seconds($shot['tl_in_ms']) }}–{{ $seconds($shot['tl_out_ms']) }} s</span>
-                                <span class="ph">{{ $shot['state'] ?? 'state null' }}</span>
+                                @unless($shot['film'] ?? false)
+                                    <span class="ph">{{ $shot['state'] ?? 'state null' }}</span>
+                                @endunless
                                 @foreach($shot['omitted_before'] ?? [] as $gap)
                                     <div class="d">Lược trước shot: {{ implode(', ', [...$gap['event_ids'], ...$gap['work_ids']]) }} — {{ $gap['reason'] }}</div>
                                 @endforeach
@@ -287,7 +425,9 @@
                                         <div class="d">{{ $item['beat'] }} · {{ $item['part'] }} · {{ $seconds($item['used_duration_ms']) }} s (clip {{ $item['clip_from_ms'] }}–{{ $item['clip_to_ms'] }} ms){{ $item['result_at_ms'] !== null ? ' · kết quả ở '.$item['result_at_ms'].' ms' : '' }}</div>
                                     @endif
                                 @endforeach
-                                <div class="d">Render {{ $seconds($shot['render_duration_ms']) }} s · {{ $shot['mode'] }} · giữ {{ $shot['used_start_ms'] }}–{{ $shot['used_start_ms'] + $shot['used_duration_ms'] }} ms</div>
+                                @unless($shot['film'] ?? false)
+                                    <div class="d">Render {{ $seconds($shot['render_duration_ms']) }} s · {{ $shot['mode'] }} · giữ {{ $shot['used_start_ms'] }}–{{ $shot['used_start_ms'] + $shot['used_duration_ms'] }} ms</div>
+                                @endunless
                                 <div class="d">Chủ thể: {{ $shot['camera']['target'] }}{{ $shot['camera']['target_part'] !== null ? ' '.$shot['camera']['target_part'] : '' }}</div>
                                 @if($shot['parts_named'] !== [])<div class="d">Part: {{ implode('; ', array_map(static fn (array $item): string => $item['part'].' '.($item['name'] ?? '').' ('.($presentationLabels[$item['presentation']] ?? $item['presentation']).')', $shot['parts_named'])) }}</div>@endif
                                 @foreach($shot['work_items'] ?? [] as $item)<div class="d">Công việc {{ $item['id'] }} · {{ $item['operation'] }}: {{ implode('; ', array_map(static fn (array $place): string => $place['part'].' '.$where[$place['start']].' → '.$where[$place['end']], $item['parts'])) }}</div>@endforeach
@@ -309,7 +449,7 @@
                                     @foreach($shot['camera']['path'] as $segment)
                                         <div class="d">Máy quay {{ $segment['start_ms'] }}–{{ $segment['end_ms'] }} ms · {{ $segment['move'] }} · {{ $segment['framing'] }}: {{ $segment['description'] }} — nhìn vào {{ $segment['look_at'] }}</div>
                                     @endforeach
-                                    @foreach(['operating_start' => 'Vận hành lúc đầu', 'operating_end' => 'Vận hành lúc cuối'] as $key => $label)
+                                    @foreach(($shot['film'] ?? false) ? [] : ['operating_start' => 'Vận hành lúc đầu', 'operating_end' => 'Vận hành lúc cuối'] as $key => $label)
                                         <div class="d">{{ $label }}: {{ $shot[$key]['vehicle_motion'] }} · máy {{ $shot[$key]['engine'] === null ? '—' : $shot[$key]['engine']['part_id'].' '.$shot[$key]['engine']['state'] }}{{ $shot[$key]['configurations'] === [] ? '' : ' · '.implode(', ', $shot[$key]['configurations']) }}{{ $shot[$key]['lights'] === [] ? '' : ' · đèn '.implode(', ', array_map(static fn (array $light): string => $light['light_id'].' '.$light['state'], $shot[$key]['lights'])) }}{{ $shot[$key]['support_refs'] === [] ? '' : ' · đỡ bởi '.implode(', ', $shot[$key]['support_refs']) }}</div>
                                     @endforeach
                                 @else
@@ -358,7 +498,7 @@
                     @include('modal.confirm_action', [
                         'id' => 'confirmShotsWrite',
                         'form' => 'shotsWriteForm',
-                        'content' => 'Gọi '.$shots['model'].' (effort '.$shots['effort'].') một lần để lập shot cho toàn phim từ bản chia scene đã duyệt — tác vụ này tính tiền. Lập xong không tự duyệt, không tạo ảnh và không render.',
+                        'content' => 'Gọi '.$shots['model'].' (effort '.$shots['effort'].') một lần để lập shot cho toàn phim từ bản chia scene đã duyệt — tác vụ này tính tiền. Bản đầu tiên đạt kiểm được tự duyệt; tạo lại giữ kế hoạch đang dùng còn hợp lệ và lưu bản mới để duyệt. Tác vụ này không tạo ảnh và không render.',
                         'detail' => 'Tối đa '.number_format((int) $shots['max_tokens'], 0, ',', '.').' token đầu ra, chờ tối đa '.$shots['timeout_minutes'].' phút; trả về dạng stream, tiến độ xem được khi tải lại trang.',
                     ])
                 @else
@@ -368,7 +508,7 @@
 
             <div class="va-body">
                 <div class="va-brief">
-                    <div class="line"><span class="k">Nguồn</span><span class="v">bản chia scene đã duyệt và các nguồn nó ghim (kịch bản, bộ bối cảnh, thiết kế), model sheet, capability render trong registry @if($shots['prompt'] !== null) &middot; {{ $shots['prompt'] }} &middot; {{ $shots['model'] }} (effort {{ $shots['effort'] }}) @endif</span></div>
+                    <div class="line"><span class="k">Nguồn</span><span class="v">bản chia scene đã duyệt và các nguồn nó ghim (kịch bản, bộ bối cảnh, thiết kế) @if($shots['prompt'] !== null) &middot; {{ $shots['prompt'] }} &middot; {{ $shots['model'] }} (effort {{ $shots['effort'] }}) @endif</span></div>
                     @if($shots['run_error'] !== null)
                         <div class="line"><span class="k">Chưa tạo được</span><span class="v" style="color:var(--vp-red)">{{ $shots['run_error'] }}</span></div>
                     @endif

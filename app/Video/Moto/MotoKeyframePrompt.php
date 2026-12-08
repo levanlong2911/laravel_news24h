@@ -38,10 +38,17 @@ final class MotoKeyframePrompt implements CheckedWorkflow, ReleaseBound, Structu
     /** @var ?string the input format the adapter writes and reads: that of the bound project for a new run, that of a stored run while it is verified; none before either, and then the fifth */
     private ?string $inputFormat = null;
 
+    private bool $film = false;
+
+    /** @var bool whether the release of the bound project answers its shot plan with a typed camera (moto-shots-v6 or moto-shots-v8, both handed on as moto-shots-handoff-v2), so the writer is also told how to read the opening camera */
+    private bool $camera = false;
+
     /** @return void a new adapter writes from the input format of the release of the project; an adapter already set to read the format of a stored run keeps it */
     public function bind(\App\Models\VideoProject $project): void
     {
         $this->inputFormat ??= self::inputFormatFor($project);
+        $this->film = MotoPipelineRelease::filmShots($project);
+        $this->camera = $this->film && MotoPipelineRelease::cameraShots($project);
     }
 
     /** @return string the input format a new keyframe prompt of the project is written from: the one its release names in its keyframe_prompt policy, else the fifth */
@@ -133,6 +140,7 @@ final class MotoKeyframePrompt implements CheckedWorkflow, ReleaseBound, Structu
 
         return implode("\n\n", [
             ...$parts,
+            ...($this->film ? [$this->camera ? MotoShotFilmPrompt::KEYFRAME_RULES_CAMERA : MotoShotFilmPrompt::KEYFRAME_RULES] : []),
             ...array_map(static fn (array $schema): string => "## {$heading} — {$schema['label']}\n\n```json\n".MotoContract::compactSchema((string) $schema['content'])."\n```", $schemas),
         ]);
     }
@@ -151,6 +159,10 @@ final class MotoKeyframePrompt implements CheckedWorkflow, ReleaseBound, Structu
      */
     public static function inputs(array $shot, array $pinned, array $design, array $script, array $images, array $policy, string $fingerprint, int $maxPromptChars, string $format = MotoContract::KEYFRAME_PROMPT_INPUT, ?array $framing = null, ?array $edit = null): array
     {
+        if (MotoShotFilmSource::isShot($shot)) {
+            return MotoShotFilmPrompt::keyframe($shot, $pinned, $images, $policy, $fingerprint, $maxPromptChars, $format, $framing, $edit);
+        }
+
         $fifth = $format !== MotoContract::KEYFRAME_PROMPT_INPUT_V4;
         $sixth = $format === MotoContract::KEYFRAME_PROMPT_INPUT_V6;
         $state = (string) ($shot['state'] ?? '');
@@ -354,6 +366,10 @@ final class MotoKeyframePrompt implements CheckedWorkflow, ReleaseBound, Structu
      */
     public static function partIds(array $shot, array $configurations): array
     {
+        if (MotoShotFilmSource::isShot($shot)) {
+            return MotoShotFilmSource::parts($shot);
+        }
+
         $ids = [
             ...array_column((array) ($shot['parts'] ?? []), 'part'),
             ...array_column((array) ($shot['off_frame'] ?? []), 'part'),
@@ -390,7 +406,7 @@ final class MotoKeyframePrompt implements CheckedWorkflow, ReleaseBound, Structu
 
         $known = [
             'part' => self::partIds($shot, $configurations),
-            'character' => array_values(array_map('strval', array_column((array) ($shot['people'] ?? []), 'character'))),
+            'character' => array_values(array_map('strval', array_column(MotoShotFilmSource::isShot($shot) ? MotoShotFilmSource::people($shot) : (array) ($shot['people'] ?? []), 'character'))),
             'background' => $background === null ? [] : [$background],
         ];
 

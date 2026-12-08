@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://superyacht.local/schemas/MotoScriptIdeas",
+  "title": "MotoScriptIdeas 1.0.0",
+  "description": "Three different storytelling directions for one 20-second custom motorcycle film, each grounded in the film subject prepared by PHP. A later step chooses one and writes the script; this answer is no script, shot list or assembly plan.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "status", "data", "flags"],
+  "properties": {
+    "format": {"type": "string", "const": "moto-script-ideas-v1"},
+    "status": {"type": "string", "enum": ["ok", "fail"]},
+    "data": {"$ref": "#/$defs/data"},
+    "flags": {"$ref": "#/$defs/strings"}
+  },
+  "$defs": {
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ideas"],
+      "properties": {
+        "ideas": {"type": "array", "items": {"$ref": "#/$defs/idea"}, "description": "Exactly three ideas: IDEA01, IDEA02 and IDEA03. Empty when status is fail."}
+      }
+    },
+    "idea": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "core_idea", "feature_refs", "part_refs", "opening", "design_assembly", "reveal", "ride", "ending", "sound_direction", "difference_from_history", "risks"],
+      "properties": {
+        "id": {"type": "string", "enum": ["IDEA01", "IDEA02", "IDEA03"]},
+        "title": {"type": "string", "description": "A short name of the direction."},
+        "core_idea": {"type": "string", "description": "The central idea and how it belongs to this motorcycle."},
+        "feature_refs": {"type": "array", "items": {"type": "string"}, "description": "Ids of film_subject.visual_features the direction rests on."},
+        "part_refs": {"type": "array", "items": {"type": "string"}, "description": "Ids of film_subject.part_index the direction rests on."},
+        "opening": {"type": "string", "description": "The image that opens curiosity."},
+        "design_assembly": {"type": "string", "description": "How the idea becomes this motorcycle through design and assembly."},
+        "reveal": {"type": "string", "description": "How the viewer discovers the finished design."},
+        "ride": {"type": "string", "description": "The riding experience to show."},
+        "ending": {"type": "string", "description": "The final image."},
+        "sound_direction": {"type": "string", "description": "A short direction for sound."},
+        "difference_from_history": {"type": "string", "description": "How this direction differs from the films in story_history."},
+        "risks": {"type": "array", "items": {"type": "string"}, "description": "Points the script writer must handle carefully."}
+      }
+    }
+  }
+}

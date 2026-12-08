@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Video\Moto3D;
 
+use App\Video\Moto\MotoShotFilmSource;
 use App\Video\Moto\MotoWork;
 use App\Video\Superyacht\Support\CanonicalJson;
 
@@ -20,6 +21,9 @@ use App\Video\Superyacht\Support\CanonicalJson;
  * `context` is what the check holds the answer to beyond the fixed values: the actors of every step, the engine and the
  * lights the shot ends on (operating_end), the height, distance, azimuth and elevation of the opening camera, and the
  * wheels of the model code cannot turn (unrigged_wheels), on which a plan may not move the vehicle.
+ * A shot whose camera is typed (moto-shots-handoff-v2) is drafted under schema 1.1.0 at the frame rate of the film,
+ * with camera.plan null and one still camera function over the whole shot that only lets the layout be solved; the
+ * camera the shot plays is the compiled camera code attaches before the plan is stored, never this function.
  */
 final class Moto3DShotDraft
 {
@@ -32,6 +36,13 @@ final class Moto3DShotDraft
     public const SCHEMA_FILE = 'resources/ai/moto/3d/Moto3DShotPlan-1.0.0.schema.json';
 
     public const SCHEMA_ID = 'https://superyacht.local/schemas/Moto3DShotPlan';
+
+    /** @var string the schema version of the plan of a shot whose camera is typed (moto-shots-handoff-v2): the plan of 1.0.0 at the frame rate of the film (24 or 30) with camera.plan, the compiled camera of the shot (Moto3DCameraCompiler) the runtime plays instead of camera.start and camera.functions */
+    public const SCHEMA_VERSION_CAMERA = '1.1.0';
+
+    public const CONTRACT_CAMERA = 'moto/Moto3DShotPlan@1.1.0';
+
+    public const SCHEMA_FILE_CAMERA = 'resources/ai/moto/3d/Moto3DShotPlan-1.1.0.schema.json';
 
     public const DRAFT_VERSION = 'moto-3d-shot-draft-v1';
 
@@ -78,6 +89,8 @@ final class Moto3DShotDraft
      */
     public static function build(string $projectId, array $shot, ?array $location, array $model, array $sources, array $cast = []): array
     {
+        $shot = Moto3DFilmShotAdapter::shot($shot, $model);
+
         $shotId = (string) $shot['id'];
         $gaps = [];
         $fill = [];
@@ -85,6 +98,12 @@ final class Moto3DShotDraft
         $steps = array_values(array_filter((array) ($shot['action_timeline'] ?? []), 'is_array'));
         $segments = array_values(array_filter((array) ($shot['camera']['path'] ?? []), 'is_array'));
         $duration = self::duration($shot, $steps, $segments);
+        $typedCamera = isset($shot['native_source']) && MotoShotFilmSource::typedCamera((array) $shot['native_source']);
+        $fps = $typedCamera ? (int) $shot['native_fps'] : self::FPS;
+
+        if ($typedCamera) {
+            $segments = [];
+        }
 
         if ($duration === null) {
             $gaps[] = "Shot {$shotId} không cho thời lượng (render_duration_ms) — không lập được timeline.";
@@ -131,14 +150,14 @@ final class Moto3DShotDraft
 
         $document = [
             'format' => self::FORMAT,
-            'schema_version' => self::SCHEMA_VERSION,
+            'schema_version' => $typedCamera ? self::SCHEMA_VERSION_CAMERA : self::SCHEMA_VERSION,
             'project_id' => $projectId,
             'shot_id' => $shotId,
             'revision' => 1,
             'model_id' => (string) $model['id'],
             'model_sha256' => 'sha256:'.$model['sha256'],
             'sources' => $sources,
-            'output' => ['duration_ms' => $duration, 'fps' => self::FPS, 'width' => self::WIDTH, 'height' => self::HEIGHT, 'seed' => self::seed($projectId, $shotId)],
+            'output' => ['duration_ms' => $duration, 'fps' => $fps, 'width' => self::WIDTH, 'height' => self::HEIGHT, 'seed' => self::seed($projectId, $shotId)],
             'environment' => $environment,
             'vehicle' => ['presentation' => $presentation, 'position' => $vehiclePosition ?? [0, 0, 0], 'heading_deg' => 0],
             'initial_state' => [
@@ -154,12 +173,22 @@ final class Moto3DShotDraft
                 'film_gauge_mm' => 36,
                 'start' => ['position' => [0, Moto3DCoordinates::finite($shot['camera']['height_m'] ?? null) ? $shot['camera']['height_m'] : 0, 0], 'look_at' => [0, 0, 0], 'focal_mm' => Moto3DCoordinates::finite($shot['camera']['lens_mm'] ?? null) ? $shot['camera']['lens_mm'] : 35, 'focus_m' => null, 'aperture' => null],
                 'functions' => self::functions($segments, $duration, self::stillTarget($shot)),
-            ],
+            ] + ($typedCamera ? ['plan' => null] : []),
             'composition' => ['required' => [], 'safe_area' => self::SAFE_AREA],
             'final_state' => ['parts' => [], 'characters' => []],
             'assumptions' => [...$set['assumptions'], ...Moto3DCharacterBody::assumptions(array_values(array_filter($cast, static fn (array $row): bool => in_array($row['id'], $people, true))), Moto3DBehaviorCompiler::HEIGHT_M)],
             'issues' => [],
         ];
+
+        if (isset($shot['native_source'])) {
+            foreach ((array) $shot['native_unplaced'] as $ref) {
+                $gaps[] = $ref.' chưa có placement hoặc attachment ở khung đầu — không suy ra đã lắp từ thiết kế hoàn thiện.';
+            }
+
+            if ($opens['engine'] === null) {
+                $document['assumptions'][] = ['path' => 'initial_state.operating.engine', 'basis' => 'Renderer default off for an undeclared engine state. The source state remains unknown; this value is not evidence that the engine is off.'];
+            }
+        }
 
         foreach (['format', 'schema_version', 'project_id', 'shot_id', 'model_id', 'model_sha256', 'sources', 'output'] as $key) {
             $fixed['values']['/'.$key] = $document[$key];
@@ -212,7 +241,7 @@ final class Moto3DShotDraft
             }
         }
 
-        $seen = (int) floor(self::lastFrameMs($duration));
+        $seen = (int) floor(self::lastFrameMs($duration, $fps));
         $fill = [...$fill, 'vehicle.heading_deg', 'initial_state.characters', 'initial_state.parts.parent (where a part off the motorcycle stands)', 'initial_state.parts.position', 'actions.kind', 'actions.object', 'actions.contacts', "tracks (a key of engine, light, variant or visible at {$seen} ms at the latest: the last frame rendered)", "attachments (each at {$seen} ms at the latest: the last frame rendered)", 'vehicle_motion', 'camera.start.position', 'camera.start.look_at', 'camera.functions.params', 'composition.required', 'environment.instance.lights', 'environment.instance.components ('.Moto3DEnvironmentCatalog::offer((string) $environment['template_id'], $environment['catalog_sha256']).')', 'final_state', 'assumptions'];
 
         foreach ($document['camera']['functions'] as $function) {
@@ -244,11 +273,29 @@ final class Moto3DShotDraft
             ],
         ];
 
+        if (isset($shot['native_source'])) {
+            $context['native_source'] = $shot['native_source'];
+            $context['frame_allocation'] = $shot['native_source']['timeline'];
+            $context['source_action_ids'] = array_column($steps, 'source_action_id', 'id');
+            $context['renderer_defaults'] = $opens['engine'] === null ? ['engine' => ['value' => 'off', 'source_value' => null, 'basis' => 'runtime_only']] : [];
+        }
+
         if ($cast !== []) {
             $context['bodies'] = array_column(array_map(static fn (array $row): array => ['id' => $row['id'], 'asset' => $row['asset'], 'body' => $row['body'], 'height_m' => $row['height_m'] ?? Moto3DBehaviorCompiler::HEIGHT_M, 'height_basis' => $row['height_m'] === null ? 'default' : 'source'], array_values(array_filter($cast, static fn (array $row): bool => in_array($row['id'], $people, true)))), null, 'id');
         }
 
         return ['document' => $document, 'fixed' => $fixed, 'fill' => $fill, 'gaps' => $gaps, 'context' => $context];
+    }
+
+    /**
+     * @param  mixed  $document  a plan, as arrays or as the objects of its JSON
+     * @return string the released schema file the plan is held to: the one of the schema_version it states
+     */
+    public static function schemaFile(mixed $document): string
+    {
+        $version = is_object($document) ? ($document->schema_version ?? null) : (is_array($document) ? ($document['schema_version'] ?? null) : null);
+
+        return $version === self::SCHEMA_VERSION_CAMERA ? self::SCHEMA_FILE_CAMERA : self::SCHEMA_FILE;
     }
 
     /** @return string the hash of a plan, without what the server writes into it */
@@ -328,6 +375,12 @@ final class Moto3DShotDraft
      */
     public static function persons(array $shot): array
     {
+        if (\App\Video\Moto\MotoShotFilmSource::isShot($shot)) {
+            $refs = [...(array) $shot['in_frame'], ...array_merge([], ...array_column((array) $shot['actions'], 'actor_refs'))];
+
+            return array_values(array_unique(array_map(static fn (string $ref): string => substr($ref, 10), array_filter($refs, static fn (string $ref): bool => str_starts_with($ref, 'character:')))));
+        }
+
         return self::people($shot, array_values(array_filter((array) ($shot['action_timeline'] ?? []), 'is_array')));
     }
 

@@ -62,9 +62,15 @@ final class MotoDesignStates
     /**
      * @param  array<string, mixed>  $answer  a pinned design answer: format and data
      * @return array<string, mixed> the data later steps read: the data of a legacy answer as it is; for a v3 answer, the flat states with the stages and the layout marker
+     *
+     * @throws \RuntimeException for a design of moto-design-v4, which has no build state for these steps to read: they do not support it yet, and no empty state is made for it
      */
     public static function normalize(array $answer): array
     {
+        if (($answer['format'] ?? null) === MotoContract::DESIGN_FORMAT_V4) {
+            throw new \RuntimeException('Bước này chưa hỗ trợ Design '.MotoContract::DESIGN_FORMAT_V4.' (thiết kế xe hoàn chỉnh, không có giai đoạn hay checkpoint) — không chạy từ bản thiết kế này.');
+        }
+
         $data = (array) ($answer['data'] ?? []);
 
         if (($answer['format'] ?? null) !== self::CHECKPOINTS) {

@@ -717,7 +717,7 @@ final class MotoKeyframeService implements QueuedImageService
 
         return [
             ...array_map(static fn (string $id): array => ['type' => 'part', 'id' => $id, 'label' => trim($id.' '.($context['part_names'][$id] ?? ''))], MotoKeyframePrompt::partIds($shot, (array) $context['configurations'])),
-            ...array_map(static fn (string $id): array => ['type' => 'character', 'id' => $id, 'label' => $id], array_values(array_unique(array_map('strval', array_column((array) ($shot['people'] ?? []), 'character'))))),
+            ...array_map(static fn (string $id): array => ['type' => 'character', 'id' => $id, 'label' => $id], array_values(array_unique(array_map('strval', array_column(\App\Video\Moto\MotoShotFilmSource::isShot($shot) ? \App\Video\Moto\MotoShotFilmSource::people($shot) : (array) ($shot['people'] ?? []), 'character'))))),
             ...($environment === null ? [] : [['type' => 'background', 'id' => (string) $environment['target'], 'label' => trim($environment['target'].' '.($environment['title'] ?? ''))]]),
         ];
     }

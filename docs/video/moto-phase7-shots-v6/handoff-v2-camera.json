@@ -1,0 +1,1650 @@
+{
+    "version": "moto-shots-handoff-v2",
+    "format": "moto-shots-canonical-v1",
+    "versions": {
+        "input": "moto-shots-input-v17",
+        "check": "moto-shots-film-check-v1",
+        "planner": "moto-shots-handoff-v2",
+        "frame_policy": "moto-shots-frames-v1",
+        "wire_format": "moto-shots-v6",
+        "canonical_format": "moto-shots-canonical-v1",
+        "codec": "moto-shots-compact-codec-v2",
+        "schedule_check": "moto-shots-schedule-check-v1",
+        "frame_state": "moto-shots-frame-state-v1",
+        "provenance": "moto-shots-provenance-v1",
+        "camera_catalog": {
+            "format": "moto-camera-catalog-v1",
+            "version": "1.0.0",
+            "sha256": "sha256:2c53b195f76db66949255b4fb456cf60168e2b71d7f7b7e8d3b88fb5e23eaffa"
+        },
+        "camera_check": "moto-shots-camera-check-v1",
+        "frame_resolver": "moto-shots-frame-resolver-v1"
+    },
+    "camera_intent_hash": "sha256:cfbc5b02b3ddcb669348b8a8b60453252ad003c06a6fa00c4c48f96d6e1afb58",
+    "cameras": [
+        {
+            "id": "SC01_SH01",
+            "timeline": {
+                "start_ms": 0,
+                "end_ms": 2000,
+                "duration_ms": 2000,
+                "film_start_ms": 0,
+                "film_end_ms": 2000,
+                "quantization": {
+                    "start_error_ms": {
+                        "numerator": 0,
+                        "denominator": 24
+                    },
+                    "end_error_ms": {
+                        "numerator": 0,
+                        "denominator": 24
+                    }
+                },
+                "start_frame": 0,
+                "end_frame": 48,
+                "frame_count": 48,
+                "fps": 24
+            },
+            "camera": {
+                "pose_mode": "spherical",
+                "target_ref": "character:CH01",
+                "framing_ref": "character:CH01",
+                "frame_ref": "location:LOC01",
+                "scale": "medium",
+                "lens_mm": 35,
+                "distance_m": 2.5,
+                "azimuth_deg": 20,
+                "vertical_mode": "height",
+                "vertical_value": 1.4,
+                "focus_ref": null,
+                "aperture_f": null,
+                "path": [
+                    {
+                        "id": "SEG01",
+                        "start_ms": 0,
+                        "end_ms": 2000,
+                        "technique": "dolly",
+                        "framing": "medium",
+                        "framing_ref": "character:CH01",
+                        "look_mode": "lock",
+                        "look_at_ref": "character:CH01",
+                        "direction": "in",
+                        "path_shape": "line",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "travel_m",
+                                "value": 0.4
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Dolly in 0.4 m toward the designer and settle.",
+                        "film_start_ms": 0,
+                        "film_end_ms": 2000,
+                        "quantization": {
+                            "start_error_ms": {
+                                "numerator": 0,
+                                "denominator": 24
+                            },
+                            "end_error_ms": {
+                                "numerator": 0,
+                                "denominator": 24
+                            }
+                        },
+                        "start_frame": 0,
+                        "end_frame": 48,
+                        "frame_count": 48
+                    }
+                ],
+                "effects": [],
+                "derived": {
+                    "fields": [
+                        "path.*.id",
+                        "path.*.start_ms",
+                        "path.*.film_start_ms",
+                        "path.*.film_end_ms",
+                        "path.*.start_frame",
+                        "path.*.end_frame",
+                        "path.*.frame_count",
+                        "path.*.quantization",
+                        "effects.*.id",
+                        "effects.*.film_start_ms",
+                        "effects.*.film_end_ms",
+                        "effects.*.start_frame",
+                        "effects.*.end_frame",
+                        "effects.*.frame_count",
+                        "effects.*.quantization",
+                        "derived",
+                        "bindings",
+                        "intent_hash"
+                    ],
+                    "frames_at_open": [
+                        "location:LOC01",
+                        "object:LOC01/O01",
+                        "object:LOC01/O02",
+                        "object:LOC01/O03",
+                        "object:LOC01/O04",
+                        "object:LOC01/O05",
+                        "object:LOC01/O06",
+                        "object:LOC01/O07",
+                        "object:LOC01/O08",
+                        "object:LOC01/O09",
+                        "object:LOC01/O10"
+                    ],
+                    "lens": [],
+                    "focus": []
+                },
+                "bindings": [
+                    {
+                        "ref": "character:CH01",
+                        "kind": "character",
+                        "roles": [
+                            "target",
+                            "framing",
+                            "look_at"
+                        ],
+                        "needs": [
+                            "position",
+                            "bounds"
+                        ],
+                        "by": [
+                            "camera",
+                            "SEG01"
+                        ]
+                    },
+                    {
+                        "ref": "location:LOC01",
+                        "kind": "location",
+                        "roles": [
+                            "frame"
+                        ],
+                        "needs": [
+                            "transform"
+                        ],
+                        "by": [
+                            "camera"
+                        ]
+                    }
+                ],
+                "intent_hash": "sha256:d222dbdc0db24894c472a44133bd2a4356323a33f3927c5d63424c3ce879b92d"
+            }
+        },
+        {
+            "id": "SC01_SH02",
+            "timeline": {
+                "start_ms": 2000,
+                "end_ms": 4200,
+                "duration_ms": 2200,
+                "film_start_ms": 2000,
+                "film_end_ms": 4200,
+                "quantization": {
+                    "start_error_ms": {
+                        "numerator": 0,
+                        "denominator": 24
+                    },
+                    "end_error_ms": {
+                        "numerator": 200,
+                        "denominator": 24
+                    }
+                },
+                "start_frame": 48,
+                "end_frame": 101,
+                "frame_count": 53,
+                "fps": 24
+            },
+            "camera": {
+                "pose_mode": "spherical",
+                "target_ref": "character:CH01",
+                "framing_ref": "character:CH01",
+                "frame_ref": "location:LOC01",
+                "scale": "medium",
+                "lens_mm": 35,
+                "distance_m": 2.1,
+                "azimuth_deg": 20,
+                "vertical_mode": "height",
+                "vertical_value": 1.4,
+                "focus_ref": null,
+                "aperture_f": null,
+                "path": [
+                    {
+                        "id": "SEG01",
+                        "start_ms": 0,
+                        "end_ms": 1200,
+                        "technique": "truck",
+                        "framing": "medium",
+                        "framing_ref": "character:CH01",
+                        "look_mode": "fixed",
+                        "look_at_ref": null,
+                        "direction": "right",
+                        "path_shape": "line",
+                        "easing": "smooth",
+                        "join": "continue",
+                        "params": [
+                            {
+                                "key": "travel_m",
+                                "value": 0.3
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Truck right 0.3 m and keep moving into the next stretch.",
+                        "film_start_ms": 2000,
+                        "film_end_ms": 3200,
+                        "quantization": {
+                            "start_error_ms": {
+                                "numerator": 0,
+                                "denominator": 24
+                            },
+                            "end_error_ms": {
+                                "numerator": 200,
+                                "denominator": 24
+                            }
+                        },
+                        "start_frame": 48,
+                        "end_frame": 77,
+                        "frame_count": 29
+                    },
+                    {
+                        "id": "SEG02",
+                        "start_ms": 1200,
+                        "end_ms": 2200,
+                        "technique": "truck",
+                        "framing": "medium",
+                        "framing_ref": "character:CH01",
+                        "look_mode": "fixed",
+                        "look_at_ref": null,
+                        "direction": "right",
+                        "path_shape": "line",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "travel_m",
+                                "value": 0.2
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Truck right 0.2 m more and settle on the drawn fan.",
+                        "film_start_ms": 3200,
+                        "film_end_ms": 4200,
+                        "quantization": {
+                            "start_error_ms": {
+                                "numerator": 200,
+                                "denominator": 24
+                            },
+                            "end_error_ms": {
+                                "numerator": 200,
+                                "denominator": 24
+                            }
+                        },
+                        "start_frame": 77,
+                        "end_frame": 101,
+                        "frame_count": 24
+                    }
+                ],
+                "effects": [
+                    {
+                        "id": "EFF01",
+                        "start_ms": 400,
+                        "end_ms": 1800,
+                        "technique": "handheld",
+                        "direction": "none",
+                        "easing": "smooth",
+                        "params": [
+                            {
+                                "key": "frequency_hz",
+                                "value": 1.5
+                            },
+                            {
+                                "key": "amplitude_m",
+                                "value": 0.004
+                            },
+                            {
+                                "key": "amplitude_deg",
+                                "value": 0.3
+                            }
+                        ],
+                        "refs": [],
+                        "description": "A light sway that runs across the join of the two moves.",
+                        "film_start_ms": 2400,
+                        "film_end_ms": 3800,
+                        "quantization": {
+                            "start_error_ms": {
+                                "numerator": 400,
+                                "denominator": 24
+                            },
+                            "end_error_ms": {
+                                "numerator": -200,
+                                "denominator": 24
+                            }
+                        },
+                        "start_frame": 58,
+                        "end_frame": 91,
+                        "frame_count": 33
+                    }
+                ],
+                "derived": {
+                    "fields": [
+                        "path.*.id",
+                        "path.*.start_ms",
+                        "path.*.film_start_ms",
+                        "path.*.film_end_ms",
+                        "path.*.start_frame",
+                        "path.*.end_frame",
+                        "path.*.frame_count",
+                        "path.*.quantization",
+                        "effects.*.id",
+                        "effects.*.film_start_ms",
+                        "effects.*.film_end_ms",
+                        "effects.*.start_frame",
+                        "effects.*.end_frame",
+                        "effects.*.frame_count",
+                        "effects.*.quantization",
+                        "derived",
+                        "bindings",
+                        "intent_hash"
+                    ],
+                    "frames_at_open": [
+                        "location:LOC01",
+                        "object:LOC01/O01",
+                        "object:LOC01/O02",
+                        "object:LOC01/O03",
+                        "object:LOC01/O04",
+                        "object:LOC01/O05",
+                        "object:LOC01/O06",
+                        "object:LOC01/O07",
+                        "object:LOC01/O08",
+                        "object:LOC01/O09",
+                        "object:LOC01/O10"
+                    ],
+                    "lens": [],
+                    "focus": []
+                },
+                "bindings": [
+                    {
+                        "ref": "character:CH01",
+                        "kind": "character",
+                        "roles": [
+                            "target",
+                            "framing"
+                        ],
+                        "needs": [
+                            "position",
+                            "bounds"
+                        ],
+                        "by": [
+                            "camera",
+                            "SEG01",
+                            "SEG02"
+                        ]
+                    },
+                    {
+                        "ref": "location:LOC01",
+                        "kind": "location",
+                        "roles": [
+                            "frame"
+                        ],
+                        "needs": [
+                            "transform"
+                        ],
+                        "by": [
+                            "camera"
+                        ]
+                    }
+                ],
+                "intent_hash": "sha256:0d5c76c4bb08290f9e2aa5e0361a3dbc8fd464dbc7d9062667553d51550b3118"
+            }
+        },
+        {
+            "id": "SC02_SH01",
+            "timeline": {
+                "start_ms": 0,
+                "end_ms": 2000,
+                "duration_ms": 2000,
+                "film_start_ms": 4200,
+                "film_end_ms": 6200,
+                "quantization": {
+                    "start_error_ms": {
+                        "numerator": 200,
+                        "denominator": 24
+                    },
+                    "end_error_ms": {
+                        "numerator": 200,
+                        "denominator": 24
+                    }
+                },
+                "start_frame": 101,
+                "end_frame": 149,
+                "frame_count": 48,
+                "fps": 24
+            },
+            "camera": {
+                "pose_mode": "spherical",
+                "target_ref": "part:P13",
+                "framing_ref": "part:P13",
+                "frame_ref": "object:LOC01/O04",
+                "scale": "close",
+                "lens_mm": 35,
+                "distance_m": 0.6,
+                "azimuth_deg": 40,
+                "vertical_mode": "elevation",
+                "vertical_value": 25,
+                "focus_ref": "part:P13",
+                "aperture_f": 2.8,
+                "path": [
+                    {
+                        "id": "SEG01",
+                        "start_ms": 0,
+                        "end_ms": 1000,
+                        "technique": "macro_slide",
+                        "framing": "close",
+                        "framing_ref": "part:P13",
+                        "look_mode": "lock",
+                        "look_at_ref": "part:P13",
+                        "direction": "right",
+                        "path_shape": "line",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "travel_m",
+                                "value": 0.06
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Macro slide right 6 cm along the recess and settle.",
+                        "film_start_ms": 4200,
+                        "film_end_ms": 5200,
+                        "quantization": {
+                            "start_error_ms": {
+                                "numerator": 200,
+                                "denominator": 24
+                            },
+                            "end_error_ms": {
+                                "numerator": 200,
+                                "denominator": 24
+                            }
+                        },
+                        "start_frame": 101,
+                        "end_frame": 125,
+                        "frame_count": 24
+                    },
+                    {
+                        "id": "SEG02",
+                        "start_ms": 1000,
+                        "end_ms": 2000,
+                        "technique": "pedestal",
+                        "framing": "close",
+                        "framing_ref": "part:P13",
+                        "look_mode": "lock",
+                        "look_at_ref": "part:P13",
+                        "direction": "up",
+                        "path_shape": "line",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "travel_m",
+                                "value": 0.1
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Rise 10 cm and settle over the seated strip.",
+                        "film_start_ms": 5200,
+                        "film_end_ms": 6200,
+                        "quantization": {
+                            "start_error_ms": {
+                                "numerator": 200,
+                                "denominator": 24
+                            },
+                            "end_error_ms": {
+                                "numerator": 200,
+                                "denominator": 24
+                            }
+                        },
+                        "start_frame": 125,
+                        "end_frame": 149,
+                        "frame_count": 24
+                    }
+                ],
+                "effects": [
+                    {
+                        "id": "EFF01",
+                        "start_ms": 600,
+                        "end_ms": 1400,
+                        "technique": "rack_focus",
+                        "direction": "none",
+                        "easing": "smooth",
+                        "params": [],
+                        "refs": [
+                            {
+                                "role": "focus_from",
+                                "ref": "part:P13"
+                            },
+                            {
+                                "role": "focus_to",
+                                "ref": "character:CH02"
+                            }
+                        ],
+                        "description": "Shift the focus from the panel to the fabricator across the join.",
+                        "film_start_ms": 4800,
+                        "film_end_ms": 5600,
+                        "quantization": {
+                            "start_error_ms": {
+                                "numerator": -200,
+                                "denominator": 24
+                            },
+                            "end_error_ms": {
+                                "numerator": -400,
+                                "denominator": 24
+                            }
+                        },
+                        "start_frame": 115,
+                        "end_frame": 134,
+                        "frame_count": 19
+                    }
+                ],
+                "derived": {
+                    "fields": [
+                        "path.*.id",
+                        "path.*.start_ms",
+                        "path.*.film_start_ms",
+                        "path.*.film_end_ms",
+                        "path.*.start_frame",
+                        "path.*.end_frame",
+                        "path.*.frame_count",
+                        "path.*.quantization",
+                        "effects.*.id",
+                        "effects.*.film_start_ms",
+                        "effects.*.film_end_ms",
+                        "effects.*.start_frame",
+                        "effects.*.end_frame",
+                        "effects.*.frame_count",
+                        "effects.*.quantization",
+                        "derived",
+                        "bindings",
+                        "intent_hash"
+                    ],
+                    "frames_at_open": [
+                        "location:LOC01",
+                        "object:LOC01/O01",
+                        "object:LOC01/O02",
+                        "object:LOC01/O03",
+                        "object:LOC01/O04",
+                        "object:LOC01/O05",
+                        "object:LOC01/O06",
+                        "object:LOC01/O07",
+                        "object:LOC01/O08",
+                        "object:LOC01/O09",
+                        "object:LOC01/O10"
+                    ],
+                    "lens": [],
+                    "focus": [
+                        {
+                            "by": "EFF01",
+                            "start_ms": 600,
+                            "end_ms": 1400,
+                            "from_ref": "part:P13",
+                            "to_ref": "character:CH02"
+                        }
+                    ]
+                },
+                "bindings": [
+                    {
+                        "ref": "part:P13",
+                        "kind": "part",
+                        "roles": [
+                            "target",
+                            "framing",
+                            "focus",
+                            "look_at",
+                            "focus_from"
+                        ],
+                        "needs": [
+                            "position",
+                            "bounds",
+                            "focus_distance"
+                        ],
+                        "by": [
+                            "camera",
+                            "SEG01",
+                            "EFF01",
+                            "SEG02"
+                        ]
+                    },
+                    {
+                        "ref": "object:LOC01/O04",
+                        "kind": "object",
+                        "roles": [
+                            "frame"
+                        ],
+                        "needs": [
+                            "transform"
+                        ],
+                        "by": [
+                            "camera"
+                        ]
+                    },
+                    {
+                        "ref": "character:CH02",
+                        "kind": "character",
+                        "roles": [
+                            "focus_to"
+                        ],
+                        "needs": [
+                            "focus_distance"
+                        ],
+                        "by": [
+                            "EFF01"
+                        ]
+                    }
+                ],
+                "intent_hash": "sha256:0b81c07d335a7a47ec1021ec28b687de686b10ce9109cfc26fd8d2f9914284cc"
+            }
+        },
+        {
+            "id": "SC03_SH01",
+            "timeline": {
+                "start_ms": 0,
+                "end_ms": 1800,
+                "duration_ms": 1800,
+                "film_start_ms": 6200,
+                "film_end_ms": 8000,
+                "quantization": {
+                    "start_error_ms": {
+                        "numerator": 200,
+                        "denominator": 24
+                    },
+                    "end_error_ms": {
+                        "numerator": 0,
+                        "denominator": 24
+                    }
+                },
+                "start_frame": 149,
+                "end_frame": 192,
+                "frame_count": 43,
+                "fps": 24
+            },
+            "camera": {
+                "pose_mode": "spherical",
+                "target_ref": "character:CH02",
+                "framing_ref": "character:CH02",
+                "frame_ref": "location:LOC01",
+                "scale": "medium",
+                "lens_mm": 35,
+                "distance_m": 2.5,
+                "azimuth_deg": 300,
+                "vertical_mode": "height",
+                "vertical_value": 1.3,
+                "focus_ref": null,
+                "aperture_f": null,
+                "path": [
+                    {
+                        "id": "SEG01",
+                        "start_ms": 0,
+                        "end_ms": 1200,
+                        "technique": "orbit",
+                        "framing": "medium",
+                        "framing_ref": "character:CH02",
+                        "look_mode": "lock",
+                        "look_at_ref": "character:CH02",
+                        "direction": "counterclockwise",
+                        "path_shape": "orbit",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "angle_deg",
+                                "value": 30
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Orbit 30 degrees counterclockwise around the fabricator.",
+                        "film_start_ms": 6200,
+                        "film_end_ms": 7400,
+                        "quantization": {
+                            "start_error_ms": {
+                                "numerator": 200,
+                                "denominator": 24
+                            },
+                            "end_error_ms": {
+                                "numerator": 400,
+                                "denominator": 24
+                            }
+                        },
+                        "start_frame": 149,
+                        "end_frame": 178,
+                        "frame_count": 29
+                    },
+                    {
+                        "id": "SEG02",
+                        "start_ms": 1200,
+                        "end_ms": 1800,
+                        "technique": "tilt",
+                        "framing": "medium",
+                        "framing_ref": "character:CH02",
+                        "look_mode": "transition",
+                        "look_at_ref": "character:CH02",
+                        "direction": "up",
+                        "path_shape": "hold",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "angle_deg",
+                                "value": 8
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Tilt up 8 degrees to the face of the fabricator.",
+                        "film_start_ms": 7400,
+                        "film_end_ms": 8000,
+                        "quantization": {
+                            "start_error_ms": {
+                                "numerator": 400,
+                                "denominator": 24
+                            },
+                            "end_error_ms": {
+                                "numerator": 0,
+                                "denominator": 24
+                            }
+                        },
+                        "start_frame": 178,
+                        "end_frame": 192,
+                        "frame_count": 14
+                    }
+                ],
+                "effects": [],
+                "derived": {
+                    "fields": [
+                        "path.*.id",
+                        "path.*.start_ms",
+                        "path.*.film_start_ms",
+                        "path.*.film_end_ms",
+                        "path.*.start_frame",
+                        "path.*.end_frame",
+                        "path.*.frame_count",
+                        "path.*.quantization",
+                        "effects.*.id",
+                        "effects.*.film_start_ms",
+                        "effects.*.film_end_ms",
+                        "effects.*.start_frame",
+                        "effects.*.end_frame",
+                        "effects.*.frame_count",
+                        "effects.*.quantization",
+                        "derived",
+                        "bindings",
+                        "intent_hash"
+                    ],
+                    "frames_at_open": [
+                        "location:LOC01",
+                        "object:LOC01/O01",
+                        "object:LOC01/O02",
+                        "object:LOC01/O03",
+                        "object:LOC01/O04",
+                        "object:LOC01/O05",
+                        "object:LOC01/O06",
+                        "object:LOC01/O07",
+                        "object:LOC01/O08",
+                        "object:LOC01/O09",
+                        "object:LOC01/O10"
+                    ],
+                    "lens": [],
+                    "focus": []
+                },
+                "bindings": [
+                    {
+                        "ref": "character:CH02",
+                        "kind": "character",
+                        "roles": [
+                            "target",
+                            "framing",
+                            "look_at"
+                        ],
+                        "needs": [
+                            "position",
+                            "bounds"
+                        ],
+                        "by": [
+                            "camera",
+                            "SEG01",
+                            "SEG02"
+                        ]
+                    },
+                    {
+                        "ref": "location:LOC01",
+                        "kind": "location",
+                        "roles": [
+                            "frame"
+                        ],
+                        "needs": [
+                            "transform"
+                        ],
+                        "by": [
+                            "camera"
+                        ]
+                    }
+                ],
+                "intent_hash": "sha256:3e8163bb8e30c316a1f420d5feea20975a6c63fa499ccb5b895d982851c9b4fd"
+            }
+        },
+        {
+            "id": "SC04_SH01",
+            "timeline": {
+                "start_ms": 0,
+                "end_ms": 2400,
+                "duration_ms": 2400,
+                "film_start_ms": 8000,
+                "film_end_ms": 10400,
+                "quantization": {
+                    "start_error_ms": {
+                        "numerator": 0,
+                        "denominator": 24
+                    },
+                    "end_error_ms": {
+                        "numerator": 400,
+                        "denominator": 24
+                    }
+                },
+                "start_frame": 192,
+                "end_frame": 250,
+                "frame_count": 58,
+                "fps": 24
+            },
+            "camera": {
+                "pose_mode": "spherical",
+                "target_ref": "vehicle",
+                "framing_ref": "vehicle",
+                "frame_ref": "vehicle",
+                "scale": "wide",
+                "lens_mm": 35,
+                "distance_m": 4,
+                "azimuth_deg": 90,
+                "vertical_mode": "height",
+                "vertical_value": 0.9,
+                "focus_ref": null,
+                "aperture_f": null,
+                "path": [
+                    {
+                        "id": "SEG01",
+                        "start_ms": 0,
+                        "end_ms": 2400,
+                        "technique": "crane",
+                        "framing": "wide",
+                        "framing_ref": "vehicle",
+                        "look_mode": "lock",
+                        "look_at_ref": "vehicle",
+                        "direction": "forward",
+                        "path_shape": "curve",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "travel_m",
+                                "value": 1
+                            },
+                            {
+                                "key": "end_height_m",
+                                "value": 2
+                            },
+                            {
+                                "key": "curve_bulge_m",
+                                "value": 0.3
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Crane forward 1 m while rising to 2 m over the finished motorcycle.",
+                        "film_start_ms": 8000,
+                        "film_end_ms": 10400,
+                        "quantization": {
+                            "start_error_ms": {
+                                "numerator": 0,
+                                "denominator": 24
+                            },
+                            "end_error_ms": {
+                                "numerator": 400,
+                                "denominator": 24
+                            }
+                        },
+                        "start_frame": 192,
+                        "end_frame": 250,
+                        "frame_count": 58
+                    }
+                ],
+                "effects": [],
+                "derived": {
+                    "fields": [
+                        "path.*.id",
+                        "path.*.start_ms",
+                        "path.*.film_start_ms",
+                        "path.*.film_end_ms",
+                        "path.*.start_frame",
+                        "path.*.end_frame",
+                        "path.*.frame_count",
+                        "path.*.quantization",
+                        "effects.*.id",
+                        "effects.*.film_start_ms",
+                        "effects.*.film_end_ms",
+                        "effects.*.start_frame",
+                        "effects.*.end_frame",
+                        "effects.*.frame_count",
+                        "effects.*.quantization",
+                        "derived",
+                        "bindings",
+                        "intent_hash"
+                    ],
+                    "frames_at_open": [
+                        "location:LOC01",
+                        "vehicle",
+                        "object:LOC01/O01",
+                        "object:LOC01/O02",
+                        "object:LOC01/O03",
+                        "object:LOC01/O04",
+                        "object:LOC01/O05",
+                        "object:LOC01/O06",
+                        "object:LOC01/O09",
+                        "object:LOC01/O10"
+                    ],
+                    "lens": [],
+                    "focus": []
+                },
+                "bindings": [
+                    {
+                        "ref": "vehicle",
+                        "kind": "vehicle",
+                        "roles": [
+                            "target",
+                            "framing",
+                            "frame",
+                            "look_at"
+                        ],
+                        "needs": [
+                            "position",
+                            "bounds",
+                            "transform"
+                        ],
+                        "by": [
+                            "camera",
+                            "SEG01"
+                        ]
+                    }
+                ],
+                "intent_hash": "sha256:8a9b2333df09ab3821b3a61cfdf12dbb7b6a913de3d5df02cb98163874e02e5c"
+            }
+        },
+        {
+            "id": "SC04_SH02",
+            "timeline": {
+                "start_ms": 2400,
+                "end_ms": 4000,
+                "duration_ms": 1600,
+                "film_start_ms": 10400,
+                "film_end_ms": 12000,
+                "quantization": {
+                    "start_error_ms": {
+                        "numerator": 400,
+                        "denominator": 24
+                    },
+                    "end_error_ms": {
+                        "numerator": 0,
+                        "denominator": 24
+                    }
+                },
+                "start_frame": 250,
+                "end_frame": 288,
+                "frame_count": 38,
+                "fps": 24
+            },
+            "camera": {
+                "pose_mode": "spherical",
+                "target_ref": "vehicle",
+                "framing_ref": "vehicle",
+                "frame_ref": "vehicle",
+                "scale": "medium",
+                "lens_mm": 35,
+                "distance_m": 2.5,
+                "azimuth_deg": 90,
+                "vertical_mode": "height",
+                "vertical_value": 1.1,
+                "focus_ref": null,
+                "aperture_f": null,
+                "path": [
+                    {
+                        "id": "SEG01",
+                        "start_ms": 0,
+                        "end_ms": 1600,
+                        "technique": "static",
+                        "framing": "medium",
+                        "framing_ref": "vehicle",
+                        "look_mode": "fixed",
+                        "look_at_ref": null,
+                        "direction": "none",
+                        "path_shape": "hold",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [],
+                        "refs": [],
+                        "description": "A deliberate hold on the tank and tail.",
+                        "film_start_ms": 10400,
+                        "film_end_ms": 12000,
+                        "quantization": {
+                            "start_error_ms": {
+                                "numerator": 400,
+                                "denominator": 24
+                            },
+                            "end_error_ms": {
+                                "numerator": 0,
+                                "denominator": 24
+                            }
+                        },
+                        "start_frame": 250,
+                        "end_frame": 288,
+                        "frame_count": 38
+                    }
+                ],
+                "effects": [
+                    {
+                        "id": "EFF01",
+                        "start_ms": 400,
+                        "end_ms": 1200,
+                        "technique": "zoom",
+                        "direction": "in",
+                        "easing": "smooth",
+                        "params": [
+                            {
+                                "key": "end_lens_mm",
+                                "value": 50
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Zoom in from 35 mm to 50 mm on the batten fan.",
+                        "film_start_ms": 10800,
+                        "film_end_ms": 11600,
+                        "quantization": {
+                            "start_error_ms": {
+                                "numerator": -200,
+                                "denominator": 24
+                            },
+                            "end_error_ms": {
+                                "numerator": -400,
+                                "denominator": 24
+                            }
+                        },
+                        "start_frame": 259,
+                        "end_frame": 278,
+                        "frame_count": 19
+                    }
+                ],
+                "derived": {
+                    "fields": [
+                        "path.*.id",
+                        "path.*.start_ms",
+                        "path.*.film_start_ms",
+                        "path.*.film_end_ms",
+                        "path.*.start_frame",
+                        "path.*.end_frame",
+                        "path.*.frame_count",
+                        "path.*.quantization",
+                        "effects.*.id",
+                        "effects.*.film_start_ms",
+                        "effects.*.film_end_ms",
+                        "effects.*.start_frame",
+                        "effects.*.end_frame",
+                        "effects.*.frame_count",
+                        "effects.*.quantization",
+                        "derived",
+                        "bindings",
+                        "intent_hash"
+                    ],
+                    "frames_at_open": [
+                        "location:LOC01",
+                        "vehicle",
+                        "object:LOC01/O01",
+                        "object:LOC01/O02",
+                        "object:LOC01/O03",
+                        "object:LOC01/O04",
+                        "object:LOC01/O05",
+                        "object:LOC01/O06",
+                        "object:LOC01/O09",
+                        "object:LOC01/O10"
+                    ],
+                    "lens": [
+                        {
+                            "by": "EFF01",
+                            "start_ms": 400,
+                            "end_ms": 1200,
+                            "from_mm": 35,
+                            "to_mm": 50
+                        }
+                    ],
+                    "focus": []
+                },
+                "bindings": [
+                    {
+                        "ref": "vehicle",
+                        "kind": "vehicle",
+                        "roles": [
+                            "target",
+                            "framing",
+                            "frame"
+                        ],
+                        "needs": [
+                            "position",
+                            "bounds",
+                            "transform"
+                        ],
+                        "by": [
+                            "camera",
+                            "SEG01"
+                        ]
+                    }
+                ],
+                "intent_hash": "sha256:c0ab4acb12450e008c8407439890ef60ae8c2b42969f822e0497f3d909d6fa98"
+            }
+        },
+        {
+            "id": "SC05_SH01",
+            "timeline": {
+                "start_ms": 0,
+                "end_ms": 1300,
+                "duration_ms": 1300,
+                "film_start_ms": 12000,
+                "film_end_ms": 13300,
+                "quantization": {
+                    "start_error_ms": {
+                        "numerator": 0,
+                        "denominator": 24
+                    },
+                    "end_error_ms": {
+                        "numerator": -200,
+                        "denominator": 24
+                    }
+                },
+                "start_frame": 288,
+                "end_frame": 319,
+                "frame_count": 31,
+                "fps": 24
+            },
+            "camera": {
+                "pose_mode": "rig",
+                "target_ref": "vehicle",
+                "framing_ref": "vehicle",
+                "frame_ref": null,
+                "scale": "close",
+                "lens_mm": 24,
+                "distance_m": null,
+                "azimuth_deg": null,
+                "vertical_mode": null,
+                "vertical_value": null,
+                "focus_ref": null,
+                "aperture_f": null,
+                "path": [
+                    {
+                        "id": "SEG01",
+                        "start_ms": 0,
+                        "end_ms": 1300,
+                        "technique": "pov",
+                        "framing": "close",
+                        "framing_ref": "vehicle",
+                        "look_mode": "rig",
+                        "look_at_ref": null,
+                        "direction": "none",
+                        "path_shape": "rig",
+                        "easing": "linear",
+                        "join": "cut",
+                        "params": [],
+                        "refs": [
+                            {
+                                "role": "rig",
+                                "ref": "character:CH03"
+                            }
+                        ],
+                        "description": "The view of the rider through the curve.",
+                        "film_start_ms": 12000,
+                        "film_end_ms": 13300,
+                        "quantization": {
+                            "start_error_ms": {
+                                "numerator": 0,
+                                "denominator": 24
+                            },
+                            "end_error_ms": {
+                                "numerator": -200,
+                                "denominator": 24
+                            }
+                        },
+                        "start_frame": 288,
+                        "end_frame": 319,
+                        "frame_count": 31
+                    }
+                ],
+                "effects": [],
+                "derived": {
+                    "fields": [
+                        "path.*.id",
+                        "path.*.start_ms",
+                        "path.*.film_start_ms",
+                        "path.*.film_end_ms",
+                        "path.*.start_frame",
+                        "path.*.end_frame",
+                        "path.*.frame_count",
+                        "path.*.quantization",
+                        "effects.*.id",
+                        "effects.*.film_start_ms",
+                        "effects.*.film_end_ms",
+                        "effects.*.start_frame",
+                        "effects.*.end_frame",
+                        "effects.*.frame_count",
+                        "effects.*.quantization",
+                        "derived",
+                        "bindings",
+                        "intent_hash"
+                    ],
+                    "frames_at_open": [
+                        "location:LOC02",
+                        "vehicle",
+                        "object:LOC02/O01",
+                        "object:LOC02/O02",
+                        "object:LOC02/O03",
+                        "object:LOC02/O04",
+                        "object:LOC02/O05"
+                    ],
+                    "lens": [],
+                    "focus": []
+                },
+                "bindings": [
+                    {
+                        "ref": "vehicle",
+                        "kind": "vehicle",
+                        "roles": [
+                            "target",
+                            "framing"
+                        ],
+                        "needs": [
+                            "position",
+                            "bounds"
+                        ],
+                        "by": [
+                            "camera",
+                            "SEG01"
+                        ]
+                    },
+                    {
+                        "ref": "character:CH03",
+                        "kind": "character",
+                        "roles": [
+                            "rig"
+                        ],
+                        "needs": [
+                            "rig_transform"
+                        ],
+                        "by": [
+                            "SEG01"
+                        ]
+                    }
+                ],
+                "intent_hash": "sha256:087affc818d19584bebea582cb4489d3b835d9566595e5e7c3dfdbdcff905c0c"
+            }
+        },
+        {
+            "id": "SC05_SH02",
+            "timeline": {
+                "start_ms": 1300,
+                "end_ms": 2600,
+                "duration_ms": 1300,
+                "film_start_ms": 13300,
+                "film_end_ms": 14600,
+                "quantization": {
+                    "start_error_ms": {
+                        "numerator": -200,
+                        "denominator": 24
+                    },
+                    "end_error_ms": {
+                        "numerator": -400,
+                        "denominator": 24
+                    }
+                },
+                "start_frame": 319,
+                "end_frame": 350,
+                "frame_count": 31,
+                "fps": 24
+            },
+            "camera": {
+                "pose_mode": "spherical",
+                "target_ref": "vehicle",
+                "framing_ref": "vehicle",
+                "frame_ref": "location:LOC02",
+                "scale": "wide",
+                "lens_mm": 35,
+                "distance_m": 6,
+                "azimuth_deg": 120,
+                "vertical_mode": "height",
+                "vertical_value": 1.2,
+                "focus_ref": null,
+                "aperture_f": null,
+                "path": [
+                    {
+                        "id": "SEG01",
+                        "start_ms": 0,
+                        "end_ms": 600,
+                        "technique": "pan",
+                        "framing": "wide",
+                        "framing_ref": "vehicle",
+                        "look_mode": "transition",
+                        "look_at_ref": "vehicle",
+                        "direction": "left",
+                        "path_shape": "hold",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "angle_deg",
+                                "value": 20
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Pan left 20 degrees with the motorcycle.",
+                        "film_start_ms": 13300,
+                        "film_end_ms": 13900,
+                        "quantization": {
+                            "start_error_ms": {
+                                "numerator": -200,
+                                "denominator": 24
+                            },
+                            "end_error_ms": {
+                                "numerator": 400,
+                                "denominator": 24
+                            }
+                        },
+                        "start_frame": 319,
+                        "end_frame": 334,
+                        "frame_count": 15
+                    },
+                    {
+                        "id": "SEG02",
+                        "start_ms": 600,
+                        "end_ms": 1300,
+                        "technique": "tracking",
+                        "framing": "wide",
+                        "framing_ref": "vehicle",
+                        "look_mode": "lock",
+                        "look_at_ref": "vehicle",
+                        "direction": "none",
+                        "path_shape": "rig",
+                        "easing": "linear",
+                        "join": "cut",
+                        "params": [],
+                        "refs": [],
+                        "description": "Keep pace beside the motorcycle and cut while it still rolls.",
+                        "film_start_ms": 13900,
+                        "film_end_ms": 14600,
+                        "quantization": {
+                            "start_error_ms": {
+                                "numerator": 400,
+                                "denominator": 24
+                            },
+                            "end_error_ms": {
+                                "numerator": -400,
+                                "denominator": 24
+                            }
+                        },
+                        "start_frame": 334,
+                        "end_frame": 350,
+                        "frame_count": 16
+                    }
+                ],
+                "effects": [],
+                "derived": {
+                    "fields": [
+                        "path.*.id",
+                        "path.*.start_ms",
+                        "path.*.film_start_ms",
+                        "path.*.film_end_ms",
+                        "path.*.start_frame",
+                        "path.*.end_frame",
+                        "path.*.frame_count",
+                        "path.*.quantization",
+                        "effects.*.id",
+                        "effects.*.film_start_ms",
+                        "effects.*.film_end_ms",
+                        "effects.*.start_frame",
+                        "effects.*.end_frame",
+                        "effects.*.frame_count",
+                        "effects.*.quantization",
+                        "derived",
+                        "bindings",
+                        "intent_hash"
+                    ],
+                    "frames_at_open": [
+                        "location:LOC02",
+                        "vehicle",
+                        "object:LOC02/O01",
+                        "object:LOC02/O02",
+                        "object:LOC02/O03",
+                        "object:LOC02/O04",
+                        "object:LOC02/O05"
+                    ],
+                    "lens": [],
+                    "focus": []
+                },
+                "bindings": [
+                    {
+                        "ref": "vehicle",
+                        "kind": "vehicle",
+                        "roles": [
+                            "target",
+                            "framing",
+                            "look_at"
+                        ],
+                        "needs": [
+                            "position",
+                            "bounds",
+                            "trajectory"
+                        ],
+                        "by": [
+                            "camera",
+                            "SEG01",
+                            "SEG02"
+                        ]
+                    },
+                    {
+                        "ref": "location:LOC02",
+                        "kind": "location",
+                        "roles": [
+                            "frame"
+                        ],
+                        "needs": [
+                            "transform"
+                        ],
+                        "by": [
+                            "camera"
+                        ]
+                    }
+                ],
+                "intent_hash": "sha256:740cb33c2c01f0488de405ea7beade2b05185fe6a20c1828b9bfa52ae7d9cb88"
+            }
+        },
+        {
+            "id": "SC05_SH03",
+            "timeline": {
+                "start_ms": 2600,
+                "end_ms": 4000,
+                "duration_ms": 1400,
+                "film_start_ms": 14600,
+                "film_end_ms": 16000,
+                "quantization": {
+                    "start_error_ms": {
+                        "numerator": -400,
+                        "denominator": 24
+                    },
+                    "end_error_ms": {
+                        "numerator": 0,
+                        "denominator": 24
+                    }
+                },
+                "start_frame": 350,
+                "end_frame": 384,
+                "frame_count": 34,
+                "fps": 24
+            },
+            "camera": {
+                "pose_mode": "spherical",
+                "target_ref": "vehicle",
+                "framing_ref": "vehicle",
+                "frame_ref": "location:LOC02",
+                "scale": "wide",
+                "lens_mm": 35,
+                "distance_m": 5,
+                "azimuth_deg": 60,
+                "vertical_mode": "height",
+                "vertical_value": 1.5,
+                "focus_ref": null,
+                "aperture_f": null,
+                "path": [
+                    {
+                        "id": "SEG01",
+                        "start_ms": 0,
+                        "end_ms": 600,
+                        "technique": "follow",
+                        "framing": "wide",
+                        "framing_ref": "vehicle",
+                        "look_mode": "lock",
+                        "look_at_ref": "vehicle",
+                        "direction": "none",
+                        "path_shape": "rig",
+                        "easing": "linear",
+                        "join": "settle",
+                        "params": [],
+                        "refs": [],
+                        "description": "Trail the motorcycle as it turns in and eases to a stop.",
+                        "film_start_ms": 14600,
+                        "film_end_ms": 15200,
+                        "quantization": {
+                            "start_error_ms": {
+                                "numerator": -400,
+                                "denominator": 24
+                            },
+                            "end_error_ms": {
+                                "numerator": 200,
+                                "denominator": 24
+                            }
+                        },
+                        "start_frame": 350,
+                        "end_frame": 365,
+                        "frame_count": 15
+                    },
+                    {
+                        "id": "SEG02",
+                        "start_ms": 600,
+                        "end_ms": 1400,
+                        "technique": "drone",
+                        "framing": "wide",
+                        "framing_ref": "vehicle",
+                        "look_mode": "lock",
+                        "look_at_ref": "vehicle",
+                        "direction": "backward",
+                        "path_shape": "line",
+                        "easing": "smooth",
+                        "join": "settle",
+                        "params": [
+                            {
+                                "key": "travel_m",
+                                "value": 0.5
+                            },
+                            {
+                                "key": "end_height_m",
+                                "value": 1.8
+                            }
+                        ],
+                        "refs": [],
+                        "description": "Fly backward 0.5 m while rising to 1.8 m, the motorcycle held in the low sun.",
+                        "film_start_ms": 15200,
+                        "film_end_ms": 16000,
+                        "quantization": {
+                            "start_error_ms": {
+                                "numerator": 200,
+                                "denominator": 24
+                            },
+                            "end_error_ms": {
+                                "numerator": 0,
+                                "denominator": 24
+                            }
+                        },
+                        "start_frame": 365,
+                        "end_frame": 384,
+                        "frame_count": 19
+                    }
+                ],
+                "effects": [],
+                "derived": {
+                    "fields": [
+                        "path.*.id",
+                        "path.*.start_ms",
+                        "path.*.film_start_ms",
+                        "path.*.film_end_ms",
+                        "path.*.start_frame",
+                        "path.*.end_frame",
+                        "path.*.frame_count",
+                        "path.*.quantization",
+                        "effects.*.id",
+                        "effects.*.film_start_ms",
+                        "effects.*.film_end_ms",
+                        "effects.*.start_frame",
+                        "effects.*.end_frame",
+                        "effects.*.frame_count",
+                        "effects.*.quantization",
+                        "derived",
+                        "bindings",
+                        "intent_hash"
+                    ],
+                    "frames_at_open": [
+                        "location:LOC02",
+                        "vehicle",
+                        "object:LOC02/O01",
+                        "object:LOC02/O02",
+                        "object:LOC02/O03",
+                        "object:LOC02/O04",
+                        "object:LOC02/O05"
+                    ],
+                    "lens": [],
+                    "focus": []
+                },
+                "bindings": [
+                    {
+                        "ref": "vehicle",
+                        "kind": "vehicle",
+                        "roles": [
+                            "target",
+                            "framing",
+                            "look_at"
+                        ],
+                        "needs": [
+                            "position",
+                            "bounds",
+                            "trajectory",
+                            "heading"
+                        ],
+                        "by": [
+                            "camera",
+                            "SEG01",
+                            "SEG02"
+                        ]
+                    },
+                    {
+                        "ref": "location:LOC02",
+                        "kind": "location",
+                        "roles": [
+                            "frame"
+                        ],
+                        "needs": [
+                            "transform"
+                        ],
+                        "by": [
+                            "camera"
+                        ]
+                    }
+                ],
+                "intent_hash": "sha256:3f3c1e9bd277d1fdd433d852edc351c239931f4c45ebcbf8b5bf7db95c4fa5f1"
+            }
+        }
+    ]
+}

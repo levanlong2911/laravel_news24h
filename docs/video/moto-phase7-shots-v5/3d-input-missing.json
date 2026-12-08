@@ -1,0 +1,1748 @@
+{
+    "version": "moto-3d-film-input-v2",
+    "shot_id": "SC01_SH01",
+    "source_fingerprint": "sha256:f01c5305dbee334f06dcee62f6e631af2bc418169db6958737ab8b8a3cd576db",
+    "film": {
+        "aspect_ratio": "9:16",
+        "fps": 24,
+        "total_ms": 16000,
+        "total_frames": 384,
+        "music_brief": "A sparse, warm instrumental of soft felt piano and a low, slow bass pulse. It starts almost silent beneath the workshop sounds, adds a gentle rising line through the assembly, opens fully at the reveal, and thins to a single sustained tone in the final image. There are no vocals."
+    },
+    "frame_policy": {
+        "version": "moto-shots-frames-v1",
+        "fps": 24,
+        "boundary": "floor(t_ms * fps / 1000 + 0.5)",
+        "interval": "[start, end)"
+    },
+    "shot": {
+        "format": "moto-shots-v4",
+        "id": "SC01_SH01",
+        "scene": "SC01",
+        "order": 1,
+        "timeline": {
+            "start_ms": 0,
+            "end_ms": 2000,
+            "duration_ms": 2000,
+            "film_start_ms": 0,
+            "film_end_ms": 2000,
+            "quantization": {
+                "start_error_ms": {
+                    "numerator": 0,
+                    "denominator": 24
+                },
+                "end_error_ms": {
+                    "numerator": 0,
+                    "denominator": 24
+                }
+            },
+            "start_frame": 0,
+            "end_frame": 48,
+            "frame_count": 48
+        },
+        "purpose": "Show wipe of the dished study panel.",
+        "location": "LOC01",
+        "uses": [
+            {
+                "use_id": "U001",
+                "beat": "B01",
+                "portion": "wipe of the dished study panel",
+                "background": "BG01",
+                "location": "LOC01",
+                "zone": "Z01",
+                "start_ms": 0,
+                "end_ms": 2000,
+                "film_start_ms": 0,
+                "film_end_ms": 2000,
+                "quantization": {
+                    "start_error_ms": {
+                        "numerator": 0,
+                        "denominator": 24
+                    },
+                    "end_error_ms": {
+                        "numerator": 0,
+                        "denominator": 24
+                    }
+                },
+                "start_frame": 0,
+                "end_frame": 48,
+                "frame_count": 48
+            }
+        ],
+        "actions": [
+            {
+                "action_id": "AC01",
+                "source_action_id": "AC01",
+                "operation": "wipe_surface",
+                "actor_refs": [
+                    "character:CH01"
+                ],
+                "subject_refs": [
+                    "prop:PR01",
+                    "prop:PR02"
+                ],
+                "roles": [
+                    {
+                        "role": "actor",
+                        "ref": "character:CH01",
+                        "basis": "source"
+                    },
+                    {
+                        "role": "surface",
+                        "ref": "prop:PR01",
+                        "basis": "source"
+                    },
+                    {
+                        "role": "tool",
+                        "ref": "prop:PR02",
+                        "basis": "source"
+                    }
+                ],
+                "hand": "left",
+                "start_condition": "Study panel face up with its dished face unwiped.",
+                "end_condition": "Dished face wiped and clean; the reflection band has slid across and left the frame.",
+                "result": "The concave face and its reflection band are visible on the study panel.",
+                "execution": {
+                    "execution_kind": "behavior",
+                    "behavior_id": "wipe_surface",
+                    "support_status": "mapped_unverified",
+                    "limits": [],
+                    "bindings": [
+                        {
+                            "behavior_role": "surface",
+                            "from": "role:surface",
+                            "needs": null,
+                            "staging_ref": "prop:PR01",
+                            "status": "bound",
+                            "ref": "prop:PR01",
+                            "conversion": null,
+                            "to_kinds": null,
+                            "converter": null
+                        },
+                        {
+                            "behavior_role": "tool",
+                            "from": "role:tool",
+                            "needs": "prop_profile",
+                            "staging_ref": "prop:PR02",
+                            "status": "bound",
+                            "ref": "prop:PR02",
+                            "conversion": null,
+                            "to_kinds": null,
+                            "converter": null
+                        }
+                    ],
+                    "missing": [],
+                    "supplied_later": [
+                        "wipe path on the surface",
+                        "contact points",
+                        "timing within the beat"
+                    ]
+                },
+                "phase": "whole",
+                "start_ms": 0,
+                "end_ms": 1600,
+                "use_ids": [
+                    "U001"
+                ],
+                "progress_start_ms": 0,
+                "progress_end_ms": 1600,
+                "duration_ms": 1600,
+                "starts": true,
+                "completes": true,
+                "execution_gap": false,
+                "film_start_ms": 0,
+                "film_end_ms": 1600,
+                "quantization": {
+                    "start_error_ms": {
+                        "numerator": 0,
+                        "denominator": 24
+                    },
+                    "end_error_ms": {
+                        "numerator": -400,
+                        "denominator": 24
+                    }
+                },
+                "start_frame": 0,
+                "end_frame": 38,
+                "frame_count": 38
+            }
+        ],
+        "in_frame": [
+            "character:CH01",
+            "prop:PR01",
+            "prop:PR02"
+        ],
+        "off_frame": [],
+        "must_show": [
+            {
+                "ref": "character:CH01",
+                "start_ms": 0,
+                "end_ms": 2000,
+                "detail": "The character:CH01 reads clearly.",
+                "film_start_ms": 0,
+                "film_end_ms": 2000,
+                "quantization": {
+                    "start_error_ms": {
+                        "numerator": 0,
+                        "denominator": 24
+                    },
+                    "end_error_ms": {
+                        "numerator": 0,
+                        "denominator": 24
+                    }
+                },
+                "start_frame": 0,
+                "end_frame": 48,
+                "frame_count": 48
+            }
+        ],
+        "camera": {
+            "target_ref": "character:CH01",
+            "scale": "medium",
+            "lens_mm": 35,
+            "height_m": 1.2,
+            "distance_m": 2.5,
+            "azimuth_deg": null,
+            "elevation_deg": 0,
+            "path": [
+                {
+                    "id": "SEG01",
+                    "start_ms": 0,
+                    "end_ms": 2000,
+                    "move": "static",
+                    "framing": "medium",
+                    "look_at_ref": "character:CH01",
+                    "description": "The camera holds the view."
+                }
+            ]
+        },
+        "composition": {
+            "primary_focus": "The character:CH01",
+            "foreground": "Clear foreground",
+            "background": "The set of BG01",
+            "spatial_relationship": "The subject at the centre",
+            "depth_and_framing": "Shallow depth"
+        },
+        "first_frame": "The character:CH01 at the start of wipe of the dished study panel.",
+        "end_frame": "The character:CH01 at the end of wipe of the dished study panel.",
+        "results": [
+            {
+                "source_refs": [
+                    "action:AC01:result",
+                    "beat:B01:result"
+                ],
+                "texts": [
+                    {
+                        "ref": "action:AC01:result",
+                        "text": "The concave face and its reflection band are visible on the study panel."
+                    },
+                    {
+                        "ref": "beat:B01:result",
+                        "text": "The viewer sees that the orange surface is concave and that its reflection band is the idea being studied. This is a design study, not yet a motorcycle part."
+                    }
+                ],
+                "at_ms": 1600,
+                "until_ms": 2000,
+                "must_show_refs": [
+                    "character:CH01"
+                ],
+                "film_start_ms": 1600,
+                "film_end_ms": 2000,
+                "quantization": {
+                    "start_error_ms": {
+                        "numerator": -400,
+                        "denominator": 24
+                    },
+                    "end_error_ms": {
+                        "numerator": 0,
+                        "denominator": 24
+                    }
+                },
+                "start_frame": 38,
+                "end_frame": 48,
+                "frame_count": 10
+            }
+        ],
+        "transition_in": {
+            "from_shot": "",
+            "kind": "opening",
+            "intent": "The film opens close on the dished study panel on the bench."
+        },
+        "states": {
+            "before": {
+                "placements": {
+                    "character:CH01": {
+                        "moment": "start",
+                        "subject_ref": "character:CH01",
+                        "location": "LOC01",
+                        "zone": "Z01",
+                        "anchor_ref": "object:LOC01/O01",
+                        "relation": "standing_at",
+                        "pose": "standing",
+                        "presence": "present",
+                        "condition": "",
+                        "evidence_ref": "",
+                        "basis": "staging_assumption"
+                    },
+                    "prop:PR01": {
+                        "moment": "start",
+                        "subject_ref": "prop:PR01",
+                        "location": "LOC01",
+                        "zone": "Z01",
+                        "anchor_ref": "object:LOC01/O02",
+                        "relation": "in",
+                        "pose": "face_up",
+                        "presence": "present",
+                        "condition": "dished face up",
+                        "evidence_ref": "",
+                        "basis": "staging_assumption"
+                    },
+                    "prop:PR03": {
+                        "moment": "start",
+                        "subject_ref": "prop:PR03",
+                        "location": "LOC01",
+                        "zone": "Z01",
+                        "anchor_ref": "character:CH01",
+                        "relation": "worn_by",
+                        "pose": "",
+                        "presence": "present",
+                        "condition": "left hand only",
+                        "evidence_ref": "IN:characters.CH01.description",
+                        "basis": "source"
+                    },
+                    "prop:PR02": {
+                        "moment": "start",
+                        "subject_ref": "prop:PR02",
+                        "location": "LOC01",
+                        "zone": "Z01",
+                        "anchor_ref": "character:CH01",
+                        "relation": "held_by",
+                        "pose": "",
+                        "presence": "present",
+                        "condition": "",
+                        "evidence_ref": "",
+                        "basis": "staging_assumption"
+                    },
+                    "prop:PR04": {
+                        "moment": "start",
+                        "subject_ref": "prop:PR04",
+                        "location": "LOC01",
+                        "zone": "Z01",
+                        "anchor_ref": "character:CH01",
+                        "relation": "held_by",
+                        "pose": "",
+                        "presence": "present",
+                        "condition": "",
+                        "evidence_ref": "",
+                        "basis": "staging_assumption"
+                    }
+                },
+                "states": [],
+                "connections": [],
+                "cursors": [
+                    {
+                        "action_id": "AC01",
+                        "progress_ms": 0,
+                        "duration_ms": 1600
+                    }
+                ]
+            },
+            "after": {
+                "placements": {
+                    "character:CH01": {
+                        "moment": "start",
+                        "subject_ref": "character:CH01",
+                        "location": "LOC01",
+                        "zone": "Z01",
+                        "anchor_ref": "object:LOC01/O01",
+                        "relation": "standing_at",
+                        "pose": "standing",
+                        "presence": "present",
+                        "condition": "",
+                        "evidence_ref": "",
+                        "basis": "staging_assumption"
+                    },
+                    "prop:PR01": {
+                        "moment": "start",
+                        "subject_ref": "prop:PR01",
+                        "location": "LOC01",
+                        "zone": "Z01",
+                        "anchor_ref": "object:LOC01/O02",
+                        "relation": "in",
+                        "pose": "face_up",
+                        "presence": "present",
+                        "condition": "dished face up",
+                        "evidence_ref": "",
+                        "basis": "staging_assumption"
+                    },
+                    "prop:PR03": {
+                        "moment": "start",
+                        "subject_ref": "prop:PR03",
+                        "location": "LOC01",
+                        "zone": "Z01",
+                        "anchor_ref": "character:CH01",
+                        "relation": "worn_by",
+                        "pose": "",
+                        "presence": "present",
+                        "condition": "left hand only",
+                        "evidence_ref": "IN:characters.CH01.description",
+                        "basis": "source"
+                    },
+                    "prop:PR02": {
+                        "moment": "start",
+                        "subject_ref": "prop:PR02",
+                        "location": "LOC01",
+                        "zone": "Z01",
+                        "anchor_ref": "character:CH01",
+                        "relation": "held_by",
+                        "pose": "",
+                        "presence": "present",
+                        "condition": "",
+                        "evidence_ref": "",
+                        "basis": "staging_assumption"
+                    },
+                    "prop:PR04": {
+                        "moment": "start",
+                        "subject_ref": "prop:PR04",
+                        "location": "LOC01",
+                        "zone": "Z01",
+                        "anchor_ref": "character:CH01",
+                        "relation": "held_by",
+                        "pose": "",
+                        "presence": "present",
+                        "condition": "",
+                        "evidence_ref": "",
+                        "basis": "staging_assumption"
+                    }
+                },
+                "states": {
+                    "prop:PR01|surface": {
+                        "moment": "after:AC01",
+                        "subject_ref": "prop:PR01",
+                        "property": "surface",
+                        "value": "wiped",
+                        "evidence_ref": "IN:beats.B01.transition_intent",
+                        "basis": "source"
+                    }
+                },
+                "connections": [],
+                "cursors": [
+                    {
+                        "action_id": "AC02",
+                        "progress_ms": 0,
+                        "duration_ms": 1760
+                    }
+                ]
+            },
+            "changes": [
+                {
+                    "moment": "after:AC01",
+                    "action_id": "AC01",
+                    "at_ms": 1600,
+                    "film_ms": 1600,
+                    "frame": 38,
+                    "placements": [],
+                    "states": [
+                        {
+                            "moment": "after:AC01",
+                            "subject_ref": "prop:PR01",
+                            "property": "surface",
+                            "value": "wiped",
+                            "evidence_ref": "IN:beats.B01.transition_intent",
+                            "basis": "source"
+                        }
+                    ],
+                    "connections": []
+                }
+            ],
+            "frames": {
+                "policy": "moto-shots-frame-state-v1",
+                "first": {
+                    "frame": 0,
+                    "placements": {
+                        "character:CH01": {
+                            "moment": "start",
+                            "subject_ref": "character:CH01",
+                            "location": "LOC01",
+                            "zone": "Z01",
+                            "anchor_ref": "object:LOC01/O01",
+                            "relation": "standing_at",
+                            "pose": "standing",
+                            "presence": "present",
+                            "condition": "",
+                            "evidence_ref": "",
+                            "basis": "staging_assumption"
+                        },
+                        "prop:PR01": {
+                            "moment": "start",
+                            "subject_ref": "prop:PR01",
+                            "location": "LOC01",
+                            "zone": "Z01",
+                            "anchor_ref": "object:LOC01/O02",
+                            "relation": "in",
+                            "pose": "face_up",
+                            "presence": "present",
+                            "condition": "dished face up",
+                            "evidence_ref": "",
+                            "basis": "staging_assumption"
+                        },
+                        "prop:PR03": {
+                            "moment": "start",
+                            "subject_ref": "prop:PR03",
+                            "location": "LOC01",
+                            "zone": "Z01",
+                            "anchor_ref": "character:CH01",
+                            "relation": "worn_by",
+                            "pose": "",
+                            "presence": "present",
+                            "condition": "left hand only",
+                            "evidence_ref": "IN:characters.CH01.description",
+                            "basis": "source"
+                        },
+                        "prop:PR02": {
+                            "moment": "start",
+                            "subject_ref": "prop:PR02",
+                            "location": "LOC01",
+                            "zone": "Z01",
+                            "anchor_ref": "character:CH01",
+                            "relation": "held_by",
+                            "pose": "",
+                            "presence": "present",
+                            "condition": "",
+                            "evidence_ref": "",
+                            "basis": "staging_assumption"
+                        },
+                        "prop:PR04": {
+                            "moment": "start",
+                            "subject_ref": "prop:PR04",
+                            "location": "LOC01",
+                            "zone": "Z01",
+                            "anchor_ref": "character:CH01",
+                            "relation": "held_by",
+                            "pose": "",
+                            "presence": "present",
+                            "condition": "",
+                            "evidence_ref": "",
+                            "basis": "staging_assumption"
+                        }
+                    },
+                    "states": [],
+                    "connections": [],
+                    "cursors": [
+                        {
+                            "action_id": "AC01",
+                            "progress_frames": 0,
+                            "duration_frames": 38
+                        }
+                    ]
+                },
+                "last": {
+                    "frame": 47,
+                    "placements": {
+                        "character:CH01": {
+                            "moment": "start",
+                            "subject_ref": "character:CH01",
+                            "location": "LOC01",
+                            "zone": "Z01",
+                            "anchor_ref": "object:LOC01/O01",
+                            "relation": "standing_at",
+                            "pose": "standing",
+                            "presence": "present",
+                            "condition": "",
+                            "evidence_ref": "",
+                            "basis": "staging_assumption"
+                        },
+                        "prop:PR01": {
+                            "moment": "start",
+                            "subject_ref": "prop:PR01",
+                            "location": "LOC01",
+                            "zone": "Z01",
+                            "anchor_ref": "object:LOC01/O02",
+                            "relation": "in",
+                            "pose": "face_up",
+                            "presence": "present",
+                            "condition": "dished face up",
+                            "evidence_ref": "",
+                            "basis": "staging_assumption"
+                        },
+                        "prop:PR03": {
+                            "moment": "start",
+                            "subject_ref": "prop:PR03",
+                            "location": "LOC01",
+                            "zone": "Z01",
+                            "anchor_ref": "character:CH01",
+                            "relation": "worn_by",
+                            "pose": "",
+                            "presence": "present",
+                            "condition": "left hand only",
+                            "evidence_ref": "IN:characters.CH01.description",
+                            "basis": "source"
+                        },
+                        "prop:PR02": {
+                            "moment": "start",
+                            "subject_ref": "prop:PR02",
+                            "location": "LOC01",
+                            "zone": "Z01",
+                            "anchor_ref": "character:CH01",
+                            "relation": "held_by",
+                            "pose": "",
+                            "presence": "present",
+                            "condition": "",
+                            "evidence_ref": "",
+                            "basis": "staging_assumption"
+                        },
+                        "prop:PR04": {
+                            "moment": "start",
+                            "subject_ref": "prop:PR04",
+                            "location": "LOC01",
+                            "zone": "Z01",
+                            "anchor_ref": "character:CH01",
+                            "relation": "held_by",
+                            "pose": "",
+                            "presence": "present",
+                            "condition": "",
+                            "evidence_ref": "",
+                            "basis": "staging_assumption"
+                        }
+                    },
+                    "states": {
+                        "prop:PR01|surface": {
+                            "moment": "after:AC01",
+                            "subject_ref": "prop:PR01",
+                            "property": "surface",
+                            "value": "wiped",
+                            "evidence_ref": "IN:beats.B01.transition_intent",
+                            "basis": "source"
+                        }
+                    },
+                    "connections": [],
+                    "cursors": []
+                }
+            }
+        },
+        "appearance": [
+            {
+                "ref": "character:CH01",
+                "via": null,
+                "relation": "start",
+                "data": {
+                    "id": "CH01",
+                    "role_id": "ROLE01",
+                    "description": "Man in his mid 50s with a lean build, swept-back silver hair and a clean-shaven, sun-lined face. He wears a rust-brown corduroy jacket over a cream roll-neck, and a thin sand-coloured cotton glove on his left hand only. Quiet, observant, he looks at light more than at paper."
+                }
+            },
+            {
+                "ref": "prop:PR01",
+                "via": null,
+                "relation": "start",
+                "data": {
+                    "id": "PR01",
+                    "name": "Full-size orange study panel",
+                    "kind": "study_piece",
+                    "design_ref": "P13",
+                    "evidence_ref": "IN:beats.B01.action",
+                    "basis": "source"
+                }
+            },
+            {
+                "ref": "prop:PR02",
+                "via": null,
+                "relation": "start",
+                "data": {
+                    "id": "PR02",
+                    "name": "Wiping cloth",
+                    "kind": "cloth",
+                    "design_ref": "",
+                    "evidence_ref": "IN:beats.B01.action",
+                    "basis": "source"
+                }
+            },
+            {
+                "ref": "role:ROLE01",
+                "via": "character:CH01",
+                "relation": "participant_role",
+                "data": {
+                    "id": "ROLE01",
+                    "name": "Lead Designer",
+                    "description": "Answers for the concept, proportions, the spine line, the sail-panel tank and tail, the wheel blade geometry and every decision on the palette and ornament."
+                }
+            },
+            {
+                "ref": "object:LOC01/O01",
+                "via": "character:CH01",
+                "relation": "anchor",
+                "data": {
+                    "ref": "object:LOC01/O01",
+                    "id": "O01",
+                    "name": "Workbench",
+                    "zone": "Z01",
+                    "description": "Heavy timber bench with steel vise at one end",
+                    "material": "oak and steel",
+                    "position": "Under the high window, left side",
+                    "condition": "worn, clean",
+                    "present": true
+                }
+            },
+            {
+                "ref": "prop:PR03",
+                "via": "character:CH01",
+                "relation": "placed_on",
+                "data": {
+                    "id": "PR03",
+                    "name": "Thin sand cotton glove",
+                    "kind": "wearable",
+                    "design_ref": "",
+                    "evidence_ref": "IN:characters.CH01.description",
+                    "basis": "source"
+                }
+            },
+            {
+                "ref": "prop:PR04",
+                "via": "character:CH01",
+                "relation": "placed_on",
+                "data": {
+                    "id": "PR04",
+                    "name": "Marking pen for the fan lines",
+                    "kind": "hand_tool",
+                    "design_ref": "",
+                    "evidence_ref": "",
+                    "basis": "staging_assumption"
+                }
+            },
+            {
+                "ref": "object:LOC01/O02",
+                "via": "prop:PR01",
+                "relation": "anchor",
+                "data": {
+                    "ref": "object:LOC01/O02",
+                    "id": "O02",
+                    "name": "Bench panel cradle",
+                    "zone": "Z01",
+                    "description": "Padded wooden cradle to hold a dished panel face up",
+                    "material": "wood and felt",
+                    "position": "Centre of the bench",
+                    "condition": "clean",
+                    "present": true
+                }
+            },
+            {
+                "ref": "part:P13",
+                "via": "prop:PR01",
+                "relation": "design_ref",
+                "data": {
+                    "id": "P13",
+                    "kind": "fuel_tank",
+                    "name": "Sail-panel tank",
+                    "description": "Two concave panels per side, dished about 12 mm below a sharp crest, with an arched lower edge showing the engine and a flush filler cap in the spine.",
+                    "present": true,
+                    "parent": null,
+                    "extent": {
+                        "x_from": 340,
+                        "x_to": 1050,
+                        "y_min": -190,
+                        "y_max": 190,
+                        "z_min": 620,
+                        "z_max": 840
+                    },
+                    "faces": [
+                        {
+                            "facing": "both_sides",
+                            "description": "The dish makes a bright reflection band between the crest and the lower rail, with the batten fan across it."
+                        },
+                        {
+                            "facing": "top",
+                            "description": "A sharp crest runs under the spine tube to the flush filler."
+                        }
+                    ],
+                    "surfaces": [
+                        {
+                            "element": "Tank panels",
+                            "color_id": "C1",
+                            "material": "formed aluminium sheet",
+                            "finish": "high gloss"
+                        }
+                    ],
+                    "relations": [
+                        {
+                            "type": "contains",
+                            "target": "P14",
+                            "note": "The spine tube lies along the crest."
+                        }
+                    ],
+                    "elements": [
+                        {
+                            "element": "batten inlays per side",
+                            "count": 5,
+                            "arrangement": "Fan rearward from one root point behind the steering head, neighbours about 4 degrees apart",
+                            "size": "4 mm wide"
+                        }
+                    ],
+                    "configurations": [],
+                    "lighting": [],
+                    "points": {
+                        "filler": {
+                            "x": 700,
+                            "y": 0,
+                            "z": 830
+                        }
+                    }
+                }
+            },
+            {
+                "ref": "connection:J05",
+                "via": "part:P13",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J05",
+                    "kind": "mount",
+                    "between": [
+                        "P01",
+                        "P13"
+                    ],
+                    "description": "Tank bracket",
+                    "point": {
+                        "x": 700,
+                        "y": 0,
+                        "z": 620
+                    }
+                }
+            },
+            {
+                "ref": "connection:J10",
+                "via": "part:P13",
+                "relation": "design_connection",
+                "data": {
+                    "id": "J10",
+                    "kind": "weld",
+                    "between": [
+                        "P13",
+                        "P14"
+                    ],
+                    "description": "Spine tube joined to the tank crest",
+                    "point": {
+                        "x": 700,
+                        "y": 0,
+                        "z": 830
+                    }
+                }
+            },
+            {
+                "ref": "color:C1",
+                "via": "part:P13",
+                "relation": "color",
+                "data": {
+                    "id": "C1",
+                    "role": "primary",
+                    "name": "Signal kite orange",
+                    "hex": "#FF6A13",
+                    "finish": "high gloss",
+                    "applied_to": "Tank panels, front fender and tail panels"
+                }
+            }
+        ],
+        "environment": {
+            "location": "LOC01",
+            "place": {
+                "id": "LOC01",
+                "name": "Design and Fabrication Workshop",
+                "setting": "interior",
+                "space": "Small quiet single-room workshop with a high window on one side, divided into a drawing bench area, a machining area and an assembly floor.",
+                "zones": [
+                    {
+                        "id": "Z01",
+                        "name": "Drawing bench",
+                        "purpose": "Study panel work, wiping and marking",
+                        "description": "Heavy timber bench with a worn green cutting mat beneath the high window"
+                    },
+                    {
+                        "id": "Z02",
+                        "name": "Machining station",
+                        "purpose": "Cutting recesses and seating strips in formed panels",
+                        "description": "Milling machine on a steel stand with a fixture table and clamps, chip tray below"
+                    },
+                    {
+                        "id": "Z03",
+                        "name": "Assembly floor",
+                        "purpose": "Joining tank, spine and tail to the frame",
+                        "description": "Open floor area with a low assembly stand and rolling parts trolley"
+                    },
+                    {
+                        "id": "Z04",
+                        "name": "Reveal bay",
+                        "purpose": "Warm daylight area near the open roller door for the finished machine",
+                        "description": "Clear concrete floor patch facing the open roller door with a warm sun patch"
+                    }
+                ],
+                "set_design": {
+                    "architecture": "Whitewashed brick walls, polished concrete floor, exposed steel roof trusses, one tall high-set window on the left wall, wide roller door at the rear of the assembly floor.",
+                    "objects": [
+                        {
+                            "id": "O01",
+                            "name": "Workbench",
+                            "zone": "Z01",
+                            "description": "Heavy timber bench with steel vise at one end",
+                            "material": "oak and steel",
+                            "position": "Under the high window, left side",
+                            "condition": "worn, clean",
+                            "present": true
+                        },
+                        {
+                            "id": "O02",
+                            "name": "Bench panel cradle",
+                            "zone": "Z01",
+                            "description": "Padded wooden cradle to hold a dished panel face up",
+                            "material": "wood and felt",
+                            "position": "Centre of the bench",
+                            "condition": "clean",
+                            "present": true
+                        },
+                        {
+                            "id": "O03",
+                            "name": "Marker tray",
+                            "zone": "Z01",
+                            "description": "Shallow tray with straight edge and ruler, no drawings",
+                            "material": "aluminium",
+                            "position": "Right of the bench",
+                            "condition": "tidy",
+                            "present": true
+                        },
+                        {
+                            "id": "O04",
+                            "name": "Milling machine",
+                            "zone": "Z02",
+                            "description": "Compact vertical mill on a steel stand",
+                            "material": "cast iron and steel",
+                            "position": "Centre of the machining area",
+                            "condition": "clean, switched off",
+                            "present": true
+                        },
+                        {
+                            "id": "O05",
+                            "name": "Panel fixture table",
+                            "zone": "Z02",
+                            "description": "Clamping table with toggle clamps",
+                            "material": "steel",
+                            "position": "Beneath the mill head",
+                            "condition": "clean",
+                            "present": true
+                        },
+                        {
+                            "id": "O06",
+                            "name": "Chip tray",
+                            "zone": "Z02",
+                            "description": "Low tray catching swarf",
+                            "material": "steel",
+                            "position": "Under the fixture table",
+                            "condition": "lightly dusty",
+                            "present": true
+                        },
+                        {
+                            "id": "O07",
+                            "name": "Assembly stand",
+                            "zone": "Z03",
+                            "description": "Low empty stand with padded cradles and wheel chocks",
+                            "material": "steel and rubber",
+                            "position": "Centre of assembly floor",
+                            "condition": "clean",
+                            "present": true
+                        },
+                        {
+                            "id": "O08",
+                            "name": "Parts trolley",
+                            "zone": "Z03",
+                            "description": "Empty rolling trolley with foam-lined shelves",
+                            "material": "steel and foam",
+                            "position": "Beside the stand",
+                            "condition": "clean",
+                            "present": true
+                        },
+                        {
+                            "id": "O09",
+                            "name": "Roller door",
+                            "zone": "Z04",
+                            "description": "Wide steel roller door, open to daylight",
+                            "material": "painted steel",
+                            "position": "Rear wall",
+                            "condition": "fully raised",
+                            "present": true
+                        },
+                        {
+                            "id": "O10",
+                            "name": "High window",
+                            "zone": "",
+                            "description": "Tall narrow window with frosted lower pane",
+                            "material": "glass and steel",
+                            "position": "Left wall near ceiling",
+                            "condition": "clean",
+                            "present": true
+                        },
+                        {
+                            "id": "O11",
+                            "name": "Stainless strip tray",
+                            "zone": "Z02",
+                            "description": "Small tray for cut strips, left empty of strips",
+                            "material": "aluminium",
+                            "position": "Beside the mill",
+                            "condition": "clean",
+                            "present": false
+                        }
+                    ],
+                    "identity_rules": [
+                        "High window always on the left wall giving cool daylight",
+                        "Concrete floor with faint oil stains",
+                        "Brick walls painted off-white, unmarked",
+                        "No readable signage or brand marks"
+                    ]
+                }
+            },
+            "backgrounds": [
+                {
+                    "id": "BG01",
+                    "objects": [
+                        {
+                            "ref": "object:LOC01/O01",
+                            "zone": "Z01",
+                            "position": "Under the high window, left side",
+                            "condition": "worn, clean",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O02",
+                            "zone": "Z01",
+                            "position": "Centre of the bench",
+                            "condition": "clean",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O03",
+                            "zone": "Z01",
+                            "position": "Right of the bench",
+                            "condition": "tidy",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O04",
+                            "zone": "Z02",
+                            "position": "Centre of the machining area",
+                            "condition": "clean, switched off",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O05",
+                            "zone": "Z02",
+                            "position": "Beneath the mill head",
+                            "condition": "clean",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O06",
+                            "zone": "Z02",
+                            "position": "Under the fixture table",
+                            "condition": "lightly dusty",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O07",
+                            "zone": "Z03",
+                            "position": "Centre of assembly floor",
+                            "condition": "clean",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O08",
+                            "zone": "Z03",
+                            "position": "Beside the stand",
+                            "condition": "clean",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O09",
+                            "zone": "Z04",
+                            "position": "Rear wall",
+                            "condition": "fully raised",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O10",
+                            "zone": "",
+                            "position": "Left wall near ceiling",
+                            "condition": "clean",
+                            "present": true,
+                            "basis": "base"
+                        },
+                        {
+                            "ref": "object:LOC01/O11",
+                            "zone": "Z02",
+                            "position": "Beside the mill",
+                            "condition": "clean",
+                            "present": false,
+                            "basis": "base"
+                        }
+                    ],
+                    "source_record": {
+                        "id": "BG01",
+                        "name": "Bench close on study panel area",
+                        "location": "LOC01",
+                        "uses": [
+                            {
+                                "beat": "B01",
+                                "part": "wipe of the dished study panel",
+                                "sequence": 1,
+                                "zone": "Z01"
+                            },
+                            {
+                                "beat": "B02",
+                                "part": "drawing the fan on the study panel",
+                                "sequence": 1,
+                                "zone": "Z01"
+                            }
+                        ],
+                        "sharing": "exclusive",
+                        "composition": "Tight close view of the empty padded cradle and clear bench surface, leaving space for a panel",
+                        "camera": "Static close camera at bench height, angled slightly down, vertical framing",
+                        "time_of_day": "Daytime",
+                        "lighting": "Cool diffused daylight from the high window on the left, soft fill from white walls",
+                        "weather": "Indoor, none",
+                        "atmosphere": "Quiet, clean and still, fine dust motes",
+                        "ground": "dry",
+                        "visible_objects": [
+                            "O01",
+                            "O02",
+                            "O03",
+                            "O10"
+                        ],
+                        "set_state": {
+                            "name": "Base bench",
+                            "changes": []
+                        },
+                        "avoid": [
+                            "people",
+                            "panels",
+                            "drawings",
+                            "readable text"
+                        ]
+                    },
+                    "name": "Bench close on study panel area",
+                    "location": "LOC01",
+                    "composition": "Tight close view of the empty padded cradle and clear bench surface, leaving space for a panel",
+                    "camera": "Static close camera at bench height, angled slightly down, vertical framing",
+                    "sharing": "exclusive",
+                    "time_of_day": "Daytime",
+                    "lighting": "Cool diffused daylight from the high window on the left, soft fill from white walls",
+                    "weather": "Indoor, none",
+                    "atmosphere": "Quiet, clean and still, fine dust motes",
+                    "ground": "dry",
+                    "visible_objects": [
+                        "object:LOC01/O01",
+                        "object:LOC01/O02",
+                        "object:LOC01/O03",
+                        "object:LOC01/O10"
+                    ],
+                    "set_state": {
+                        "name": "Base bench",
+                        "changes": []
+                    },
+                    "avoid": [
+                        "people",
+                        "panels",
+                        "drawings",
+                        "readable text"
+                    ]
+                }
+            ],
+            "continuity": [
+                {
+                    "backgrounds": [
+                        "BG01",
+                        "BG02",
+                        "BG03"
+                    ],
+                    "same_layout": true,
+                    "same_camera": false,
+                    "may_change": [
+                        "camera",
+                        "light",
+                        "objects"
+                    ],
+                    "requirement": "Same whitewashed brick walls, concrete floor, left-wall high window and steel trusses; only the working area in view and local lamps differ."
+                },
+                {
+                    "backgrounds": [
+                        "BG03",
+                        "BG04"
+                    ],
+                    "same_layout": true,
+                    "same_camera": false,
+                    "may_change": [
+                        "camera",
+                        "light",
+                        "time_of_day",
+                        "atmosphere",
+                        "objects"
+                    ],
+                    "requirement": "Same workshop with the same concrete floor and roller door; the stand is cleared and warm sun enters through the open door."
+                },
+                {
+                    "backgrounds": [
+                        "BG05",
+                        "BG06"
+                    ],
+                    "same_layout": true,
+                    "same_camera": false,
+                    "may_change": [
+                        "camera",
+                        "light",
+                        "objects"
+                    ],
+                    "requirement": "Same dry asphalt road, pale grass verges, distant ridge and low late-afternoon sun; only viewpoint and sun direction relative to camera differ."
+                }
+            ]
+        },
+        "sound": [
+            {
+                "beat": "B01",
+                "use_id": "U001",
+                "start_ms": 0,
+                "end_ms": 2000,
+                "sound_intent": "A dry cloth stroke on metal, close and clear, with a faint workshop room tone from a quiet space with a high window."
+            }
+        ],
+        "overlay": [
+            {
+                "beat": "B01",
+                "use_id": "U001",
+                "start_ms": 0,
+                "end_ms": 2000,
+                "overlay_text": ""
+            }
+        ],
+        "evidence": [
+            {
+                "id": "IN:beats.B01.action",
+                "source": "moto-shots-input-v16",
+                "path": "beats.B01.action",
+                "value": "CH01 wipes the dished face of a full-size orange study panel on a bench with his gloved hand. A bright reflection band slides across the dish as the cloth passes."
+            }
+        ],
+        "assumptions": [],
+        "source_provenance": [
+            {
+                "ref": "IN:beats.B01.purpose",
+                "source_ids": [
+                    "SRC_B01_PURPOSE"
+                ],
+                "about": [
+                    "transition"
+                ],
+                "path": "beats.B01.purpose",
+                "value": "Hook the viewer with one tactile, curious image: light moving across dished orange metal."
+            },
+            {
+                "ref": "IN:beats.B01.action",
+                "source_ids": [
+                    "SRC_B01_ACTION"
+                ],
+                "about": [
+                    "action:AC01"
+                ],
+                "path": "beats.B01.action",
+                "value": "CH01 wipes the dished face of a full-size orange study panel on a bench with his gloved hand. A bright reflection band slides across the dish as the cloth passes."
+            },
+            {
+                "ref": "IN:beats.B01.transition_intent",
+                "source_ids": [
+                    "SRC_B01_TRANSITION_INTENT"
+                ],
+                "about": [
+                    "after:AC01"
+                ],
+                "path": "beats.B01.transition_intent",
+                "value": "The reflection band leaves the frame and the clean orange face stays still, ready to be drawn on."
+            }
+        ]
+    },
+    "timeline_index": [
+        {
+            "id": "SC01_SH01",
+            "scene": "SC01",
+            "order": 1,
+            "previous_shot": null,
+            "film_start_ms": 0,
+            "film_end_ms": 2000,
+            "start_frame": 0,
+            "end_frame": 48,
+            "frame_count": 48
+        },
+        {
+            "id": "SC01_SH02",
+            "scene": "SC01",
+            "order": 2,
+            "previous_shot": "SC01_SH01",
+            "film_start_ms": 2000,
+            "film_end_ms": 4200,
+            "start_frame": 48,
+            "end_frame": 101,
+            "frame_count": 53
+        },
+        {
+            "id": "SC02_SH01",
+            "scene": "SC02",
+            "order": 3,
+            "previous_shot": "SC01_SH02",
+            "film_start_ms": 4200,
+            "film_end_ms": 6200,
+            "start_frame": 101,
+            "end_frame": 149,
+            "frame_count": 48
+        },
+        {
+            "id": "SC03_SH01",
+            "scene": "SC03",
+            "order": 4,
+            "previous_shot": "SC02_SH01",
+            "film_start_ms": 6200,
+            "film_end_ms": 8000,
+            "start_frame": 149,
+            "end_frame": 192,
+            "frame_count": 43
+        },
+        {
+            "id": "SC04_SH01",
+            "scene": "SC04",
+            "order": 5,
+            "previous_shot": "SC03_SH01",
+            "film_start_ms": 8000,
+            "film_end_ms": 10400,
+            "start_frame": 192,
+            "end_frame": 250,
+            "frame_count": 58
+        },
+        {
+            "id": "SC04_SH02",
+            "scene": "SC04",
+            "order": 6,
+            "previous_shot": "SC04_SH01",
+            "film_start_ms": 10400,
+            "film_end_ms": 12000,
+            "start_frame": 250,
+            "end_frame": 288,
+            "frame_count": 38
+        },
+        {
+            "id": "SC05_SH01",
+            "scene": "SC05",
+            "order": 7,
+            "previous_shot": "SC04_SH02",
+            "film_start_ms": 12000,
+            "film_end_ms": 13300,
+            "start_frame": 288,
+            "end_frame": 319,
+            "frame_count": 31
+        },
+        {
+            "id": "SC05_SH02",
+            "scene": "SC05",
+            "order": 8,
+            "previous_shot": "SC05_SH01",
+            "film_start_ms": 13300,
+            "film_end_ms": 14600,
+            "start_frame": 319,
+            "end_frame": 350,
+            "frame_count": 31
+        },
+        {
+            "id": "SC05_SH03",
+            "scene": "SC05",
+            "order": 9,
+            "previous_shot": "SC05_SH02",
+            "film_start_ms": 14600,
+            "film_end_ms": 16000,
+            "start_frame": 350,
+            "end_frame": 384,
+            "frame_count": 34
+        }
+    ],
+    "action_ledger": [
+        {
+            "action_id": "AC01",
+            "source_action_id": "AC01",
+            "scene": "SC01",
+            "operation": "wipe_surface",
+            "film_start_ms": 0,
+            "start_shot": "SC01_SH01",
+            "segments": [
+                {
+                    "shot": "SC01_SH01",
+                    "phase": "whole",
+                    "start_ms": 0,
+                    "end_ms": 1600,
+                    "use_ids": [
+                        "U001"
+                    ],
+                    "progress_start_ms": 0,
+                    "progress_end_ms": 1600,
+                    "film_start_ms": 0,
+                    "film_end_ms": 1600,
+                    "start_frame": 0,
+                    "end_frame": 38,
+                    "frame_count": 38
+                }
+            ],
+            "actor_refs": [
+                "character:CH01"
+            ],
+            "subject_refs": [
+                "prop:PR01",
+                "prop:PR02"
+            ],
+            "roles": [
+                {
+                    "role": "actor",
+                    "ref": "character:CH01",
+                    "basis": "source"
+                },
+                {
+                    "role": "surface",
+                    "ref": "prop:PR01",
+                    "basis": "source"
+                },
+                {
+                    "role": "tool",
+                    "ref": "prop:PR02",
+                    "basis": "source"
+                }
+            ],
+            "hand": "left",
+            "start_condition": "Study panel face up with its dished face unwiped.",
+            "end_condition": "Dished face wiped and clean; the reflection band has slid across and left the frame.",
+            "result": "The concave face and its reflection band are visible on the study panel.",
+            "execution": {
+                "execution_kind": "behavior",
+                "behavior_id": "wipe_surface",
+                "support_status": "mapped_unverified",
+                "limits": [],
+                "bindings": [
+                    {
+                        "behavior_role": "surface",
+                        "from": "role:surface",
+                        "needs": null,
+                        "staging_ref": "prop:PR01",
+                        "status": "bound",
+                        "ref": "prop:PR01",
+                        "conversion": null,
+                        "to_kinds": null,
+                        "converter": null
+                    },
+                    {
+                        "behavior_role": "tool",
+                        "from": "role:tool",
+                        "needs": "prop_profile",
+                        "staging_ref": "prop:PR02",
+                        "status": "bound",
+                        "ref": "prop:PR02",
+                        "conversion": null,
+                        "to_kinds": null,
+                        "converter": null
+                    }
+                ],
+                "missing": [],
+                "supplied_later": [
+                    "wipe path on the surface",
+                    "contact points",
+                    "timing within the beat"
+                ]
+            },
+            "duration_ms": 1600,
+            "film_end_ms": 1600,
+            "end_shot": "SC01_SH01",
+            "start_frame": 0,
+            "end_frame": 38,
+            "frame_count": 38,
+            "clock": {
+                "start_ms": 0,
+                "end_ms": 1600,
+                "timebase": "action",
+                "unit": "ms"
+            },
+            "quantization": {
+                "start_error_ms": {
+                    "numerator": 0,
+                    "denominator": 24
+                },
+                "end_error_ms": {
+                    "numerator": -400,
+                    "denominator": 24
+                }
+            },
+            "before": {
+                "placements": [],
+                "states": []
+            },
+            "after": {
+                "placements": [],
+                "states": [
+                    {
+                        "moment": "after:AC01",
+                        "subject_ref": "prop:PR01",
+                        "property": "surface",
+                        "value": "wiped",
+                        "evidence_ref": "IN:beats.B01.transition_intent",
+                        "basis": "source"
+                    }
+                ],
+                "connections": []
+            }
+        }
+    ],
+    "resources": {
+        "parts": [
+            {
+                "id": "P13",
+                "kind": "fuel_tank",
+                "name": "Sail-panel tank",
+                "present": true,
+                "parent": null,
+                "points": {
+                    "filler": {
+                        "x": 700,
+                        "y": 0,
+                        "z": 830
+                    }
+                }
+            }
+        ],
+        "connections": [
+            {
+                "id": "J05",
+                "kind": "mount",
+                "between": [
+                    "P01",
+                    "P13"
+                ],
+                "description": "Tank bracket",
+                "point": {
+                    "x": 700,
+                    "y": 0,
+                    "z": 620
+                }
+            },
+            {
+                "id": "J10",
+                "kind": "weld",
+                "between": [
+                    "P13",
+                    "P14"
+                ],
+                "description": "Spine tube joined to the tank crest",
+                "point": {
+                    "x": 700,
+                    "y": 0,
+                    "z": 830
+                }
+            }
+        ]
+    },
+    "execution_bindings": {
+        "catalog_version": "1.0.0",
+        "actions": [
+            {
+                "action_id": "AC01",
+                "operation": "wipe_surface",
+                "execution": {
+                    "execution_kind": "behavior",
+                    "behavior_id": "wipe_surface",
+                    "support_status": "mapped_unverified",
+                    "limits": [],
+                    "bindings": [
+                        {
+                            "behavior_role": "surface",
+                            "from": "role:surface",
+                            "needs": null,
+                            "staging_ref": "prop:PR01",
+                            "status": "bound",
+                            "ref": "prop:PR01",
+                            "conversion": null,
+                            "to_kinds": null,
+                            "converter": null
+                        },
+                        {
+                            "behavior_role": "tool",
+                            "from": "role:tool",
+                            "needs": "prop_profile",
+                            "staging_ref": "prop:PR02",
+                            "status": "bound",
+                            "ref": "prop:PR02",
+                            "conversion": null,
+                            "to_kinds": null,
+                            "converter": null
+                        }
+                    ],
+                    "missing": [],
+                    "supplied_later": [
+                        "wipe path on the surface",
+                        "contact points",
+                        "timing within the beat"
+                    ]
+                },
+                "phase": "whole",
+                "execution_gap": false
+            }
+        ],
+        "operations": [
+            {
+                "id": "wipe_surface",
+                "description": "A character wipes a surface with a cloth or a gloved hand.",
+                "actor_kinds": [
+                    "character"
+                ],
+                "actor_role": "actor",
+                "actor_count": 1,
+                "staging_roles": [
+                    {
+                        "role": "actor",
+                        "ref_kinds": [
+                            "character"
+                        ],
+                        "required": true,
+                        "unknown_allowed": false
+                    },
+                    {
+                        "role": "surface",
+                        "ref_kinds": [
+                            "part",
+                            "prop",
+                            "object",
+                            "vehicle"
+                        ],
+                        "required": true,
+                        "unknown_allowed": false
+                    },
+                    {
+                        "role": "tool",
+                        "ref_kinds": [
+                            "prop"
+                        ],
+                        "required": true,
+                        "unknown_allowed": true
+                    }
+                ],
+                "detail_unknown_allowed": [
+                    "hand"
+                ],
+                "execution_kind": "behavior",
+                "behavior_id": "wipe_surface",
+                "execution_requirements": {
+                    "bindings": [
+                        {
+                            "behavior_role": "surface",
+                            "from": "role:surface",
+                            "accepts": {
+                                "part": "direct",
+                                "prop": "direct",
+                                "object": "direct",
+                                "vehicle": "vehicle_surface_part"
+                            }
+                        },
+                        {
+                            "behavior_role": "tool",
+                            "from": "role:tool",
+                            "needs": "prop_profile",
+                            "accepts": {
+                                "prop": "direct"
+                            }
+                        }
+                    ],
+                    "supplied_later": [
+                        "wipe path on the surface",
+                        "contact points",
+                        "timing within the beat"
+                    ]
+                },
+                "support_status": "mapped_unverified",
+                "limits": []
+            }
+        ]
+    },
+    "assets": [],
+    "capabilities": {
+        "level": "blocked",
+        "requirements": [
+            {
+                "code": "film_profile",
+                "ref": "film",
+                "required_for": "layout",
+                "state": "ready",
+                "message": "Profile phim được runtime 3D hỗ trợ."
+            },
+            {
+                "code": "geometry_profile",
+                "ref": "prop:PR01",
+                "required_for": "layout",
+                "state": "missing",
+                "message": "prop:PR01 chưa có profile hoặc converter hình học — không thay bằng part mà nó tham khảo."
+            },
+            {
+                "code": "geometry_profile",
+                "ref": "prop:PR02",
+                "required_for": "layout",
+                "state": "missing",
+                "message": "prop:PR02 chưa có profile hoặc converter hình học — không thay bằng part mà nó tham khảo."
+            },
+            {
+                "code": "behavior",
+                "ref": "action:AC01",
+                "required_for": "full",
+                "state": "ready",
+                "message": "AC01 wipe_surface có behavior wipe_surface."
+            },
+            {
+                "code": "model",
+                "ref": "vehicle",
+                "required_for": "layout",
+                "state": "missing",
+                "message": "Chưa có Mô hình Moto 3D đã duyệt — tạo và duyệt ở khối \"Mô hình Moto 3D\" của màn Tham chiếu 3D trước."
+            },
+            {
+                "code": "background_plate",
+                "ref": "BG01",
+                "required_for": "full",
+                "state": "missing",
+                "message": "Ảnh nền BG01 chưa có ảnh đã chọn hợp lệ — bố cục chỉ theo số liệu địa điểm."
+            },
+            {
+                "code": "character_reference",
+                "ref": "character:CH01",
+                "required_for": "full",
+                "state": "missing",
+                "message": "character:CH01 chưa có ảnh tham chiếu đã duyệt — người nộm 3D dựng theo số đo chung."
+            }
+        ]
+    },
+    "pins": {
+        "semantic_fingerprint": "sha256:e85321ac58ac2ffb82883b96457f9df3cdccc467579c4f931a38d8c41e25d168",
+        "asset_fingerprint": "sha256:da729292f8debf82faeac963f8cdc51b6df975218a2101ff5f9eb360dbed4fc9",
+        "sources": [],
+        "versions": {
+            "input": "moto-shots-input-v16",
+            "check": "moto-shots-film-check-v1",
+            "planner": "moto-shots-handoff-v1",
+            "frame_policy": "moto-shots-frames-v1",
+            "wire_format": "moto-shots-v5",
+            "canonical_format": "moto-shots-v4",
+            "codec": "moto-shots-compact-codec-v1",
+            "schedule_check": "moto-shots-schedule-check-v1",
+            "frame_state": "moto-shots-frame-state-v1",
+            "provenance": "moto-shots-provenance-v1"
+        },
+        "execution_gaps": []
+    }
+}

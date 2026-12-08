@@ -94,4 +94,12 @@ interface VideoProjectRepositoryInterface extends RepositoryInterface
      * @return ?VideoProject the full row of the project the scene names, read by its project_id as stored (a null id still runs its query and finds nothing)
      */
     public function findProjectOfScene(VideoRenderScene $scene): ?VideoProject;
+
+    /**
+     * @param  string  $adminId  the owner whose projects are read; the caller passes only the owner of the project it works for
+     * @param  list<string>  $categorySlugs  the categories of the one workflow the history is read for
+     * @param  int  $limit  the most projects read
+     * @return \Illuminate\Support\Collection<int, VideoProject> the projects of that owner in those categories that selected a script, the most recently selected first, each with id, admin_id, article_id and metadata_json; the text of their articles is not read
+     */
+    public function findProjectsWithScriptSelectionOfOwner(string $adminId, array $categorySlugs, int $limit): \Illuminate\Support\Collection;
 }

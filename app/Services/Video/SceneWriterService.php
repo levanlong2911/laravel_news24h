@@ -14,6 +14,9 @@ use App\Models\VideoReviewDecision;
 use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
 use App\Services\Admin\ClaudeWriterService;
 use App\Video\Llm\LlmClient;
+use App\Video\Moto\MotoContract;
+use App\Video\Moto\MotoPipelineRelease;
+use App\Video\Moto\MotoScenesFilmCheck;
 use App\Video\Script\ScriptEvaluation;
 use App\Video\Superyacht\Spec\PhaseResolver;
 use App\Video\Superyacht\Support\CanonicalJson;
@@ -26,6 +29,9 @@ final class SceneWriterService implements QueuedStageService
 {
     /** @var list<string> the fields of a scene a hand revision may replace */
     private const REVISABLE = ['work', 'continuity_start', 'continuity_end', 'assumptions'];
+
+    /** @var list<string> the fields of a scene of a film staging (moto-scenes-v4) a hand revision may replace, each in the compact form of the schema */
+    private const FILM_REVISABLE = ['staging', 'actions', 'placements', 'states', 'connections', 'transition', 'assumptions'];
 
     public function __construct(
         private readonly PlanningStageStore $stageStore,
@@ -134,7 +140,7 @@ final class SceneWriterService implements QueuedStageService
 
         if ($selection !== null) {
             try {
-                $this->sources->approvedSource($projectId);
+                $this->sources->approvedHandoff($projectId);
             } catch (RuntimeException $e) {
                 $approvedError = $e->getMessage();
             }
@@ -194,9 +200,9 @@ final class SceneWriterService implements QueuedStageService
     }
 
     /**
-     * @param  array{reason?: mixed, scenes?: mixed}  $patch  why the scene plan is revised and, per scene id, the work, continuity_start, continuity_end or assumptions that replace its own
+     * @param  array{reason?: mixed, scenes?: mixed, resources?: mixed}  $patch  why the scene plan is revised and, per scene id, the work, continuity_start, continuity_end or assumptions that replace its own; for a film staging (moto-scenes-v4) the staging, actions, placements, states, connections, transition or assumptions of a scene and the resources of the answer, each in the compact form of the schema, checked again by the schema and the check of the run's contract on the sources the run pinned
      * @param  ?string  $expected  the patch hash of the preview the reviewer approved; required to write
-     * @return array{passed: bool, reason: string, source: ?array<string, mixed>, prompt: ?string, changes: list<array{path: string, before: string, after: string}>, check: ?array<string, mixed>, content_hash: ?string, patch_hash: ?string, revision_stage_id: ?string, revision: ?int, approved: bool, approval: ?string, selection_stage_id: ?string} the revised scene plan checked against the current contract and sources like a run of the model, previewed or, with $write and the approved patch hash, stored under the project lock as a new run that names the run it revises. A stored run that passes takes the selection by rule pass, like any run; approved says whether the selection points at it and approval why not. The run it revises stays as it was. A sources or selection change since the preview changes the hash and stops the write; applying the same revision again stores nothing and only finishes an approval that never happened
+     * @return array{passed: bool, reason: string, source: ?array<string, mixed>, prompt: ?string, changes: list<array{path: string, before: string, after: string}>, check: ?array<string, mixed>, content_hash: ?string, patch_hash: ?string, revision_stage_id: ?string, revision: ?int, approved: bool, approval: ?string, selection_stage_id: ?string} the revised scene plan checked against the current contract and sources like a run of the model — a film staging (moto-scenes-v4) against the manifest, check context, operation catalog and sources its run pinned, stored with them unchanged, while the current sources only decide whether that run still stands — previewed or, with $write and the approved patch hash, stored under the project lock as a new run that names the run it revises. A stored run that passes takes the selection by rule pass, like any run; approved says whether the selection points at it and approval why not. The run it revises stays as it was. A sources or selection change since the preview changes the hash and stops the write; applying the same revision again stores nothing and only finishes an approval that never happened
      */
     public function revise(string $projectId, string $stageId, array $patch, bool $write, ?string $expected, ?string $actor): array
     {
@@ -238,7 +244,7 @@ final class SceneWriterService implements QueuedStageService
     }
 
     /**
-     * @param  array{reason?: mixed, scenes?: mixed, remove_conflicts?: mixed, remove_flags?: mixed}  $patch  scenes by id with the fields to replace; remove_conflicts and remove_flags name, by index, entries of data.conflicts and flags to drop. When a conflict is dropped the status is set from what remains: partial while a blocking conflict of the answer or of the approved backgrounds stands, ok otherwise; a patch never names a status
+     * @param  array{reason?: mixed, scenes?: mixed, resources?: mixed, remove_conflicts?: mixed, remove_flags?: mixed}  $patch  scenes by id with the fields to replace, and for a film staging the resources; remove_conflicts and remove_flags name, by index, entries of data.conflicts and flags to drop. When a conflict is dropped the status is set from what remains: partial while a blocking conflict of the answer (a film staging: a conflict row whose blocking cell is "true") or of the approved backgrounds stands, ok otherwise; a patch never names a status
      * @return array<string, mixed> what revise() reports
      */
     private function revision(string $projectId, string $stageId, array $patch, bool $write, ?string $expected, ?string $actor): array
@@ -261,6 +267,8 @@ final class SceneWriterService implements QueuedStageService
         }
 
         $document = (array) $evaluation['document'];
+        $film = ($document['format'] ?? null) === MotoContract::SCENES_FORMAT_V4;
+        $revisable = $film ? self::FILM_REVISABLE : self::REVISABLE;
         $ids = array_column((array) $document['data']['scenes'], 'id');
         $removals = [];
 
@@ -275,15 +283,21 @@ final class SceneWriterService implements QueuedStageService
         }
 
         $removing = $removals['remove_conflicts']['indexes'] !== [] || $removals['remove_flags']['indexes'] !== [];
-        $scenes = $patch['scenes'] ?? ($removing ? [] : null);
+        $resources = array_key_exists('resources', $patch);
 
-        if (! is_string($patch['reason'] ?? null) || trim($patch['reason']) === '' || ! is_array($scenes) || ($scenes === [] && ! $removing) || ($scenes !== [] && array_is_list($scenes))) {
-            return ['reason' => 'Bản sửa cần reason và scenes theo mã scene, hoặc remove_conflicts / remove_flags theo chỉ số.'] + $report;
+        if ($resources && (! $film || ! is_array($patch['resources']) || ! array_is_list($patch['resources']))) {
+            return ['reason' => 'Bản sửa resources: chỉ bản chia scene '.MotoContract::SCENES_FORMAT_V4.' có resources, và cần danh sách hàng đủ cột như schema.'] + $report;
+        }
+
+        $scenes = $patch['scenes'] ?? ($removing || $resources ? [] : null);
+
+        if (! is_string($patch['reason'] ?? null) || trim($patch['reason']) === '' || ! is_array($scenes) || ($scenes === [] && ! $removing && ! $resources) || ($scenes !== [] && array_is_list($scenes))) {
+            return ['reason' => 'Bản sửa cần reason và scenes theo mã scene'.($film ? ', resources' : '').', hoặc remove_conflicts / remove_flags theo chỉ số.'] + $report;
         }
 
         foreach ($scenes as $id => $fields) {
-            if (! in_array($id, $ids, true) || ! is_array($fields) || $fields === [] || array_diff(array_keys($fields), self::REVISABLE) !== []) {
-                return ['reason' => "Bản sửa {$id}: chỉ sửa ".implode(', ', self::REVISABLE).' của một scene có trong bản chia scene.'] + $report;
+            if (! in_array($id, $ids, true) || ! is_array($fields) || $fields === [] || array_diff(array_keys($fields), $revisable) !== []) {
+                return ['reason' => "Bản sửa {$id}: chỉ sửa ".implode(', ', $revisable).' của một scene có trong bản chia scene.'] + $report;
             }
         }
 
@@ -295,23 +309,46 @@ final class SceneWriterService implements QueuedStageService
             'approved' => $selection !== null && $selection['stage_id'] === (string) $stage->id,
         ];
 
-        try {
-            $run = $this->prepare($projectId);
-        } catch (\Throwable $e) {
-            return ['reason' => 'Chưa dựng được hợp đồng và nguồn hiện hành: '.$e->getMessage()] + $report;
+        if ($film) {
+            $run = $this->pinnedRun($projectId, $stage);
+            $report['prompt'] = 'Prompt '.$run['prompt_version'].' (hợp đồng ghim của lượt gốc)';
+        } else {
+            try {
+                $run = $this->prepare($projectId);
+            } catch (\Throwable $e) {
+                return ['reason' => 'Chưa dựng được hợp đồng và nguồn hiện hành: '.$e->getMessage()] + $report;
+            }
+
+            $report['prompt'] = 'Prompt '.$run['phase']->phase_code.' revision '.$run['phase']->revision;
         }
 
-        $report['prompt'] = 'Prompt '.$run['phase']->phase_code.' revision '.$run['phase']->revision;
         $revised = $document;
-        $revised['prompt_version'] = $run['prompt_version'];
+
+        if (! $film) {
+            $revised['prompt_version'] = $run['prompt_version'];
+        }
+
+        if ($resources && $revised['data']['resources'] !== $patch['resources']) {
+            $report['changes'][] = [
+                'path' => 'resources',
+                'before' => (string) json_encode($revised['data']['resources'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'after' => (string) json_encode($patch['resources'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            ];
+            $revised['data']['resources'] = $patch['resources'];
+        }
 
         foreach ($revised['data']['scenes'] as &$scene) {
             $before = $scene;
-            $assumptions = $scene['assumptions'];
-            unset($scene['assumptions']);
-            $scene = array_replace($scene, (array) ($scenes[$scene['id']] ?? [])) + ['work' => [], 'assumptions' => $assumptions];
 
-            foreach (self::REVISABLE as $key) {
+            if ($film) {
+                $scene = array_replace($scene, (array) ($scenes[$scene['id']] ?? []));
+            } else {
+                $assumptions = $scene['assumptions'];
+                unset($scene['assumptions']);
+                $scene = array_replace($scene, (array) ($scenes[$scene['id']] ?? [])) + ['work' => [], 'assumptions' => $assumptions];
+            }
+
+            foreach ($revisable as $key) {
                 if (! array_key_exists($key, $before) || $before[$key] !== $scene[$key]) {
                     $report['changes'][] = [
                         'path' => "{$scene['id']}.{$key}",
@@ -336,7 +373,8 @@ final class SceneWriterService implements QueuedStageService
         }
 
         if ($removals['remove_conflicts']['indexes'] !== []) {
-            $blocking = array_filter($revised['data']['conflicts'], static fn (mixed $conflict): bool => is_array($conflict) && ($conflict['blocking'] ?? false) === true) !== []
+            $blockingCell = (int) array_search('blocking', MotoScenesFilmCheck::COLUMNS['conflicts'], true);
+            $blocking = array_filter($revised['data']['conflicts'], static fn (mixed $conflict): bool => is_array($conflict) && ($film ? ($conflict[$blockingCell] ?? null) === 'true' : ($conflict['blocking'] ?? false) === true)) !== []
                 || (array) ($run['metadata']['context']['source_blocking'] ?? []) !== [];
             $revised['status'] = $blocking ? 'partial' : 'ok';
 
@@ -454,6 +492,22 @@ final class SceneWriterService implements QueuedStageService
         return is_array($revision) ? ['revision' => (int) $revision['of']['revision'], 'reason' => (string) $revision['reason'], 'changes' => array_values((array) $revision['changes'])] : null;
     }
 
+    /**
+     * @return array{adapter: \App\Video\Scenes\SceneWorkflow, prompt_version: string, input: array<string, mixed>, metadata: array<string, mixed>} the contract, sources and check context a scene run pinned, read from its own record: a hand revision of a film staging is checked and stored on them, never on the contract or catalog the release names now; the current sources only decide, before this, whether the run still stands
+     */
+    private function pinnedRun(string $projectId, VideoPlanningStage $stage): array
+    {
+        $stored = is_array($stage->input_json) ? $stage->input_json : [];
+        $metadata = PlanningStageStore::metadataOf($stored);
+
+        return [
+            'adapter' => $this->sources->workflowFor($projectId)['adapter'],
+            'prompt_version' => (string) ($metadata['context']['prompt_version'] ?? ''),
+            'input' => array_diff_key($stored, [PlanningStageStore::METADATA_KEY => true, 'revision_of' => true, 'revision_hash' => true]),
+            'metadata' => array_intersect_key($metadata, array_flip(['manifest', 'source', 'context', 'payload_bytes'])),
+        ];
+    }
+
     /** @return array<string, mixed> */
     private function prepare(string $projectId): array
     {
@@ -485,17 +539,20 @@ final class SceneWriterService implements QueuedStageService
         $project = VideoProject::query()->with('article.category')->findOrFail($projectId);
         $inputs = $adapter->inputs($project, (string) $phase->prompt_content);
         $promptVersion = "{$flow['workflow']}/{$phase->phase_code}@rev{$phase->revision}";
-        $payload = (string) json_encode(['project_id' => $projectId, 'prompt_version' => $promptVersion] + $inputs['payload'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $apiOutput = MotoContract::is($flow['workflow']) ? MotoPipelineRelease::structuredOutput($project, $flow['action'], $bundle, (string) $settings['model']) : null;
+        $outputSchema = $apiOutput === null ? null : self::singleSchema($apiOutput, $bundle->outputSchemas(), $phase);
+        $payload = (string) json_encode(($apiOutput === null ? ['project_id' => $projectId, 'prompt_version' => $promptVersion] : []) + $inputs['payload'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $context = ['project_id' => $projectId, 'prompt_version' => $promptVersion] + $inputs['context'];
 
         return [
             'adapter' => $adapter,
             'phase' => $phase,
-            'system' => $adapter->systemText(array_column($bundle->parts(), 'content'), $bundle->outputSchemas()),
+            'system' => $adapter->systemText(array_column($bundle->parts(), 'content'), $apiOutput === null ? $bundle->outputSchemas() : []),
             'payload' => $payload,
             'prompt_version' => $promptVersion,
             'settings' => $settings,
-            'input' => [
+            'output_schema' => $outputSchema,
+            'input' => ($apiOutput === null ? [] : StageQueue::apiOutputInput($apiOutput, (string) $outputSchema)) + [
                 'execution' => $settings['execution'],
                 'workflow' => $flow['workflow'],
                 'category_id' => $flow['category_id'],
@@ -517,8 +574,26 @@ final class SceneWriterService implements QueuedStageService
                 'source' => $inputs['source'],
                 'context' => $context,
                 'payload' => $payload,
-            ],
+            ] + ($apiOutput === null ? [] : ['payload_bytes' => strlen($payload)]),
         ];
+    }
+
+    /**
+     * @param  array{id: string, label: string, json_schema_id: string, sha256: string, content: string}  $apiOutput  the schema the phase links as api_output_template
+     * @param  list<array{label: string, json_schema_id: string, sha256: string, content: string}>  $outputSchemas  the schemas the phase checks its answer against
+     * @return string the schema a run answered through the API sends in output_config.format: the one schema PHP checks the answer against, as it is pinned, never changed at run time
+     *
+     * @throws RuntimeException when the phase checks against more than one schema, or the schema it sends is not the schema it checks by label, hash and content: no model is called
+     */
+    private static function singleSchema(array $apiOutput, array $outputSchemas, AiPhase $phase): string
+    {
+        $checked = $outputSchemas[0] ?? null;
+
+        if (count($outputSchemas) !== 1 || $checked['label'] !== $apiOutput['label'] || ! hash_equals((string) $checked['sha256'], (string) $apiOutput['sha256']) || $checked['content'] !== $apiOutput['content']) {
+            throw new RuntimeException("Schema gửi API {$apiOutput['label']} không phải đúng schema PHP kiểm (".implode(', ', array_column($outputSchemas, 'label')).") của {$phase->phase_code} revision {$phase->revision} — dàn dựng scene trả qua API dùng một schema duy nhất cho API và PHP, không gọi model.");
+        }
+
+        return $apiOutput['content'];
     }
 
     /**
@@ -530,7 +605,7 @@ final class SceneWriterService implements QueuedStageService
     {
         return [
             'execution' => $run['input']['execution'],
-            'format' => $run['adapter']->format(),
+            'format' => is_string($run['metadata']['context']['format'] ?? null) ? $run['metadata']['context']['format'] : $run['adapter']->format(),
             'contract' => $evaluation['contract'],
             'prompt' => array_intersect_key($run['input'], array_flip(['category_id', 'workflow', 'phase_id', 'phase_revision', 'prompt_sha256'])),
             'source' => $run['metadata']['source'],

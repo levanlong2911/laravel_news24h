@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Video\Moto3D;
 
+use App\Video\Moto\MotoPipelineRelease;
+use App\Video\Moto\MotoShotFilmSource;
+
 /**
  * The numeric camera check of a shot plan, run at apply and approve time with no browser: the camera is CHECKED, never
  * re-aimed. It holds the plan to the approved source numbers of the shot (`camera.source_changed`: the focal length and
@@ -21,6 +24,12 @@ namespace App\Video\Moto3D;
  * `camera.speed` (linear_speed_m_s, angular_speed_deg_s) and `camera.jerk` (linear_accel_m_s2) by finite differences on
  * absolute frame times — the same rules, codes, paths and frames as camera-check.js. Problems have the format of
  * Moto3DExecutionCheck::problem(); consecutive failing frames of one rule are one problem at the first frame of the run.
+ * A plan of Moto3DShotPlan@1.1.0 carries the compiled camera of a typed shot (camera.plan, Moto3DCameraCompiler): its
+ * frames are the ones that camera gives, on every frame. It is held to its schema, to the frames the plan exports and to
+ * the camera intent of the approved shot, then compiled again from the typed camera of that shot and the bindings the
+ * plan pinned and held to that compile value by value (`camera.plan_invalid`, `camera.source_changed`, and every error
+ * of the compiler — the source, the joins and the motion limits of the camera after its effects); the zone and people
+ * rules run as for any plan.
  */
 final class Moto3DCameraCheck
 {
@@ -74,11 +83,12 @@ final class Moto3DCameraCheck
     public static function check(array $plan, ?array $execution, array $model, array $context): array
     {
         $document = is_array($context['tolerances'] ?? null) ? $context['tolerances'] : Moto3DTolerances::document();
+        $cameraPlan = self::cameraPlan($plan);
         $path = self::path($plan);
         $problems = Moto3DRenderPolicy::apply([
-            ...self::sourceProblems($plan, $context, $document),
+            ...($cameraPlan === null ? self::sourceProblems($plan, $context, $document) : self::cameraPlanProblems($plan, $cameraPlan, $context)),
             ...self::zoneProblems($plan, $path, $document, $model),
-            ...self::motionProblems($plan, $path, $document),
+            ...($cameraPlan === null ? self::motionProblems($plan, $path, $document) : []),
             ...self::peopleProblems($plan, $path, (array) ($context['people'] ?? []), $document),
         ], Moto3DRenderPolicy::of($context));
         $runtime = array_values(array_keys(array_filter($path, static fn (array $frame): bool => $frame['position'] === null)));
@@ -93,16 +103,18 @@ final class Moto3DCameraCheck
     }
 
     /**
-     * @param  array<string, mixed>  $shot  a shot of the approved shot plan (its camera block)
-     * @return array{shot_id: ?string, camera: array{height_m: ?float, distance_m: ?float, azimuth_deg: ?float, elevation_deg: ?float, lens_mm: ?float}, segments: list<array{id: string, start_ms: int|float, end_ms: int|float}>} the approved numbers the camera of its plan must keep
+     * @param  array<string, mixed>  $shot  a shot of the approved shot plan (its camera block), or that shot as Moto3DFilmShotAdapter hands it on
+     * @return array{shot_id: ?string, camera: array{height_m: ?float, distance_m: ?float, azimuth_deg: ?float, elevation_deg: ?float, lens_mm: ?float}, segments: list<array{id: string, start_ms: int|float, end_ms: int|float}>} the approved numbers the camera of its plan must keep; for a typed camera (moto-shots-handoff-v2) the camera also holds its intent_hash and, under source, the id, format, timeline and typed camera of the approved shot (native_source of an adapted shot), which the compiled camera of its plan is compiled again from and held to (cameraPlanProblems())
      */
     public static function sourceContext(array $shot): array
     {
         $camera = is_array($shot['camera'] ?? null) ? $shot['camera'] : [];
-        $number = static fn (string $key): ?float => Moto3DCoordinates::finite($camera[$key] ?? null) ? (float) $camera[$key] : null;
+        $typed = MotoShotFilmSource::typedCamera($shot);
+        $native = is_array($shot['native_source'] ?? null) && MotoShotFilmSource::typedCamera($shot['native_source']) ? $shot['native_source'] : $shot;
+        $number =static fn (string $key): ?float => (! $typed || $key === 'lens_mm') && Moto3DCoordinates::finite($camera[$key] ?? null) ? (float) $camera[$key] : null;
         $segments = [];
 
-        foreach ((array) ($camera['path'] ?? []) as $segment) {
+        foreach ($typed ? [] : (array) ($camera['path'] ?? []) as $segment) {
             if (is_array($segment) && is_string($segment['id'] ?? null) && Moto3DCoordinates::finite($segment['start_ms'] ?? null) && Moto3DCoordinates::finite($segment['end_ms'] ?? null)) {
                 $segments[] = ['id' => $segment['id'], 'start_ms' => $segment['start_ms'], 'end_ms' => $segment['end_ms']];
             }
@@ -125,7 +137,10 @@ final class Moto3DCameraCheck
 
         return [
             'shot_id' => is_string($shot['id'] ?? null) ? $shot['id'] : null,
-            'camera' => ['height_m' => $number('height_m'), 'distance_m' => $number('distance_m'), 'azimuth_deg' => $number('azimuth_deg'), 'elevation_deg' => $number('elevation_deg'), 'lens_mm' => $number('lens_mm')],
+            'camera' => ['height_m' => $number('height_m'), 'distance_m' => $number('distance_m'), 'azimuth_deg' => $number('azimuth_deg'), 'elevation_deg' => $number('elevation_deg'), 'lens_mm' => $number('lens_mm')] + ($typed ? [
+                'intent_hash' => is_string($camera['intent_hash'] ?? null) ? $camera['intent_hash'] : null,
+                'source' => ['id' => $native['id'] ?? null, 'format' => $native['format'] ?? null, 'timeline' => array_intersect_key((array) ($native['timeline'] ?? []), array_flip(['fps', 'start_frame', 'frame_count'])), 'camera' => $native['camera']],
+            ] : []),
             'segments' => $segments,
         ] + ($offFrame === [] ? [] : ['source_off_frame' => $offFrame]) + ($people === [] ? [] : ['people' => $people]);
     }
@@ -136,14 +151,15 @@ final class Moto3DCameraCheck
      */
     public static function path(array $plan): array
     {
-        $compiled = self::compile($plan);
+        $cameraPlan = self::cameraPlan($plan);
+        $compiled = $cameraPlan === null ? self::compile($plan) : null;
         $fps = (int) ($plan['output']['fps'] ?? Moto3DShotDraft::FPS);
         $count = Moto3DShotDraft::frameCount((int) ($plan['output']['duration_ms'] ?? 0), $fps);
         $frames = [];
 
         for ($n = 0; $n < $count; $n++) {
             $t = $n * 1000 / $fps;
-            $camera = self::evaluate($compiled, $t);
+            $camera = $compiled === null ? Moto3DCameraCompiler::stateAtFrame($cameraPlan, (float) $n) : self::evaluate($compiled, $t);
             $frames[] = ['frame' => $n, 't_ms' => $t, 'position' => $camera['position'], 'look_at' => $camera['look_at'], 'focal_mm' => $camera['focal_mm']];
         }
 
@@ -156,7 +172,152 @@ final class Moto3DCameraCheck
      */
     public static function cameraAt(array $plan, float $t): array
     {
+        $cameraPlan = self::cameraPlan($plan);
+
+        if ($cameraPlan !== null) {
+            return array_intersect_key(Moto3DCameraCompiler::stateAt($cameraPlan, $t), ['position' => true, 'look_at' => true, 'focal_mm' => true, 'focus_m' => true, 'aperture' => true]);
+        }
+
         return self::evaluate(self::compile($plan), $t);
+    }
+
+    /**
+     * @param  array<string, mixed>  $plan
+     * @return ?array<string, mixed> the compiled camera of a plan of Moto3DShotPlan@1.1.0 (camera.plan, moto-3d-camera-plan-v1), which places the camera of every frame in place of camera.start and camera.functions; null for a plan its functions place
+     */
+    public static function cameraPlan(array $plan): ?array
+    {
+        $cameraPlan = $plan['camera']['plan'] ?? null;
+
+        return is_array($cameraPlan) && ($cameraPlan['version'] ?? null) === Moto3DCameraCompiler::FORMAT ? $cameraPlan : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $plan
+     * @return list<array<string, mixed>> camera.plan_missing when the plan is of Moto3DShotPlan@1.1.0 and carries no compiled camera: such a plan is a draft, never one to store, approve, preview or export
+     */
+    public static function cameraPlanMissing(array $plan): array
+    {
+        if (($plan['schema_version'] ?? null) !== Moto3DShotDraft::SCHEMA_VERSION_CAMERA || self::cameraPlan($plan) !== null) {
+            return [];
+        }
+
+        return [self::problem($plan, ['code' => 'camera.plan_missing', 'path' => '/camera/plan', 'expected' => ['version' => Moto3DCameraCompiler::FORMAT], 'actual' => null, 'message' => 'Kế hoạch 3D của shot có camera theo kỹ thuật (Moto3DShotPlan 1.1.0) nhưng chưa có camera biên dịch — lập lại kế hoạch 3D.'])];
+    }
+
+    /**
+     * @param  array<string, mixed>  $plan
+     * @param  array<string, mixed>  $cameraPlan  cameraPlan() of it
+     * @param  array<string, mixed>  $context  check()
+     * @return list<array<string, mixed>> what stops the compiled camera from being the camera of this plan: it does not hold to its schema, it was compiled for another frame rate or number of frames than the plan exports, or for another camera intent than the approved shot states (camera.intent_hash, sourceContext()); then the camera is compiled again from the typed camera of the approved shot (sourceContext() camera.source), the bindings the plan pinned (its tracks), the camera catalog it pinned and the seed of the plan — an error of that compile is a problem of the plan (camera.motion_limit, camera.join_incompatible…), and a compiled camera that differs from it in any value is camera.source_changed at the first value that differs, whatever label it carries
+     */
+    private static function cameraPlanProblems(array $plan, array $cameraPlan, array $context): array
+    {
+        $problems = [];
+
+        foreach (array_slice(Moto3DStructure::schemaErrors($cameraPlan, Moto3DCameraCompiler::SCHEMA_FILE, Moto3DCameraCompiler::SCHEMA_ID), 0, 5) as $error) {
+            $problems[] = self::problem($plan, ['code' => 'camera.plan_invalid', 'path' => '/camera/plan', 'message' => 'Camera biên dịch không đúng schema '.Moto3DCameraCompiler::CONTRACT.': '.$error]);
+        }
+
+        $fps = (int) ($plan['output']['fps'] ?? Moto3DShotDraft::FPS);
+        $count = Moto3DShotDraft::frameCount((int) ($plan['output']['duration_ms'] ?? 0), $fps);
+
+        if (($cameraPlan['fps'] ?? null) !== $fps || ($cameraPlan['frame_count'] ?? null) !== $count) {
+            $problems[] = self::problem($plan, ['code' => 'camera.plan_invalid', 'path' => '/camera/plan/frame_count', 'expected' => ['fps' => $fps, 'frame_count' => $count], 'actual' => ['fps' => $cameraPlan['fps'] ?? null, 'frame_count' => $cameraPlan['frame_count'] ?? null], 'message' => "Camera biên dịch cho ".json_encode($cameraPlan['frame_count'] ?? null).' khung ở '.json_encode($cameraPlan['fps'] ?? null)." fps, kế hoạch xuất {$count} khung ở {$fps} fps — lập lại kế hoạch 3D."]);
+        }
+
+        $intent = $context['camera']['intent_hash'] ?? null;
+        $pinned = $cameraPlan['pins']['camera_intent_hash'] ?? null;
+
+        if (is_string($intent) && $pinned !== $intent) {
+            $problems[] = self::problem($plan, ['code' => 'camera.source_changed', 't_ms' => 0, 'frame' => 0, 'path' => '/camera/plan/pins/camera_intent_hash', 'expected' => ['field' => 'camera.intent_hash', 'value' => $intent], 'actual' => ['value' => $pinned], 'message' => 'Camera biên dịch ghim một ý định quay khác ý định của shot đã duyệt (camera_intent_hash) — đây là bản dựng của kế hoạch shot cũ; lập lại kế hoạch 3D.']);
+
+            return $problems;
+        }
+
+        if ($problems !== []) {
+            return $problems;
+        }
+
+        return self::compiledAgainProblems($plan, $cameraPlan, $context['camera']['source'] ?? null);
+    }
+
+    /**
+     * @param  array<string, mixed>  $plan
+     * @param  array<string, mixed>  $cameraPlan  the compiled camera the plan carries, which holds to its schema
+     * @param  mixed  $source  the id, format, timeline and typed camera of the approved shot (sourceContext() camera.source)
+     * @return list<array<string, mixed>> cameraPlanProblems() beyond the labels: the camera compiled again from the approved shot and the pinned bindings, and held to the one the plan carries value by value
+     */
+    private static function compiledAgainProblems(array $plan, array $cameraPlan, mixed $source): array
+    {
+        if (! is_array($source) || ! MotoShotFilmSource::typedCamera($source)) {
+            return [self::problem($plan, ['code' => 'camera.plan_invalid', 'path' => '/camera/plan', 'expected' => ['source' => 'camera có kiểu của shot đã duyệt'], 'actual' => null, 'message' => 'Không có camera nguồn của shot đã duyệt để đối chiếu camera biên dịch — không dùng camera này; lập lại kế hoạch 3D.'])];
+        }
+
+        $catalog = MotoPipelineRelease::cameraCatalogOf((array) ($cameraPlan['pins']['camera_catalog'] ?? []));
+
+        if ($catalog === null) {
+            return [self::problem($plan, ['code' => 'camera.plan_invalid', 'path' => '/camera/plan/pins/camera_catalog', 'expected' => ['camera_catalog' => 'catalog camera của một bản phát hành'], 'actual' => $cameraPlan['pins']['camera_catalog'] ?? null, 'message' => 'Camera biên dịch ghim một catalog camera không có trong các bản phát hành — lập lại kế hoạch 3D.'])];
+        }
+
+        $bindings = [];
+
+        foreach ((array) $cameraPlan['tracks'] as $ref => $track) {
+            $bindings[(string) $ref] = ['state' => 'ready', 'track' => (array) ($track['samples'] ?? []), 'radius_m' => $track['radius_m'] ?? null];
+        }
+
+        $again = Moto3DCameraCompiler::compile($source, $bindings, $catalog, (int) ($plan['output']['seed'] ?? 0));
+        $problems = [];
+
+        foreach ($again['errors'] as $error) {
+            $problems[] = self::problem($plan, ['code' => (string) $error['code'], 'path' => '/camera/plan/'.str_replace('.', '/', (string) $error['path']), 'expected' => $error['expected'], 'actual' => $error['actual'],
+                'message' => 'Camera '.$error['subject'].' ('.$error['code'].') biên dịch lại từ shot đã duyệt và binding đã ghim không đạt: cần '.json_encode($error['expected'], JSON_UNESCAPED_UNICODE).'; đang có '.json_encode($error['actual'], JSON_UNESCAPED_UNICODE).'.']);
+        }
+
+        if ($again['plan'] === null) {
+            return $problems;
+        }
+
+        $difference = self::difference($again['plan'], $cameraPlan, '');
+
+        if ($difference !== null) {
+            $problems[] = self::problem($plan, ['code' => 'camera.source_changed', 'path' => '/camera/plan'.$difference['path'], 'expected' => ['value' => $difference['expected']], 'actual' => ['value' => $difference['actual']],
+                'message' => 'Camera biên dịch khác camera biên dịch lại từ shot đã duyệt và binding đã ghim tại /camera/plan'.$difference['path'].' — không dùng camera này; lập lại kế hoạch 3D.']);
+        }
+
+        return $problems;
+    }
+
+    /**
+     * @return ?array{path: string, expected: mixed, actual: mixed} the first value at which two documents differ, null when they hold the same keys and values; numbers are the same within 1e-9 of their size, so an int and the float of the same value are one value
+     */
+    private static function difference(mixed $expected, mixed $actual, string $path): ?array
+    {
+        if ((is_int($expected) || is_float($expected)) && (is_int($actual) || is_float($actual))) {
+            return abs((float) $expected - (float) $actual) <= 1e-9 * max(1.0, abs((float) $expected)) ? null : ['path' => $path, 'expected' => $expected, 'actual' => $actual];
+        }
+
+        if (is_array($expected) && is_array($actual)) {
+            $unmatched = array_diff_key($expected, $actual) + array_diff_key($actual, $expected);
+
+            if ($unmatched !== []) {
+                $key = array_key_first($unmatched);
+
+                return ['path' => $path.'/'.$key, 'expected' => $expected[$key] ?? null, 'actual' => $actual[$key] ?? null];
+            }
+
+            foreach (array_keys($expected) as $key) {
+                $found = self::difference($expected[$key], $actual[$key], $path.'/'.$key);
+
+                if ($found !== null) {
+                    return $found;
+                }
+            }
+
+            return null;
+        }
+
+        return $expected === $actual ? null : ['path' => $path, 'expected' => $expected, 'actual' => $actual];
     }
 
     /**

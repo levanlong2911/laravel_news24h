@@ -72,9 +72,16 @@ final class MotoClipPrompt implements CheckedWorkflow, ReleaseBound, StructureCh
     /** @var ?string the input format the adapter writes and reads: that of the bound project for a new run, that of a stored run while it is verified; none before either */
     private ?string $inputFormat = null;
 
+    private bool $film = false;
+
+    /** @var bool whether the release of the bound project answers its shot plan with a typed camera (moto-shots-v6 or moto-shots-v8, both handed on as moto-shots-handoff-v2), so the writer is also told how to read camera.path and camera.effects */
+    private bool $camera = false;
+
     public function bind(\App\Models\VideoProject $project): void
     {
         $this->inputFormat = self::inputFormatFor($project);
+        $this->film = MotoPipelineRelease::filmShots($project);
+        $this->camera = $this->film && MotoPipelineRelease::cameraShots($project);
     }
 
     /**
@@ -222,6 +229,7 @@ final class MotoClipPrompt implements CheckedWorkflow, ReleaseBound, StructureCh
 
         return implode("\n\n", [
             ...$parts,
+            ...($this->film ? [$this->camera ? MotoShotFilmPrompt::CLIP_RULES_CAMERA : MotoShotFilmPrompt::CLIP_RULES] : []),
             ...array_map(static fn (array $schema): string => "## {$heading} — {$schema['label']}\n\n```json\n".MotoContract::compactSchema((string) $schema['content'])."\n```", self::own($schemas)),
         ]);
     }
@@ -266,6 +274,10 @@ final class MotoClipPrompt implements CheckedWorkflow, ReleaseBound, StructureCh
      */
     public static function inputs(array $shot, array $pinned, array $design, array $script, array $opening, array $sound, string $fingerprint, int $maxPromptChars, ?string $format = null, ?array $execution = null): array
     {
+        if (MotoShotFilmSource::isShot($shot)) {
+            return MotoShotFilmPrompt::clip($shot, $pinned, $opening, $sound, $fingerprint, $maxPromptChars, $format ?? MotoContract::CLIP_PROMPT_INPUT_V12, $execution);
+        }
+
         $eighth = in_array($format, self::LINKED_FORMATS, true);
         $seventh = in_array($format, self::SOURCED_FORMATS, true);
         $tenth = in_array($format, self::ENVIRONMENT_FORMATS, true);

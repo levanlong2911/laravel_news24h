@@ -359,6 +359,18 @@ final class Moto3DShotPlanner
         $projectId = (string) ($context['project_id'] ?? $model['manifest']['project_id'] ?? '');
         $w = self::world($source, $model, $projectId);
 
+        if (($w['shot']['native_unbound_camera'] ?? []) !== []) {
+            return ['ready' => false, 'problems' => [self::problem('planner.sources_not_ready', 'Chưa có binding camera 3D cho '.implode(', ', $w['shot']['native_unbound_camera']).'; giữ target/look-at nguồn, không thay bằng tâm địa điểm.', ['shot_id' => $shotId, 'path' => '/camera'])], 'shot_id' => $shotId, 'project_id' => $projectId, 'rows' => [], 'unplaced' => [], 'seated_at_start' => []];
+        }
+
+        if (($w['shot']['native_unresolved_refs'] ?? []) !== []) {
+            return ['ready' => false, 'problems' => [self::problem('planner.role_missing', 'Chưa có profile/converter hình học cho '.implode(', ', $w['shot']['native_unresolved_refs']).'; không thay đạo cụ bằng part thiết kế hoặc báo dựng đầy đủ.', ['shot_id' => $shotId, 'path' => '/appearance'])], 'shot_id' => $shotId, 'project_id' => $projectId, 'rows' => [], 'unplaced' => [], 'seated_at_start' => []];
+        }
+
+        if (($w['shot']['native_unplaced'] ?? []) !== []) {
+            return ['ready' => false, 'problems' => [self::problem('planner.sources_not_ready', 'Khung đầu chưa đặt được các part '.implode(', ', $w['shot']['native_unplaced']).' từ placements/attachments của nguồn; không suy ra đã lắp từ danh mục thiết kế.', ['shot_id' => $shotId, 'path' => '/states/before'])], 'shot_id' => $shotId, 'project_id' => $projectId, 'rows' => [], 'unplaced' => $w['shot']['native_unplaced'], 'seated_at_start' => []];
+        }
+
         foreach ((array) ($context['continuity_in']['characters'] ?? []) as $person) {
             if (is_array($person) && is_string($person['id'] ?? null) && is_string($person['support']['seat_object'] ?? null)) {
                 $w['seated_in'][$person['id']] = $person['support']['seat_object'];
@@ -591,9 +603,9 @@ final class Moto3DShotPlanner
      */
     private static function world(array $source, array $model, string $projectId): array
     {
-        $shot = (array) $source['shot'];
+        $shot = Moto3DFilmShotAdapter::shot((array) $source['shot'], $model);
         $inputs = (array) $source['execution_inputs'];
-        $timeline = array_values(array_filter((array) ($inputs['timeline'] ?? []), 'is_array'));
+        $timeline = array_values(array_filter((array) ($inputs['timeline'] ?? $inputs['timeline_index'] ?? []), 'is_array'));
         $at = array_search((string) $shot['id'], array_map(static fn (array $row): string => (string) ($row['id'] ?? ''), $timeline), true);
         $location = is_array($source['location'] ?? null) ? $source['location'] : null;
         $draft = Moto3DShotDraft::build($projectId, $shot, $location, $model, (array) ($source['sources'] ?? []), Moto3DCharacterBody::castForShot($source, Video3DRenderService::ASSET_SET));
@@ -606,7 +618,7 @@ final class Moto3DShotPlanner
             }
         }
 
-        $design = (array) ($inputs['design'] ?? []);
+        $design = (array) ($inputs['design'] ?? $inputs['resources'] ?? []);
         $kinds = [];
 
         foreach ((array) ($model['manifest']['parts'] ?? []) as $part) {
@@ -685,8 +697,9 @@ final class Moto3DShotPlanner
         $actor = (string) $binding['actor'];
         $clause = Moto3DPlanningRules::clause((string) ($step['action'] ?? ''), $actor);
         $situation = self::situation($w, $step, $actor);
-        $read = Moto3DPlanningRules::read($clause, $situation);
-        $pointer = self::shotPointer($w)."/action_timeline/{$stepIndex}/action";
+        $native = is_array($step['source_action'] ?? null) ? $step['source_action'] : null;
+        $read = $native === null ? Moto3DPlanningRules::read($clause, $situation) : self::nativeReading($native);
+        $pointer = self::shotPointer($w).($native === null ? "/action_timeline/{$stepIndex}/action" : "/actions/{$stepIndex}/operation");
         $about = ['shot_id' => $w['shot_id'], 'step_id' => (string) $binding['step_id'], 'actor' => $actor, 'event_ids' => (array) $binding['event_ids'], 'binding_id' => (string) $binding['binding_id'], 'path' => $pointer];
         $row = [
             'binding_id' => (string) $binding['binding_id'],
@@ -702,12 +715,18 @@ final class Moto3DShotPlanner
             'objects' => [],
             'parameters' => [],
             'open' => [],
-            'evidence' => [['source' => 'shot', 'pointer' => $pointer, 'value' => (string) ($step['action'] ?? '')]],
+            'evidence' => [['source' => 'shot', 'pointer' => $pointer, 'value' => $native === null ? (string) ($step['action'] ?? '') : (string) $native['operation']]],
             'phase' => null,
             'problems' => [],
         ];
 
         if ($read['status'] !== 'ok') {
+            if ($native !== null) {
+                $row['problems'][] = self::problem('planner.unsupported_action', $native['action_id'].' '.$native['operation'].': '.$read['reason'], $about + ['source_action_id' => $native['action_id'], 'phase' => $native['phase'], 'progress_start_ms' => $native['progress_start_ms'], 'progress_end_ms' => $native['progress_end_ms']]);
+
+                return $row;
+            }
+
             $found = implode(', ', array_map(static fn (array $match): string => "{$match['behavior_id']} ({$match['anchor']})", $read['matches']));
             $row['problems'][] = $read['status'] === 'ambiguous'
                 ? self::problem('planner.ambiguous_binding', "Bước {$binding['step_id']} của {$actor}: câu \"{$clause}\" đọc được thành nhiều động tác trên cùng chữ ({$found}) — không chọn bừa; sửa câu hành động hoặc thêm luật.", $about + ['actual' => $read['matches']])
@@ -719,7 +738,37 @@ final class Moto3DShotPlanner
         $behavior = (array) Moto3DBehaviorCatalog::behavior((string) $read['behavior_id']);
         $plan = (array) Moto3DPlanningRules::behavior((string) $read['behavior_id']);
         $ctx = ['clause' => $clause, 'step' => $step, 'step_index' => $stepIndex, 'actor' => $actor, 'binding' => $binding, 'about' => $about, 'situation' => $situation];
-        self::roles($w, $row, $behavior, (array) $plan['roles'], $ctx);
+        if ($native === null) {
+            self::roles($w, $row, $behavior, (array) $plan['roles'], $ctx);
+        } else {
+            $later = [];
+
+            foreach ((array) ($native['execution']['bindings'] ?? []) as $bindingRole) {
+                $ref = $bindingRole['staging_ref'] ?? null;
+
+                if (($bindingRole['status'] ?? null) === 'supplied_later' && (str_starts_with((string) $bindingRole['from'], 'states:') || $bindingRole['from'] === 'execution_geometry')) {
+                    if (isset($plan['roles'][$bindingRole['behavior_role']])) {
+                        $later[$bindingRole['behavior_role']] = $plan['roles'][$bindingRole['behavior_role']];
+                    }
+
+                    continue;
+                }
+
+                if (($bindingRole['status'] ?? null) !== 'bound' || ! is_string($ref) || str_starts_with($ref, 'prop:') || str_starts_with($ref, 'object:')) {
+                    $row['problems'][] = self::problem('planner.role_missing', $native['action_id'].' cần profile/converter cho '.($ref ?? $bindingRole['behavior_role']).'; giữ nguyên tham chiếu nguồn, không đoán một vật khác.', $about + ['role' => $bindingRole['behavior_role'], 'source_ref' => $ref]);
+                } else {
+                    $row['objects'][$bindingRole['behavior_role']] = $ref;
+                }
+            }
+
+            self::roles($w, $row, $behavior, $later, $ctx);
+
+            foreach ((array) ($behavior['objects'] ?? []) as $role => $rule) {
+                if (($rule['required'] ?? false) && ! isset($row['objects'][$role])) {
+                    $row['problems'][] = self::problem('planner.role_missing', $native['action_id'].' chưa ghim vai thực thi '.$role.'.', $about + ['role' => $role]);
+                }
+            }
+        }
 
         if ($row['problems'] === []) {
             self::parameters($w, $row, (array) $plan['parameters'], $ctx);
@@ -740,9 +789,22 @@ final class Moto3DShotPlanner
 
         $row['open'] = array_values(array_diff((array) $plan['open'], array_keys($row['parameters'])));
         $row['seeds'] = array_intersect_key($row['seeds'] ?? [], array_flip($row['open']));
-        $row['phase'] = self::phase($w, $row);
+        $row['phase'] = $native === null ? self::phase($w, $row) : 'whole';
 
         return $row;
+    }
+
+    private static function nativeReading(array $action): array
+    {
+        $behavior = $action['execution']['behavior_id'] ?? null;
+        $reason = match (true) {
+            $action['phase'] !== 'whole' => 'Bộ thực thi chưa giữ được hình học trung gian của action qua cut; không chạy lại từ đầu.',
+            ! is_string($behavior) || ! in_array($behavior, Moto3DBehaviorCatalog::ids(), true) => 'Operation chưa có behavior thực thi trong catalog đã ghim.',
+            ($action['execution']['missing'] ?? []) !== [] => 'Operation còn thiếu binding hoặc converter đã được nguồn ghi nhận.',
+            default => null,
+        };
+
+        return ['status' => $reason === null ? 'ok' : 'unsupported', 'behavior_id' => $behavior, 'rule_id' => 'pinned_scene_operation', 'reason' => $reason ?? 'Behavior and roles read directly from the pinned operation catalog.', 'matches' => []];
     }
 
     /**

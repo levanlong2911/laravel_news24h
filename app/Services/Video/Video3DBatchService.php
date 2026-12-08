@@ -15,6 +15,7 @@ use App\Repositories\Interfaces\VideoRenderRepositoryInterface;
 use App\Repositories\Interfaces\VideoShotRepositoryInterface;
 use App\Video\Moto3D\Moto3DExecutionCheck;
 use App\Video\Moto3D\Moto3DProcessLauncher;
+use App\Video\Moto3D\Moto3DShotDraft;
 use App\Video\Moto3D\Moto3DShotSource;
 use App\Video\Queue\VideoQueues;
 use App\Video\Superyacht\Support\CanonicalJson;
@@ -239,7 +240,7 @@ class Video3DBatchService
             'project_id' => $projectId,
             'shot_plan' => ['stage_id' => (string) $approved['stage_id'], 'revision' => (int) $approved['revision'], 'content_hash' => (string) ($approved['token']['content_hash'] ?? '')],
             'shots' => array_values(array_map(static fn (array $row): string => (string) ($row['id'] ?? ''), $rows)),
-            'preset' => (string) config('video.moto3d.preset.id'),
+            'preset' => (string) Video3DTaskSupport::preset((int) ($rows[0]['timeline']['fps'] ?? Moto3DShotDraft::FPS))['id'],
             'requested_by' => $actorId,
             'mode' => self::MODE_CODE,
         ];
@@ -1748,7 +1749,7 @@ class Video3DBatchService
             return [$say('Lượt xuất của '.$shotId.' chưa xong hoặc không có file: '.(string) ($state['message'] ?? ''), 'succeeded', $state['status'] ?? null)];
         }
 
-        $preset = (array) config('video.moto3d.preset');
+        $preset = Video3DTaskSupport::preset((int) ($plan?->plan_json['output']['fps'] ?? Moto3DShotDraft::FPS));
         $fps = (int) ($preset['fps'] ?? 24);
         $duration = (int) ($plan?->plan_json['output']['duration_ms'] ?? 0);
         $expected = $duration > 0 ? Video3DRenderService::frameCount($duration, $fps) : (int) ($state['frames'] ?? 0);
@@ -1785,9 +1786,16 @@ class Video3DBatchService
             return [$say('Không có file toàn timeline.')];
         }
 
-        $preset = (array) config('video.moto3d.preset');
-        $problems = [];
         $manifest = is_array($timeline['manifest'] ?? null) ? $timeline['manifest'] : [];
+        $preset = (array) config('video.moto3d.preset');
+
+        foreach ((array) config('video.moto3d.presets') as $other) {
+            if (is_array($other) && ($other['id'] ?? null) === ($manifest['preset'] ?? null)) {
+                $preset = array_replace($preset, $other);
+            }
+        }
+
+        $problems = [];
         $expectedFrames = $file['expected_frames'] ?? $manifest['file']['expected_frames'] ?? $manifest['expected_frames'] ?? null;
         $file['codec'] ??= $manifest['file']['codec'] ?? null;
 

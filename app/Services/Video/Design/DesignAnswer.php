@@ -7,9 +7,13 @@ namespace App\Services\Video\Design;
 use App\Models\VideoPlanningStage;
 use App\Services\Video\DesignApprovalLock;
 use App\Services\Video\PlanningStageStore;
+use App\Services\Video\StageAnswerRejected;
 use App\Services\Video\StageQueue;
 use App\Video\Llm\JsonAnswer;
 use App\Video\Moto\MotoCheckRules;
+use App\Video\Moto\MotoContract;
+use App\Video\Moto\MotoDesign;
+use App\Video\Moto\MotoDesignAssembly;
 
 /**
  * A Phase 3 answer read and checked by the workflow of its manifest, the output a succeeded run stores for it, and
@@ -37,18 +41,49 @@ final class DesignAnswer
 
     /**
      * @param  array<string, mixed>  $run  the prepared run
-     * @return array<string, mixed> the output a run stores for the answer of the model: joined into the whole record when the run assembles one
+     * @return array<string, mixed> the output a run stores for the answer of the model: turned back from the entries the API held it to when the run names a converter, then joined into the whole record when the run assembles one
+     *
+     * @throws StageAnswerRejected when the run names a converter the code does not have or one without an assembly, or the answer cannot be turned back or joined
      */
     public function output(array $run, string $raw): array
     {
-        if (! is_array($run['assembly'] ?? null)) {
+        $converter = $run['input']['output_converter'] ?? null;
+
+        if (array_key_exists(MotoDesignAssembly::SOURCES_V4, (array) $run['input'])) {
+            if ($converter !== null || is_array($run['assembly'] ?? null)) {
+                throw new StageAnswerRejected('Lượt chạy '.MotoContract::DESIGN_FORMAT_V4.' khai converter hoặc assembly — bản v4 lưu nguyên câu trả lời đã kiểm, không đổi dạng.');
+            }
+
+            MotoDesignAssembly::decodeV4($raw, MotoDesign::rowsSources((array) $run['input']), MotoDesign::rowsSchemaVersion((array) $run['input']));
+
             return $this->recorded($run, $raw);
         }
 
-        [$record, $found] = $run['adapter']->assemble($raw, $run['assembly']);
+        if (! is_array($run['assembly'] ?? null)) {
+            if ($converter !== null) {
+                throw new StageAnswerRejected("Lượt chạy khai converter {$converter} mà không có assembly — không đọc phản hồi.");
+            }
+
+            return $this->recorded($run, $raw);
+        }
+
+        $converted = match ($converter) {
+            null => $raw,
+            MotoDesignAssembly::API_CONVERTER => MotoDesignAssembly::fromApiEntries($raw),
+            MotoDesignAssembly::API_COMPACT_CONVERTER => MotoDesignAssembly::fromApiCompact($raw),
+            MotoDesignAssembly::API_ROWS_CONVERTER => MotoDesignAssembly::fromApiRows($raw),
+            default => throw new StageAnswerRejected('Lượt chạy khai converter '.json_encode($converter, JSON_UNESCAPED_UNICODE).' mà code không có — không đọc phản hồi.'),
+        };
+
+        [$record, $found] = $run['adapter']->assemble($converted, $run['assembly']);
+        $conversion = $converter === null ? [] : [
+            'converter' => $converter,
+            'converted_text' => $converted,
+            'converted_sha256' => hash('sha256', $converted),
+        ];
 
         return $this->recorded($run, $record) + [
-            DesignService::ASSEMBLY_KEY => $found + ['provider_raw_text' => $raw, 'provider_sha256' => hash('sha256', $raw), 'dna_stage_id' => $run['input']['dna_stage_id']],
+            DesignService::ASSEMBLY_KEY => $found + ['provider_raw_text' => $raw, 'provider_sha256' => hash('sha256', $raw)] + $conversion + ['dna_stage_id' => $run['input']['dna_stage_id']],
             StageQueue::RECORD => $record,
         ];
     }
@@ -73,7 +108,8 @@ final class DesignAnswer
             return true;
         }
 
-        $check = $this->evaluate((string) (is_array($served->output_json) ? ($served->output_json['raw_text'] ?? '') : ''), $run, self::manifestOf($served))[1];
+        $stored = is_array($served->input_json) && array_key_exists(MotoDesignAssembly::SOURCES_V4, $served->input_json) ? ['input' => $served->input_json] : [];
+        $check = $this->evaluate((string) (is_array($served->output_json) ? ($served->output_json['raw_text'] ?? '') : ''), $stored + $run, self::manifestOf($served))[1];
 
         return ! MotoCheckRules::usable($check) || $check['warnings'] !== [];
     }

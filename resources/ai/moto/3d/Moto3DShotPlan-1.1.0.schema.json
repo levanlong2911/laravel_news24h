@@ -1,0 +1,484 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://superyacht.local/schemas/Moto3DShotPlan",
+  "title": "Moto 3D — motion plan of one approved shot (moto-3d-shot-plan-v1), schema 1.1.0",
+  "description": "Schema 1.1.0 is schema 1.0.0 for a shot of moto-shots-handoff-v2: output.fps is the frame rate the film pinned (24 or 30) and camera.plan is the compiled camera of the shot (moto/Moto3DCameraPlan@1.0.0, checked by its own schema), which the runtime plays in place of camera.functions; null until it is compiled. What the deterministic 3D reference of one approved shot plays: the set as an instance of a template of the 3D environment library, the vehicle and its parts with their parents, the people, the tracks of every moving thing, the actions of the approved action timeline with their contacts, the attachments that move a part from one parent to another, the camera with its functions over the approved path segments, the composition that must hold and the state the shot ends on. Units: metres, degrees, milliseconds from 0 to output.duration_ms. World space: +Y up, a location floor plan maps to X = x east, Z = -y north; a heading or azimuth of 0 points to +Z, 90 to +X (a turn about +Y). rotation_deg is always Euler [x, y, z] in degrees, intrinsic order XYZ. WORLD values: vehicle.position and heading_deg, the tracks of the vehicle, characters, effectors and camera, the characters of initial_state and final_state, every environment component, zone and light, vehicle_motion.path. LOCAL values: the position and rotation_deg of a part state and of a part track are in the frame of the parent of the part at that time (world; vehicle space; another part; an environment component; the palm of a hand). A reference names something that exists: a part of the 3D model in use, a person of the shot, a component of the environment instance, a joint or an anchor of a model part. Values code copies from the approved shot, scene and environment are SOURCE and stay as given; assumptions name what was added and its basis; issues list only real conflicts or gaps.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "schema_version", "project_id", "shot_id", "revision", "model_id", "model_sha256", "sources", "output", "environment", "vehicle", "initial_state", "tracks", "actions", "attachments", "vehicle_motion", "camera", "composition", "final_state", "assumptions", "issues"],
+  "properties": {
+    "format": { "const": "moto-3d-shot-plan-v1" },
+    "schema_version": { "const": "1.1.0" },
+    "project_id": { "$ref": "#/$defs/text" },
+    "shot_id": { "type": "string", "pattern": "^SC[0-9]+_SH[0-9]+$" },
+    "revision": { "type": "integer", "minimum": 1 },
+    "model_id": { "$ref": "#/$defs/text" },
+    "model_sha256": { "$ref": "#/$defs/fingerprint" },
+    "sources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shot_token", "scene_token", "environment_fingerprint", "location_id"],
+      "properties": {
+        "shot_token": { "type": "object" },
+        "scene_token": { "description": "null when the shot has no approved scene row.", "type": ["object", "null"] },
+        "environment_fingerprint": { "description": "null when the shot names no place.", "oneOf": [{ "$ref": "#/$defs/fingerprint" }, { "type": "null" }] },
+        "location_id": { "description": "null when the shot names no place.", "type": ["string", "null"], "pattern": "^LOC[0-9]{2,3}$" },
+        "characters": {
+          "description": "The approved character reference images the plan was written with.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "artifact_id", "sha256"],
+            "properties": {
+              "id": { "$ref": "#/$defs/character_id" },
+              "artifact_id": { "$ref": "#/$defs/text" },
+              "sha256": { "type": "string", "pattern": "^(sha256:)?[0-9a-f]{64}$" }
+            }
+          }
+        }
+      }
+    },
+    "output": {
+      "description": "The export renders floor(duration_ms × fps / 1000) frames, frame n at n × 1000 / fps ms. The last rendered frame is frame count − 1 (2958.333 ms of a 3000 ms shot); the instant duration_ms itself is never a frame.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["duration_ms", "fps", "width", "height", "seed"],
+      "properties": {
+        "duration_ms": { "type": "integer", "minimum": 1, "maximum": 60000 },
+        "fps": { "enum": [24, 30] },
+        "width": { "const": 1080 },
+        "height": { "const": 1920 },
+        "seed": { "type": "integer", "minimum": 0, "maximum": 2147483647 }
+      }
+    },
+    "environment": {
+      "description": "The set, as one instance of a template of the 3D environment library (Moto3DEnvironmentCatalog). The template says how each component type is built; the instance holds the numbers of this place. The floor is the one component of type floor, the walls the components of type wall, every other component an object of the set: nothing of the set is written twice.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["template_id", "template_version", "catalog_sha256", "instance"],
+      "properties": {
+        "template_id": { "description": "A template of the catalogue.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+        "template_version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+        "catalog_sha256": { "description": "The hash of the catalogue the plan was written with. A plan whose catalogue has changed since is refused.", "$ref": "#/$defs/fingerprint" },
+        "instance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["location_id", "background_id", "parameters", "components", "zones", "lights"],
+          "properties": {
+            "location_id": { "description": "The approved location; null when the shot names no place.", "type": ["string", "null"], "pattern": "^LOC[0-9]{2,3}$" },
+            "background_id": { "description": "The background plate of the shot; null when it has none.", "type": ["string", "null"], "pattern": "^BG[0-9]{2,3}$" },
+            "parameters": {
+              "description": "The parameters of the template. length_m, width_m and height_m are the size of the place as approved; null when the location gives no number, and then the floor is the default of the template and the place has no walls.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["length_m", "width_m", "height_m", "wall_thickness_m"],
+              "properties": {
+                "length_m": { "type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 2000 },
+                "width_m": { "type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 2000 },
+                "height_m": { "type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 200 },
+                "wall_thickness_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 2 }
+              }
+            },
+            "components": { "type": "array", "minItems": 1, "maxItems": 256, "items": { "$ref": "#/$defs/component" } },
+            "zones": {
+              "description": "The zones of the location that have a footprint, by what they are for. Each lies inside the floor.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["subject", "camera", "routes", "obstacles"],
+              "properties": {
+                "subject": { "type": "array", "items": { "$ref": "#/$defs/zone" } },
+                "camera": { "type": "array", "items": { "$ref": "#/$defs/zone" } },
+                "routes": { "type": "array", "items": { "$ref": "#/$defs/zone" } },
+                "obstacles": { "type": "array", "items": { "$ref": "#/$defs/zone" } }
+              }
+            },
+            "lights": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["kind", "position", "intensity", "color"],
+                "properties": {
+                  "kind": { "enum": ["directional", "hemisphere", "point"] },
+                  "position": { "description": "World metres; null for a light that has no position (hemisphere).", "oneOf": [{ "$ref": "#/$defs/vec3" }, { "type": "null" }] },
+                  "intensity": { "type": "number", "minimum": 0, "maximum": 100 },
+                  "color": { "$ref": "#/$defs/color" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "vehicle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["presentation", "position", "heading_deg"],
+      "properties": {
+        "presentation": { "enum": ["physical", "screen_model", "drawing", "absent"] },
+        "position": { "$ref": "#/$defs/vec3" },
+        "heading_deg": { "type": "number" }
+      }
+    },
+    "initial_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parts", "characters", "operating"],
+      "properties": {
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/part_state" } },
+        "characters": { "type": "array", "items": { "$ref": "#/$defs/character_state" } },
+        "operating": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["engine", "lights"],
+          "properties": {
+            "engine": { "enum": ["off", "on"] },
+            "lights": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["part_id", "on"],
+                "properties": {
+                  "part_id": { "$ref": "#/$defs/part_id" },
+                  "on": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "tracks": {
+      "description": "What changes over time. One track per target and property, its keys in rising t_ms; a track holds its first value before its first key and its last after its last key. The pairs of target and property are a closed list: vehicle takes position, heading_deg (world) and engine; part:Pnn takes position, rotation_deg (in the frame of its parent), visible, variant and light; character:CHnn takes position, heading_deg (world) and visible; effector:CHnn.<hand_l|hand_r|foot_l|foot_r|head> takes position (world) and, for the head only, look_at; joint:Pnn.<joint> takes value, a number in the unit of the joint; camera takes position, look_at (world), focal_mm, focus_m and aperture. A state is a step track: engine (on the vehicle), light and visible are true or false, variant is a state of the variants of that part in the model or null for its finished shape. A key of a state lies at or before the last rendered frame (see output), so the frames show the change. Every other property takes step, linear, smooth (smoothstep between two keys) or catmull (a Catmull-Rom curve through the keys).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target", "property", "interpolation", "keys"],
+        "properties": {
+          "target": { "type": "string", "pattern": "^(vehicle|camera|part:P[0-9]{2,3}|character:CH[0-9]{2}|effector:CH[0-9]{2}\\.(hand_l|hand_r|foot_l|foot_r|head)|joint:P[0-9]{2,3}\\.[a-z][a-z0-9_]*)$" },
+          "property": { "enum": ["position", "heading_deg", "rotation_deg", "value", "visible", "variant", "light", "engine", "look_at", "focal_mm", "focus_m", "aperture"] },
+          "interpolation": { "enum": ["step", "linear", "smooth", "catmull"] },
+          "keys": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 512,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["t_ms", "value"],
+              "properties": {
+                "t_ms": { "$ref": "#/$defs/ms" },
+                "value": { "description": "[x, y, z] for position, rotation_deg and look_at; true or false for visible, light and engine; a variant state or null for variant; a number for every other property.", "type": ["number", "boolean", "array", "string", "null"] }
+              }
+            }
+          }
+        },
+        "allOf": [
+          { "if": { "properties": { "target": { "const": "vehicle" } } }, "then": { "properties": { "property": { "enum": ["position", "heading_deg", "engine"] } } } },
+          { "if": { "properties": { "target": { "pattern": "^part:" } } }, "then": { "properties": { "property": { "enum": ["position", "rotation_deg", "visible", "variant", "light"] } } } },
+          { "if": { "properties": { "target": { "pattern": "^character:" } } }, "then": { "properties": { "property": { "enum": ["position", "heading_deg", "visible"] } } } },
+          { "if": { "properties": { "target": { "pattern": "^effector:.*\\.head$" } } }, "then": { "properties": { "property": { "enum": ["position", "look_at"] } } } },
+          { "if": { "properties": { "target": { "pattern": "^effector:.*\\.(hand_l|hand_r|foot_l|foot_r)$" } } }, "then": { "properties": { "property": { "enum": ["position"] } } } },
+          { "if": { "properties": { "target": { "pattern": "^joint:" } } }, "then": { "properties": { "property": { "enum": ["value"] } } } },
+          { "if": { "properties": { "target": { "const": "camera" } } }, "then": { "properties": { "property": { "enum": ["position", "look_at", "focal_mm", "focus_m", "aperture"] } } } },
+          { "if": { "properties": { "property": { "enum": ["position", "rotation_deg", "look_at"] } } }, "then": { "properties": { "keys": { "items": { "properties": { "value": { "$ref": "#/$defs/vec3" } } } } } } },
+          { "if": { "properties": { "property": { "enum": ["visible", "light", "engine"] } } }, "then": { "properties": { "interpolation": { "const": "step" }, "keys": { "items": { "properties": { "value": { "type": "boolean" } } } } } } },
+          { "if": { "properties": { "property": { "const": "variant" } } }, "then": { "properties": { "interpolation": { "const": "step" }, "keys": { "items": { "properties": { "value": { "$ref": "#/$defs/variant" } } } } } } },
+          { "if": { "properties": { "property": { "enum": ["heading_deg", "value"] } } }, "then": { "properties": { "keys": { "items": { "properties": { "value": { "type": "number" } } } } } } },
+          { "if": { "properties": { "property": { "const": "focal_mm" } } }, "then": { "properties": { "keys": { "items": { "properties": { "value": { "type": "number", "minimum": 4, "maximum": 1200 } } } } } } },
+          { "if": { "properties": { "property": { "const": "focus_m" } } }, "then": { "properties": { "keys": { "items": { "properties": { "value": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 } } } } } } },
+          { "if": { "properties": { "property": { "const": "aperture" } } }, "then": { "properties": { "keys": { "items": { "properties": { "value": { "type": "number", "minimum": 0.7, "maximum": 64 } } } } } } }
+        ]
+      }
+    },
+    "actions": {
+      "description": "Exactly one action for each actor of each step of the approved action timeline, with the milliseconds and events of the step: one per person the step names, one of the vehicle for a step no person does (the vehicle may also have one in a step of people). object is null for an action that has none. A contact puts an effector of a person of the shot on an anchor of a model part (Pnn.<anchor>) or on the top of an environment component (its id) at t_ms; release_ms null means it is not released inside the action.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "event_ids", "actor", "kind", "object", "start_ms", "end_ms", "contacts"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^STEP[0-9]{2,3}$" },
+          "event_ids": { "type": "array", "items": { "type": "string", "pattern": "^EV[0-9]{2,3}$" } },
+          "actor": { "type": "string", "pattern": "^(CH[0-9]{2}|vehicle)$" },
+          "kind": { "enum": ["walk", "stand", "observe", "crouch_inspect", "reach", "grasp", "lift", "carry", "place", "attach", "detach", "use_tool", "mount", "start", "ride", "stop", "dismount", "tap", "point"] },
+          "object": { "type": ["string", "null"], "pattern": "^(vehicle|part:P[0-9]{2,3}|object:[A-Z]{2}[0-9]{2,3}|tool:[a-z][a-z0-9_]*|character:CH[0-9]{2})$" },
+          "start_ms": { "$ref": "#/$defs/ms" },
+          "end_ms": { "$ref": "#/$defs/ms" },
+          "contacts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["effector", "anchor", "t_ms", "release_ms"],
+              "properties": {
+                "effector": { "type": "string", "pattern": "^CH[0-9]{2}\\.(hand_l|hand_r|foot_l|foot_r|head)$" },
+                "anchor": { "type": "string", "pattern": "^(P[0-9]{2,3}\\.[a-z][a-z0-9_]*|[A-Z]{2}[0-9]{2,3})$" },
+                "t_ms": { "$ref": "#/$defs/ms" },
+                "release_ms": { "oneOf": [{ "$ref": "#/$defs/ms" }, { "type": "null" }] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "attachments": {
+      "description": "Every change of parent, in time order: at t_ms the child leaves its parent for the new one (a hand that takes it, the vehicle or a part it is fitted to, an environment component or the world it is put down on). keep_world is always true: the world transform of the child at t_ms is kept and its transform in the new parent follows from it. One child changes parent at most once at a given t_ms and never to itself or to a part that hangs below it. An attachment lies at or before the last rendered frame (see output). The parent a part has after its last attachment is its parent in final_state, a hand included.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["t_ms", "child", "parent", "keep_world"],
+        "properties": {
+          "t_ms": { "$ref": "#/$defs/ms" },
+          "child": { "type": "string", "pattern": "^(part:P[0-9]{2,3}|tool:[a-z][a-z0-9_]*)$" },
+          "parent": { "$ref": "#/$defs/parent" },
+          "keep_world": { "const": true }
+        }
+      }
+    },
+    "vehicle_motion": {
+      "description": "How the vehicle rides. path is an open centripetal Catmull-Rom curve through its points in world metres, null when the vehicle has no path (speed then moves it along its heading). The distance the speed keys cover over the shot (speed linear between keys) is never longer than the path. lean_keys roll the vehicle about its length, steer_keys turn the steering.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "speed_keys", "lean_keys", "steer_keys"],
+      "properties": {
+        "path": { "oneOf": [{ "type": "array", "minItems": 2, "maxItems": 256, "items": { "$ref": "#/$defs/vec3" } }, { "type": "null" }] },
+        "speed_keys": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["t_ms", "mps"], "properties": { "t_ms": { "$ref": "#/$defs/ms" }, "mps": { "type": "number", "minimum": 0, "maximum": 120 } } } },
+        "lean_keys": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["t_ms", "deg"], "properties": { "t_ms": { "$ref": "#/$defs/ms" }, "deg": { "type": "number", "minimum": -70, "maximum": 70 } } } },
+        "steer_keys": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["t_ms", "deg"], "properties": { "t_ms": { "$ref": "#/$defs/ms" }, "deg": { "type": "number", "minimum": -90, "maximum": 90 } } } }
+      }
+    },
+    "camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["film_gauge_mm", "start", "functions", "plan"],
+      "properties": {
+        "film_gauge_mm": { "const": 36 },
+        "plan": {
+          "description": "The compiled camera of the shot (moto/Moto3DCameraPlan@1.0.0, resources/ai/moto/3d/Moto3DCameraPlan-1.0.0.schema.json), written by Moto3DCameraCompiler from the typed camera of the handoff and the bindings the runtime gave; the runtime plays it in place of functions. null in a draft, before the layout is solved.",
+          "oneOf": [
+            { "type": "null" },
+            { "type": "object", "required": ["contract", "version", "shot", "fps", "frame_count", "pins", "tracks", "opening", "segments", "lens", "focus", "handheld", "joins"], "properties": { "contract": { "const": "moto/Moto3DCameraPlan@1.0.0" }, "version": { "const": "moto-3d-camera-plan-v1" } } }
+          ]
+        },
+        "start": {
+          "description": "The camera at 0 ms. position stands around look_at as the approved shot gives it: at its height and its distance and, when the shot gives them, at its azimuth and its elevation, each within 2 degrees. The azimuth of the shot is counted from the front of the vehicle (0 in front of it, 90 on the rider's left, 180 behind it, 270 on the rider's right): seen from look_at, position lies at the world azimuth of that number plus the heading of the vehicle at 0 ms. The elevation is how far position stands above the level of look_at: 0 level, positive above it and looking down, 90 straight above, negative below it and looking up. An angle the shot leaves null is free.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["position", "look_at", "focal_mm", "focus_m", "aperture"],
+          "properties": {
+            "position": { "$ref": "#/$defs/vec3" },
+            "look_at": { "$ref": "#/$defs/vec3" },
+            "focal_mm": { "type": "number", "minimum": 4, "maximum": 1200 },
+            "focus_m": { "description": "null for a frame without depth of field.", "type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 1000 },
+            "aperture": { "description": "f-number; null for a frame without depth of field.", "type": ["number", "null"], "minimum": 0.7, "maximum": 64 }
+          }
+        },
+        "functions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "start_ms", "end_ms", "params", "segment_id"],
+            "properties": {
+              "kind": { "enum": ["static", "pan", "tilt", "dolly", "truck", "pedestal", "orbit", "tracking", "crane", "follow", "pov", "macro_slide", "rack_focus", "handheld", "zoom"] },
+              "start_ms": { "$ref": "#/$defs/ms" },
+              "end_ms": { "$ref": "#/$defs/ms" },
+              "params": { "$ref": "#/$defs/camera_params" },
+              "segment_id": { "description": "The segment of the approved camera path the function plays over; null for a function not tied to one.", "type": ["string", "null"], "pattern": "^SEG[0-9]{2,3}$" }
+            },
+            "allOf": [
+              { "if": { "properties": { "kind": { "enum": ["pan", "tilt"] } } }, "then": { "properties": { "params": { "required": ["look_from", "look_to"] } } } },
+              { "if": { "properties": { "kind": { "enum": ["dolly", "truck", "pedestal", "crane", "macro_slide"] } } }, "then": { "properties": { "params": { "required": ["from", "to", "look_at"] } } } },
+              { "if": { "properties": { "kind": { "const": "orbit" } } }, "then": { "properties": { "params": { "required": ["center", "radius_m", "from_deg", "to_deg", "height_m"] } } } },
+              { "if": { "properties": { "kind": { "enum": ["tracking", "follow"] } } }, "then": { "properties": { "params": { "required": ["target", "offset"] } } } },
+              { "if": { "properties": { "kind": { "const": "pov" } } }, "then": { "properties": { "params": { "required": ["rig", "offset", "look_offset"] } } } },
+              { "if": { "properties": { "kind": { "const": "rack_focus" } } }, "then": { "properties": { "params": { "required": ["from_m", "to_m"] } } } },
+              { "if": { "properties": { "kind": { "const": "handheld" } } }, "then": { "properties": { "params": { "required": ["amplitude_m", "amplitude_deg", "frequency_hz"] } } } },
+              { "if": { "properties": { "kind": { "const": "zoom" } } }, "then": { "properties": { "params": { "required": ["from_mm", "to_mm"] } } } }
+            ]
+          }
+        }
+      }
+    },
+    "composition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required", "safe_area"],
+      "properties": {
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["target", "from_ms", "to_ms", "min_visible"],
+            "properties": {
+              "target": { "type": "string", "pattern": "^(vehicle|part:P[0-9]{2,3}|character:CH[0-9]{2}|object:[A-Z]{2}[0-9]{2,3})$" },
+              "from_ms": { "$ref": "#/$defs/ms" },
+              "to_ms": { "$ref": "#/$defs/ms" },
+              "min_visible": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          }
+        },
+        "safe_area": {
+          "description": "Fractions of the frame.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x", "y", "w", "h"],
+          "properties": {
+            "x": { "type": "number", "minimum": 0, "maximum": 1 },
+            "y": { "type": "number", "minimum": 0, "maximum": 1 },
+            "w": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+            "h": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+          }
+        }
+      }
+    },
+    "final_state": {
+      "description": "The state the plan reaches at output.duration_ms, as its tracks, actions and attachments leave it: for each part the parent after its last attachment, a position or rotation that differs from the start only where a track, an attachment or the motion of the vehicle moves the part; for each person a position that differs only where a track or an action moves them. The parent, variant and visibility of each part are the ones its attachments and step tracks leave, already shown by the last rendered frame.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parts", "characters"],
+      "properties": {
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/part_state" } },
+        "characters": { "type": "array", "items": { "$ref": "#/$defs/character_state" } }
+      }
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "value", "basis"],
+        "properties": {
+          "path": { "type": "string", "pattern": "\\S" },
+          "value": { "type": ["string", "number", "boolean", "array", "object", "null"] },
+          "basis": { "$ref": "#/$defs/text" }
+        }
+      }
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "paths", "basis"],
+        "properties": {
+          "kind": { "enum": ["conflict", "gap"] },
+          "paths": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
+          "basis": { "$ref": "#/$defs/text" }
+        }
+      }
+    },
+    "validation": {
+      "description": "Written by the server only.",
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S", "maxLength": 2000 },
+    "ms": { "type": "integer", "minimum": 0, "maximum": 600000 },
+    "fingerprint": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+    "part_id": { "type": "string", "pattern": "^P[0-9]{2,3}$" },
+    "character_id": { "type": "string", "pattern": "^CH[0-9]{2}$" },
+    "vec2": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } },
+    "vec3": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+    "parent": { "description": "What a part hangs on: the vehicle, another part of the model, a hand of a person of the shot, an environment component (object:<its id>) or the world.", "type": "string", "pattern": "^(vehicle|world|part:P[0-9]{2,3}|hand:CH[0-9]{2}\\.(l|r)|object:[A-Z]{2}[0-9]{2,3})$" },
+    "variant": { "description": "A state of the variants of the part in the model; null for its finished shape.", "enum": ["blank", "being_made", "finished", null] },
+    "part_state": {
+      "description": "Where a part is. position and rotation_deg are in the frame of its parent: world metres for world; vehicle space for vehicle; the frame of that part for part:Pnn; the centre of the footprint on the floor, turned by its heading, for an environment component; the wrist with the heading of the body for a hand. Left out, the part takes its rest pose: on the vehicle its rest transform, on another part its rest pose against that part, in a hand the centre of the palm, on a component or in the world the place its rest pose on the vehicle has at the first frame. Whether a part is on the motorcycle (parent vehicle or part:Pnn) or off it is a fact of the work of the shot, apart from how far the part is made: a part being made can be on the motorcycle.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["part_id", "parent", "variant", "visible"],
+      "properties": {
+        "part_id": { "$ref": "#/$defs/part_id" },
+        "parent": { "$ref": "#/$defs/parent" },
+        "position": { "$ref": "#/$defs/vec3" },
+        "rotation_deg": { "$ref": "#/$defs/vec3" },
+        "variant": { "$ref": "#/$defs/variant" },
+        "visible": { "type": "boolean" }
+      }
+    },
+    "character_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "position", "heading_deg", "pose"],
+      "properties": {
+        "id": { "$ref": "#/$defs/character_id" },
+        "position": { "$ref": "#/$defs/vec3" },
+        "heading_deg": { "type": "number" },
+        "pose": { "enum": ["stand", "crouch", "sit_vehicle", "walk"] }
+      }
+    },
+    "camera_params": {
+      "description": "pan, tilt: look_from, look_to. dolly, truck, pedestal, crane, macro_slide: from, to, look_at (null keeps the look of the camera). orbit: center, radius_m, from_deg, to_deg (azimuth), height_m. tracking, follow: target, offset. pov: rig, offset, look_offset. rack_focus: from_m, to_m. handheld: amplitude_m, amplitude_deg, frequency_hz (noise from output.seed). zoom: from_mm, to_mm. static: none. ease is how time runs inside the function: linear or smooth (smoothstep); left out, time is linear.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "look_from": { "$ref": "#/$defs/vec3" },
+        "look_to": { "$ref": "#/$defs/vec3" },
+        "from": { "$ref": "#/$defs/vec3" },
+        "to": { "$ref": "#/$defs/vec3" },
+        "look_at": { "oneOf": [{ "$ref": "#/$defs/vec3" }, { "type": "null" }] },
+        "center": { "$ref": "#/$defs/vec3" },
+        "radius_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 200 },
+        "from_deg": { "type": "number" },
+        "to_deg": { "type": "number" },
+        "height_m": { "type": "number", "minimum": -10, "maximum": 200 },
+        "target": { "type": "string", "pattern": "^(vehicle|part:P[0-9]{2,3}|character:CH[0-9]{2}|effector:CH[0-9]{2}\\.(hand_l|hand_r|foot_l|foot_r|head))$" },
+        "offset": { "$ref": "#/$defs/vec3" },
+        "rig": { "type": "string", "pattern": "^(vehicle|part:P[0-9]{2,3}|character:CH[0-9]{2})$" },
+        "look_offset": { "$ref": "#/$defs/vec3" },
+        "from_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 },
+        "to_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000 },
+        "amplitude_m": { "type": "number", "minimum": 0, "maximum": 0.5 },
+        "amplitude_deg": { "type": "number", "minimum": 0, "maximum": 15 },
+        "frequency_hz": { "type": "number", "exclusiveMinimum": 0, "maximum": 30 },
+        "from_mm": { "type": "number", "minimum": 4, "maximum": 1200 },
+        "to_mm": { "type": "number", "minimum": 4, "maximum": 1200 },
+        "ease": { "enum": ["linear", "smooth"] }
+      }
+    },
+    "component": {
+      "description": "One built thing of the set, in world space: position is the centre of its footprint on the floor, size is [along its X, height, along its Z] before heading_deg turns it about +Y. id FLOOR is the one floor (size [length, 0, width]); WALL_S, WALL_E, WALL_N and WALL_W are the walls of a closed place (size [length, height, thickness]); any other id is the id of the object or architecture item of the approved location, or a new id for a component the plan adds. type is a component type of the catalogue that the template supports. params holds the parameters the catalogue gives that type, empty for its defaults. source says where the numbers come from: dimensions (the size of the place), object or architecture (that item of the approved location), template (a default of the template), assumption (added by the plan, with an entry in assumptions).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "position", "size", "heading_deg", "params", "source"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^(FLOOR|WALL_[SENW]|[A-Z]{2}[0-9]{2,3})$" },
+        "type": { "enum": ["floor", "wall", "door", "window", "table", "jig", "lift", "lamp", "shelf", "screen", "machine", "tool", "obstacle"] },
+        "position": { "$ref": "#/$defs/vec3" },
+        "size": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 2000 } },
+        "heading_deg": { "type": "number" },
+        "params": { "type": "object", "additionalProperties": { "type": ["number", "boolean", "string", "null"] } },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "path"],
+          "properties": {
+            "kind": { "enum": ["dimensions", "object", "architecture", "template", "assumption"] },
+            "path": { "$ref": "#/$defs/text" }
+          }
+        }
+      }
+    },
+    "zone": {
+      "description": "A zone of the approved location on the floor: center is [x, z] in world metres, size [along X, along Z].",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "center", "size"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Z]{1,2}[0-9]{2,3}$" },
+        "kind": { "enum": ["subject", "work", "staging", "route", "camera", "blocked"] },
+        "center": { "$ref": "#/$defs/vec2" },
+        "size": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "exclusiveMinimum": 0 } }
+      }
+    }
+  }
+}

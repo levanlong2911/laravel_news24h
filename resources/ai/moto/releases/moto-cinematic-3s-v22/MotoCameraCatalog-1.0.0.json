@@ -1,0 +1,82 @@
+{
+  "format": "moto-camera-catalog-v1",
+  "version": "1.0.0",
+  "units": {"distance": "m", "angle": "deg", "focal_length": "mm", "aperture": "f-number", "time": "ms", "interval": "[start, end)"},
+  "axes": {"world_up": "+Y", "vehicle_front": "+Z", "vehicle_rider_left": "+X", "azimuth": "the camera stands on the +Z side of frame_ref at 0 and on its +X side at 90, seen from above"},
+  "scales": ["extreme_wide", "wide", "medium", "close", "macro"],
+  "pose_modes": ["spherical", "rig"],
+  "vertical_modes": ["height", "elevation"],
+  "look_modes": ["fixed", "lock", "transition", "rig"],
+  "directions": ["none", "left", "right", "in", "out", "up", "down", "clockwise", "counterclockwise", "forward", "backward"],
+  "path_shapes": ["hold", "line", "curve", "orbit", "rig"],
+  "easings": ["linear", "smooth"],
+  "joins": ["continue", "settle", "cut"],
+  "ref_roles": ["rig", "focus_from", "focus_to"],
+  "opening": {
+    "lens_mm": {"min": 8, "max": 400},
+    "distance_m": {"min": 0.05, "max": 500},
+    "azimuth_deg": {"min": 0, "max": 359.99},
+    "height_m": {"min": 0, "max": 150},
+    "elevation_deg": {"min": -90, "max": 90},
+    "aperture_f": {"min": 0.7, "max": 64}
+  },
+  "params": {
+    "travel_m": {"unit": "m", "min": 0, "max": 500, "exclusive_min": true},
+    "angle_deg": {"unit": "deg", "min": 0, "max": 360, "exclusive_min": true},
+    "end_height_m": {"unit": "m", "min": 0, "max": 150},
+    "curve_bulge_m": {"unit": "m", "min": -50, "max": 50, "nonzero": true},
+    "end_lens_mm": {"unit": "mm", "min": 8, "max": 400},
+    "amplitude_m": {"unit": "m", "min": 0, "max": 0.05},
+    "amplitude_deg": {"unit": "deg", "min": 0, "max": 3},
+    "frequency_hz": {"unit": "Hz", "min": 0.1, "max": 10}
+  },
+  "direction_basis": {
+    "truck": "the horizontal axis of the base camera at the start of the segment",
+    "macro_slide": "the horizontal axis of the base camera at the start of the segment",
+    "dolly": "the line of sight at the start of the segment",
+    "pedestal": "the vertical axis of the world",
+    "pan": "a turn to the left or right from the line of sight at the start of the segment",
+    "tilt": "a turn up or down from the line of sight at the start of the segment",
+    "orbit": "the azimuth convention, seen from above: counterclockwise raises the azimuth",
+    "tracking": "an offset in world axes",
+    "follow": "an offset in the heading of the target",
+    "pov": "an offset in the bound rig"
+  },
+  "techniques": [
+    {"id": "static", "behavior": "Hold the base camera: position, line of sight and lens.", "runtime": "static", "motion": "none", "controls": [], "directions": ["none"], "path_shapes": ["hold"], "look_modes": ["fixed"], "easings": ["linear", "smooth"], "params": {"required": [], "allowed": []}, "refs": {"required": [], "allowed": []}, "rules": [], "bindings": []},
+    {"id": "pan", "behavior": "Turn the line of sight sideways; the camera position stays.", "runtime": "pan", "motion": "look", "controls": ["look"], "directions": ["left", "right"], "path_shapes": ["hold"], "look_modes": ["transition"], "easings": ["linear", "smooth"], "params": {"required": ["angle_deg"], "allowed": []}, "refs": {"required": [], "allowed": []}, "rules": ["keeps_sweep_and_direction"], "bindings": ["look_at_ref"]},
+    {"id": "tilt", "behavior": "Turn the line of sight up or down; the camera position stays.", "runtime": "tilt", "motion": "look", "controls": ["look"], "directions": ["up", "down"], "path_shapes": ["hold"], "look_modes": ["transition"], "easings": ["linear", "smooth"], "params": {"required": ["angle_deg"], "allowed": []}, "refs": {"required": [], "allowed": []}, "rules": ["pitch_within_limit"], "bindings": ["look_at_ref"]},
+    {"id": "dolly", "behavior": "Travel toward or away from the subject by moving the camera.", "runtime": "dolly", "motion": "position", "controls": ["position", "look"], "directions": ["in", "out"], "path_shapes": ["line"], "look_modes": ["fixed", "lock", "transition"], "easings": ["linear", "smooth"], "params": {"required": ["travel_m"], "allowed": []}, "refs": {"required": [], "allowed": []}, "rules": [], "bindings": []},
+    {"id": "truck", "behavior": "Travel sideways.", "runtime": "truck", "motion": "position", "controls": ["position", "look"], "directions": ["left", "right"], "path_shapes": ["line"], "look_modes": ["fixed", "lock", "transition"], "easings": ["linear", "smooth"], "params": {"required": ["travel_m"], "allowed": []}, "refs": {"required": [], "allowed": []}, "rules": [], "bindings": []},
+    {"id": "pedestal", "behavior": "Raise or lower the camera.", "runtime": "pedestal", "motion": "position", "controls": ["position", "look"], "directions": ["up", "down"], "path_shapes": ["line"], "look_modes": ["fixed", "lock", "transition"], "easings": ["linear", "smooth"], "params": {"required": ["travel_m"], "allowed": []}, "refs": {"required": [], "allowed": []}, "rules": [], "bindings": []},
+    {"id": "orbit", "behavior": "Circle the target.", "runtime": "orbit", "motion": "position", "controls": ["position", "look"], "directions": ["clockwise", "counterclockwise"], "path_shapes": ["orbit"], "look_modes": ["lock"], "easings": ["linear", "smooth"], "params": {"required": ["angle_deg"], "allowed": []}, "refs": {"required": [], "allowed": []}, "rules": ["centre_follows_target"], "bindings": ["look_at_ref"]},
+    {"id": "tracking", "behavior": "Keep pace with a target at an offset in world axes.", "runtime": "tracking", "motion": "position", "controls": ["position", "look"], "directions": ["none"], "path_shapes": ["rig"], "look_modes": ["lock"], "easings": ["linear"], "params": {"required": [], "allowed": []}, "refs": {"required": [], "allowed": []}, "rules": ["target_has_trajectory", "offset_from_opening_pose", "source_time"], "bindings": ["look_at_ref", "trajectory"]},
+    {"id": "crane", "behavior": "Sweep on a path that combines height and reach.", "runtime": "crane", "motion": "position", "controls": ["position", "look"], "directions": ["forward", "backward"], "path_shapes": ["curve"], "look_modes": ["fixed", "lock", "transition"], "easings": ["linear", "smooth"], "params": {"required": ["travel_m", "end_height_m", "curve_bulge_m"], "allowed": []}, "refs": {"required": [], "allowed": []}, "rules": ["changes_reach_and_height"], "bindings": []},
+    {"id": "follow", "behavior": "Trail a target at an offset that turns with its heading.", "runtime": "follow", "motion": "position", "controls": ["position", "look"], "directions": ["none"], "path_shapes": ["rig"], "look_modes": ["lock"], "easings": ["linear"], "params": {"required": [], "allowed": []}, "refs": {"required": [], "allowed": []}, "rules": ["target_has_trajectory", "target_has_heading", "offset_from_opening_pose", "source_time"], "bindings": ["look_at_ref", "trajectory", "heading"]},
+    {"id": "pov", "behavior": "See from a bound rig.", "runtime": "pov", "motion": "position", "controls": ["position", "look"], "directions": ["none"], "path_shapes": ["rig"], "look_modes": ["rig"], "easings": ["linear"], "params": {"required": [], "allowed": []}, "refs": {"required": ["rig"], "allowed": []}, "rules": ["rig_binding", "source_time"], "bindings": ["rig"]},
+    {"id": "macro_slide", "behavior": "Slide a short way to read a detail.", "runtime": "macro_slide", "motion": "position", "controls": ["position", "look"], "directions": ["left", "right"], "path_shapes": ["line"], "look_modes": ["fixed", "lock", "transition"], "easings": ["linear", "smooth"], "params": {"required": ["travel_m"], "allowed": []}, "refs": {"required": [], "allowed": []}, "rules": ["framing_close_or_macro"], "bindings": []},
+    {"id": "rack_focus", "behavior": "Shift the focus between two subjects or depths.", "runtime": "rack_focus", "motion": "focus", "controls": ["focus"], "directions": ["none"], "path_shapes": ["hold"], "look_modes": ["fixed"], "easings": ["linear", "smooth"], "params": {"required": [], "allowed": []}, "refs": {"required": ["focus_from", "focus_to"], "allowed": []}, "rules": ["aperture_declared", "focus_starts_from_current", "depths_differ"], "bindings": ["focus_from", "focus_to"]},
+    {"id": "handheld", "behavior": "A controlled, repeatable sway added to the base camera.", "runtime": "handheld", "motion": "noise", "controls": ["noise"], "directions": ["none"], "path_shapes": ["hold"], "look_modes": ["fixed"], "easings": ["linear", "smooth"], "params": {"required": ["frequency_hz"], "allowed": ["amplitude_m", "amplitude_deg"]}, "refs": {"required": [], "allowed": []}, "rules": ["one_amplitude_positive", "seed_from_code"], "bindings": []},
+    {"id": "zoom", "behavior": "Change the focal length; the camera position stays.", "runtime": "zoom", "motion": "lens", "controls": ["focal_length"], "directions": ["in", "out"], "path_shapes": ["hold"], "look_modes": ["fixed"], "easings": ["linear", "smooth"], "params": {"required": ["end_lens_mm"], "allowed": []}, "refs": {"required": [], "allowed": []}, "rules": ["end_lens_by_direction", "lens_starts_from_current"], "bindings": []},
+    {"id": "drone", "behavior": "A continuous flight path through the space.", "runtime": "drone", "motion": "position", "controls": ["position", "look"], "directions": ["forward", "backward", "left", "right"], "path_shapes": ["line", "curve"], "look_modes": ["fixed", "lock", "transition"], "easings": ["linear", "smooth"], "params": {"required": ["travel_m", "end_height_m"], "allowed": ["curve_bulge_m"]}, "refs": {"required": [], "allowed": []}, "rules": ["bulge_with_curve_only", "moves_for_real"], "bindings": []}
+  ],
+  "effects": {
+    "techniques": ["rack_focus", "zoom", "handheld"],
+    "order": "base camera first, then focus and focal length, then handheld added last",
+    "controls": {"rack_focus": "focus", "zoom": "focal_length", "handheld": "noise"},
+    "handheld_envelope": {"version": "moto-camera-handheld-envelope-v1", "edge_ms": 150, "edge_share": 0.25, "ends_at_zero": true}
+  },
+  "curve": {"version": "moto-camera-curve-v1", "kind": "quadratic_bezier", "p1": "midpoint of P0 and P2 raised by curve_bulge_m on the world vertical axis"},
+  "legacy_moves": {
+    "push": {"technique": "dolly", "direction": "in"},
+    "pull": {"technique": "dolly", "direction": "out"},
+    "slide": {"technique": "truck"},
+    "track": {"read": "by the contract the run pinned"}
+  },
+  "profile": {
+    "version": "moto-camera-profile-v1",
+    "quality": {"result_read_ms": 200, "hero_read_ms": 400, "static_share_warning": 0.2, "level": "warning"},
+    "joins": {"position_m": 0.0001, "look_deg": 0.1, "linear_velocity_m_s": 0.05, "angular_velocity_deg_s": 1},
+    "motion": {"linear_speed_m_s": 3, "angular_speed_deg_s": 90, "linear_acceleration_m_s2": 6}
+  }
+}

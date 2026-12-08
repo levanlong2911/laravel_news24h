@@ -704,7 +704,7 @@ abstract class ShotPromptWriterService implements QueuedStageService
             return $this->sourcePins[$projectId];
         }
 
-        $script = app(ScriptSourceService::class)->approvedSource($projectId);
+        $script = app(ScriptSourceService::class)->approvedForScenes($projectId);
         $scriptStage = $this->stages->findStageForProjectOrFail($projectId, $script['stage_id']);
         $pin = (array) (PlanningStageStore::metadataOf(is_array($scriptStage->input_json) ? $scriptStage->input_json : null)['source'] ?? []);
         $design = $this->stages->findStageForProjectWithSnapshot($projectId, $pin['design_stage_id'] ?? null);
@@ -714,11 +714,13 @@ abstract class ShotPromptWriterService implements QueuedStageService
             throw new RuntimeException('Thiết kế mà kịch bản đã duyệt ghim không còn hoặc đã đổi — không '.static::LABEL.'.');
         }
 
+        $answer = \App\Video\Moto\MotoDesign::decodedRows($raw, is_array($design->input_json) ? $design->input_json : []) ?? json_decode($raw, true);
+
         return $this->sourcePins[$projectId] = [
             'script' => (array) $script['document']['data'],
             'script_token' => ['stage_id' => (string) $script['token']['stage_id'], 'content_hash' => (string) $script['token']['content_hash']],
             // A legacy design is read as it is; a v3 design by its checkpoints, the way every later step reads the states.
-            'design' => MotoDesignStates::normalize((array) json_decode($raw, true)),
+            'design' => ($answer['format'] ?? null) === \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4 ? (array) $answer['data'] : MotoDesignStates::normalize((array) $answer),
             'design_pin' => ['stage_id' => (string) $design->id, 'raw_sha256' => hash('sha256', $raw)],
         ];
     }

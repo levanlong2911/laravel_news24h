@@ -2,7 +2,8 @@ import * as THREE from '../../vendor/three/three.module.js';
 import { clamp, interpolateSorted, lerpValue, progress, smoothstep, sortKeys } from './interpolation.js';
 import { clampJoint, distanceAt, findJoint, jointDeltaMatrix, rotationAboutAxis, speedAt, vibrationOffset, wheelAngleDeg, wheelSpinDelta } from './mechanical-rig.js';
 import { blendPoseTargets, characterDimensions, contactWeight, crouchDepth, leanDepth, poseTargets, rootMatrix, solveCharacter, wearFrame } from './character-rig.js';
-import { compileCamera, evaluateCamera, boxSamplePoints, openingDrivers, visibleFraction } from './camera-rig.js';
+import { compileCamera, evaluateCamera, boxSamplePoints, openingDrivers, verticalFovDeg, visibleFraction } from './camera-rig.js';
+import { cameraPlanStateAt } from './camera-plan.js';
 import { directionToAzimuth, extentToThreeBox, rotateByHeading } from './coordinates.js';
 import { STATE_PROPERTIES, environmentLayout, lastFrameMs, problem, unriggedWheels } from './contract.js';
 import { inputProblems } from './model-builder.js';
@@ -1685,10 +1686,11 @@ class EvalContext {
     /**
      * Camera target / rig at this time: the target point, the heading, and the rig frame for pov.
      * vehicle: centre of the rest box, frame = vehicle space; part: centre of its extent, frame = part frame;
-     * character: chest, frame = root (ground under the pelvis, heading); effector: its position, frame = character root;
-     * object: centre of its box, frame = object frame.
+     * character: chest, frame = root (ground under the pelvis, heading), head = the head bone (what a point of view of
+     * that character is taken from: a camera plan never reads the root under the feet for it); effector: its position,
+     * frame = character root; object: centre of its box, frame = object frame.
      * @param {string} ref
-     * @return {{position:number[], heading_deg:number, frame:number[]}|null}
+     * @return {{position:number[], heading_deg:number, frame:number[], head?:number[]}|null}
      */
     target(ref) {
         const value = String(ref || '');
@@ -1699,7 +1701,7 @@ class EvalContext {
         const characterMatch = /^(?:character:)?(CH\d+)$/.exec(value);
         if (characterMatch && this.compiled.characters.has(characterMatch[1])) {
             const pose = this.character(characterMatch[1]);
-            return { position: pose.bones.chest.slice(12, 15), heading_deg: pose.heading_deg, frame: rootMatrix(pose.position, pose.heading_deg).toArray() };
+            return { position: pose.bones.chest.slice(12, 15), heading_deg: pose.heading_deg, frame: rootMatrix(pose.position, pose.heading_deg).toArray(), head: Array.from(pose.bones.head) };
         }
         const effectorMatch = /^effector:(CH\d+)\.(hand_l|hand_r|foot_l|foot_r|head)$/.exec(value);
         if (effectorMatch && this.compiled.characters.has(effectorMatch[1])) {
@@ -1738,6 +1740,87 @@ function partState(ctx, part) {
     const entry = ctx.table.get(key);
     const world = ctx.nodeWorld(key);
     return { parent: entry ? entry.parent : 'vehicle', visible, variant: variant ?? null, lit, world: world.toArray() };
+}
+
+/**
+ * The camera of a shot whose plan carries a compiled camera plan (plan.camera.plan, moto-3d-camera-plan-v1): the camera
+ * after its effects, in the shape evaluateCamera() gives, read from the plan alone at any time.
+ * @param {object} cameraPlan
+ * @param {number} timeMs
+ * @param {number} aspect
+ * @return {{position:number[], look_at:number[], up:number[], roll_deg:number, focal_mm:number, focus_m:number|null, aperture:number|null, film_gauge_mm:number, fov_deg:number, active:string[], segment:string}}
+ */
+export function planCamera(cameraPlan, timeMs, aspect) {
+    const state = cameraPlanStateAt(cameraPlan, timeMs);
+    return {
+        position: state.position,
+        look_at: state.look_at,
+        up: state.up,
+        roll_deg: state.roll_deg,
+        focal_mm: state.focal_mm,
+        focus_m: state.focus_m,
+        aperture: state.aperture,
+        film_gauge_mm: state.film_gauge_mm,
+        fov_deg: verticalFovDeg(state.focal_mm, state.film_gauge_mm, aspect),
+        active: state.active,
+        segment: state.segment,
+    };
+}
+
+/**
+ * Where the references a camera binds are at a time, as this runtime places them: the bindings Moto3DCameraCompiler
+ * compiles a camera plan from. node "head" reads a character at its head (the point of view of a person), any other
+ * node at the point a camera aims at; a location is the frame of the set. A reference the runtime has no geometry for
+ * is null: it is reported missing, never replaced by another point.
+ * @param {number} timeMs
+ * @param {object} model frozen Moto3DModel
+ * @param {object} plan frozen Moto3DShotPlan
+ * @param {object|null} execution
+ * @param {{props?:object|null, characterAnimations?:object|null}} options
+ * @param {{ref:string, node:string|null}[]} refs
+ * @return {Object<string, {position:number[], heading_deg:number, forward:number[], radius_m:number|null}|null>}
+ */
+export function cameraBindingsAt(timeMs, model, plan, execution, options, refs) {
+    const compiled = withAnimations(compileShot(model, plan, execution, execution && options ? options.props || null : null), options ? options.characterAnimations : null);
+    const ctx = new EvalContext(compiled, Number(timeMs), null, options ? options.characterAnimations || null : null);
+    const forwardOf = (elements) => new THREE.Vector3(elements[8], elements[9], elements[10]).normalize().toArray();
+    const out = {};
+    for (const { ref, node } of refs) {
+        if (/^location:/.test(ref)) {
+            out[ref] = { position: [0, 0, 0], heading_deg: 0, forward: [0, 0, 1], radius_m: null };
+            continue;
+        }
+        const target = ctx.target(ref);
+        if (!target || !Array.isArray(target.position)) {
+            out[ref] = null;
+            continue;
+        }
+        let position = target.position;
+        let forward = forwardOf(target.frame);
+        let radius = null;
+        const character = /^character:(CH\d+)$/.exec(ref);
+        const part = /^part:(P\d+)$/.exec(ref);
+        if (character) {
+            const pose = ctx.character(character[1]);
+            const height = Number.isFinite(pose.height_m) ? pose.height_m : 1.75;
+            radius = height / 2;
+            if (node === 'head' && target.head) {
+                position = new THREE.Vector3(0, 0.065 * height, 0).applyMatrix4(new THREE.Matrix4().fromArray(target.head)).toArray();
+                forward = forwardOf(target.head);
+            }
+        } else if (part && compiled.parts.has(part[1])) {
+            const box = compiled.parts.get(part[1]).boxVehicle;
+            radius = box ? Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]) / 2 : null;
+        } else if (ref === 'vehicle') {
+            const box = vehicleRestBox(compiled);
+            radius = Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]) / 2;
+        } else {
+            const object = compiled.objects.get(ref.replace(/^object:/, ''));
+            radius = object ? Math.hypot(object.size[0], object.size[1], object.size[2]) / 2 : null;
+        }
+        out[ref] = { position, heading_deg: target.heading_deg, forward, radius_m: radius };
+    }
+    return out;
 }
 
 /**
@@ -1814,7 +1897,7 @@ export function stateAt(timeMs, model, plan, execution = null, options = {}) {
         }
         return context.target(ref);
     };
-    const camera = evaluateCamera(compiled.camera, t, resolve);
+    const camera = plan && plan.camera && plan.camera.plan ? planCamera(plan.camera.plan, t, compiled.camera.aspect) : evaluateCamera(compiled.camera, t, resolve);
     const lights = {};
     for (const id of compiled.lightParts) lights[id] = parts[id].lit;
     const activeActions = compiled.actions.filter((a) => a.start_ms <= t && t <= a.end_ms).map((a) => a.id);

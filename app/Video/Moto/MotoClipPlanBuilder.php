@@ -120,7 +120,7 @@ final class MotoClipPlanBuilder
             'project_id' => $projectId,
             'contract' => $contract,
             'source' => ['planning_stage_id' => $source['stage_id'], 'revision' => $source['revision'], 'token' => $source['token']],
-            'total_ms' => (int) $source['plan']['total_ms'],
+            'total_ms' => (int) ($source['plan']['film']['total_ms'] ?? $source['plan']['total_ms']),
             'clips' => $clips,
         ];
     }
@@ -251,6 +251,10 @@ final class MotoClipPlanBuilder
         foreach ((array) $source['plan']['shots'] as $row) {
             $ids[] = $row['id'] ?? null;
             $ids[] = $row['scene'] ?? null;
+
+            if (MotoShotFilmSource::isShot($row)) {
+                array_push($ids, ...array_column($row['actions'], 'action_id'), ...array_column($row['uses'], 'use_id'), ...array_column($row['uses'], 'beat'));
+            }
 
             foreach ((array) ($row['coverage'] ?? []) as $item) {
                 $ids[] = is_array($item) ? ($item['beat'] ?? null) : null;
@@ -679,7 +683,7 @@ final class MotoClipPlanBuilder
             'contract' => $contract,
             'execution_policy' => $execution,
             'source' => ['planning_stage_id' => $source['stage_id'], 'revision' => $source['revision'], 'token' => $source['token']],
-            'total_ms' => (int) $source['plan']['total_ms'],
+            'total_ms' => (int) ($source['plan']['film']['total_ms'] ?? $source['plan']['total_ms']),
             'clips' => $clips,
         ];
     }
@@ -708,6 +712,8 @@ final class MotoClipPlanBuilder
      */
     private static function executionClip(array $row, int $order, array $contract, array $approved, array $source, ?array $keyframe, array $models, array $media, array $ids, array $input, array $execution): array
     {
+        $execution = MotoShotFilmSource::execution($execution, $row);
+
         $shotId = (string) $row['id'];
         $subject = 'Shot '.$shotId;
         $settings = (array) ($input['settings'] ?? []);

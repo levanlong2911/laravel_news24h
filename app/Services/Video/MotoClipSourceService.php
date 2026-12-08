@@ -199,7 +199,7 @@ final class MotoClipSourceService
             $own = array_values(array_filter($built['cards'], static fn (array $card): bool => in_array($card['kind'], self::REFERENCE_KINDS, true)));
 
             if ($execution !== null) {
-                $result[$shotId] = $this->executionInput($shotId, $choice, $built, $own, $execution, $projectId);
+                $result[$shotId] = $this->executionInput($shotId, $choice, $built, $own, \App\Video\Moto\MotoShotFilmSource::execution($execution, $row), $projectId);
 
                 continue;
             }
@@ -521,7 +521,9 @@ final class MotoClipSourceService
         $source = $this->source($projectId);
         $entry = $this->inputs($projectId, $source, $this->workflowFor($projectId)['settings'])[$shotId] ?? throw new RuntimeException("Shot {$shotId} không có trong kế hoạch shot đã duyệt.");
 
-        return [$source, $entry, $execution];
+        $shot = collect($source['plan']['shots'])->firstWhere('id', $shotId);
+
+        return [$source, $entry, \App\Video\Moto\MotoShotFilmSource::execution($execution, $shot)];
     }
 
     /**
@@ -598,6 +600,8 @@ final class MotoClipSourceService
             }
 
             $entry = $this->inputs($projectId, $source, $this->workflowFor($projectId)['settings'])[$shotId] ?? throw new RuntimeException("Shot {$shotId} không có trong kế hoạch shot đã duyệt.");
+            $shot = collect($source['plan']['shots'])->firstWhere('id', $shotId);
+            $execution = \App\Video\Moto\MotoShotFilmSource::execution($execution, $shot);
             $offered = array_values(array_filter(array_map(static fn (array $card): ?string => $card['problem'] === null && is_string($card['artifact_id']) ? $card['artifact_id'] : null, $entry['cards']), 'is_string'));
             $metadata = (array) ($project->metadata_json ?? []);
             $stored = self::settingsOf((array) ($metadata[self::INPUTS][$source['stage_id']][$shotId] ?? []), $execution, $offered);

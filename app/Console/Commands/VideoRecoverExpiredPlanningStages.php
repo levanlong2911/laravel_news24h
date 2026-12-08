@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Services\Video\ImageRenderQueue;
 use App\Services\Video\PlanningStageStore;
+use App\Services\Video\Script\ScriptService;
 use App\Video\Queue\VideoQueues;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -15,14 +16,14 @@ class VideoRecoverExpiredPlanningStages extends Command
 {
     protected $signature = 'video:recover-expired-planning-stages {--limit= : Số lượt tối đa mỗi loại trong một lần}';
 
-    protected $description = 'Đánh dấu lỗi các lượt planning hết lease, và các lượt chờ không còn job trong hàng đợi; không gửi lại yêu cầu tính phí';
+    protected $description = 'Đánh dấu lỗi các lượt planning hết lease, và các lượt chờ không còn job trong hàng đợi; không gửi lại yêu cầu tính phí. Xếp một lần bước viết kịch bản mà bộ ý tưởng Phase 4 đã đạt và đã ghi là bước sau nhưng chưa được xếp';
 
     public function __construct(private readonly PlanningStageStore $stageStore, private readonly ImageRenderQueue $images)
     {
         parent::__construct();
     }
 
-    public function handle(): int
+    public function handle(ScriptService $scripts): int
     {
         $limit = (int) ($this->option('limit') ?? config('video.async.supervisor.recovery_batch'));
 
@@ -40,6 +41,7 @@ class VideoRecoverExpiredPlanningStages extends Command
             $hasJob = static fn (string $id): bool => (clone $jobs)->where('queue', 'like', VideoQueues::likePattern())->where('payload', 'like', '%'.$id.'%')->exists();
             $grace = (int) config('video.async.supervisor.pending_grace_seconds');
             $recovered = $this->stageStore->recoverExpired($limit, $grace, $hasJob) + ['images' => $this->images->recoverOrphans($limit, $grace, $hasJob)];
+            $recovered['script_resumed'] = $scripts->resumeAfterIdeas($limit, $grace);
         } catch (\Throwable $e) {
             Log::error('video:recover-expired-planning-stages: the pass failed', ['exception' => $e]);
             $this->status(['last' => ['result' => 'failed', 'run_id' => $runId, 'at' => time(), 'error' => mb_substr($e->getMessage(), 0, 300)]]);
@@ -48,12 +50,12 @@ class VideoRecoverExpiredPlanningStages extends Command
             return self::FAILURE;
         }
 
-        if ($recovered['running'] + $recovered['pending'] + $recovered['images'] > 0) {
-            Log::warning('video:recover-expired-planning-stages: marked stale runs failed', $recovered);
+        if ($recovered['running'] + $recovered['pending'] + $recovered['images'] + $recovered['script_resumed'] > 0) {
+            Log::warning('video:recover-expired-planning-stages: marked stale runs failed or queued the script step after saved ideas', $recovered);
         }
 
         $this->status(['last' => ['result' => 'success', 'run_id' => $runId, 'at' => time()] + $recovered, 'ok_at' => time()]);
-        $this->info("Đã thu hồi {$recovered['running']} lượt hết lease, {$recovered['pending']} lượt chờ không còn job và {$recovered['images']} ô ảnh chờ không còn job.");
+        $this->info("Đã thu hồi {$recovered['running']} lượt hết lease, {$recovered['pending']} lượt chờ không còn job và {$recovered['images']} ô ảnh chờ không còn job; xếp {$recovered['script_resumed']} lượt viết kịch bản sau bộ ý tưởng đã lưu.");
 
         return self::SUCCESS;
     }

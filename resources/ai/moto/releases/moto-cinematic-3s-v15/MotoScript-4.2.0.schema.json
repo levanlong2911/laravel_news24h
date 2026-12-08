@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://superyacht.local/schemas/MotoScript",
+  "title": "MotoScript 4.2.0",
+  "description": "One cinematic custom motorcycle story from a compact film subject prepared by PHP, written from one of the three idea candidates it was given. The film lasts no more than 20000 ms; design and assembly occupy half of its actual duration, reveal and road use the other half. Mechanical assembly execution belongs to Three.js, not this answer.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "status", "data", "flags"],
+  "properties": {
+    "format": {"type": "string", "const": "moto-script-v4"},
+    "status": {"type": "string", "enum": ["ok", "fail"]},
+    "data": {"$ref": "#/$defs/data"},
+    "flags": {"$ref": "#/$defs/strings"}
+  },
+  "$defs": {
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["story", "characters", "beats", "music_brief"],
+      "properties": {
+        "story": {"$ref": "#/$defs/story"},
+        "characters": {"type": "array", "items": {"$ref": "#/$defs/character"}},
+        "beats": {"type": "array", "items": {"$ref": "#/$defs/beat"}},
+        "music_brief": {"type": "string"}
+      }
+    },
+    "story": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["selected_idea_id", "main_idea", "logline", "hero_beat", "final_payoff"],
+      "properties": {
+        "selected_idea_id": {"type": "string", "description": "The id of the one idea candidate this script develops, such as IDEA02; empty only when status is fail."},
+        "main_idea": {"type": "string"},
+        "logline": {"type": "string"},
+        "hero_beat": {"type": "string", "description": "The id of the reveal beat that most clearly expresses the finished design."},
+        "final_payoff": {"type": "string", "description": "How the final image completes the opening idea."}
+      }
+    },
+    "character": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "role_id", "description"],
+      "properties": {
+        "id": {"type": "string"},
+        "role_id": {"type": "string", "enum": ["ROLE01", "ROLE02", "ROLE03"]},
+        "description": {"type": "string"}
+      }
+    },
+    "beat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "act", "duration_ms", "purpose", "visual_intent", "action", "result", "character_ids", "part_refs", "feature_refs", "transition_intent", "sound_intent", "overlay_text"],
+      "properties": {
+        "id": {"type": "string"},
+        "act": {"type": "string", "enum": ["design", "assembly", "reveal", "ride"]},
+        "duration_ms": {"type": "integer", "description": "Positive edited-film milliseconds. PHP checks that the whole film is at most 20000 ms and that design plus assembly equals reveal plus ride."},
+        "purpose": {"type": "string"},
+        "visual_intent": {"type": "string", "description": "What the viewer should notice and how the image serves the story; no numerical camera or mechanical instructions."},
+        "action": {"type": "string", "description": "An observable story action. For assembly, state the intended visual progression, not the mechanical execution."},
+        "result": {"type": "string"},
+        "character_ids": {"$ref": "#/$defs/strings"},
+        "part_refs": {"$ref": "#/$defs/strings"},
+        "feature_refs": {"$ref": "#/$defs/strings"},
+        "transition_intent": {"type": "string", "description": "The visual or narrative connection to the following beat; empty when none is needed."},
+        "sound_intent": {"type": "string"},
+        "overlay_text": {"type": "string", "description": "Optional short post-production text; use an empty string when no overlay is needed."}
+      }
+    }
+  }
+}

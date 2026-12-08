@@ -1,0 +1,75 @@
+{
+    "title": "MotoScenes 4.0.0",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["format", "status", "data", "flags"],
+    "properties": {
+        "format": {"type": "string", "const": "moto-scenes-v4"},
+        "status": {"type": "string", "enum": ["ok", "partial", "fail"]},
+        "data": {"$ref": "#/$defs/data"},
+        "flags": {"$ref": "#/$defs/strings"}
+    },
+    "$defs": {
+        "strings": {
+            "type": "array",
+            "items": {"type": "string"}
+        },
+        "rows": {
+            "type": "array",
+            "items": {"$ref": "#/$defs/strings"}
+        },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["resources", "scenes", "conflicts"],
+            "properties": {
+                "resources": {"$ref": "#/$defs/rows"},
+                "scenes": {
+                    "type": "array",
+                    "items": {"$ref": "#/$defs/scene"}
+                },
+                "conflicts": {"$ref": "#/$defs/rows"}
+            }
+        },
+        "scene": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "id", "beats", "staging", "actions", "placements",
+                "states", "connections", "transition", "assumptions"
+            ],
+            "properties": {
+                "id": {"type": "string"},
+                "beats": {"$ref": "#/$defs/strings"},
+                "staging": {"$ref": "#/$defs/rows"},
+                "actions": {
+                    "type": "array",
+                    "items": {"$ref": "#/$defs/action"}
+                },
+                "placements": {"$ref": "#/$defs/rows"},
+                "states": {"$ref": "#/$defs/rows"},
+                "connections": {"$ref": "#/$defs/rows"},
+                "transition": {"$ref": "#/$defs/rows"},
+                "assumptions": {"$ref": "#/$defs/strings"}
+            }
+        },
+        "action": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "id", "beat", "use_ids", "actor_refs",
+                "subject_refs", "evidence_refs", "detail", "roles"
+            ],
+            "properties": {
+                "id": {"type": "string"},
+                "beat": {"type": "string"},
+                "use_ids": {"$ref": "#/$defs/strings"},
+                "actor_refs": {"$ref": "#/$defs/strings"},
+                "subject_refs": {"$ref": "#/$defs/strings"},
+                "evidence_refs": {"$ref": "#/$defs/strings"},
+                "detail": {"$ref": "#/$defs/rows"},
+                "roles": {"$ref": "#/$defs/rows"}
+            }
+        }
+    }
+}

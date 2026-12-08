@@ -16,6 +16,9 @@ final class ResolvedPhase
 
     public const COMPILER_VERSION = 'spec-contract-3';
 
+    /** @var string the slot of the input link whose schema is the JSON format the API holds the answer to (output_config.format); the output links stay the schemas the stored answer is checked against */
+    public const API_OUTPUT_SLOT = 'api_output_template';
+
     private ?Validator $validator = null;
 
     /**
@@ -113,6 +116,42 @@ final class ResolvedPhase
         }
 
         return array_values($found);
+    }
+
+    /**
+     * @return ?array{id: string, label: string, json_schema_id: string, sha256: string, content: string} the schema of the input link api_output_template, as the manifest pins it; null when the phase links none
+     *
+     * @throws RuntimeException when the phase links more than one, or the linked schema is missing from the bundle or does not match the manifest hash
+     */
+    public function apiOutputSchema(): ?array
+    {
+        $links = array_values(array_filter($this->links('input'), static fn (array $link): bool => $link['slot'] === self::API_OUTPUT_SLOT));
+
+        if ($links === []) {
+            return null;
+        }
+
+        if (count($links) > 1) {
+            throw new RuntimeException('The phase links more than one '.self::API_OUTPUT_SLOT.' schema.');
+        }
+
+        $id = (string) $links[0]['schema_id'];
+        $entry = array_values(array_filter((array) $this->manifest['schemas'], static fn (array $schema): bool => $schema['id'] === $id))[0]
+            ?? throw new RuntimeException("Schema {$id} is not pinned in the manifest.");
+        $label = "{$entry['namespace']}/{$entry['key']}@{$entry['version']}";
+        $content = $this->schemas[$id]['content'] ?? throw new RuntimeException("Schema {$label} is missing from the bundle.");
+
+        if (! hash_equals((string) $entry['sha256'], hash('sha256', (string) $content))) {
+            throw new RuntimeException("Schema {$label} does not match the manifest hash.");
+        }
+
+        return [
+            'id' => $id,
+            'label' => $label,
+            'json_schema_id' => (string) $entry['json_schema_id'],
+            'sha256' => (string) $entry['sha256'],
+            'content' => (string) $content,
+        ];
     }
 
     /**

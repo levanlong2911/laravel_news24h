@@ -7,7 +7,7 @@ namespace App\Video\Moto;
 use App\Video\Superyacht\Support\CanonicalJson;
 
 /**
- * The image plan of a moto-locations-v4 dossier, read by code (loc-shared-reference-v1): one plate of each place is its
+ * The image plan of a moto-locations-v4 dossier or a moto-locations-v5 set (MotoLocations::renderHold), read by code (loc-shared-reference-v1): one plate of each place is its
  * standard plate — the first plate of the place in the dossier that may render, unless a person chose another — the
  * image chosen for that plate is the reference of the place, and every other plate of the place is rendered with that
  * image sent as a source file. The plan only names plates: which artifact is in use for a plate is what the image
@@ -60,7 +60,7 @@ final class MotoLocationImagePlan
     /** @var list<string> the sentences the instruction of a variant is joined from, as the configuration names them */
     public const SENTENCES = ['keep', 'change', 'no_change', 'keep_light', 'frame', 'continuity'];
 
-    /** @var list<string> what a continuity entry of the dossier may let change between two plates (may_change of MotoLocations 4.0.0) */
+    /** @var list<string> what a continuity entry of the dossier may let change between two plates (may_change of MotoLocations 4.0.0 and 5.0.0) */
     public const MAY_CHANGE = ['camera', 'light', 'time_of_day', 'weather', 'atmosphere', 'ground', 'objects'];
 
     /** @var array<string, string> why a chosen image is not handed on, as one row of the manifest tells it */
@@ -74,7 +74,7 @@ final class MotoLocationImagePlan
     ];
 
     /**
-     * @param  array<string, mixed>  $data  the data of a moto-locations-v4 dossier that passed its schema
+     * @param  array<string, mixed>  $data  the data of a moto-locations-v4 dossier or a moto-locations-v5 set that passed its schema
      * @param  list<string>  $held  the plates a blocking conflict holds back: they render nothing, so none of them is offered as a standard
      * @param  array<string, mixed>  $stored  the standard plates a person chose, by place, as the project keeps them
      * @param  string  $stageId  the Phase 5 stage the dossier is the answer of
@@ -349,11 +349,11 @@ final class MotoLocationImagePlan
     }
 
     /**
-     * @param  array{instruction: array<string, string>, changes: array<string, string>, unstated: list<string>}  $words  the fixed words of the mechanism (MotoLocations::sharedReference)
+     * @param  array{instruction: array<string, string>, changes: array<string, string>, unstated: list<string>, separator?: string}  $words  the fixed words of the mechanism for the format of the set (MotoLocations::sharedReference)
      * @param  array<string, mixed>  $data  the data of the dossier
      * @param  string  $standard  the standard plate of the place, whose image is sent
      * @param  string  $plate  the plate rendered from that image
-     * @return string the words sent before the approved prompt of the plate, written as an edit of the attached image: what stays, the one list of what may change, and — where the dossier states the continuity of these two plates — its requirement, verbatim. What may change is the may_change of the first continuity entry that names both plates; where no entry names both, the list the configuration gives for an unstated pair, with the objects added when either plate changes the state of the set. The light of the image is held only while neither the light nor the time of day may change. No word is written here: every sentence is a fixed one or a value the dossier holds
+     * @return string the words sent before the approved prompt of the plate: what stays, the one list of what may change — the sentence of no change where that list is empty —, and — where the dossier states the continuity of these two plates — its requirement, verbatim, then the label of the target view where the words give one; joined by the separator of the words, one space where they give none. What may change is the may_change of the first continuity entry that names both plates; where no entry names both, the list the configuration gives for an unstated pair, with the objects added when either plate changes the state of the set. The light of the image is held only while neither the light nor the time of day may change. No word is written here: every sentence is a fixed one or a value the dossier holds
      */
     public static function instruction(array $words, array $data, string $standard, string $plate): string
     {
@@ -382,12 +382,13 @@ final class MotoLocationImagePlan
         $list = count($named) > 1 ? implode(', ', array_slice($named, 0, -1)).' and '.$named[count($named) - 1] : ($named[0] ?? '');
         $requirement = is_string($entry['requirement'] ?? null) ? trim($entry['requirement']) : '';
 
-        return implode(' ', array_filter([
+        return implode($words['separator'] ?? ' ', array_filter([
             $words['instruction']['keep'],
             $named === [] ? $words['instruction']['no_change'] : str_replace(':changes', $list, $words['instruction']['change']),
             array_intersect(['light', 'time_of_day'], $free) === [] ? $words['instruction']['keep_light'] : null,
             $words['instruction']['frame'],
             $requirement === '' ? null : str_replace(':requirement', $requirement, $words['instruction']['continuity']),
+            $words['instruction']['target'] ?? null,
         ]));
     }
 

@@ -16,9 +16,11 @@ use App\Repositories\Interfaces\VideoArtifactRepositoryInterface;
 use App\Repositories\Interfaces\VideoDesignImageRepositoryInterface;
 use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
 use App\Video\Moto\MotoContract;
+use App\Video\Moto\MotoDesignAssembly;
 use App\Video\Moto\MotoDesignCheck;
 use App\Video\Llm\JsonAnswer;
 use App\Video\Superyacht\Spec\PhaseResolver;
+use App\Video\Superyacht\Support\CanonicalJson;
 use App\Video\YachtDesign\DesignRunPolicy;
 
 /**
@@ -192,6 +194,20 @@ final class DesignApprovalLock
             $adapter = DesignService::adapter($workflow);
             $modelSheet = DesignService::modelSheet($adapter->modelSheetConfig($manifest));
 
+            if (array_key_exists(MotoDesignAssembly::SOURCES_V4, $input)) {
+                $modelSheet = $this->pinnedModelSheet($design);
+
+                if ($modelSheet === null) {
+                    return $unverified('không đọc được bản chụp đầu vào của lượt chạy, nơi ghim camera của model sheet');
+                }
+
+                $sources = MotoDesignAssembly::sourcesV4((string) $design->project_id, DesignService::instructionVersion($prompt), $dna, $modelSheet);
+
+                if (! hash_equals((string) ($input[MotoDesignAssembly::SOURCES_V4.'_sha256'] ?? ''), CanonicalJson::hash($sources))) {
+                    return $unverified('nguồn đã ghim của lượt chạy (Design DNA, camera model sheet, giá trị hệ thống điền) không còn khớp mã băm mà lượt đã lưu — DNA hoặc nguồn đã đổi sau khi thiết kế');
+                }
+            }
+
             if (($input['assembly_protocol'] ?? null) !== null) {
                 $modelSheet = $this->pinnedModelSheet($design);
 
@@ -224,7 +240,7 @@ final class DesignApprovalLock
                 'source_identity' => [],
                 'model_sheet' => $modelSheet,
                 'forbidden' => [],
-            ], $manifest)[1];
+            ] + (array_key_exists(MotoDesignAssembly::SOURCES_V4, $input) ? ['input' => $input] : []), $manifest)[1];
         } catch (\Throwable $e) {
             return $unverified('kiểm lại báo lỗi '.mb_substr($e->getMessage(), 0, 200));
         }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Video\Moto;
 
 use App\Video\Superyacht\Support\CanonicalJson;
+use RuntimeException;
 
 final class MotoDesignCheck
 {
@@ -32,6 +33,67 @@ final class MotoDesignCheck
 
     private const PLACEHOLDER = '/[{}<>]|\bTODO\b|\bTBD\b/';
 
+    /** @var array<string, string> the id forms MotoDesign 4.0.0 and 4.1.0 declare, by kind */
+    private const ROWS_IDS = [
+        'part' => '/^P[0-9]{2,3}$/',
+        'configuration' => '/^P[0-9]{2,3}-K[0-9]{2}$/',
+        'light' => '/^P[0-9]{2,3}-L[0-9]{2}$/',
+        'system' => '/^S[0-9]{2}$/',
+        'line' => '/^S[0-9]{2}-W[0-9]{2}$/',
+        'connection' => '/^J[0-9]{2,3}$/',
+        'feature' => '/^F[1-3]$/',
+        'mode' => '/^F[1-3]-M[0-9]{2}$/',
+        'limit' => '/^L[0-9]{2,3}$/',
+        'moment' => '/^M[0-9]+$/',
+        'color' => '/^C[1-9][0-9]*$/',
+        'issue' => '/^SI[0-9]{2,3}$/',
+        'rule' => '/^[A-Z0-9]+-[A-Z0-9-]{1,40}$/',
+        'snake' => '/^[a-z][a-z0-9_]*$/',
+        'hex' => '/^#[0-9A-Fa-f]{6}$/',
+    ];
+
+    /** @var array<string, list<string>> the values MotoDesign 4.0.0 and 4.1.0 allow a field or column, by the field or column */
+    private const ROWS_ENUMS = [
+        'part_kind' => ['frame', 'front_suspension', 'rear_suspension', 'swingarm', 'front_wheel', 'rear_wheel', 'front_brake', 'rear_brake', 'engine', 'primary_drive', 'transmission', 'final_drive', 'intake', 'exhaust', 'fuel_tank', 'oil_tank', 'seat', 'front_fender', 'rear_fender', 'side_panel', 'tail', 'fairing', 'bags', 'handlebar', 'hand_controls', 'foot_controls', 'instruments', 'headlight', 'taillight', 'turn_signal', 'mirror', 'license_plate', 'side_stand', 'electrics', 'cover', 'equipment'],
+        'origin' => ['base', 'modified', 'new'],
+        'facing' => ['left', 'right', 'both_sides', 'front', 'rear', 'top', 'bottom'],
+        'relation' => ['covers', 'overhangs', 'adjoins', 'contains'],
+        'color_role' => ['primary', 'secondary', 'accent'],
+        'marking' => ['graphic', 'engraving', 'inlay', 'surface_pattern', 'lettering', 'number'],
+        'system' => ['powertrain', 'drivetrain', 'front_suspension', 'rear_suspension', 'steering', 'brakes', 'wheels', 'fuel', 'oil', 'cooling', 'electrical', 'lighting', 'intake', 'exhaust', 'controls'],
+        'line' => ['cable', 'hose', 'wire', 'pipe'],
+        'exposure' => ['hidden', 'partial', 'exposed'],
+        'contact' => ['hands', 'feet', 'seat', 'knees', 'legs'],
+        'connection' => ['mount', 'rubber_mount', 'pivot', 'hinge', 'clamp', 'bolted_joint', 'weld', 'quick_release', 'interface'],
+        'applies_to' => ['feature', 'part', 'system', 'activity'],
+        'requires' => ['stationary', 'engine_off', 'engine_running', 'side_stand_down', 'dry_road'],
+        'quantity' => ['speed', 'lean_angle'],
+        'comparator' => ['<', '<='],
+        'rule' => ['must_keep', 'must_not'],
+        'spec_basis' => ['CONCEPT_ASSUMPTION', 'DERIVED', 'BASE_NOMINAL', 'UNKNOWN'],
+        'tyre_basis' => ['CONCEPT_ASSUMPTION', 'UNKNOWN'],
+        'measure_basis' => ['CONCEPT_ASSUMPTION', 'DERIVED', 'BASE_NOMINAL'],
+        'measure_unit' => ['mm', 'deg', 'kg', 'l', 'cc'],
+    ];
+
+    /** @var array<string, array{0: int, 1: int}> the range MotoDesign 4.0.0 and 4.1.0 declare for each coordinate, in millimetres */
+    private const ROWS_RANGES = ['x' => [-800, 3500], 'y' => [-800, 800], 'z' => [0, 2200]];
+
+    /** @var list<string> the specs every design writes */
+    private const ROWS_REQUIRED_SPECS = ['wheelbase', 'rake', 'trail', 'seat_height', 'ground_clearance', 'dry_weight', 'displacement', 'fuel_capacity', 'front_wheel_diameter', 'rear_wheel_diameter', 'front_tyre', 'rear_tyre'];
+
+    /** @var list<string> every spec a design may write and justify */
+    private const ROWS_SPECS = [...self::ROWS_REQUIRED_SPECS, 'power', 'torque'];
+
+    /** @var list<string> the kinds of part present on every design */
+    private const ROWS_PRESENT_KINDS = ['frame', 'front_suspension', 'front_wheel', 'rear_wheel', 'front_brake', 'rear_brake', 'engine', 'final_drive', 'intake', 'exhaust', 'fuel_tank', 'seat', 'handlebar', 'hand_controls', 'foot_controls', 'headlight', 'taillight', 'side_stand'];
+
+    /** @var list<string> the kinds of part every design declares, present or not */
+    private const ROWS_DECLARED_KINDS = ['rear_suspension', 'swingarm', 'front_fender', 'rear_fender', 'mirror', 'instruments', 'turn_signal', 'license_plate'];
+
+    /** @var string a stage or checkpoint id, which a design of the finished motorcycle never holds */
+    private const PROGRESS_ID = '/\bBS[0-9]{2}(?:-CP[0-9]{2})?\b/';
+
     /**
      * @param  ?array<string, mixed>  $response  the decoded answer
      * @param  array<string, mixed>  $dna  the DNA the run sent
@@ -40,11 +102,14 @@ final class MotoDesignCheck
      * @param  list<string>  $forbidden  the forbidden words of the pinned prompt
      * @param  list<string>  $schemaErrors  the answer's violations of the pinned schema
      * @param  string  $format  the answer format the run pinned
+     * @param  ?string  $rowsSchema  for a moto-design-v4 answer, the schema the run pinned, such as MotoDesign 4.1.0: the rules of rowsIssues() name it as their basis
      * @return array{version: string, format: string, verdict: string, status: ?string, issues: list<string>, warnings: list<string>, error: ?string, design_hash: ?string, parts_by_state: array<string, list<string>>}
+     *
+     * @throws RuntimeException when a moto-design-v4 design is checked without the schema its run pinned
      */
-    public static function evaluate(?array $response, string $projectId, string $promptVersion, array $dna, array $sourceIdentity, array $modelSheet, array $forbidden, array $schemaErrors, string $format = MotoContract::DESIGN_FORMAT, bool $assembled = false): array
+    public static function evaluate(?array $response, string $projectId, string $promptVersion, array $dna, array $sourceIdentity, array $modelSheet, array $forbidden, array $schemaErrors, string $format = MotoContract::DESIGN_FORMAT, bool $assembled = false, ?string $rowsSchema = null): array
     {
-        return ['format' => $format] + self::scored($response, $projectId, $promptVersion, $dna, $sourceIdentity, $modelSheet, $forbidden, $schemaErrors, $format, $assembled);
+        return ['format' => $format] + self::scored($response, $projectId, $promptVersion, $dna, $sourceIdentity, $modelSheet, $forbidden, $schemaErrors, $format, $assembled, $rowsSchema);
     }
 
     /**
@@ -56,7 +121,7 @@ final class MotoDesignCheck
      * @param  list<string>  $schemaErrors
      * @return array{version: string, format: string, verdict: string, status: ?string, issues: list<string>, warnings: list<string>, error: ?string, design_hash: ?string, parts_by_state: array<string, list<string>>}
      */
-    private static function scored(?array $response, string $projectId, string $promptVersion, array $dna, array $sourceIdentity, array $modelSheet, array $forbidden, array $schemaErrors, string $format, bool $assembled = false): array
+    private static function scored(?array $response, string $projectId, string $promptVersion, array $dna, array $sourceIdentity, array $modelSheet, array $forbidden, array $schemaErrors, string $format, bool $assembled = false, ?string $rowsSchema = null): array
     {
         $themed = $format !== MotoContract::DESIGN_FORMAT;
 
@@ -92,6 +157,10 @@ final class MotoDesignCheck
 
         $data = $response['data'];
 
+        if ($format === MotoContract::DESIGN_FORMAT_V4) {
+            return self::scoredRows($data, $status, $issues, $dna, $modelSheet, $rowsSchema ?? throw new RuntimeException('Kiểm bản '.MotoContract::DESIGN_FORMAT_V4.' cần schema MotoDesign mà lượt đã ghim.'));
+        }
+
         if ($format === MotoContract::DESIGN_FORMAT_V3) {
             // The seven stages, their checkpoints and every moment that names one are ids the later steps look up: nothing below reads states a broken layout does not have.
             $layout = MotoDesignStates::layoutProblems($data);
@@ -126,6 +195,635 @@ final class MotoDesignCheck
         }
 
         return self::result($issues === [] ? self::PASS : self::FAIL, $status, $issues, null, CanonicalJson::hash($data), self::partsByState($states), $warnings);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data  the data of a moto-design-v4 design as MotoDesignAssembly::decodeV4() gives it
+     * @param  list<mixed>  $issues  the findings of its envelope
+     * @param  array<string, mixed>  $dna  the DNA the run pinned
+     * @param  array<string, mixed>  $modelSheet  the pinned model-sheet presentation
+     * @param  string  $rowsSchema  the schema the run pinned, such as MotoDesign 4.1.0
+     * @return array{version: string, format: string, verdict: string, status: ?string, issues: list<string>, warnings: list<string>, error: ?string, design_hash: ?string, parts_by_state: array<string, list<string>>} the check of the finished motorcycle: what that schema declares of each field, column and of the whole design, the ids and every reference, the values fixed by the DNA and the pinned cameras, the numbers it relates and the model-sheet prompt it composes; a design without build states has no parts by state
+     */
+    private static function scoredRows(array $data, ?string $status, array $issues, array $dna, array $modelSheet, string $rowsSchema): array
+    {
+        $ids = self::ids($data);
+        $geometry = self::geometryIssues($data, $ids);
+        $issues = [
+            ...$issues,
+            ...$ids['issues'],
+            ...self::rowsIssues($data, $status, $rowsSchema),
+            ...self::referenceIssues($data, $ids),
+            ...self::dnaIssues($data, $dna, true),
+            ...self::inheritedIssues($data, $dna),
+            ...$geometry['issues'],
+            ...self::configurationIssues($data, $ids, true),
+            ...self::viewIssues($data, $ids, (array) ($modelSheet['cameras'] ?? [])),
+            ...MotoSheetPrompt::composedProblems($data),
+        ];
+
+        if ($status === 'partial') {
+            $blocking = array_values(array_filter($data['source_issues'], static fn (array $issue): bool => $issue['blocking'] === true));
+            $issues[] = Finding::requirement('MotoDesignCheck.scored.3', 'AI báo status partial — hồ sơ được lưu nhưng không render model sheet: '.implode('; ', array_map(static fn (array $issue): string => "{$issue['id']} {$issue['problem']}", $blocking)).'.');
+        }
+
+        return self::result($issues === [] ? self::PASS : self::FAIL, $status, $issues, null, CanonicalJson::hash($data), [], $geometry['warnings']);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data  the data of a moto-design-v4 design
+     * @param  ?string  $status  the status the answer declares
+     * @param  string  $rowsSchema  the schema the run pinned, which every rule names as its basis: MotoDesign 4.0.0 or 4.1.0, both declaring these rules
+     * @return list<Finding> every value that breaks what that schema declares of its field, column or of the whole design, each with its path, the value it holds and the rule: id forms, allowed values, non-empty texts, coordinate ranges, specs and measures above 0, a value [] exactly when its basis is UNKNOWN, the specs and kinds of part every design has, the least number of each list, the side stand positions, the limits that cannot hold together, the three roles in order, a point outside the box of its own part, a wheel whose box misses the axle the coordinate system and the wheelbase put it on, the source issues the status declares, and any stage or checkpoint id
+     */
+    private static function rowsIssues(array $data, ?string $status, string $rowsSchema): array
+    {
+        $issues = [];
+        $fail = static function (string $path, mixed $value, string $rule) use (&$issues, $rowsSchema): void {
+            $issues[] = Finding::blocking('MotoDesignCheck.rowsIssues', "{$path} = ".json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES).": {$rule} ({$rowsSchema}).");
+        };
+        $text = static function (string $path, mixed $value, bool $nullable = false) use ($fail): void {
+            if (! ($nullable && $value === null) && (! is_string($value) || preg_match('/\S/u', $value) !== 1)) {
+                $fail($path, $value, $nullable ? 'phải là [] hoặc chữ không rỗng' : 'phải là chữ không rỗng');
+            }
+        };
+        $texts = static function (string $path, array $values) use ($text): void {
+            foreach ($values as $index => $value) {
+                $text("{$path}[{$index}]", $value);
+            }
+        };
+        $enum = static function (string $path, mixed $value, string $enum) use ($fail): void {
+            if (! in_array($value, self::ROWS_ENUMS[$enum], true)) {
+                $fail($path, $value, 'phải là một trong '.implode(', ', self::ROWS_ENUMS[$enum]));
+            }
+        };
+        $id = static function (string $path, mixed $value, string ...$kinds) use ($fail): void {
+            foreach ($kinds as $kind) {
+                if (is_string($value) && preg_match(self::ROWS_IDS[$kind], $value) === 1) {
+                    return;
+                }
+            }
+
+            $fail($path, $value, 'phải có dạng id '.implode(' hoặc ', $kinds));
+        };
+        $idList = static function (string $path, array $values, array $kinds, bool $unique = false) use ($id, $fail): void {
+            foreach ($values as $index => $value) {
+                $id("{$path}[{$index}]", $value, ...$kinds);
+            }
+
+            if ($unique && count($values) !== count(array_unique($values, SORT_REGULAR))) {
+                $fail($path, $values, 'không được lặp phần tử');
+            }
+        };
+        $least = static function (string $path, array $values, int $min, ?int $max = null) use ($fail): void {
+            if (count($values) < $min || ($max !== null && count($values) > $max)) {
+                $fail("{$path} (số mục)", count($values), match (true) {
+                    $max === null => "phải có ít nhất {$min} mục",
+                    $max === $min => "phải có đúng {$min} mục",
+                    default => "phải có {$min}–{$max} mục",
+                });
+            }
+        };
+        $coordinate = static function (string $path, mixed $value, string $axis) use ($fail): void {
+            [$min, $max] = self::ROWS_RANGES[$axis];
+
+            if ((! is_int($value) && ! is_float($value)) || $value < $min || $value > $max) {
+                $fail($path, $value, "{$axis} phải trong khoảng {$min} đến {$max} mm");
+            }
+        };
+        $point = static function (string $path, array $point) use ($coordinate): void {
+            foreach (array_keys(self::ROWS_RANGES) as $axis) {
+                if (array_key_exists($axis, $point)) {
+                    $coordinate("{$path}.{$axis}", $point[$axis], $axis);
+                }
+            }
+        };
+        $measured = static function (string $path, array $spec, string $basis) use ($enum, $fail, $text): void {
+            $enum("{$path}.basis", $spec['basis'] ?? null, $basis);
+            $value = $spec['value'] ?? null;
+
+            if ((($spec['basis'] ?? null) === 'UNKNOWN') !== ($value === null)) {
+                $fail("{$path}.value", $value, 'là [] khi và chỉ khi basis là UNKNOWN');
+            } elseif ($value !== null && $basis === 'tyre_basis') {
+                $text("{$path}.value", $value);
+            } elseif ($value !== null && ((! is_int($value) && ! is_float($value)) || $value <= 0)) {
+                $fail("{$path}.value", $value, 'phải là số lớn hơn 0');
+            }
+        };
+
+        $motorcycle = $data['motorcycle'];
+        $text('motorcycle.name', $motorcycle['name']);
+
+        if (is_string($motorcycle['name']) && (mb_strlen($motorcycle['name']) < 2 || mb_strlen($motorcycle['name']) > 30)) {
+            $fail('motorcycle.name', $motorcycle['name'], 'phải dài 2 đến 30 ký tự');
+        }
+
+        foreach (['concept', 'symmetry', 'silhouette', 'engineering_notes'] as $key) {
+            $text("motorcycle.{$key}", $motorcycle[$key]);
+        }
+
+        $text('motorcycle.base.engine', $motorcycle['base']['engine']);
+
+        foreach ($motorcycle['departures'] as $departure) {
+            $least("motorcycle.departures {$departure['departure']}.refs", $departure['refs'], 1);
+            $text("motorcycle.departures {$departure['departure']}.note", $departure['note']);
+        }
+
+        $moments = $motorcycle['signature_moments'];
+        $least('motorcycle.signature_moments', $moments, 2, 4);
+
+        if (! in_array(true, array_column($moments, 'hero'), true)) {
+            $fail('motorcycle.signature_moments hero', array_column($moments, 'hero'), 'phải có một moment hero true');
+        }
+
+        foreach ($moments as $index => $moment) {
+            $at = "motorcycle.signature_moments[{$index}]";
+            $id("{$at}.id", $moment['id'], 'moment');
+            $text("{$at}.description", $moment['description']);
+            $text("{$at}.time_light", $moment['time_light'], true);
+            $idList("{$at}.parts", $moment['parts'], ['part']);
+            $idList("{$at}.configurations", $moment['configurations'], ['configuration']);
+            $idList("{$at}.limits", $moment['limits'], ['limit']);
+        }
+
+        $specs = $motorcycle['specs'];
+
+        foreach (array_diff(self::ROWS_REQUIRED_SPECS, array_keys($specs)) as $key) {
+            $fail("motorcycle.specs.{$key}", null, 'thiếu hàng spec — mọi thiết kế ghi thông số này');
+        }
+
+        foreach (array_diff_key($specs, ['justifications' => true]) as $key => $spec) {
+            $measured("motorcycle.specs.{$key}", $spec, in_array($key, ['front_tyre', 'rear_tyre'], true) ? 'tyre_basis' : 'spec_basis');
+        }
+
+        foreach ((array) ($specs['justifications'] ?? []) as $key => $justification) {
+            if (! in_array($key, self::ROWS_SPECS, true)) {
+                $fail("motorcycle.specs.justifications.{$key}", $key, 'key phải là một spec: '.implode(', ', self::ROWS_SPECS));
+            }
+
+            $text("motorcycle.specs.justifications.{$key}", $justification);
+        }
+
+        $least('motorcycle.profile_curve', $motorcycle['profile_curve'], 12);
+
+        foreach ($motorcycle['profile_curve'] as $index => $values) {
+            $coordinate("motorcycle.profile_curve[{$index}].x", $values[0], 'x');
+            $coordinate("motorcycle.profile_curve[{$index}].z", $values[1], 'z');
+            $previousX = $index > 0 ? $motorcycle['profile_curve'][$index - 1][0] : null;
+
+            if ($previousX !== null && $values[0] <= $previousX) {
+                $fail("motorcycle.profile_curve[{$index}].x", $values[0], "x phải tăng dần — lớn hơn x của điểm trước ({$previousX})");
+            }
+        }
+
+        $least('motorcycle.palette', $motorcycle['palette'], 1);
+
+        foreach ($motorcycle['palette'] as $index => $color) {
+            $at = "motorcycle.palette[{$index}]";
+            $id("{$at}.id", $color['id'], 'color');
+            $enum("{$at}.role", $color['role'], 'color_role');
+            $id("{$at}.hex", $color['hex'], 'hex');
+
+            foreach (['name', 'finish', 'applied_to'] as $key) {
+                $text("{$at}.{$key}", $color[$key]);
+            }
+        }
+
+        $least('motorcycle.materials', $motorcycle['materials'], 2);
+
+        foreach ($motorcycle['materials'] as $index => $material) {
+            $texts("motorcycle.materials[{$index}]", array_values($material));
+        }
+
+        foreach ($motorcycle['markings'] as $index => $marking) {
+            $at = "motorcycle.markings[{$index}]";
+            $id("{$at}.part", $marking['part'], 'part');
+            $enum("{$at}.kind", $marking['kind'], 'marking');
+            $idList("{$at}.color_ids", $marking['color_ids'], ['color'], true);
+
+            foreach (['description', 'technique', 'placement', 'coverage'] as $key) {
+                $text("{$at}.{$key}", $marking[$key]);
+            }
+        }
+
+        $text('motorcycle.lighting_signature.text', $motorcycle['lighting_signature']['text']);
+        $least('motorcycle.lighting_signature.sources', $motorcycle['lighting_signature']['sources'], 1);
+        $idList('motorcycle.lighting_signature.sources', $motorcycle['lighting_signature']['sources'], ['light'], true);
+
+        $roles = array_column($data['participant_roles'], 'id');
+
+        if ($roles !== array_keys(MotoDesignAssembly::ROLES_V4)) {
+            $fail('participant_roles', $roles, 'phải đúng '.implode(', ', array_keys(MotoDesignAssembly::ROLES_V4)).' theo thứ tự');
+        }
+
+        foreach ($data['participant_roles'] as $role) {
+            $text("participant_roles {$role['id']}.description", $role['description']);
+        }
+
+        $parts = $data['parts'];
+        $least('parts', $parts, 18);
+
+        foreach (self::ROWS_PRESENT_KINDS as $kind) {
+            if (array_filter($parts, static fn (array $part): bool => $part['kind'] === $kind && $part['present'] === true) === []) {
+                $fail('parts kind', $kind, 'thiếu bộ phận loại này có present true — mọi thiết kế có nó');
+            }
+        }
+
+        foreach (self::ROWS_DECLARED_KINDS as $kind) {
+            if (array_filter($parts, static fn (array $part): bool => $part['kind'] === $kind) === []) {
+                $fail('parts kind', $kind, 'thiếu bộ phận loại này — mọi thiết kế khai nó, có mặt hoặc present false');
+            }
+        }
+
+        $wheelbase = $specs['wheelbase']['value'] ?? null;
+
+        foreach ($parts as $index => $part) {
+            $at = 'parts '.(is_string($part['id']) ? $part['id'] : "[{$index}]");
+            $box = $part['extent'];
+            $id("{$at}.id", $part['id'], 'part');
+            $enum("{$at}.kind", $part['kind'], 'part_kind');
+            $enum("{$at}.origin", $part['origin'], 'origin');
+            $text("{$at}.name", $part['name']);
+            $text("{$at}.description", $part['description']);
+
+            if ($part['parent'] !== null) {
+                $id("{$at}.parent", $part['parent'], 'part');
+            }
+
+            if ($part['present'] && ! is_array($box)) {
+                $fail("{$at}.extent", $box, 'bộ phận có mặt (present true) phải có extent 6 số');
+            }
+
+            if (! $part['present']) {
+                foreach (['extent' => $box, 'configurations' => $part['configurations'], 'lighting' => $part['lighting']] as $key => $value) {
+                    if ($value !== null && $value !== []) {
+                        $fail("{$at}.{$key}", $value, 'bộ phận không có mặt (present false) không có '.$key);
+                    }
+                }
+            }
+
+            if (is_array($box)) {
+                foreach (['x_from' => 'x', 'x_to' => 'x', 'y_min' => 'y', 'y_max' => 'y', 'z_min' => 'z', 'z_max' => 'z'] as $key => $axis) {
+                    $coordinate("{$at}.extent.{$key}", $box[$key], $axis);
+                }
+            }
+
+            if ($part['kind'] === 'side_stand' && $part['present']) {
+                $names = array_column($part['configurations'], 'name');
+                sort($names);
+
+                if ($names !== ['down', 'up']) {
+                    $fail("{$at}.configurations", array_column($part['configurations'], 'name'), 'chân chống có mặt có đúng hai configuration tên up và down');
+                }
+            }
+
+            $defaults = array_column($part['configurations'], 'default');
+
+            if ($part['configurations'] !== [] && count(array_keys($defaults, true, true)) !== 1) {
+                $fail("{$at}.configurations default", $defaults, 'phải có đúng một configuration default true');
+            }
+
+            foreach ($part['configurations'] as $configuration) {
+                $id("{$at}.configurations.id", $configuration['id'], 'configuration');
+                $text("{$at}.configurations {$configuration['id']}.name", $configuration['name']);
+                $text("{$at}.configurations {$configuration['id']}.description", $configuration['description']);
+            }
+
+            foreach ($part['lighting'] as $light) {
+                $id("{$at}.lighting.id", $light['id'], 'light');
+
+                foreach (['source', 'position', 'serves'] as $key) {
+                    $text("{$at}.lighting {$light['id']}.{$key}", $light[$key]);
+                }
+            }
+
+            foreach ($part['faces'] as $face) {
+                $enum("{$at}.faces.facing", $face['facing'], 'facing');
+                $text("{$at}.faces {$face['facing']}.description", $face['description']);
+            }
+
+            foreach ($part['surfaces'] as $surface) {
+                $text("{$at}.surfaces.element", $surface['element']);
+                $text("{$at}.surfaces.material", $surface['material']);
+                $text("{$at}.surfaces.finish", $surface['finish']);
+
+                if ($surface['color_id'] !== null) {
+                    $id("{$at}.surfaces.color_id", $surface['color_id'], 'color');
+                }
+            }
+
+            foreach ($part['relations'] as $relation) {
+                $enum("{$at}.relations.type", $relation['type'], 'relation');
+                $id("{$at}.relations.target", $relation['target'], 'part');
+                $text("{$at}.relations.note", $relation['note']);
+            }
+
+            foreach ($part['elements'] as $element) {
+                if ($element['count'] < 1) {
+                    $fail("{$at}.elements.count", $element['count'], 'phải là số nguyên từ 1');
+                }
+
+                $text("{$at}.elements.element", $element['element']);
+                $text("{$at}.elements.arrangement", $element['arrangement']);
+                $text("{$at}.elements.size", $element['size'], true);
+            }
+
+            foreach ($part['points'] as $key => $value) {
+                $id("{$at}.points key", (string) $key, 'snake');
+                $point("{$at}.points.{$key}", $value);
+
+                if (is_array($box) && ($value['x'] < $box['x_from'] || $value['x'] > $box['x_to'] || $value['z'] < $box['z_min'] || $value['z'] > $box['z_max'] || (isset($value['y']) && ($value['y'] < $box['y_min'] || $value['y'] > $box['y_max'])))) {
+                    $fail("{$at}.points.{$key}", $value, 'điểm của bộ phận phải nằm trong extent của chính nó');
+                }
+            }
+
+            if ($part['present'] && is_array($box) && $part['kind'] === 'front_wheel' && ($box['x_from'] > 0 || $box['x_to'] < 0)) {
+                $fail("{$at}.extent x", [$box['x_from'], $box['x_to']], 'bánh trước phải chứa trục trước x = 0 (gốc toạ độ)');
+            }
+
+            if ($part['present'] && is_array($box) && $part['kind'] === 'rear_wheel' && (is_int($wheelbase) || is_float($wheelbase)) && ($box['x_from'] > $wheelbase || $box['x_to'] < $wheelbase)) {
+                $fail("{$at}.extent x", [$box['x_from'], $box['x_to']], "bánh sau phải chứa trục sau x = wheelbase {$wheelbase}");
+            }
+
+            if ($part['present'] && in_array($part['kind'], ['front_wheel', 'rear_wheel'], true)) {
+                $axle = $part['points']['axle'] ?? null;
+                $axleX = $part['kind'] === 'front_wheel' ? 0 : $wheelbase;
+
+                if ($axle === null) {
+                    $fail("{$at}.points.axle", null, 'bánh xe có mặt phải có điểm axle (tâm trục bánh)');
+                } elseif ((is_int($axleX) || is_float($axleX)) && ($axle['x'] ?? null) != $axleX) {
+                    $fail("{$at}.points.axle.x", $axle['x'] ?? null, $part['kind'] === 'front_wheel' ? 'trục bánh trước ở x = 0 (gốc toạ độ)' : "trục bánh sau ở x = wheelbase {$wheelbase}");
+                }
+
+                if (is_array($box) && $box['z_min'] != 0) {
+                    $fail("{$at}.extent.z_min", $box['z_min'], 'hộp của bánh xe (gồm lốp) bắt đầu ở z = 0 (mặt đất)');
+                }
+            }
+        }
+
+        $seatHeight = $specs['seat_height']['value'] ?? null;
+        $seatZ = $data['rider_interface']['seat_point']['z'] ?? null;
+
+        if ($seatHeight != $seatZ || $seatHeight === null) {
+            $fail('motorcycle.specs.seat_height.value', $seatHeight, "seat_height = z của rider_interface.seat_point ({$seatZ})");
+        }
+
+        $clearedParts = array_filter($parts, static fn (array $part): bool => $part['present'] && is_array($part['extent']) && ! in_array($part['kind'], ['front_wheel', 'rear_wheel', 'side_stand'], true));
+        $groundClearance = $specs['ground_clearance']['value'] ?? null;
+
+        if ($clearedParts !== []) {
+            $lowest = min(array_map(static fn (array $part): int|float => $part['extent']['z_min'], $clearedParts));
+
+            if ($groundClearance != $lowest || $groundClearance === null) {
+                $fail('motorcycle.specs.ground_clearance.value', $groundClearance, "ground_clearance = z_min thấp nhất của bộ phận có mặt trừ bánh xe và chân chống ({$lowest})");
+            }
+        }
+
+        $least('systems', $data['systems'], 6);
+
+        foreach ($data['systems'] as $system) {
+            $at = "systems {$system['id']}";
+            $id("{$at}.id", $system['id'], 'system');
+            $enum("{$at}.kind", $system['kind'], 'system');
+
+            foreach (['name', 'function', 'service_access'] as $key) {
+                $text("{$at}.{$key}", $system[$key]);
+            }
+
+            $least("{$at}.parts", $system['parts'], 1);
+            $idList("{$at}.parts", $system['parts'], ['part'], true);
+
+            foreach ($system['lines'] as $line) {
+                $id("{$at}.lines.id", $line['id'], 'line');
+                $enum("{$at}.lines {$line['id']}.kind", $line['kind'], 'line');
+                $enum("{$at}.lines {$line['id']}.exposure", $line['exposure'], 'exposure');
+                $id("{$at}.lines {$line['id']}.from", $line['from'], 'part', 'connection');
+                $id("{$at}.lines {$line['id']}.to", $line['to'], 'part', 'connection');
+                $text("{$at}.lines {$line['id']}.function", $line['function']);
+                $text("{$at}.lines {$line['id']}.routing", $line['routing']);
+            }
+        }
+
+        $interface = $data['rider_interface'];
+        $text('rider_interface.riding_position', $interface['riding_position']);
+        $text('rider_interface.controls_use', $interface['controls_use']);
+        $text('rider_interface.clearances.heat', $interface['clearances']['heat']);
+        $least('rider_interface.contact_points', $interface['contact_points'], 3);
+
+        foreach ($interface['contact_points'] as $index => $contact) {
+            $id("rider_interface.contact_points[{$index}].part", $contact['part'], 'part');
+            $enum("rider_interface.contact_points[{$index}].contact", $contact['contact'], 'contact');
+            $text("rider_interface.contact_points[{$index}].description", $contact['description']);
+        }
+
+        if ($interface['passenger']['allowed'] === false && $interface['passenger']['parts'] !== []) {
+            $fail('rider_interface.passenger.parts', $interface['passenger']['parts'], 'là [] khi passenger_allowed false');
+        }
+
+        $idList('rider_interface.passenger.parts', $interface['passenger']['parts'], ['part']);
+
+        foreach (['lean_angle_left', 'lean_angle_right', 'steering_lock'] as $key) {
+            $measured("rider_interface.clearances.{$key}", $interface['clearances'][$key], 'spec_basis');
+        }
+
+        $riderPoints = [
+            'seat_point' => [$interface['seat_point'], null, ['seat']],
+            'grip_points.left' => [$interface['grip_points']['left'], 'left', ['handlebar', 'hand_controls']],
+            'grip_points.right' => [$interface['grip_points']['right'], 'right', ['handlebar', 'hand_controls']],
+            'peg_points.left' => [$interface['peg_points']['left'], 'left', ['foot_controls']],
+            'peg_points.right' => [$interface['peg_points']['right'], 'right', ['foot_controls']],
+        ];
+
+        foreach ($riderPoints as $path => [$value, $side, $kinds]) {
+            $point("rider_interface.{$path}", $value);
+            $y = $value['y'] ?? null;
+
+            if ($side === 'left' && ! ((is_int($y) || is_float($y)) && $y > 0)) {
+                $fail("rider_interface.{$path}.y", $y, 'điểm bên trái có y lớn hơn 0');
+            }
+
+            if ($side === 'right' && ! ((is_int($y) || is_float($y)) && $y < 0)) {
+                $fail("rider_interface.{$path}.y", $y, 'điểm bên phải có y nhỏ hơn 0');
+            }
+
+            $holders = array_filter($parts, static fn (array $part): bool => $part['present'] && in_array($part['kind'], $kinds, true) && is_array($part['extent'])
+                && $value['x'] >= $part['extent']['x_from'] && $value['x'] <= $part['extent']['x_to']
+                && $value['z'] >= $part['extent']['z_min'] && $value['z'] <= $part['extent']['z_max']
+                && ($y === null || ($y >= $part['extent']['y_min'] && $y <= $part['extent']['y_max'])));
+
+            if ($holders === []) {
+                $fail("rider_interface.{$path}", $value, 'phải nằm trong extent của một bộ phận có mặt loại '.implode(' hoặc ', $kinds));
+            }
+        }
+
+        $least('connections', $data['connections'], 6);
+
+        foreach ($data['connections'] as $connection) {
+            $at = "connections {$connection['id']}";
+            $id("{$at}.id", $connection['id'], 'connection');
+            $enum("{$at}.kind", $connection['kind'], 'connection');
+            $least("{$at}.between", $connection['between'], 2, 2);
+            $idList("{$at}.between", $connection['between'], ['part']);
+            $point("{$at}.point", $connection['point']);
+            $text("{$at}.description", $connection['description']);
+        }
+
+        foreach ($data['features'] as $feature) {
+            $at = "features {$feature['id']}";
+
+            foreach (['purpose', 'principle', 'visible_expression'] as $key) {
+                $text("{$at}.{$key}", $feature[$key]);
+            }
+
+            $text("{$at}.effect", $feature['effect'], true);
+            $least("{$at}.parts", $feature['parts'], 1);
+            $idList("{$at}.parts", $feature['parts'], ['part']);
+            $texts("{$at}.use_sequence", $feature['use_sequence']);
+            $texts("{$at}.risks", $feature['risks']);
+
+            foreach ($feature['modes'] as $mode) {
+                $id("{$at}.modes.id", $mode['id'], 'mode');
+                $text("{$at}.modes {$mode['id']}.name", $mode['name']);
+                $text("{$at}.modes {$mode['id']}.effect", $mode['effect'], true);
+                $least("{$at}.modes {$mode['id']}.configurations", $mode['configurations'], 1);
+                $idList("{$at}.modes {$mode['id']}.configurations", $mode['configurations'], ['configuration']);
+            }
+
+            foreach ($feature['measures'] as $key => $measure) {
+                $id("{$at}.measures key", (string) $key, 'snake');
+                $enum("{$at}.measures.{$key}.unit", $measure['unit'], 'measure_unit');
+                $enum("{$at}.measures.{$key}.basis", $measure['basis'], 'measure_basis');
+
+                if ($measure['value'] <= 0) {
+                    $fail("{$at}.measures.{$key}.value", $measure['value'], 'phải là số lớn hơn 0');
+                }
+            }
+        }
+
+        foreach ($data['operational_limits'] as $limit) {
+            $at = "operational_limits {$limit['id']}";
+            $id("{$at}.id", $limit['id'], 'limit');
+            $id("{$at}.feature", $limit['feature'], 'snake');
+            $enum("{$at}.applies_to.kind", $limit['applies_to']['kind'], 'applies_to');
+            $text("{$at}.otherwise", $limit['otherwise']);
+            $text("{$at}.basis", $limit['basis']);
+            $idList("{$at}.procedures", $limit['procedures'], ['snake']);
+            $idList("{$at}.governs", $limit['governs'], ['configuration']);
+            $idList("{$at}.otherwise_configurations", $limit['otherwise_configurations'], ['configuration']);
+
+            if ($limit['applies_to']['kind'] === 'activity') {
+                if ($limit['applies_to']['id'] !== null || $limit['governs'] !== []) {
+                    $fail("{$at}.applies_to", ['id' => $limit['applies_to']['id'], 'governs' => $limit['governs']], 'giới hạn của một activity không có applies_to_id ([] ở 4.0.0, null ở 4.1.0) và có governs []');
+                }
+            } elseif (in_array($limit['applies_to']['kind'], ['feature', 'part', 'system'], true)) {
+                $id("{$at}.applies_to.id", $limit['applies_to']['id'], $limit['applies_to']['kind']);
+            }
+
+            foreach ($limit['requires'] as $index => $required) {
+                $enum("{$at}.requires[{$index}]", $required, 'requires');
+            }
+
+            if (count($limit['requires']) !== count(array_unique($limit['requires']))) {
+                $fail("{$at}.requires", $limit['requires'], 'không được lặp phần tử');
+            }
+
+            if (in_array('engine_off', $limit['requires'], true) && in_array('engine_running', $limit['requires'], true)) {
+                $fail("{$at}.requires", $limit['requires'], 'engine_off và engine_running không cùng đúng được');
+            }
+
+            if ($limit['static_display'] && in_array('engine_running', $limit['requires'], true)) {
+                $fail("{$at}.static_display", $limit['requires'], 'giới hạn static_display true không cần engine_running');
+            }
+
+            foreach ($limit['conditions'] as $index => $condition) {
+                $enum("{$at}.conditions[{$index}].quantity", $condition['quantity'], 'quantity');
+                $enum("{$at}.conditions[{$index}].comparator", $condition['comparator'], 'comparator');
+
+                if ($condition['value'] < 0 || ($condition['comparator'] === '<' && $condition['value'] <= 0)) {
+                    $fail("{$at}.conditions[{$index}].value", $condition['value'], 'không nhỏ hơn 0, và lớn hơn 0 khi comparator là <');
+                }
+            }
+        }
+
+        $least('identity_rules', $data['identity_rules'], 1);
+
+        foreach ($data['identity_rules'] as $rule) {
+            $at = "identity_rules {$rule['id']}";
+            $id("{$at}.id", $rule['id'], 'rule');
+            $enum("{$at}.kind", $rule['kind'], 'rule');
+            $text("{$at}.description", $rule['description']);
+            $least("{$at}.scope", $rule['scope'], 1);
+            $idList("{$at}.scope", array_values(array_diff($rule['scope'], ['MOTORCYCLE'])), ['part']);
+            $idList("{$at}.refs", $rule['refs'], ['part', 'feature', 'system'], true);
+
+            if (count($rule['scope']) !== count(array_unique($rule['scope']))) {
+                $fail("{$at}.scope", $rule['scope'], 'không được lặp phần tử');
+            }
+
+            if (is_string($rule['description']) && (mb_strlen($rule['description']) > 240 || preg_match('/^(?:do not|no|not)\b/i', $rule['description']) === 1)) {
+                $fail("{$at}.description", $rule['description'], 'dài tối đa 240 ký tự và không mở đầu bằng Do not, No hoặc Not');
+            }
+        }
+
+        foreach ($data['source_issues'] as $issue) {
+            $at = "source_issues {$issue['id']}";
+            $id("{$at}.id", $issue['id'], 'issue');
+            $text("{$at}.problem", $issue['problem']);
+            $text("{$at}.impact", $issue['impact']);
+            $least("{$at}.paths", $issue['paths'], 1);
+        }
+
+        $blocking = array_filter($data['source_issues'], static fn (array $issue): bool => $issue['blocking'] === true);
+
+        if (($status === 'ok' && $blocking !== []) || ($status === 'partial' && $blocking === [])) {
+            $fail('status', $status, 'ok khi không có source issue blocking, partial khi có ít nhất một');
+        }
+
+        $sheet = $data['model_sheet'];
+        $idList('model_sheet.display_configuration', $sheet['display_configuration'], ['configuration'], true);
+
+        foreach ($sheet['views'] as $view) {
+            $text("model_sheet.views {$view['id']}.target", $view['target']);
+            $idList("model_sheet.views {$view['id']}.issues", $view['issues'], ['issue']);
+
+            foreach (['visible', 'partial', 'uncertain'] as $key) {
+                if (count($view[$key]) !== count(array_unique($view[$key]))) {
+                    $fail("model_sheet.views {$view['id']}.{$key}", $view[$key], 'không được lặp phần tử');
+                }
+            }
+        }
+
+        foreach (self::progressIds($data, 'data') as $path => $value) {
+            $fail($path, $value, 'thiết kế xe hoàn chỉnh không có id giai đoạn hay checkpoint (BS…)');
+        }
+
+        return $issues;
+    }
+
+    /**
+     * @return array<string, string> every text of the value, and every key, that holds a stage or checkpoint id, by its path
+     */
+    private static function progressIds(mixed $value, string $path): array
+    {
+        if (is_string($value)) {
+            return preg_match(self::PROGRESS_ID, $value) === 1 ? [$path => $value] : [];
+        }
+
+        if (! is_array($value)) {
+            return [];
+        }
+
+        $found = [];
+
+        foreach ($value as $key => $item) {
+            if (is_string($key) && preg_match(self::PROGRESS_ID, $key) === 1) {
+                $found["{$path}.{$key} (key)"] = $key;
+            }
+
+            $found += self::progressIds($item, "{$path}.{$key}");
+        }
+
+        return $found;
     }
 
     /**
@@ -388,7 +1086,7 @@ final class MotoDesignCheck
             $issues = [...$issues, ...Finding::each(MotoCheckRules::USE, 'MotoDesignRefs.storyRefProblems', array_column(MotoDesignRefs::storyRefProblems(self::told($data)), 'message'))];
         }
 
-        foreach ($data['build_states'] as $state) {
+        foreach ($data['build_states'] ?? [] as $state) {
             if (! $themed) {
                 $check("{$state['id']}.refs", $state['refs'] ?? []);
             }
@@ -500,6 +1198,10 @@ final class MotoDesignCheck
 
         foreach ($present as $id => $part) {
             $box = $part['extent'];
+
+            if (! is_array($box)) {
+                continue;
+            }
 
             if ($box['x_from'] >= $box['x_to'] || $box['y_min'] >= $box['y_max'] || $box['z_min'] >= $box['z_max']) {
                 $issues[] = Finding::requirement('MotoDesignCheck.geometryIssues.1', "{$id}.extent rỗng hoặc đảo cận (cận dưới không nhỏ hơn cận trên).");

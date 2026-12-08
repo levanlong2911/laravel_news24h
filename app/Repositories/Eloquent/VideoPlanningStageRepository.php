@@ -344,6 +344,64 @@ class VideoPlanningStageRepository extends BaseRepository implements VideoPlanni
             ->get();
     }
 
+    public function findLatestStageOfKind(string $projectId, PlanningStageName $stage): ?VideoPlanningStage
+    {
+        return $this->model->newQuery()
+            ->withoutSnapshot()
+            ->where('project_id', $projectId)
+            ->where('stage', $stage->value)
+            ->whereNull('input_json->orphan_of_stage_id')
+            ->orderByDesc('planning_revision')
+            ->first();
+    }
+
+    public function findScriptRunsFromIdeas(string $projectId, string $ideasStageId): Collection
+    {
+        return $this->model->newQuery()
+            ->where('project_id', $projectId)
+            ->where('stage', PlanningStageName::SCRIPT->value)
+            ->whereNull('input_json->orphan_of_stage_id')
+            ->where('input_json->source->script_ideas_stage_id', $ideasStageId)
+            ->orderByDesc('planning_revision')
+            ->get(['id', 'planning_revision', 'status']);
+    }
+
+    public function findScriptIdeasAwaitingScript(int $limit, int $graceSeconds, int $windowSeconds): Collection
+    {
+        $table = $this->model->getTable();
+        $meta = PlanningStageStore::METADATA_KEY;
+
+        return $this->model->newQuery()
+            ->withoutSnapshot()
+            ->where('stage', PlanningStageName::SCRIPT_IDEAS->value)
+            ->where('status', VideoPlanningStageStatus::SUCCEEDED->value)
+            ->whereNull('input_json->orphan_of_stage_id')
+            ->where('input_json->'.$meta.'->then_stage', PlanningStageName::SCRIPT->value)
+            ->where('output_json->check->verdict', 'PASS')
+            ->where('output_json->check->status', 'ok')
+            ->whereRaw("JSON_LENGTH(output_json, '$.check.requirements') = 0")
+            ->where('finished_at', '<=', now()->subSeconds($graceSeconds))
+            ->where('finished_at', '>=', now()->subSeconds($windowSeconds))
+            ->whereNotExists(static function ($query) use ($table): void {
+                $query->selectRaw('1')
+                    ->from($table.' as written')
+                    ->whereColumn('written.project_id', $table.'.project_id')
+                    ->where('written.stage', PlanningStageName::SCRIPT->value)
+                    ->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(written.input_json, '$.source.script_ideas_stage_id')) = {$table}.id");
+            })
+            ->whereNotExists(static function ($query) use ($table): void {
+                $query->selectRaw('1')
+                    ->from($table.' as newer')
+                    ->whereColumn('newer.project_id', $table.'.project_id')
+                    ->where('newer.stage', PlanningStageName::SCRIPT_IDEAS->value)
+                    ->whereColumn('newer.planning_revision', '>', $table.'.planning_revision')
+                    ->whereRaw("JSON_EXTRACT(newer.input_json, '$.orphan_of_stage_id') IS NULL");
+            })
+            ->orderBy('finished_at')
+            ->limit($limit)
+            ->get();
+    }
+
     public function findLatestModelSheetSet(string $projectId, array $executions): ?VideoPlanningStage
     {
         return $this->model->newQuery()

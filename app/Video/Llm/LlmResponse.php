@@ -17,6 +17,8 @@ final class LlmResponse
         public readonly ?int $thinkingTokens = null,
         /** @var bool false when the final usage never arrived: tokens and cost are what was known, a lower bound */
         public readonly bool $usageComplete = true,
+        /** @var ?string why the provider stopped writing, as it reported it; null when it reported none */
+        public readonly ?string $stopReason = null,
     ) {
     }
 }
