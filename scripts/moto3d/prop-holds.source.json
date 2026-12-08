@@ -38,8 +38,8 @@
         "tube_stock": {
             "one": [{ "name": "middle", "position": [0.6, 0, 0], "grip": "power", "shape": "cylinder", "part": "tube", "axis": [1, 0, 0], "symmetric": true }],
             "two": [
-                { "name": "grip_start", "point": "grip_start", "grip": "power", "shape": "cylinder", "part": "tube", "axis": [1, 0, 0], "symmetric": true },
-                { "name": "grip_end", "point": "grip_end", "grip": "power", "shape": "cylinder", "part": "tube", "axis": [1, 0, 0], "symmetric": true }
+                { "name": "grip_left", "position": [0.35, 0, 0], "grip": "power", "shape": "cylinder", "part": "tube", "axis": [1, 0, 0], "symmetric": true },
+                { "name": "grip_right", "position": [0.85, 0, 0], "grip": "power", "shape": "cylinder", "part": "tube", "axis": [1, 0, 0], "symmetric": true }
             ]
         },
         "lathe_chuck": { "refuse": "Mâm cặp là đầu máy tiện — không cầm mang bằng tay." },

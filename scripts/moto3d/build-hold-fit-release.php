@@ -12,6 +12,7 @@ declare(strict_types=1);
  * Existing release files are not rewritten. Usage: php scripts/moto3d/build-hold-fit-release.php
  */
 $root = dirname(__DIR__, 2);
+require __DIR__.'/release-file.php';
 $flags = JSON_PRETTY_PRINT | JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR;
 $holdsFile = $root.'/resources/ai/moto/3d/Moto3DPropHolds-1.0.0.json';
 $holds = json_decode((string) file_get_contents($holdsFile), false, 512, JSON_THROW_ON_ERROR);
@@ -49,7 +50,7 @@ foreach ($behavior->behaviors as $entry) {
         $entry->version = 4;
     }
 }
-file_put_contents($root.'/resources/ai/moto/3d/Moto3DBehaviorCatalog-1.4.0.json', json_encode($behavior, $flags)."\n");
+moto3d_write_release($root.'/resources/ai/moto/3d/Moto3DBehaviorCatalog-1.4.0.json', json_encode($behavior, $flags)."\n");
 
 $schema = json_decode((string) file_get_contents($root.'/resources/ai/moto/3d/Moto3DExecution-1.5.0.schema.json'), false, 512, JSON_THROW_ON_ERROR);
 $schema->properties->schema_version->const = '1.6.0';
@@ -75,7 +76,7 @@ $schema->{'$defs'}->hand->properties->hold = (object) [
         ]],
     ],
 ];
-file_put_contents($root.'/resources/ai/moto/3d/Moto3DExecution-1.6.0.schema.json', json_encode($schema, $flags)."\n");
+moto3d_write_release($root.'/resources/ai/moto/3d/Moto3DExecution-1.6.0.schema.json', json_encode($schema, $flags)."\n");
 $strip = static function ($node) use (&$strip) {
     if ($node instanceof stdClass) {
         foreach (['$schema', '$id', 'title', 'description', '$comment'] as $key) {
@@ -90,12 +91,12 @@ $strip = static function ($node) use (&$strip) {
 
     return $node;
 };
-file_put_contents($root.'/public/assets/js/moto3d/execution-schema-1.6.js', '/** Generated offline by build-hold-fit-release.php. */'."\nexport const EXECUTION_SCHEMA_1_6 = ".json_encode($strip($schema), $flags).";\n");
+moto3d_write_release($root.'/public/assets/js/moto3d/execution-schema-1.6.js', '/** Generated offline by build-hold-fit-release.php. */'."\nexport const EXECUTION_SCHEMA_1_6 = ".json_encode($strip($schema), $flags).";\n");
 
 $studio = json_decode((string) file_get_contents($root.'/resources/ai/studio/StudioSceneCatalog-1.8.0.json'), false, 512, JSON_THROW_ON_ERROR);
 $studio->version = '1.9.0';
 $studio->hand_convention = 'neutral_fit_v1';
 $studio->behaviors = (object) ['version' => '1.4.0', 'sha256' => 'sha256:'.hash_file('sha256', $root.'/resources/ai/moto/3d/Moto3DBehaviorCatalog-1.4.0.json')];
 $studio->description .= ' Version 1.9.0 picks up, carries and holds every catalog prop at its own fitted hold (behavior 1.4.0, execution 1.6.0): the drawn hand turns to the held part and closes its fingers on it as measured on the neutral GLB hands; props that are not carried by hand are refused with the reason.';
-file_put_contents($root.'/resources/ai/studio/StudioSceneCatalog-1.9.0.json', json_encode($studio, $flags)."\n");
+moto3d_write_release($root.'/resources/ai/studio/StudioSceneCatalog-1.9.0.json', json_encode($studio, $flags)."\n");
 echo "Built behavior 1.4.0, execution 1.6.0 and studio 1.9.0 locally.\n";

@@ -3,9 +3,12 @@
  * character.neutral_female_v2 at 1.75 m, both hands) through the runtime path: solveCharacter with the hold
  * (character-rig.js, grip-fit.js), skinPose with the fitted finger angles, the skin's CCD, then the deformed hand mesh
  * measured against the hold primitive (grip-fit.js signedDistance). Bounded coordinate descent from an analytic start;
- * nothing random, no HTTP, no database. Writes resources/ai/moto/3d/Moto3DPropHolds-1.0.0.json.
+ * nothing random, no HTTP, no database. Writes resources/ai/moto/3d/Moto3DPropHolds-<version>.json (default 1.1.0); a
+ * released file is never rewritten with other content (release a new version). Since 1.1.0 every hold carries its
+ * canonical point: the declared point projected on the axis of a cylinder hold (grip-fit.js holdPrimitive().point), the
+ * one the compiler, the fitter, the runtime and the contact gate all use.
  *
- *   node scripts/moto3d/fit-prop-grips.mjs [--only=prop_id,...]
+ *   node scripts/moto3d/fit-prop-grips.mjs [--version=1.1.0] [--only=prop_id,...]
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -206,10 +209,11 @@ function fitHold(hold, primitive, frameLocal, hand, right = null) {
     };
 }
 
-const outFile = new URL('resources/ai/moto/3d/Moto3DPropHolds-1.0.0.json', base);
+const version = process.argv.find((arg) => arg.startsWith('--version='))?.slice(10) || '1.1.0';
+const outFile = new URL(`resources/ai/moto/3d/Moto3DPropHolds-${version}.json`, base);
 const previous = existsSync(outFile) ? JSON.parse(readFileSync(outFile)) : null;
 const out = {
-    format: 'moto3d-prop-holds', version: '1.0.0', convention: GRIP_FIT_VERSION, description: source.description,
+    format: 'moto3d-prop-holds', version, convention: GRIP_FIT_VERSION, description: source.description,
     fitted_on: { assets: ASSETS.map((id) => ({ id, sha256: assets.find((row) => row.id === id).sha256 })), height_m: HEIGHT, prop_catalog_sha256: sha(propCatalogBytes),
         method: 'Runtime path (solveCharacter hold placement, skinPose fingers, skin CCD) on both GLBs; coordinate descent from an analytic start; contacts are the closest deformed vertices of each required digit to the hold primitive.' },
     gate: { contact_max_mm: GATE.contact_max_m / MM, contact_min_mm: GATE.contact_min_m / MM, penetration_min_mm: GATE.penetration_min_m / MM, contact_digits: CONTACT },
@@ -224,7 +228,8 @@ for (const [propId, entry] of Object.entries(source.props)) {
         if (!entry[kind]) continue;
         out.props[propId][kind] = [];
         for (const hold of entry[kind]) {
-            const position = hold.position || props[propId].points[hold.point].position;
+            const declared = hold.position || props[propId].points[hold.point].position;
+            const position = holdPrimitive(props[propId], { ...hold, position: declared }, 1).point.map((v) => Math.round(v * 1e9) / 1e9 + 0);
             const resolved = { ...hold, position };
             const key = JSON.stringify(resolved);
             if (!fitted[key]) {
@@ -240,5 +245,9 @@ for (const [propId, entry] of Object.entries(source.props)) {
         }
     }
 }
-writeFileSync(outFile, `${JSON.stringify(out, null, 2)}\n`);
+const text = `${JSON.stringify(out, null, 2)}\n`;
+if (existsSync(outFile) && readFileSync(outFile, 'utf8').replace(/\r\n/g, '\n') !== text) {
+    throw new Error(`Moto3DPropHolds-${version}.json is already released with other content; fit under a new --version.`);
+}
+writeFileSync(outFile, text);
 for (const one of skins) disposeSkin(one.skin);
