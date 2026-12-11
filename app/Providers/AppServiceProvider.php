@@ -17,12 +17,7 @@ use App\Video\Media\MediaProbe;
 use App\Video\Media\Mp4Probe;
 use App\Video\Media\StreamCompatibility;
 use App\Video\Media\VideoFrameCounter;
-use App\Video\Prompt\AnthropicTextClient;
-use App\Video\Prompt\OpenAiTextClient;
-use App\Video\Prompt\GeometryPromptAuthor;
-use App\Video\Prompt\TextCompletionClient;
 use App\Video\Concept\Claude\AnthropicStructuredOutputClient;
-use App\Video\Scene\ScenePlanAuthor;
 use GuzzleHttp\Client;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
 use Illuminate\Contracts\Foundation\Application;
@@ -201,145 +196,6 @@ class AppServiceProvider extends ServiceProvider
             ),
         );
 
-        $this->app->singleton(
-            TextCompletionClient::class,
-            static function (Application $app): TextCompletionClient {
-                $http = $app->make(HttpFactory::class);
-                $timeout = (int) config('image_prompt.timeout_seconds');
-                $retryTimes = (int) config('image_prompt.retry_times');
-                $retrySleep = (int) config('image_prompt.retry_sleep_ms');
-
-                if (config('canonical_concept.provider') === 'openai') {
-                    return new OpenAiTextClient(
-                        http: $http,
-                        apiKey: (string) config('canonical_concept.openai.api_key'),
-                        baseUrl: (string) config('canonical_concept.openai.base_url'),
-                        reasoningEffort: (string) config('canonical_concept.openai.reasoning_effort'),
-                        timeoutSeconds: $timeout,
-                        retryTimes: $retryTimes,
-                        retrySleepMs: $retrySleep,
-                    );
-                }
-
-                return new AnthropicTextClient(
-                    http: $http,
-                    apiKey: (string) config('canonical_concept.anthropic.api_key'),
-                    baseUrl: (string) config('canonical_concept.anthropic.base_url'),
-                    apiVersion: (string) config('canonical_concept.anthropic.api_version'),
-                    timeoutSeconds: $timeout,
-                    retryTimes: $retryTimes,
-                    retrySleepMs: $retrySleep,
-                );
-            }
-        );
-
-        $this->app->bind(
-            'video.scene_plan.client',
-            static function (Application $app): TextCompletionClient {
-                $shared = $app->make(TextCompletionClient::class);
-
-                if (! $shared instanceof OpenAiTextClient) {
-                    return $shared;
-                }
-
-                return new OpenAiTextClient(
-                    http: $app->make(HttpFactory::class),
-                    apiKey: (string) config('canonical_concept.openai.api_key'),
-                    baseUrl: (string) config('canonical_concept.openai.base_url'),
-                    reasoningEffort: (string) config('video.scene_plan.effort'),
-                    timeoutSeconds: (int) config('video.scene_plan.client.timeout_seconds'),
-                    retryTimes: (int) config('video.scene_plan.client.retry_times'),
-                    retrySleepMs: 0,
-                    stream: (bool) config('video.scene_plan.client.stream'),
-                );
-            }
-        );
-
-        $this->app->bind(
-            'video.anchor_prompt.client',
-            static function (Application $app): TextCompletionClient {
-                $shared = $app->make(TextCompletionClient::class);
-
-                if (! $shared instanceof OpenAiTextClient) {
-                    return $shared;
-                }
-
-                return new OpenAiTextClient(
-                    http: $app->make(HttpFactory::class),
-                    apiKey: (string) config('canonical_concept.openai.api_key'),
-                    baseUrl: (string) config('canonical_concept.openai.base_url'),
-                    reasoningEffort: (string) config('image_prompt.anchor_author.reasoning_effort'),
-                    timeoutSeconds: (int) config('image_prompt.timeout_seconds'),
-                    retryTimes: (int) config('image_prompt.retry_times'),
-                    retrySleepMs: (int) config('image_prompt.retry_sleep_ms'),
-                );
-            }
-        );
-
-        $this->app->singleton(
-            GeometryPromptAuthor::class,
-            static function (Application $app): GeometryPromptAuthor {
-                return new GeometryPromptAuthor(
-                    client: $app->make('video.anchor_prompt.client'),
-                    promptPath: (string) config('image_prompt.prompt_path'),
-                    promptVersion: (string) config('image_prompt.prompt_version'),
-                    model: (string) config('image_prompt.anchor_author.model'),
-                    maxTokens: (int) config('image_prompt.'.config('canonical_concept.provider').'.max_tokens'),
-                );
-            }
-        );
-
-        $this->app->bind(
-            'video.reference_prompt.client',
-            static fn (Application $app): OpenAiTextClient => new OpenAiTextClient(
-                http: $app->make(HttpFactory::class),
-                apiKey: (string) config('canonical_concept.openai.api_key'),
-                baseUrl: (string) config('canonical_concept.openai.base_url'),
-                reasoningEffort: (string) config('image_prompt.reference.reasoning_effort'),
-                timeoutSeconds: (int) config('image_prompt.timeout_seconds'),
-                retryTimes: (int) config('image_prompt.retry_times'),
-                retrySleepMs: (int) config('image_prompt.retry_sleep_ms'),
-            ),
-        );
-
-        $this->app->bind(
-            'video.reference_plan.client',
-            static fn (Application $app): AnthropicStructuredOutputClient => new AnthropicStructuredOutputClient(
-                http: $app->make(HttpFactory::class),
-                apiKey: (string) config('canonical_concept.anthropic.api_key'),
-                baseUrl: (string) config('canonical_concept.anthropic.base_url'),
-                apiVersion: (string) config('canonical_concept.anthropic.api_version'),
-                timeoutSeconds: (int) config('image_prompt.reference_plan.timeout_seconds'),
-                retryTimes: 0,
-                retrySleepMs: 0,
-                stream: true,
-                effort: config('image_prompt.reference_plan.effort'),
-            ),
-        );
-
-        $this->app->singleton(
-            'video.character_prompt_author',
-            static function (Application $app): GeometryPromptAuthor {
-                return new GeometryPromptAuthor(
-                    client: $app->make('video.anchor_prompt.client'),
-                    promptPath: (string) config('image_prompt.character_prompt_path'),
-                    promptVersion: (string) config('image_prompt.character_prompt_version'),
-                    model: (string) config('image_prompt.anchor_author.model'),
-                    maxTokens: (int) config('image_prompt.'.config('canonical_concept.provider').'.max_tokens'),
-                );
-            }
-        );
-
-        $this->app->singleton(
-            \App\Video\Prompt\AnchorDesignPrompt::class,
-            static fn (): \App\Video\Prompt\AnchorDesignPrompt => new \App\Video\Prompt\AnchorDesignPrompt(
-                templatePath: (string) config('image_prompt.design_anchor.prompt_path'),
-                version: (string) config('image_prompt.design_anchor.prompt_version'),
-                geometryTemplatePath: (string) config('image_prompt.design_anchor.geometry_template_path'),
-                geometryVersion: (string) config('image_prompt.design_anchor.geometry_version'),
-            ),
-        );
-
         // QA prompt model sheet: luon di Anthropic (Sonnet 5.5), cau hinh rieng.
         $this->app->bind(
             'video.model_sheet_qa.client',
@@ -357,48 +213,6 @@ class AppServiceProvider extends ServiceProvider
                 idleTimeoutSeconds: (int) (config('video.superyacht.model_sheet.qa.idle_timeout_seconds') ?? config('video.claude_stream.idle_timeout_seconds')),
                 progressEverySeconds: (int) config('video.claude_stream.progress_every_seconds'),
             ),
-        );
-
-        $this->app->bind(
-            'video.anchor_geometry.client',
-            static fn (Application $app): AnthropicStructuredOutputClient => new AnthropicStructuredOutputClient(
-                http: $app->make(HttpFactory::class),
-                apiKey: (string) config('canonical_concept.anthropic.api_key'),
-                baseUrl: (string) config('canonical_concept.anthropic.base_url'),
-                apiVersion: (string) config('canonical_concept.anthropic.api_version'),
-                timeoutSeconds: (int) config('image_prompt.anchor_geometry.timeout_seconds'),
-                retryTimes: 0,
-                retrySleepMs: 0,
-                stream: true,
-                effort: config('image_prompt.anchor_geometry.effort'),
-            ),
-        );
-
-        $this->app->singleton(
-            \App\Services\Video\CharacterAnchorPromptService::class,
-            static fn (Application $app): \App\Services\Video\CharacterAnchorPromptService => new \App\Services\Video\CharacterAnchorPromptService(
-                $app->make(\App\Services\Video\PlanningStageStore::class),
-                $app->make(GeometryPromptAuthor::class),
-                $app->make('video.character_prompt_author'),
-                $app->make(\App\Services\Video\ProductionSelectionService::class),
-                $app->make(\App\Services\Video\ScreenplaySubjectService::class),
-                $app->make(\App\Services\Video\VesselDesignService::class),
-                $app->make(\App\Video\Prompt\AnchorDesignPrompt::class),
-            ),
-        );
-
-        $this->app->singleton(
-            ScenePlanAuthor::class,
-            static function (Application $app): ScenePlanAuthor {
-                return new ScenePlanAuthor(
-                    client: $app->make('video.scene_plan.client'),
-                    promptPath: (string) config('video.scene_plan.prompt_path'),
-                    promptVersion: (string) config('video.scene_plan.prompt_version'),
-                    model: (string) (config('video.scene_plan.model')
-                        ?: config('canonical_concept.'.config('canonical_concept.provider').'.model')),
-                    maxTokens: (int) config('video.scene_plan.max_tokens'),
-                );
-            }
         );
 
         // Spec superyacht v6.3: chi phan kiem tai lieu (8 schema, 22 rang buoc).

@@ -209,17 +209,24 @@ final class LocationReferenceService implements QueuedImageService
     /**
      * @param  array<string, mixed>  $text  approvedText() of the set in use
      * @param  array<string, mixed>  $reference  LocationSourceService::referenceOf() of a variant plate
-     * @return string the words sent before the approved prompt of the plate: the fixed sentences of the mechanism for the format of this set with what the dossier lets change between the standard plate of the place and this plate (MotoLocationImagePlan::instruction)
+     * @return string the words sent before the approved prompt of the plate: the fixed sentences of the mechanism for the format of this set with what the dossier lets change between the standard plate of the place and this plate, led by the camera and composition of this plate's plan row while the camera may change (MotoLocationImagePlan::instruction)
      *
-     * @throws RuntimeException when the configuration of the mechanism is not complete
+     * @throws RuntimeException when the configuration of the mechanism is not complete or the set in use has no plan row for the plate
+     * @throws \InvalidArgumentException when the camera may change and the plan row of the plate lacks one camera or one composition part
      */
     private function instruction(array $text, array $reference, string $requestId): string
     {
         $format = (string) ($text['evaluation']['document']['format'] ?? '');
         $words = MotoLocations::sharedReference($format);
         $data = (array) ($text['evaluation']['document']['data'] ?? []);
+        // The plan row of the target plate, from the plan of the set in use: its camera and composition lead the words.
+        $request = $this->sources->request($text, $requestId);
 
-        return MotoLocationImagePlan::instruction($words, $data, (string) $reference['standard_plate'], $requestId);
+        if ($request === null) {
+            throw new RuntimeException("Không tìm thấy bối cảnh {$requestId} trong bộ đang dùng.");
+        }
+
+        return MotoLocationImagePlan::instruction($words, $data, (string) $reference['standard_plate'], $requestId, (array) ($request['prompt_parts'] ?? []));
     }
 
     /** @return array{0: ?VideoDesignImage, 1: string} */

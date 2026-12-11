@@ -4,31 +4,26 @@ declare(strict_types=1);
 
 namespace App\Video\Scene\Services;
 
-use App\Enums\VideoPlanningStageStatus;
 use App\Models\VideoRender;
-use App\Models\VideoRenderScene;
 use App\Models\VideoShot;
-use App\Repositories\Interfaces\VideoDesignImageRepositoryInterface;
-use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
-use App\Repositories\Interfaces\VideoProjectRepositoryInterface;
 use App\Repositories\Interfaces\VideoRenderRepositoryInterface;
-use App\Repositories\Interfaces\VideoRenderSceneRepositoryInterface;
-use App\Services\Video\ScreenplayApprovalService;
 use App\Video\Render\Enums\RenderStatus;
 use App\Video\Render\Video\SceneClipDispatchService;
-use App\Video\Screenplay\ScreenplayContentHash;
 
+/**
+ * Whether a finished render may take the place of the clip of its shot on its own. Every render of the moto clip flow
+ * freezes review_before_use (ShotIntentService::SELECTION_REVIEW) and never reaches this check; a render that froze no
+ * such policy belongs to a removed flow and stays a candidate.
+ */
 final class ShotSelectionReconciler
 {
     private const RULE_VERSION = 'shot-selection-v1';
 
+    /** @var string the reason a render of a removed flow is never chosen on its own */
+    public const RETIRED_FLOW = 'legacy_flow_retired';
+
     public function __construct(
-        private readonly ScreenplayApprovalService $approvals,
         private readonly VideoRenderRepositoryInterface $renders,
-        private readonly VideoRenderSceneRepositoryInterface $scenes,
-        private readonly VideoProjectRepositoryInterface $projects,
-        private readonly VideoPlanningStageRepositoryInterface $stages,
-        private readonly VideoDesignImageRepositoryInterface $images,
     ) {}
 
     /**
@@ -88,95 +83,10 @@ final class ShotSelectionReconciler
             'end_scene_id' => $request['end_frame']['scene_id'] ?? null,
         ];
 
-        $scene = $shot->scene_id === null
-            ? null
-            : $this->scenes->findScene($shot->scene_id);
-
-        [$selectedProduction, $productionEvidence] = $this->selectedProduction($scene);
-        $evidence['production'] = $productionEvidence;
-
-        if (! $selectedProduction) {
-            $reasons[] = 'scene_plan_not_selected';
-        }
-
-        $currentMotionHash = self::motionSpecHash($shot);
-
-        if (($request['compiled_prompt']['prompt'] ?? null) !== (string) $shot->compiled_prompt) {
-            $reasons[] = 'compiled_prompt_changed';
-        }
-
-        if (! hash_equals(
-            (string) ($request['motion_spec_hash'] ?? ''),
-            $currentMotionHash,
-        )) {
-            $reasons[] = 'motion_spec_changed';
-        }
-
-        if (($request['kind'] ?? null) === SceneClipDispatchService::FILM_TASK) {
-            $review = $scene === null
-                ? 'segment_row_missing'
-                : app(\App\Services\VideoProjectService::class)->filmSegmentNeedsReview($scene, $request);
-            $evidence['request']['reference_manifest_hash'] = $request['reference_manifest_hash'] ?? null;
-            $evidence['request']['bridge'] = $request['bridge']['source_render_id'] ?? null;
-
-            if ($review !== null) {
-                $reasons[] = $review;
-            }
-
-            return $reasons === []
-                ? $this->result('valid', [], $evidence)
-                : $this->result('stale', array_values(array_unique($reasons)), $evidence);
-        }
-
-        $sourceId = $this->approvedArtifactId((string) $shot->scene_id);
-        $evidence['current'] = [
-            'compiled_prompt' => (string) $shot->compiled_prompt,
-            'motion_spec_hash' => $currentMotionHash,
-            'source_artifact_id' => $sourceId,
-            'source_scene_id' => (string) $shot->scene_id,
-        ];
-
-        if ($sourceId === null || (string) ($request['source_artifact_id'] ?? '') !== $sourceId
-            || (string) ($request['source_artifact']['scene_id'] ?? '') !== (string) $shot->scene_id) {
-            $reasons[] = 'source_artifact_changed';
-        }
-
-        if ($scene !== null && app(\App\Services\VideoProjectService::class)->clipSourcesNeedReview($scene) !== null) {
-            $reasons[] = 'keyframe_sources_changed';
-        }
-
-        $snapshotEnd = is_array($request['end_frame'] ?? null)
-            ? (string) ($request['end_frame']['artifact_id'] ?? '')
-            : null;
-        $snapshotEndScene = is_array($request['end_frame'] ?? null)
-            ? (string) ($request['end_frame']['scene_id'] ?? '')
-            : null;
-        $currentEnd = $scene === null
-            ? ['required' => false, 'artifact_id' => null, 'scene_id' => null]
-            : $this->requiredEndArtifact($scene);
-        $evidence['current']['end_frame'] = $currentEnd;
-
-        if ($currentEnd['required'] && $currentEnd['artifact_id'] === null) {
-            $reasons[] = 'required_end_frame_unapproved';
-        } elseif ($currentEnd['required'] && $snapshotEnd === null) {
-            $reasons[] = 'end_frame_now_required';
-        } elseif ($currentEnd['required'] && $snapshotEnd !== $currentEnd['artifact_id']) {
-            $reasons[] = 'end_frame_changed';
-        } elseif ($currentEnd['required'] && $snapshotEndScene !== $currentEnd['scene_id']) {
-            $reasons[] = 'end_frame_scene_changed';
-        } elseif (! $currentEnd['required'] && $snapshotEnd !== null) {
-            $needsConfirmation = true;
-        }
-
-        if ($reasons !== []) {
-            return $this->result('stale', array_values(array_unique($reasons)), $evidence);
-        }
-
-        return $this->result(
-            $needsConfirmation ? 'needs_confirmation' : 'valid',
-            $needsConfirmation ? ['end_frame_no_longer_required'] : [],
-            $evidence,
-        );
+        // A render that reaches this check froze no review_before_use: it was made by the removed scene, storyboard or
+        // film-segment flow, whose sources (screenplay, scene plan, scene keyframes) are no longer read. It stays a
+        // candidate and is never chosen on its own.
+        return $this->result('stale', array_values(array_unique([...$reasons, self::RETIRED_FLOW])), $evidence);
     }
 
     public static function motionSpecHash(VideoShot $shot): string
@@ -190,94 +100,6 @@ final class ShotSelectionReconciler
             'from_state_id' => $shot->from_state_id,
             'to_state_id' => $shot->to_state_id,
         ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
-    }
-
-    /** @return array{0: bool, 1: array<string, mixed>} */
-    private function selectedProduction(?VideoRenderScene $scene): array
-    {
-        if ($scene === null) {
-            return [false, ['scene' => null]];
-        }
-
-        $project = $this->projects->findProjectOfScene($scene);
-        $plan = $project === null ? null : $this->stages->findStageWithSnapshot($project->selected_scene_plan_stage_id);
-        $screenplay = $project === null ? null : $this->stages->findStageWithSnapshot($project->selected_screenplay_stage_id);
-        $planOutput = is_array($plan?->output_json) ? $plan->output_json : [];
-        $screenplayOutput = is_array($screenplay?->output_json) ? $screenplay->output_json : [];
-        $approval = $screenplay === null ? null : $this->approvals->matchingApproval($screenplay);
-        $screenplayHash = $screenplayOutput !== []
-            ? ScreenplayContentHash::of($screenplayOutput)
-            : null;
-        $storyboard = in_array(
-            is_array($plan?->input_json) ? ($plan->input_json['scene_contract_version'] ?? null) : null,
-            \App\Video\Scene\ScenePlanAuthor::VALIDATED_CONTRACT_VERSIONS,
-            true,
-        );
-        $planPassed = $storyboard
-            ? ($planOutput['validation']['status'] ?? null) === 'passed'
-            : ($planOutput['review']['status'] ?? null) === 'passed';
-        $valid = $project !== null
-            && (string) $project->selected_screenplay_stage_id === (string) $scene->screenplay_stage_id
-            && $plan !== null
-            && $plan->status === VideoPlanningStageStatus::SUCCEEDED->value
-            && $planPassed
-            && (int) ($planOutput['revision'] ?? 0) === (int) $scene->revision
-            && $screenplay !== null
-            && $approval !== null
-            && $screenplayHash !== null
-            && hash_equals(
-                (string) $scene->screenplay_hash,
-                $screenplayHash,
-            );
-
-        return [$valid, [
-            'project_id' => (string) $scene->project_id,
-            'selection_version' => (int) ($project?->production_selection_version ?? 0),
-            'selected_screenplay_stage_id' => $project?->selected_screenplay_stage_id,
-            'selected_scene_plan_stage_id' => $project?->selected_scene_plan_stage_id,
-            'scene' => [
-                'id' => (string) $scene->id,
-                'revision' => (int) $scene->revision,
-                'screenplay_stage_id' => $scene->screenplay_stage_id,
-                'screenplay_hash' => $scene->screenplay_hash,
-            ],
-            'plan' => $plan === null ? null : [
-                'id' => (string) $plan->id,
-                'status' => (string) $plan->status,
-                'revision' => (int) ($planOutput['revision'] ?? 0),
-                'review_status' => $planOutput['review']['status'] ?? null,
-                'validation_status' => $planOutput['validation']['status'] ?? null,
-            ],
-            'screenplay' => $screenplay === null ? null : [
-                'id' => (string) $screenplay->id,
-                'content_hash' => $screenplayHash,
-                'contract_version' => $screenplayOutput['schema_version'] ?? null,
-                'approval_matches' => $approval !== null,
-            ],
-        ]];
-    }
-
-    private function approvedArtifactId(string $sceneId): ?string
-    {
-        if ($sceneId === '') {
-            return null;
-        }
-
-        $image = $this->images->findApprovedSceneKeyframe($sceneId);
-
-        return $image?->selected_artifact_id === null ? null : (string) $image->selected_artifact_id;
-    }
-
-    /** @return array{required: bool, artifact_id: ?string, scene_id: ?string} */
-    private function requiredEndArtifact(VideoRenderScene $scene): array
-    {
-        $next = $this->scenes->findContinuationSuccessor($scene);
-
-        return [
-            'required' => $next !== null,
-            'artifact_id' => $next === null ? null : $this->approvedArtifactId((string) $next->id),
-            'scene_id' => $next === null ? null : (string) $next->id,
-        ];
     }
 
     /**

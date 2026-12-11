@@ -22,6 +22,16 @@ class VideoDesignImageRepository extends BaseRepository implements VideoDesignIm
         return $this->model->newQuery()->where('project_id', $projectId)->find($imageId);
     }
 
+    public function findInFlightImageIdsOfProject(string $projectId): Collection
+    {
+        return $this->model->newQuery()->where('project_id', $projectId)
+            ->whereIn('status', [DesignImageStatus::QUEUED->value, DesignImageStatus::CLAIMED->value, DesignImageStatus::RENDERING->value])
+            ->orderBy('id')
+            ->pluck('id')
+            ->map(static fn (mixed $id): string => (string) $id)
+            ->values();
+    }
+
     public function findForProjectOfType(string $projectId, string $imageType, ?string $imageId): ?VideoDesignImage
     {
         return $this->model->newQuery()->where('project_id', $projectId)->where('image_type', $imageType)->find($imageId);

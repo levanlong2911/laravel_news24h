@@ -13,17 +13,17 @@ use App\Services\Video\Script\ScriptSourceService;
 use App\Video\Llm\JsonAnswer;
 use App\Video\Locations\LocationReferencePlanner;
 use App\Video\Locations\LocationWorkflow;
+use App\Video\Moto\RetiredWorkflow;
 use App\Video\Script\ScriptEvaluation;
 use App\Video\Superyacht\Spec\ResolvedPhase;
-use App\Video\YachtDesign\YachtDesignCheck;
 use RuntimeException;
 
+/**
+ * Chỉ đọc lịch sử: the Phase 5 adapter of the retired yacht workflow (superyacht_v6_3). A stored yacht location set is still
+ * read, checked and planned as before the cleanup; inputs() refuses, so no new yacht location set is prepared or sent to a model.
+ */
 final class SuperyachtLocations implements LocationWorkflow
 {
-    private const HEIGHT_KEYS = ['air_draft', 'height', 'crest_height'];
-
-    private const TOUR_BEAT = 'B14';
-
     public function __construct(private readonly ScriptSourceService $scripts) {}
 
     public function format(): string
@@ -70,45 +70,8 @@ final class SuperyachtLocations implements LocationWorkflow
 
     public function inputs(VideoProject $project, string $prompt): array
     {
-        $projectId = (string) $project->id;
-        $script = $this->scripts->approvedSource($projectId);
-        $stage = VideoPlanningStage::query()->whereKey($script['stage_id'])->where('project_id', $projectId)->firstOrFail();
-        $meta = PlanningStageStore::metadataOf(is_array($stage->input_json) ? $stage->input_json : null);
-        $pinned = json_decode((string) app(PlanningStageStore::class)->payloadOf($stage), true);
-        $design = (array) ($meta['source'] ?? []);
-        $scriptContext = (array) ($meta['context'] ?? []);
-
-        if (! is_array($pinned) || ! is_array($pinned['yacht_bible'] ?? null) || ! is_array($pinned['anchors'] ?? null)) {
-            throw new RuntimeException('Kịch bản đã duyệt không còn payload thiết kế đã ghim — không tạo được địa điểm và bối cảnh.');
-        }
-
-        if (! SuperyachtLocationsPayload::spatial($pinned)) {
-            throw new RuntimeException('Kịch bản đã duyệt được viết từ bản thiết kế định dạng cũ '.YachtDesignCheck::LEGACY_FORMAT.': các bộ địa điểm và bối cảnh đã có của nó vẫn giữ nguyên để xem và dùng tiếp, nhưng không tạo bộ mới từ nó. Tạo thiết kế mới ('.YachtDesignCheck::FORMAT.'), duyệt model sheet rồi viết và duyệt lại kịch bản.');
-        }
-
-        $answer = $this->designAnswer($projectId, $design);
-        $built = SuperyachtLocationsPayload::build(
-            (array) $script['document']['data'],
-            $pinned,
-            SuperyachtLocationsPayload::designOf($answer),
-            $this->dimensions($answer, (array) ($pinned['yacht_bible']['specs'] ?? [])),
-            self::TOUR_BEAT,
-            array_values((array) ($scriptContext['source_names'] ?? [])),
-        );
-
-        return [
-            'payload' => $built['payload'],
-            'source' => [
-                'script' => $script['token'],
-                'design' => $design,
-            ],
-            'context' => $built['context'] + [
-                'format' => $this->format(),
-                'forbidden' => array_values((array) ($scriptContext['forbidden'] ?? [])),
-                'source_names' => array_values((array) ($scriptContext['source_names'] ?? [])),
-                'policy' => (array) config('video.superyacht.locations.check'),
-            ],
-        ];
+        // The yacht workflow is retired: no location set of it is prepared any more; its stored sets stay readable below.
+        throw new RuntimeException(RetiredWorkflow::message(RetiredWorkflow::of($project)));
     }
 
     public function systemText(array $parts, array $schemas): string
@@ -182,27 +145,5 @@ final class SuperyachtLocations implements LocationWorkflow
         }
 
         return (array) (JsonAnswer::object((string) $stage->raw_response)['data'] ?? []);
-    }
-
-    /**
-     * @param  array<string, mixed>  $answer
-     * @param  array<string, mixed>  $specs
-     * @return array{loa_m: ?float, beam_m: ?float, height_m: ?float}
-     */
-    private function dimensions(array $answer, array $specs): array
-    {
-        $canonical = (array) ($answer['canonical']['dimensions'] ?? []);
-        $value = static fn (mixed $entry): ?float => is_array($entry) && is_numeric($entry['value'] ?? null) ? (float) $entry['value'] : null;
-        $height = null;
-
-        foreach (self::HEIGHT_KEYS as $key) {
-            $height ??= $value($canonical[$key] ?? null);
-        }
-
-        return [
-            'loa_m' => $value($canonical['loa'] ?? null) ?? $value($specs['loa'] ?? null),
-            'beam_m' => $value($canonical['beam'] ?? null) ?? $value($specs['beam'] ?? null),
-            'height_m' => $height,
-        ];
     }
 }

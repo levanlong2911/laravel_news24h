@@ -494,7 +494,7 @@ final class ModelSheetService implements QueuedImageService, QueuedStageService
         }
 
         $design = $this->source->designPanel($projectId);
-        [$active, $sourceError] = $this->sets->activeSet($projectId);
+        [$active, $sourceError] = $this->sets->activeSet($projectId, history: true);
         $set = $active ?? $this->sets->currentSet($projectId);
         $moto = MotoContract::is($this->source->workflowOf($projectId));
         $config = (array) config($moto ? 'video.moto.model_sheet.master' : 'video.superyacht.model_sheet.master');

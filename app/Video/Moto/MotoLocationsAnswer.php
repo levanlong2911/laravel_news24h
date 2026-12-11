@@ -6,7 +6,11 @@ namespace App\Video\Moto;
 
 use stdClass;
 
-/** Only an empty colour outside the object contract is removed; no supplied colour is discarded. */
+/**
+ * Only an empty colour outside the object contract is removed; no supplied colour is discarded.
+ * Chỉ đọc lịch sử: moto-locations-v4 is a retired format; this repair stays so a stored v4 answer is read again as it was
+ * when it ran (MotoLocations::normalizeAnswer(), ScriptEvaluation). No v4 run is prepared any more.
+ */
 final class MotoLocationsAnswer
 {
     public const VERSION = 'moto-locations-answer-v1';

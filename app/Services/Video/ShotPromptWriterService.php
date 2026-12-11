@@ -64,6 +64,9 @@ abstract class ShotPromptWriterService implements QueuedStageService
     /** @var array<string, array<string, mixed>> the script and the design each project's runs are read from, kept until forget() */
     private array $sourcePins = [];
 
+    /** @var array<string, string> the format of the pinned design of each project whose design is not moto-design-v4, kept until forget() */
+    private array $retiredDesign = [];
+
     public function __construct(
         protected readonly PlanningStageStore $stageStore,
         protected readonly LlmClient $llm,
@@ -186,7 +189,7 @@ abstract class ShotPromptWriterService implements QueuedStageService
     /** @return void what the instance kept of the project is dropped: the next run, approval or queued run reads the catalogue, the script and the design again */
     protected function forget(string $projectId): void
     {
-        unset($this->pins[$projectId], $this->sourcePins[$projectId]);
+        unset($this->pins[$projectId], $this->sourcePins[$projectId], $this->retiredDesign[$projectId]);
     }
 
     /**
@@ -685,12 +688,19 @@ abstract class ShotPromptWriterService implements QueuedStageService
             throw new RuntimeException('Model '.static::LABEL.' '.$adapter->settings()['model'].' không có trong ClaudeWriterService::MODEL_CATALOG.');
         }
 
+        $sources = $this->sourcePins($projectId);
+
+        // A new run is written only from a moto-design-v4 design; runs already stored from an older one are still read by sourcePins().
+        if (isset($this->retiredDesign[$projectId])) {
+            throw new RuntimeException('Thiết kế mà kịch bản đã duyệt ghim không theo '.\App\Video\Moto\MotoContract::DESIGN_FORMAT_V4.' — định dạng thiết kế cũ thuộc luồng đã gỡ, không '.static::LABEL.'.');
+        }
+
         return $this->pins[$projectId] = [
             'phase' => $phase,
             'manifest' => $manifest,
             'bundle_hash' => $bundle->bundleHash(),
             'system' => $adapter->systemText(array_column($bundle->parts(), 'content'), $bundle->outputSchemas()),
-        ] + $this->sourcePins($projectId);
+        ] + $sources;
     }
 
     /**
@@ -716,11 +726,18 @@ abstract class ShotPromptWriterService implements QueuedStageService
 
         $answer = \App\Video\Moto\MotoDesign::decodedRows($raw, is_array($design->input_json) ? $design->input_json : []) ?? json_decode($raw, true);
 
+        $v4 = ($answer['format'] ?? null) === \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4;
+
+        if (! $v4) {
+            $this->retiredDesign[$projectId] = (string) ($answer['format'] ?? '');
+        }
+
         return $this->sourcePins[$projectId] = [
             'script' => (array) $script['document']['data'],
             'script_token' => ['stage_id' => (string) $script['token']['stage_id'], 'content_hash' => (string) $script['token']['content_hash']],
-            // A legacy design is read as it is; a v3 design by its checkpoints, the way every later step reads the states.
-            'design' => ($answer['format'] ?? null) === \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4 ? (array) $answer['data'] : MotoDesignStates::normalize((array) $answer),
+            // A v4 design is read as it is. Chỉ đọc lịch sử: an older design is read by its checkpoints, as HEAD read it,
+            // so runs already stored from it are still verified and shown; pins() refuses new runs from it.
+            'design' => $v4 ? (array) $answer['data'] : MotoDesignStates::normalize((array) $answer),
             'design_pin' => ['stage_id' => (string) $design->id, 'raw_sha256' => hash('sha256', $raw)],
         ];
     }

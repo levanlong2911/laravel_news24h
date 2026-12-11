@@ -353,9 +353,10 @@ final class MotoLocationImagePlan
      * @param  array<string, mixed>  $data  the data of the dossier
      * @param  string  $standard  the standard plate of the place, whose image is sent
      * @param  string  $plate  the plate rendered from that image
-     * @return string the words sent before the approved prompt of the plate: what stays, the one list of what may change — the sentence of no change where that list is empty —, and — where the dossier states the continuity of these two plates — its requirement, verbatim, then the label of the target view where the words give one; joined by the separator of the words, one space where they give none. What may change is the may_change of the first continuity entry that names both plates; where no entry names both, the list the configuration gives for an unstated pair, with the objects added when either plate changes the state of the set. The light of the image is held only while neither the light nor the time of day may change. No word is written here: every sentence is a fixed one or a value the dossier holds
+     * @param  list<array<string, mixed>>  $targetParts  the prompt_parts of the plan row of that plate, read for its camera and composition only (targetCameraInstruction())
+     * @return string the words sent before the approved prompt of the plate: first, while the camera may change, the target camera block (targetCameraInstruction()), then what stays, the one list of what may change — the sentence of no change where that list is empty —, and — where the dossier states the continuity of these two plates — its requirement, verbatim, then the label of the target view where the words give one; joined by the separator of the words, one space where they give none. What may change is the may_change of the first continuity entry that names both plates; where no entry names both, the list the configuration gives for an unstated pair, with the objects added when either plate changes the state of the set. The light of the image is held only while neither the light nor the time of day may change. No word is written here: every sentence is a fixed one or a value the dossier holds
      */
-    public static function instruction(array $words, array $data, string $standard, string $plate): string
+    public static function instruction(array $words, array $data, string $standard, string $plate, array $targetParts = []): string
     {
         $entry = null;
 
@@ -383,6 +384,7 @@ final class MotoLocationImagePlan
         $requirement = is_string($entry['requirement'] ?? null) ? trim($entry['requirement']) : '';
 
         return implode($words['separator'] ?? ' ', array_filter([
+            self::targetCameraInstruction($words, $free, $targetParts),
             $words['instruction']['keep'],
             $named === [] ? $words['instruction']['no_change'] : str_replace(':changes', $list, $words['instruction']['change']),
             array_intersect(['light', 'time_of_day'], $free) === [] ? $words['instruction']['keep_light'] : null,
@@ -390,6 +392,42 @@ final class MotoLocationImagePlan
             $requirement === '' ? null : str_replace(':requirement', $requirement, $words['instruction']['continuity']),
             $words['instruction']['target'] ?? null,
         ]));
+    }
+
+    /**
+     * @param  array{instruction: array<string, string>}  $words  the fixed words of the mechanism for the format of the set
+     * @param  list<string>  $free  what may change between the standard plate and the target plate (instruction())
+     * @param  list<array<string, mixed>>  $targetParts  the prompt_parts of the plan row of the target plate
+     * @return ?string the target camera block that leads the words: the optional camera sentence of the words with :target_camera and :target_composition replaced verbatim by the text of the one camera part and the one composition part of the target plate; null while the camera may not change or the words have no camera sentence
+     *
+     * @throws \InvalidArgumentException when the block is due and the target plate does not have exactly one camera part and one composition part, each with a text that is a string that is not empty: nothing is chosen in their place and no request is sent
+     */
+    private static function targetCameraInstruction(array $words, array $free, array $targetParts): ?string
+    {
+        if (! in_array('camera', $free, true)) {
+            return null;
+        }
+
+        $template = $words['instruction']['camera'] ?? null;
+
+        if (! is_string($template) || trim($template) === '') {
+            return null;
+        }
+
+        $texts = [];
+
+        foreach (['camera', 'composition'] as $key) {
+            $parts = array_values(array_filter($targetParts, static fn (mixed $part): bool => is_array($part) && ($part['key'] ?? null) === $key));
+            $text = count($parts) === 1 ? ($parts[0]['text'] ?? null) : null;
+
+            if (! is_string($text) || trim($text) === '') {
+                throw new \InvalidArgumentException('Bối cảnh đích cần đúng một phần '.$key.' có nội dung (đang có '.count($parts).') để dựng góc máy đích — không gửi request.');
+            }
+
+            $texts[$key] = $text;
+        }
+
+        return strtr($template, [':target_camera' => $texts['camera'], ':target_composition' => $texts['composition']]);
     }
 
     /**

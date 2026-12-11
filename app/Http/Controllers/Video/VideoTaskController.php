@@ -5,19 +5,17 @@ namespace App\Http\Controllers\Video;
 use App\Form\AdminCustomValidator;
 use App\Services\Video\ProjectOwnershipService;
 use App\Services\Video\VideoTaskService;
-use App\Services\VideoProjectService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
 final class VideoTaskController extends VideoController
 {
     public function __construct(
-        VideoProjectService $videoProjectService,
         AdminCustomValidator $form,
         ProjectOwnershipService $ownership,
         private readonly VideoTaskService $tasks
     ) {
-        parent::__construct($videoProjectService, $form, $ownership);
+        parent::__construct($form, $ownership);
     }
 
     public function stage(string $id, string $stage)

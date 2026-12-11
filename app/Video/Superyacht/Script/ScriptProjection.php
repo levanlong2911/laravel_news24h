@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Video\Superyacht\Script;
 
+/** Chỉ đọc lịch sử: the projection of a stored script of the retired yacht workflow (SuperyachtScript::derive()). */
 final class ScriptProjection
 {
     public const VERSION = 'phase4-script-projection-v2';

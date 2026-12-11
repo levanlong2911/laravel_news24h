@@ -29,9 +29,13 @@ final class ScriptPreparation
         return $this->inputs->build($this->projectId, $this->ideasStageId);
     }
 
-    /** @return array<string, mixed> the run of the step that proposes the ideas, with the story history it pinned when it was queued */
+    /** @return array<string, mixed> the run of the step that proposes the ideas, with the story history and the location history it pinned when it was queued */
     public function prepareIdeas(): array
     {
-        return $this->inputs->buildIdeas($this->projectId, $this->pinnedIdeasInput === null ? null : ScriptHistoryBuilder::pinnedOf($this->pinnedIdeasInput));
+        return $this->inputs->buildIdeas(
+            $this->projectId,
+            $this->pinnedIdeasInput === null ? null : ScriptHistoryBuilder::pinnedOf($this->pinnedIdeasInput),
+            $this->pinnedIdeasInput === null ? null : LocationHistoryBuilder::pinnedOf($this->pinnedIdeasInput),
+        );
     }
 }

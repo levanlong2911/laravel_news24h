@@ -77,16 +77,17 @@ final class MotoDesign implements DesignWorkflow
 
     /**
      * @param  ?array<string, mixed>  $manifest  the bundle a run is sent with
-     * @return string the answer format the run pins: moto-design-v4 under MotoDesign 4.x (the finished motorcycle as rows, no stage), moto-design-v3 under 3.x (seven stages with checkpoints), moto-design-v2 under 2.x, moto-design-v1 before
+     * @return string the answer format the run pins: moto-design-v4 under MotoDesign 4.x (the finished motorcycle as rows, no stage)
+     *
+     * @throws RuntimeException when the bundle pins an earlier MotoDesign, whose format (moto-design-v1 to v3) belongs to a removed flow: no run is prepared for it
      */
     public static function format(?array $manifest): string
     {
-        return match (true) {
-            MotoContract::generation($manifest ?? [], 'MotoDesign') >= 4 => MotoContract::DESIGN_FORMAT_V4,
-            MotoContract::generation($manifest ?? [], 'MotoDesign') >= 3 => MotoContract::DESIGN_FORMAT_V3,
-            self::themed($manifest) => MotoContract::DESIGN_FORMAT_V2,
-            default => MotoContract::DESIGN_FORMAT,
-        };
+        if (MotoContract::generation($manifest ?? [], 'MotoDesign') >= 4) {
+            return MotoContract::DESIGN_FORMAT_V4;
+        }
+
+        throw new RuntimeException('Hợp đồng Phase 3 của lượt này ghim MotoDesign trước 4.x — định dạng thiết kế đó thuộc luồng đã gỡ, chỉ còn '.MotoContract::DESIGN_FORMAT_V4.' chạy được; không gọi model.');
     }
 
     /** @return string the schema re-encoded without whitespace between tokens */
@@ -156,13 +157,15 @@ final class MotoDesign implements DesignWorkflow
      */
     public function evaluate(string $raw, array $run, ?array $manifest): array
     {
-        [$decoded, $error] = JsonAnswer::parse($raw);
-
-        $format = self::format($manifest);
+        $format = self::storedFormat($manifest);
 
         if ($format === MotoContract::DESIGN_FORMAT_V4) {
             return $this->evaluateRows($raw, $run, $manifest);
         }
+
+        // Chỉ đọc lịch sử: a stored design of moto-design-v1 to v3 is scored as it was before the cleanup, so its history reads the
+        // same; no run of those formats is prepared any more (format() refuses them).
+        [$decoded, $error] = JsonAnswer::parse($raw);
 
         if ($error !== null || ! is_object($decoded)) {
             return [null, MotoDesignCheck::evaluate(null, $run['project_id'], $run['prompt_version'], $run['dna'], $run['source_identity'], $run['model_sheet'], [], [], $format)];
@@ -196,6 +199,23 @@ final class MotoDesign implements DesignWorkflow
             $format,
             $assembled,
         )) + ['technical_schema' => $assembled ? MotoDesignAssembly::FINAL_SCHEMA_CHECK : MotoContract::TECHNICAL_SCHEMA_VERSION]];
+    }
+
+    /**
+     * Chỉ đọc lịch sử: the answer format a stored run pinned, read from its manifest as before the cleanup — format() gives the
+     * one a new run may pin and refuses every earlier one.
+     *
+     * @param  ?array<string, mixed>  $manifest  the bundle a stored run was sent with
+     * @return string moto-design-v4 under MotoDesign 4.x, moto-design-v3 under 3.x, moto-design-v2 under 2.x, moto-design-v1 before
+     */
+    public static function storedFormat(?array $manifest): string
+    {
+        return match (true) {
+            MotoContract::generation($manifest ?? [], 'MotoDesign') >= 4 => MotoContract::DESIGN_FORMAT_V4,
+            MotoContract::generation($manifest ?? [], 'MotoDesign') >= 3 => MotoContract::DESIGN_FORMAT_V3,
+            self::themed($manifest) => MotoContract::DESIGN_FORMAT_V2,
+            default => MotoContract::DESIGN_FORMAT,
+        };
     }
 
     /**

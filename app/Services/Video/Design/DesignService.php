@@ -26,7 +26,6 @@ use App\Video\Moto\MotoDesign;
 use App\Video\YachtDesign\DesignProse;
 use App\Video\YachtDesign\DesignRunPolicy;
 use App\Video\YachtDesign\DesignWorkflow;
-use App\Video\YachtDesign\SuperyachtDesign;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -283,6 +282,7 @@ final class DesignService implements DesignRevisionRuns, QueuedStageService
             // Chỉ DNA nguồn đổi mới làm bản thiết kế cũ; prompt Phase 3 đổi revision thì không.
             'dna_stale' => $succeeded && $run !== null && ($shown->input_json['dna_stage_id'] ?? null) !== $run['input']['dna_stage_id'],
             'check' => $check,
+            // The yacht and vessel keys are chỉ đọc lịch sử: a stored design of the retired yacht flow reads as it was.
             'name' => is_array($data) ? ($data['yacht_bible']['name'] ?? $data['vessel']['name'] ?? $data['motorcycle']['name'] ?? null) : null,
             'loa' => is_array($data) ? ($data['yacht_bible']['specs']['loa']['value'] ?? $data['vessel']['specs']['loa']['value'] ?? null) : null,
             'yacht_anchor' => is_array($data) ? ($data['anchors']['yacht'] ?? null) : null,
@@ -300,15 +300,6 @@ final class DesignService implements DesignRevisionRuns, QueuedStageService
     public static function instructionVersion(AiPhase $prompt): string
     {
         return "spec-v6.3-phase-3@rev{$prompt->revision}";
-    }
-
-    /**
-     * @param  array<string, mixed>  $design  a Phase 3 answer with its canonical hash and build-state texts filled in
-     * @return list<string> what keeps the model sheet from opening this design, by the model sheet's own blocking checks
-     */
-    public static function handoff(array $design): array
-    {
-        return SuperyachtDesign::handoff($design);
     }
 
     public static function adapter(string $workflow): DesignWorkflow

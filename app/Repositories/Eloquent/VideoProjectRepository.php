@@ -11,8 +11,10 @@ use App\Models\VideoSession;
 use App\Repositories\Interfaces\VideoProjectRepositoryInterface;
 use App\Video\Moto\MotoContract;
 use App\Video\Moto\MotoPipelineRelease;
+use App\Video\Moto\RetiredWorkflow;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Gate;
+use RuntimeException;
 
 class VideoProjectRepository extends BaseRepository implements VideoProjectRepositoryInterface
 {
@@ -41,12 +43,20 @@ class VideoProjectRepository extends BaseRepository implements VideoProjectRepos
             return $existing;
         }
 
+        // Only the moto workflow takes new projects: an article whose category maps to a retired workflow (or to none) opens
+        // the project it already has, read only, and never gets a new one.
+        $workflow = (string) (config('video.superyacht.contracts.categories')[$article->category?->slug ?? ''] ?? '');
+
+        if (! MotoContract::is($workflow)) {
+            throw new RuntimeException(RetiredWorkflow::message($workflow));
+        }
+
         $project = VideoProject::firstOrCreate(
             ['article_id' => $article->id],
             ['title' => $article->title, 'admin_id' => $actor->id],
         );
 
-        if ($project->wasRecentlyCreated && MotoContract::is(config('video.superyacht.contracts.categories')[$article->category?->slug ?? ''] ?? null)) {
+        if ($project->wasRecentlyCreated) {
             MotoPipelineRelease::pin($project, false);
         }
 

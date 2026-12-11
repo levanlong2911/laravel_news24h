@@ -7,7 +7,9 @@ namespace App\Services\Video\Script;
 use App\Models\VideoProject;
 use App\Repositories\Interfaces\VideoProjectRepositoryInterface;
 use App\Services\Video\PlanningStageStore;
+use App\Video\Moto\MotoCheckRules;
 use App\Video\Moto\MotoContract;
+use App\Video\Moto\MotoPipelineRelease;
 use App\Video\Superyacht\Support\CanonicalJson;
 use RuntimeException;
 
@@ -37,7 +39,10 @@ final class ScriptHistoryBuilder
     public function build(VideoProject $project, string $workflow, array $policy): array
     {
         $ownerId = $project->admin_id;
-        $entries = [];
+        // After a controlled story restart the project has no selected script; the version it kept in the history of
+        // releases is read as the earlier version of this film, first, so the new ideas can tell themselves apart from it.
+        $kept = $this->keptEntry($project, $policy['text_max_chars']);
+        $entries = $kept === null ? [] : [$kept];
 
         if (is_string($ownerId) && $ownerId !== '') {
             $categorySlugs = array_keys(array_filter((array) config('video.superyacht.contracts.categories'), static fn (mixed $categoryWorkflow): bool => $categoryWorkflow === $workflow));
@@ -134,6 +139,51 @@ final class ScriptHistoryBuilder
             'script_stage_id' => (string) $approved['stage_id'],
             'content_hash' => (string) $approved['token']['content_hash'],
         ], $maxChars);
+    }
+
+    /**
+     * @return ?array<string, mixed> the history entry of the script the newest story restart of the project kept (MotoPipelineRelease::keptStorySelections()), its source marked superseded_by restart_story: read only while it is still a succeeded script run of this project whose answer, checked again under its pinned contract, gives the content hash the kept selection names and passes its check; null otherwise. It is never selected again
+     */
+    private function keptEntry(VideoProject $project, int $maxChars): ?array
+    {
+        $projectId = (string) $project->id;
+        $selection = MotoPipelineRelease::keptStorySelections((array) $project->metadata_json)['selections'][ScriptSourceService::SELECTION_KEY] ?? null;
+        $evaluation = self::keptScript($this->sources, $projectId, $selection);
+
+        if ($evaluation === null) {
+            return null;
+        }
+
+        return self::extract((array) $evaluation['document'], [
+            'project_id' => $projectId,
+            'script_stage_id' => (string) $selection['stage_id'],
+            'content_hash' => (string) $evaluation['content_hash'],
+            'superseded_by' => MotoPipelineRelease::RESTART_STORY_KEY,
+        ], $maxChars);
+    }
+
+    /**
+     * @param  mixed  $selection  a script selection a story restart kept
+     * @return ?array<string, mixed> the evaluation of the script run it names (ScriptSourceService::inspect()), while that run is a succeeded script of the project, its answer gives the content hash the selection names and it passes its check; null otherwise
+     */
+    public static function keptScript(ScriptSourceService $sources, string $projectId, mixed $selection): ?array
+    {
+        $stageId = is_array($selection) ? ($selection['stage_id'] ?? null) : null;
+        $stage = is_string($stageId) && $stageId !== '' ? $sources->scriptStage($projectId, $stageId) : null;
+
+        if ($stage === null) {
+            return null;
+        }
+
+        [$evaluation, $problem] = $sources->inspect($projectId, $stage);
+
+        return $problem === null
+            && is_string($evaluation['content_hash'] ?? null)
+            && hash_equals((string) ($selection['content_hash'] ?? ''), $evaluation['content_hash'])
+            && MotoCheckRules::usable((array) ($evaluation['check'] ?? []))
+            && is_array($evaluation['document'] ?? null)
+            ? $evaluation
+            : null;
     }
 
     /**

@@ -9,6 +9,7 @@ use App\Enums\DesignImageStatus;
 use App\Jobs\Video\RenderDesignImageJob;
 use App\Models\VideoDesignImage;
 use App\Video\Media\SpecRouting;
+use App\Video\Moto\RetiredWorkflow;
 use App\Video\Queue\ProviderRateLimit;
 use App\Video\Queue\VideoQueues;
 use Illuminate\Support\Facades\DB;
@@ -117,7 +118,8 @@ final class ImageRenderQueue
         }
 
         try {
-            $problem = $service->checkQueued($image);
+            // A render queued before its project's workflow was retired is refused here, before any provider call.
+            $problem = RetiredWorkflow::problemOf((string) $image->project_id) ?? $service->checkQueued($image);
 
             if ($problem !== null) {
                 $this->images->refuse($imageId, $problem);

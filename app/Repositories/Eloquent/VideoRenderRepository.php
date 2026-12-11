@@ -35,6 +35,47 @@ class VideoRenderRepository extends BaseRepository implements VideoRenderReposit
         return $this->model->newQuery()->whereKey($renderId)->value('provider');
     }
 
+    public function findActiveRenderIdsOfProject(string $projectId): Collection
+    {
+        $terminal = array_values(array_map(static fn (RenderStatus $status): string => $status->value, array_filter(RenderStatus::cases(), static fn (RenderStatus $status): bool => $status->isTerminal())));
+        $sessions = DB::table('video_sessions')->where('project_id', $projectId)->select('id');
+
+        // A row without request_hash is a ledger entry written after the work ended
+        // (DesignImageQueue::record): its execution_status stays at the column default
+        // and no worker ever claims it (see claimable()), so it is never running.
+        return $this->model->newQuery()
+            ->whereNotNull('request_hash')
+            ->whereNotNull('execution_status')
+            ->whereNotIn('execution_status', $terminal)
+            ->where(static function (Builder $owner) use ($projectId, $sessions): void {
+                $owner->whereIn('video_session_id', $sessions)
+                    ->orWhereIn('shot_id', DB::table('video_shots')->whereIn('session_id', $sessions)->select('id'))
+                    ->orWhereIn('design_image_id', DB::table('video_design_images')->where('project_id', $projectId)->select('id'));
+            })
+            ->orderBy('id')
+            ->pluck('id')
+            ->map(static fn (mixed $id): string => (string) $id)
+            ->values();
+    }
+
+    public function findProjectIdOfRender(string $renderId): ?string
+    {
+        $owner = $this->model->newQuery()->whereKey($renderId)->first(['video_session_id', 'shot_id', 'design_image_id']);
+
+        if ($owner === null) {
+            return null;
+        }
+
+        $projectId = match (true) {
+            $owner->video_session_id !== null => DB::table('video_sessions')->where('id', $owner->video_session_id)->value('project_id'),
+            $owner->shot_id !== null => DB::table('video_shots as s')->join('video_sessions as v', 'v.id', '=', 's.session_id')->where('s.id', $owner->shot_id)->value('v.project_id'),
+            $owner->design_image_id !== null => DB::table('video_design_images')->where('id', $owner->design_image_id)->value('project_id'),
+            default => null,
+        };
+
+        return is_string($projectId) && $projectId !== '' ? $projectId : null;
+    }
+
     public function findExecutionStatus(string $renderId): ?RenderStatus
     {
         return $this->model->newQuery()->whereKey($renderId)->value('execution_status');
@@ -58,7 +99,8 @@ class VideoRenderRepository extends BaseRepository implements VideoRenderReposit
             ->where('execution_purpose', '<>', SceneClipDispatchService::PURPOSE_MOTION_REFERENCE)
             ->where(fn ($query) => $query
                 ->whereHas('shot.session', fn ($scope) => $scope->where('project_id', $projectId))
-                ->orWhereHas('session', fn ($scope) => $scope->where('project_id', $projectId)))
+                ->orWhereHas('session', fn ($scope) => $scope->where('project_id', $projectId))
+                ->orWhereHas('designImage', fn ($scope) => $scope->where('project_id', $projectId)))
             ->firstOrFail();
     }
 

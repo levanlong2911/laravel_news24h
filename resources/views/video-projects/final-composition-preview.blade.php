@@ -2,10 +2,16 @@
 @section('title', 'Final Composition')
 
 @section('css')
+@if(isset($history))
+<link rel="stylesheet" href="{{ asset('assets/css/video-producer.css') }}?v={{ filemtime(public_path('assets/css/video-producer.css')) }}">
+@endif
 <link rel="stylesheet" href="{{ asset('assets/css/final-composition.css') }}?v={{ filemtime(public_path('assets/css/final-composition.css')) }}">
 @endsection
 
 @section('content')
+@if(isset($history))
+    @include('video-projects.partials.stored-history')
+@else
 @php
     $clips = $composition['clips'];
     $finals = $composition['finals'];
@@ -46,39 +52,6 @@
         ['Exports', ''],
     ];
 
-    // Dung danh sach cua `CompositionPlanBuilder` chu khong chep lai mot ban rieng:
-    // hai ban se lech nhau, va nguoi dung se chon duoc mot co ma server tu choi.
-    // Ti le khung hinh la thu SUY RA tu do phan giai, khong phai mot lua chon rieng:
-    // hai o chon doc lap thi chung mau thuan duoc voi nhau, va server se phai chon
-    // mot cai de tin.
-    $ratioOf = static function (int $w, int $h): string {
-        // Euclid thuan, khong dung `gmp_gcd`: may nay khong nap extension gmp, va mot
-        // ham khong ton tai o day se giet ca trang.
-        [$a, $b] = [$w, $h];
-
-        while ($b !== 0) {
-            [$a, $b] = [$b, $a % $b];
-        }
-
-        $d = max(1, abs($a));
-
-        return intdiv($w, $d).':'.intdiv($h, $d)
-            .($w > $h ? ' (ngang)' : ($w < $h ? ' (dọc)' : ' (vuông)'));
-    };
-
-    $sizeChoices = array_map(static function (string $size) use ($ratioOf): array {
-        [$w, $h] = array_map('intval', explode('x', $size));
-
-        return [$size, $w.' × '.$h.($w > $h ? ' (ngang)' : ' (dọc)'), $ratioOf($w, $h)];
-    }, \App\Video\FinalComposition\CompositionPlanBuilder::SIZES);
-
-    // Mac dinh theo co cua clip nguon khi chung dong nhat; lech nhau thi khong co
-    // "co nguon" nao ca, lay ban doc lam mac dinh.
-    $uniformKey = $uniformSize === null ? null : str_replace([' ', '×'], ['', 'x'], $uniformSize);
-    $defaultSize = in_array($uniformKey, array_column($sizeChoices, 0), true)
-        ? $uniformKey
-        : '1080x1920';
-
     // Moc cat cua ban final DANG PHAT, khoa theo render_id. Rong khi chua co
     // final, hoac khi final duoc ghep tu mot bo clip khac bo dang hien.
     $finalCuts = ($latestFinal && $latestFinal['video_url']) ? $latestFinal['cuts'] : [];
@@ -109,14 +82,6 @@
         'poster' => $clip['thumbnail_url'],
         'label' => $sequence($clip['ordinal']).' · '.$clip['title'],
     ] + ($motoFilm ? ['from_ms' => (int) $clip['used_start_ms']] : []), $clips);
-
-    $advancedOptions = [
-        ['Tự động cân chỉnh âm lượng', true],
-        ['Thêm chuyển cảnh mặc định (Crossfade 0.5s)', true],
-        ['Tối ưu hóa kích thước file', false],
-        ['Lưu file log FFmpeg', false],
-        ['Tạo thumbnail sau khi render', false],
-    ];
 @endphp
 <div class="container-fluid fcomp">
     <header class="fcomp-head">
@@ -356,64 +321,6 @@
                 <button class="fcomp-render" type="submit" name="purpose" value="{{ \App\Video\Moto\Film\MotoFilmScope::PREVIEW }}" @disabled(($composition['blocked'] ?? null) !== null)><i class="fas fa-eye"></i> Dựng thử</button>
                 <p>{{ $composition['blocked'] ?? $motoFilm['final_problem'] ?? (\App\Video\Queue\VideoQueues::enabled() ? 'Lượt dựng vào hàng đợi FFmpeg và chạy nền; đóng tab không làm dừng nó.' : 'Máy này không bật hàng đợi: phim được dựng ngay trong lượt bấm — đừng đóng tab cho tới khi trang tải lại.') }}</p>
                 <small>Bản dựng thử ghép các clip đã duyệt để xem trước và không duyệt xuất bản được; chỉ bản final đủ shot mới duyệt được.</small>
-@else
-
-                <label>
-                    <span>Độ phân giải</span>
-                    <select name="size" data-fcomp-size @disabled($clips === [])>
-                        @foreach($sizeChoices as $size)
-                            <option value="{{ $size[0] }}" data-ratio="{{ $size[2] }}" @selected($size[0] === $defaultSize)>{{ $size[1] }}</option>
-                        @endforeach
-                    </select>
-                </label>
-                {{-- Tro, vi day la he qua cua o tren chu khong phai mot lua chon rieng.
-                     Van hien ra vi nguoi dung can THAY minh dang xuat theo ti le nao. --}}
-                <label>
-                    <span>Tỉ lệ khung hình</span>
-                    <select disabled data-fcomp-ratio>
-                        <option>{{ collect($sizeChoices)->firstWhere(0, $defaultSize)[2] ?? '16:9 (ngang)' }}</option>
-                    </select>
-                </label>
-                <label>
-                    <span>Frame rate (FPS)</span>
-                    <select name="fps" @disabled($clips === [])>
-                        @foreach([24, 25, 30] as $fps)
-                            <option value="{{ $fps }}" @selected($fps === 24)>{{ $fps }} fps</option>
-                        @endforeach
-                    </select>
-                </label>
-                {{-- Hai o nay chi co dung mot lua chon duoc ho tro, nen chung tro. --}}
-                <label><span>Video codec</span><select disabled><option>H.264 (libx264)</option></select></label>
-                <label><span>Audio codec</span><select disabled><option>AAC</option></select></label>
-
-                <label>
-                    <span>Chất lượng (CRF)</span>
-                    <span class="fcomp-crf">
-                        <input type="range" name="crf" min="16" max="28" value="18" @disabled($clips === []) oninput="this.nextElementSibling.textContent=this.value">
-                        <b>18</b>
-                    </span>
-                </label>
-                <small>Giá trị thấp hơn = chất lượng cao hơn (khuyến nghị: 16-20)</small>
-
-                <details open>
-                    <summary>Tùy chọn nâng cao <i class="fas fa-chevron-up"></i></summary>
-                    <label><input type="checkbox" name="crossfade" value="1" @disabled($clips === [])> Chuyển cảnh mờ giữa các clip (0,5 giây)</label>
-                    @foreach($advancedOptions as $option)
-                        <label><input type="checkbox" disabled @checked($option[1])> {{ $option[0] }}</label>
-                    @endforeach
-                </details>
-
-                <button class="fcomp-render" type="submit" @disabled($clips === [] || ($composition['blocked'] ?? null) !== null)><i class="fas fa-cog"></i> Render Final Video</button>
-                <p>
-                    @if(($composition['blocked'] ?? null) !== null)
-                        {{ $composition['blocked'] }}
-                    @elseif($clips === [])
-                        Chưa có clip nào dựng xong nên chưa ghép được.
-                    @else
-                        Ghép chạy đồng bộ ngay trong request, chưa qua hàng đợi — {{ count($clips) }} clip,
-                        {{ $clock($totalMs) }}. Đừng đóng tab khi đang chạy.
-                    @endif
-                </p>
 @endif
             </form>
         </aside>
@@ -602,6 +509,7 @@
 @endif
     </main>
 </div>
+@endif
 @endsection
 
 @section('script')

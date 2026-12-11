@@ -12,9 +12,7 @@ use Illuminate\Support\Facades\Gate;
 
 /**
  * The base of a controller that acts on one video project: who may act on it, who sent the request, and the answer to
- * a run taken into the queue. It needs nothing of VideoProjectService, so a controller of one phase (Phase 1, Phase 2)
- * depends only on the service of its phase; VideoController adds what the older screens still read from
- * VideoProjectService.
+ * a run taken into the queue. A controller of one phase (Phase 1, Phase 2) depends only on the service of its phase.
  */
 abstract class OwnedProjectController extends Controller
 {

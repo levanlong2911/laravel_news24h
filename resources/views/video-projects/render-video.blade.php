@@ -6,6 +6,9 @@
 @endsection
 
 @section('content')
+@if(isset($history))
+    @include('video-projects.partials.stored-history')
+@else
     @include('video-projects.partials.moto-clips-panel')
 
     <div class="modal fade" id="clipModal" tabindex="-1">
@@ -15,6 +18,7 @@
             </div>
         </div>
     </div>
+@endif
 @endsection
 
 @section('script')

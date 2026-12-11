@@ -316,6 +316,69 @@ class VideoPlanningStageRepository extends BaseRepository implements VideoPlanni
         return $this->model->newQuery()->where('project_id', $projectId)->where('stage', $stage->value)->exists();
     }
 
+    public function findActiveStagesOfProject(string $projectId): Collection
+    {
+        return $this->model->newQuery()->where('project_id', $projectId)
+            ->whereIn('status', [VideoPlanningStageStatus::PENDING->value, VideoPlanningStageStatus::RUNNING->value])
+            ->orderBy('id')
+            ->get(['id', 'stage', 'status']);
+    }
+
+    public function findLatestSucceededStageIdsOfKinds(string $projectId, array $stages): array
+    {
+        $ids = [];
+
+        foreach ($stages as $stage) {
+            $ids[$stage->value] = $this->model->newQuery()->where('project_id', $projectId)
+                ->where('stage', $stage->value)
+                ->where('status', VideoPlanningStageStatus::SUCCEEDED->value)
+                ->whereNull('input_json->orphan_of_stage_id')
+                ->orderByDesc('planning_revision')
+                ->value('id');
+        }
+
+        return $ids;
+    }
+
+    public function findStagesForFingerprint(string $projectId, array $stageIds): Collection
+    {
+        return $this->model->newQuery()->where('project_id', $projectId)
+            ->whereIn('id', array_values($stageIds))
+            ->get(['id', 'stage', 'planning_revision', 'status', 'input_hash', 'input_json', 'raw_response', 'output_json', 'output_hash'])
+            ->keyBy(static fn (VideoPlanningStage $stage): string => (string) $stage->id);
+    }
+
+    public function findSucceededStageIdsPinnedToPhases(string $projectId, PlanningStageName $stage, array $phaseIds): array
+    {
+        if ($phaseIds === []) {
+            return [];
+        }
+
+        return $this->model->newQuery()->where('project_id', $projectId)
+            ->where('stage', $stage->value)
+            ->where('status', VideoPlanningStageStatus::SUCCEEDED->value)
+            ->whereIn('input_json->phase_id', array_values($phaseIds))
+            ->orderBy('id')
+            ->pluck('id')
+            ->map(static fn (mixed $id): string => (string) $id)
+            ->all();
+    }
+
+    public function findStageIdsPinnedToPhases(string $projectId, PlanningStageName $stage, array $phaseIds): array
+    {
+        if ($phaseIds === []) {
+            return [];
+        }
+
+        return $this->model->newQuery()->where('project_id', $projectId)
+            ->where('stage', $stage->value)
+            ->whereIn('input_json->phase_id', array_values($phaseIds))
+            ->orderBy('id')
+            ->pluck('id')
+            ->map(static fn (mixed $id): string => (string) $id)
+            ->all();
+    }
+
     public function findNewerSucceededStage(string $projectId, PlanningStageName $stage, int $revision, ?string $exceptId): ?VideoPlanningStage
     {
         return $this->model->newQuery()->withoutSnapshot()->where('project_id', $projectId)

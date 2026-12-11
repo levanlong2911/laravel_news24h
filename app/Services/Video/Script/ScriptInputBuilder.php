@@ -51,6 +51,7 @@ final class ScriptInputBuilder
         private readonly VideoPlanningStageRepositoryInterface $stages,
         private readonly PlanningStageStore $stageStore,
         private readonly ScriptEvaluation $evaluation,
+        private readonly LocationHistoryBuilder $locationHistories,
     ) {}
 
     /**
@@ -150,20 +151,21 @@ final class ScriptInputBuilder
 
     /**
      * @param  ?array{version: string, scope: string, sha256: string, entries: list<array<string, mixed>>}  $pinnedHistory  the story history a stored ideas run pinned (ScriptHistoryBuilder::pinnedOf()); null reads the history as it is now
+     * @param  ?array{version: string, scope: string, sha256: string, entries: list<array<string, mixed>>}  $pinnedLocations  the location history a stored ideas run pinned (LocationHistoryBuilder::pinnedOf()); null reads it as it is now, under a release that sends one
      * @return array<string, mixed> the run of the step that proposes three ideas, in the shape of build(); its metadata says the script step follows it
      *
      * @throws RuntimeException when the release of the project writes its script in one call, or the contract, the prompt, the model, the brief, the history policy, the execution constraints or a source cannot give a run
      */
-    public function buildIdeas(string $projectId, ?array $pinnedHistory = null): array
+    public function buildIdeas(string $projectId, ?array $pinnedHistory = null, ?array $pinnedLocations = null): array
     {
         [$flow, $adapter] = $this->twoStepFlow($projectId);
 
-        return $this->ideasRun($projectId, $flow, $adapter, $this->storyBase($projectId, $flow, $adapter, $pinnedHistory));
+        return $this->ideasRun($projectId, $flow, $adapter, $this->storyBase($projectId, $flow, $adapter, $pinnedHistory, $pinnedLocations));
     }
 
     /**
      * @param  ?VideoPlanningStage  $latestIdeas  the newest script_ideas run of the project, read with its input
-     * @return array{run: array<string, mixed>, history_from_revision: ?int} the ideas run the page shows and estimates, prepared like buildIdeas() but with the story history the newest ideas run pinned, or none when there is no such run: the page never checks the sources of the other projects, which a create does when it opens its run
+     * @return array{run: array<string, mixed>, history_from_revision: ?int, pinned_from: ?string} the ideas run the page shows and estimates, prepared like buildIdeas() but with the story history the newest ideas run pinned, or none when there is no such run: the page never checks the sources of the other projects, which a create does when it opens its run. pinned_from names the newest ideas run when this run is the ideas step rebuilt from its pinned histories (ideasRewriteProblem() reuses it); null otherwise
      *
      * @throws RuntimeException as buildIdeas()
      */
@@ -171,20 +173,29 @@ final class ScriptInputBuilder
     {
         [$flow, $adapter] = $this->twoStepFlow($projectId);
         $pinnedHistory = null;
+        $pinnedLocations = null;
 
         if ($latestIdeas !== null && is_array($latestIdeas->input_json)) {
             try {
                 $pinnedHistory = ScriptHistoryBuilder::pinnedOf($latestIdeas->input_json);
+                $pinnedLocations = LocationHistoryBuilder::pinnedOf($latestIdeas->input_json);
             } catch (RuntimeException) {
                 $pinnedHistory = null;
+                $pinnedLocations = null;
             }
         }
 
-        $history = $pinnedHistory ?? ScriptHistoryBuilder::pinned(MotoPipelineRelease::scriptHistory($this->project($projectId)), []);
+        $project = $this->project($projectId);
+        $history = $pinnedHistory ?? ScriptHistoryBuilder::pinned(MotoPipelineRelease::scriptHistory($project), []);
+        $locationPolicy = MotoPipelineRelease::locationHistory($project);
+        // Like the story history, the page shows the location history the newest ideas run pinned, or none: it never reads the sets of other projects.
+        $locations = $locationPolicy === null ? null : ($pinnedHistory === null ? null : $pinnedLocations) ?? LocationHistoryBuilder::pinned($locationPolicy, []);
 
         return [
-            'run' => $this->ideasRun($projectId, $flow, $adapter, $this->storyBase($projectId, $flow, $adapter, $history)),
+            'run' => $this->ideasRun($projectId, $flow, $adapter, $this->storyBase($projectId, $flow, $adapter, $history, $locations)),
             'history_from_revision' => $pinnedHistory === null ? null : (int) $latestIdeas->planning_revision,
+            // The run is the ideas step a script from the newest ideas rebuilds (storedIdeasRun()) when every history it sends is the one that run pinned.
+            'pinned_from' => $pinnedHistory !== null && ($locationPolicy === null || $pinnedLocations !== null) ? (string) $latestIdeas->id : null,
         ];
     }
 
@@ -234,13 +245,16 @@ final class ScriptInputBuilder
     /**
      * @param  array{workflow: string, action: string, category_id: string}  $flow
      * @param  ?array{version: string, scope: string, sha256: string, entries: list<array<string, mixed>>}  $pinnedHistory
-     * @return array{project: VideoProject, brief: array<string, mixed>, payload: array<string, mixed>, source: array<string, mixed>, context: array<string, mixed>, history: array{version: string, scope: string, sha256: string, entries: list<array<string, mixed>>}, pins: array{execution_constraints: array<string, mixed>, story_history: array<string, mixed>}} what both steps send and pin: the variables, the film subject and the style reference MotoScript selects, the execution constraints of the release and the story history
+     * @param  ?array{version: string, scope: string, sha256: string, entries: list<array<string, mixed>>}  $pinnedLocations  the location history a stored ideas run pinned; null reads it as it is now
+     * @return array{project: VideoProject, brief: array<string, mixed>, payload: array<string, mixed>, source: array<string, mixed>, context: array<string, mixed>, history: array{version: string, scope: string, sha256: string, entries: list<array<string, mixed>>}, locations: ?array{version: string, scope: string, sha256: string, entries: list<array<string, mixed>>}, pins: array<string, array<string, mixed>>} what both steps send and pin: the variables, the film subject, the story context and the style reference MotoScript selects, the execution constraints of the release, the story history and, under a release that sends one, the location history
      */
-    private function storyBase(string $projectId, array $flow, MotoScript $adapter, ?array $pinnedHistory): array
+    private function storyBase(string $projectId, array $flow, MotoScript $adapter, ?array $pinnedHistory, ?array $pinnedLocations = null): array
     {
         $project = $this->project($projectId);
         $brief = ScriptBrief::of($project, $adapter->settings());
         $history = $pinnedHistory ?? $this->histories->build($project, $flow['workflow'], MotoPipelineRelease::scriptHistory($project));
+        $locationPolicy = MotoPipelineRelease::locationHistory($project);
+        $locations = $locationPolicy === null ? null : ($pinnedLocations ?? $this->locationHistories->build($project, $flow['workflow'], $locationPolicy));
         $constraints = MotoPipelineRelease::scriptExecutionConstraints($project);
         $inputs = $adapter->inputs($project, $brief, [], '');
         $pins = [
@@ -255,7 +269,7 @@ final class ScriptInputBuilder
                 'sha256' => $history['sha256'],
                 'sources' => array_values(array_column($history['entries'], 'source')),
             ],
-        ];
+        ] + ($locations === null ? [] : [LocationHistoryBuilder::KEY => LocationHistoryBuilder::pin($locations)]);
 
         return [
             'project' => $project,
@@ -263,10 +277,11 @@ final class ScriptInputBuilder
             'payload' => $inputs['payload'] + [
                 'execution_constraints' => $constraints['content'],
                 'story_history' => $history['entries'],
-            ],
+            ] + ($locations === null ? [] : [LocationHistoryBuilder::KEY => $locations['entries']]),
             'source' => $inputs['source'],
             'context' => $inputs['context'] + $pins,
             'history' => $history,
+            'locations' => $locations,
             'pins' => $pins,
         ];
     }
@@ -314,12 +329,11 @@ final class ScriptInputBuilder
     {
         $ideasStage = $this->stages->findSucceededStageOfKind($projectId, $ideasStageId, PlanningStageName::SCRIPT_IDEAS)
             ?? throw new RuntimeException('Không tìm thấy lượt đề xuất ý tưởng đã chạy thành công của dự án này — không gọi model.');
-        $ideasInput = is_array($ideasStage->input_json) ? $ideasStage->input_json : [];
-        $base = $this->storyBase($projectId, $flow, $adapter, ScriptHistoryBuilder::pinnedOf($ideasInput));
-        $ideasRun = $this->ideasRun($projectId, $flow, $adapter, $base);
+        [$base, $ideasRun] = $this->storedIdeasRun($projectId, $flow, $adapter, $ideasStage);
+        $changed = self::ideasInputProblem($ideasStage, $this->stageStore->inputHash($ideasRun['input']));
 
-        if (! hash_equals((string) $ideasStage->input_hash, $this->stageStore->inputHash($ideasRun['input']))) {
-            throw new RuntimeException('Thiết kế, brief, ràng buộc sản xuất, prompt, schema hoặc model của bước đề xuất ý tưởng đã đổi sau lượt ý tưởng rev '.$ideasStage->planning_revision.' — không dùng lại bộ ý tưởng cũ, không gọi model. Bấm "Tạo kịch bản" để đề xuất ý tưởng theo nguồn mới.');
+        if ($changed !== null) {
+            throw new RuntimeException($changed);
         }
 
         $ideas = $this->usableIdeas($ideasStage);
@@ -355,6 +369,53 @@ final class ScriptInputBuilder
             projectionVersion: $adapter->projectionVersion(),
             metadata: ['script_ideas_stage_id' => (string) $ideasStage->id],
         );
+    }
+
+    /**
+     * The check a script run makes of the stored ideas it is written from before any model is called (writerRun()), for the
+     * page to read: the ideas step, rebuilt now with the histories that run pinned, must still give the input hash of that
+     * run — the sources, brief, histories, prompt, schema, model and settings of the ideas step. Whether the run itself
+     * passed its check is ScriptIdeaService::problem().
+     *
+     * @param  ?array{run: array<string, mixed>, pinned_from: ?string}  $preview  what buildIdeasPreview() gave in the same request: its run is taken as the rebuilt ideas step when it was built from the histories of this very run, so the page builds that step once
+     * @return ?string why a script can no longer be written from this ideas run under the release and sources of the project now; null when it can
+     */
+    public function ideasRewriteProblem(string $projectId, VideoPlanningStage $ideasStage, ?array $preview = null): ?string
+    {
+        try {
+            if ($preview !== null && ($preview['pinned_from'] ?? null) === (string) $ideasStage->id) {
+                $ideasRun = $preview['run'];
+            } else {
+                [$flow, $adapter] = $this->twoStepFlow($projectId);
+                [, $ideasRun] = $this->storedIdeasRun($projectId, $flow, $adapter, $ideasStage);
+            }
+        } catch (RuntimeException $e) {
+            return $e->getMessage();
+        }
+
+        return self::ideasInputProblem($ideasStage, $this->stageStore->inputHash($ideasRun['input']));
+    }
+
+    /**
+     * @param  array{workflow: string, action: string, category_id: string}  $flow
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>} storyBase() and the ideas step rebuilt now with the story and location histories the stored ideas run pinned
+     *
+     * @throws RuntimeException when a pinned history no longer reads or a source cannot give a run
+     */
+    private function storedIdeasRun(string $projectId, array $flow, MotoScript $adapter, VideoPlanningStage $ideasStage): array
+    {
+        $ideasInput = is_array($ideasStage->input_json) ? $ideasStage->input_json : [];
+        $base = $this->storyBase($projectId, $flow, $adapter, ScriptHistoryBuilder::pinnedOf($ideasInput), LocationHistoryBuilder::pinnedOf($ideasInput));
+
+        return [$base, $this->ideasRun($projectId, $flow, $adapter, $base)];
+    }
+
+    /** @return ?string why the ideas step rebuilt now (its input hash given) no longer matches the stored ideas run; null when it does */
+    private static function ideasInputProblem(VideoPlanningStage $ideasStage, string $rebuiltInputHash): ?string
+    {
+        return hash_equals((string) $ideasStage->input_hash, $rebuiltInputHash)
+            ? null
+            : 'Thiết kế, brief, ràng buộc sản xuất, prompt, schema hoặc model của bước đề xuất ý tưởng đã đổi sau lượt ý tưởng rev '.$ideasStage->planning_revision.' — không dùng lại bộ ý tưởng cũ, không gọi model. Bấm "Tạo kịch bản" để đề xuất ý tưởng theo nguồn mới.';
     }
 
     /**
@@ -447,7 +508,7 @@ final class ScriptInputBuilder
                 'history_scope' => $base['history']['scope'],
                 'payload' => $payloadText,
                 'payload_bytes' => strlen($payloadText),
-            ] + $metadata,
+            ] + ($base['locations'] === null ? [] : [LocationHistoryBuilder::KEY => $base['locations']['entries']]) + $metadata,
         ];
     }
 

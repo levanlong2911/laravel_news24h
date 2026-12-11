@@ -16,6 +16,7 @@ use App\Video\Moto\MotoContract;
 use App\Video\Moto\MotoDesign;
 use App\Video\Moto\MotoDesignCheck;
 use App\Video\Moto\MotoSheetPrompt;
+use App\Video\Moto\RetiredWorkflow;
 use App\Video\Superyacht\Support\CanonicalJson;
 use RuntimeException;
 
@@ -35,13 +36,26 @@ final class ModelSheetSets
         private readonly AiPhaseRepositoryInterface $phases,
     ) {}
 
-    /** @return array{0: ?VideoPlanningStage, 1: ?string} the set the project renders now, opened from its current design when needed, or why there is none */
-    public function activeSet(string $projectId): array
+    /**
+     * @param  bool  $history  read only (the panel): a project of a retired workflow then gets the set it already opened for
+     *                         its current design — chỉ đọc lịch sử; every other caller renders, checks, approves or sends with
+     *                         the set, so a retired workflow gets none and nothing runs
+     * @return array{0: ?VideoPlanningStage, 1: ?string} the set the project renders now, opened from its current design when needed, or why there is none
+     */
+    public function activeSet(string $projectId, bool $history = false): array
     {
         try {
             [, $input, $snapshot] = $this->source->source($projectId);
         } catch (RuntimeException $e) {
             return [null, $e->getMessage()];
+        }
+
+        if (! MotoContract::is($input['workflow'] ?? null)) {
+            // A retired workflow opens no set and sends none. Chỉ đọc lịch sử: its set is the one already stored for this
+            // input, else the last set it stored under any execution, shown as it was kept.
+            $kept = $history ? ($this->stageStore->latestSucceededForInput($projectId, PlanningStageName::MODEL_SHEET, $input) ?? $this->stages->findLatestSucceededStageOfKindWithSnapshot($projectId, PlanningStageName::MODEL_SHEET)) : null;
+
+            return $kept !== null ? [$kept, null] : [null, RetiredWorkflow::message((string) ($input['workflow'] ?? ''))];
         }
 
         if (($kept = $this->setApartByLimit($projectId, $input, $snapshot)) !== null) {

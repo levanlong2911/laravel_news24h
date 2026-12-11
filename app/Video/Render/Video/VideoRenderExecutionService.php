@@ -16,6 +16,7 @@ use App\Video\Concept\Support\Clock;
 use App\Video\Media\VideoModelRegistry;
 use App\Video\Moto\MotoClipPlanBuilder;
 use App\Video\Moto\MotoContract;
+use App\Video\Moto\RetiredWorkflow;
 use App\Video\Queue\VideoQueues;
 use App\Video\Render\Attempts\RenderAttemptService;
 use App\Video\Render\Claims\RenderClaimService;
@@ -104,6 +105,20 @@ final class VideoRenderExecutionService
         }
 
         $render = $this->renders->findRenderOrFail($renderId);
+
+        // A clip queued before its project's workflow was retired is failed here, before any provider call. The project is
+        // read through the owner the row names (a clip is owned by its shot, whose session names the project); a row whose
+        // owner cannot be read is never sent either.
+        $projectId = $this->renders->findProjectIdOfRender($renderId);
+
+        if ($projectId === null) {
+            return $this->failOrLose($renderId, $claim->claimToken, RenderFailureClass::INVALID_REQUEST, 'owner_unknown', 'Không xác định được dự án của render này qua session, shot hay ảnh thiết kế — không gửi provider.');
+        }
+
+        if (($retired = RetiredWorkflow::problemOf($projectId)) !== null) {
+            return $this->failOrLose($renderId, $claim->claimToken, RenderFailureClass::INVALID_REQUEST, 'workflow_retired', $retired);
+        }
+
         $spec = json_decode($claim->renderRequestJson, true);
 
         if (! is_array($spec)) {

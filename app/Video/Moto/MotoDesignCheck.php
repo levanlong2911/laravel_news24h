@@ -113,6 +113,9 @@ final class MotoDesignCheck
     }
 
     /**
+     * Chỉ đọc lịch sử for every format before moto-design-v4: the panel still scores a stored design of those formats so its
+     * history reads as before the cleanup; no run of them is written any more (DesignInputBuilder runs MotoDesign 4.x only).
+     *
      * @param  ?array<string, mixed>  $response
      * @param  array<string, mixed>  $dna
      * @param  array<string, mixed>  $sourceIdentity

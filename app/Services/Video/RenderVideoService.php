@@ -3,27 +3,11 @@
 namespace App\Services\Video;
 
 use App\Models\VideoRender;
-use App\Repositories\Interfaces\VideoArtifactRepositoryInterface;
 use App\Repositories\Interfaces\VideoRenderRepositoryInterface;
-use App\Repositories\Interfaces\VideoRenderSceneRepositoryInterface;
 use App\Repositories\Interfaces\VideoShotRepositoryInterface;
-use App\Services\VideoProjectService;
-use App\Video\Media\VideoModelRegistry;
 use App\Video\Moto\MotoClipPlanBuilder;
-use App\Video\Render\Video\SceneClipDispatchService;
-use App\Video\Render\Video\SceneShotFactory;
-use App\Video\Render\Video\VideoRenderExecutionService;
-use App\Video\Scene\FilmCutAuthor;
-use App\Video\Scene\Services\ShotIntentService;
-use App\Video\Scene\Services\ShotSelectionReconciler;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
-use InvalidArgumentException;
 use RuntimeException;
-use Throwable;
 
 final class RenderVideoService
 {
@@ -37,20 +21,11 @@ final class RenderVideoService
     public const SCENE_CLIP = 'scene_clip';
 
     public function __construct(
-        private readonly VideoProjectService $videoProjectService,
         private readonly MotoClipSourceService $sources,
         private readonly MotoClipSelectionService $selection,
         private readonly MotoClipRenderService $renders,
         private readonly ClipPromptWriterService $writer,
         private readonly MotoClipReviewFramesService $frames,
-        private readonly SceneClipDispatchService $clips,
-        private readonly VideoRenderExecutionService $clipExecution,
-        private readonly SceneShotFactory $shots,
-        private readonly ShotIntentService $shotIntents,
-        private readonly ShotSelectionReconciler $shotSelections,
-        private readonly VideoModelRegistry $registry,
-        private readonly VideoRenderSceneRepositoryInterface $scenes,
-        private readonly VideoArtifactRepositoryInterface $artifacts,
         private readonly VideoShotRepositoryInterface $videoShots,
         private readonly VideoRenderRepositoryInterface $videoRenders,
     ) {}
@@ -74,52 +49,18 @@ final class RenderVideoService
         }
     }
 
-    /** @return array{view: string, data: array<string, mixed>} the Render video screen of the project and what it shows: shot by shot under an execution policy, the earlier screen of clips by shot, or the screen of the earlier flow of scenes */
+    /**
+     * @return array{view: string, data: array<string, mixed>} the Render video screen of the project, shot by shot under an execution policy
+     *
+     * @throws RuntimeException for a project without clips by shot under an execution policy: the earlier screens of clips by shot and of scenes belong to the retired flow (the controller refuses such a project first)
+     */
     public function page(string $projectId): array
     {
-        if ($this->usesShotClipFlow($projectId) && $this->usesClipExecution($projectId)) {
-            return ['view' => 'video-projects.render-video', 'data' => ['id' => $projectId, 'motoClips' => $this->selection->panel($projectId)]];
+        if (! $this->usesShotClipFlow($projectId) || ! $this->usesClipExecution($projectId)) {
+            throw new RuntimeException('Dự án không dựng clip theo shot với chính sách thực thi — màn Render video cũ thuộc luồng đã gỡ.');
         }
 
-        if ($this->usesShotClipFlow($projectId)) {
-            return ['view' => 'video-projects.show', 'data' => ['id' => $projectId] + $this->selection->screen($projectId)];
-        }
-
-        $plan = $this->videoProjectService->selectedScenePlan($projectId);
-        $revision = (int) $plan['revision'];
-        $scenes = $plan['scenes'] ?? [];
-        $clips = $this->videoProjectService->sceneClipCells($projectId, $revision);
-        $keyframes = $this->videoProjectService->sceneKeyframeCells($projectId, $revision);
-        $segments = $this->videoProjectService->filmSegments($projectId, $revision);
-
-        if ($segments !== []) {
-            $scenes = array_map(static fn(array $segment): array => [
-                'scene_id' => (string) $segment['owner']->id,
-                'title' => $segment['title'],
-                'video_prompt' => $segment['prompt'],
-                'duration_seconds' => $segment['duration_seconds'],
-                'film_cut' => true,
-                'film_keyframes' => $segment['keyframes'],
-                'film_references' => array_map(static fn(array $reference): array => [
-                    'role' => (string) $reference['role'],
-                    'label' => (string) $reference['label'],
-                    'url' => route('video-artifacts.show', (string) $reference['artifact_id']),
-                ], $segment['references']),
-                'film_views' => $segment['views'],
-                'film_blocked' => $segment['blocked'],
-            ], $segments);
-        }
-
-        return ['view' => 'video-projects.show', 'data' => [
-            'id' => $projectId,
-            'scenes' => $scenes,
-            'clips' => $clips,
-            'keyframes' => $keyframes,
-            'clipModels' => $segments === []
-                ? $this->clipModels()
-                : $this->clipModels(SceneClipDispatchService::FILM_TASK, (int) $segments[0]['duration_seconds']),
-            'summary' => $this->clipSummary($scenes, $clips, $keyframes),
-        ]];
+        return ['view' => 'video-projects.render-video', 'data' => ['id' => $projectId, 'motoClips' => $this->selection->panel($projectId)]];
     }
 
     /** @return array<string, mixed> the part of one shot on the Render video screen of a release with an execution policy, as MotoClipSelectionService::panel() reads it now */
@@ -164,10 +105,6 @@ final class RenderVideoService
      */
     public function action(string $projectId, string $shotId, string $action, array $data, ?string $actor, ?array $requester, bool $execution, ?array $pageSource, array $sent, bool $withShot): array
     {
-        if (! $execution) {
-            return $this->earlierAction($projectId, $shotId, $action, $data, $actor, $requester);
-        }
-
         try {
             $message = match ($action) {
                 'settings' => (function () use ($projectId, $shotId, $data, $actor, $pageSource, $sent): string {
@@ -272,42 +209,18 @@ final class RenderVideoService
     }
 
     /**
-     * @param  array<string, mixed>  $data  the validated form of input, prompt or prompt-approve
-     * @param  ?array{id: string, name: string}  $requester
-     * @return array{ok: bool, status: int, message: string, panel: null} an action of the earlier Render video screen: how a shot is rendered (input), a prompt run or its approval
+     * @param  array<string, mixed>  $data  the validated form of input: mode, include, and the revision and shot plan the page was drawn from (expected_revision, expected_source_stage, expected_source_hash)
+     * @return array{ok: bool, status: int, message: string, panel: null} how a shot is rendered (input) on the Render video screen of a release with an execution policy, held to the revision and the shot plan the page was drawn from
      */
-    private function earlierAction(string $projectId, string $shotId, string $action, array $data, ?string $actor, ?array $requester): array
+    public function saveInput(string $projectId, string $shotId, array $data): array
     {
         $answer = static fn (bool $ok, string $message): array => ['ok' => $ok, 'status' => 200, 'message' => $message, 'panel' => null];
 
         try {
-            if ($action === 'input' && $this->usesClipExecution($projectId)) {
-                $this->sources->saveInput($projectId, $shotId, $data['mode'], (array) ($data['include'] ?? []), isset($data['expected_revision']) ? (int) $data['expected_revision'] : null,
-                    isset($data['expected_source_stage'], $data['expected_source_hash']) ? ['stage_id' => (string) $data['expected_source_stage'], 'content_hash' => (string) $data['expected_source_hash']] : null);
+            $this->sources->saveInput($projectId, $shotId, $data['mode'], (array) ($data['include'] ?? []), isset($data['expected_revision']) ? (int) $data['expected_revision'] : null,
+                isset($data['expected_source_stage'], $data['expected_source_hash']) ? ['stage_id' => (string) $data['expected_source_stage'], 'content_hash' => (string) $data['expected_source_hash']] : null);
 
-                return $answer(true, 'Đã lưu cách render của '.$shotId.': '.($data['mode'] === 'references' ? 'từ ảnh tham chiếu' : 'từ keyframe').' — chưa viết prompt, chưa render.');
-            }
-
-            if ($action === 'input') {
-                DB::transaction(fn () => $this->sources->saveInput($projectId, $shotId, $data['mode'], (array) ($data['include'] ?? [])));
-
-                return $answer(true,'Đã lưu cách render của '.$shotId.': '.($data['mode'] === 'references' ? 'từ ảnh tham chiếu' : 'từ keyframe').' — chưa viết prompt, chưa render.');
-            }
-
-            if ($action === 'prompt-approve') {
-                $this->writer->approve($projectId, $data['stage_id'], $actor, $shotId);
-
-                return $answer(true, 'Đã duyệt prompt video cho '.$shotId.' — chưa render.');
-            }
-
-            [$stage, $reason] = $this->writer->run($projectId, $shotId, (bool) ($data['regenerate'] ?? false), $data['operation_id'], $requester);
-
-            return $answer(true, match (true) {
-                $stage === null => throw new RuntimeException($reason),
-                $reason === 'queued', $reason === 'requeued' => 'Đã xếp hàng viết prompt video cho '.$shotId.' — máy chạy nền gọi AI.',
-                $reason === 'cached' => 'Đã có lượt viết prompt video cho đúng nguồn này — không gọi AI thêm. Bấm Viết lại nếu cần bản khác.',
-                default => 'Đã viết prompt video cho '.$shotId.'. Đọc rồi duyệt trước khi render.',
-            });
+            return $answer(true, 'Đã lưu cách render của '.$shotId.': '.($data['mode'] === 'references' ? 'từ ảnh tham chiếu' : 'từ keyframe').' — chưa viết prompt, chưa render.');
         } catch (RuntimeException $e) {
             return $answer(false, $e->getMessage());
         }
@@ -396,308 +309,14 @@ final class RenderVideoService
     }
 
     /**
-     * @return array{disk: string, path: string} where the file of a clip render of this project is kept: a moto clip of this project on a project whose clips are cut by shot, else a video render of a shot or a session of this project
+     * @return array{disk: string, path: string} a stored video owned by a shot, session or design image of this project; reading is independent of the project's current release and shot selection. Motion references use their own endpoint.
      *
      * @throws ModelNotFoundException when the render is not one of this project
      */
     public function clipFile(string $projectId, string $renderId): array
     {
-        if ($this->usesShotClipFlow($projectId)) {
-            $owned = $this->selection->ownedRender($projectId, $renderId);
-
-            return ['disk' => (string) config('video.veo.disk'), 'path' => (string) $owned->artifact_path];
-        }
-
         $owned = $this->videoRenders->findOwnedLegacyVideoRenderOrFail($projectId, $renderId);
 
         return ['disk' => (string) config('video.veo.disk'), 'path' => (string) $owned->artifact_path];
-    }
-
-    /** @return bool whether the scene of the project, on the earlier flow of scenes, is a scene of the film cut, rendered as a film segment */
-    public function rendersFilmSegment(string $projectId, string $sceneId): bool
-    {
-        $row = $this->scenes->findSceneForProject($projectId, $sceneId);
-
-        return FilmCutAuthor::isFilmShape($row?->state_json['film_cut_shape'] ?? null);
-    }
-
-    /**
-     * @param  string  $flow  SHOT_CLIP, FILM_SEGMENT or SCENE_CLIP
-     * @param  array<string, mixed>  $data  the validated form
-     * @param  ?string  $actor  who asked, for a film segment
-     * @param  bool  $wantsJson  whether the answer is read by the page script (expectsJson), which then takes the state of the render
-     * @return array{refused: ?string, state: ?array<string, mixed>, ok: bool, reason: string} refused: why nothing was sent, as the render path said it (an exception message, or the reason a film segment gave), null when a render was made; state: the state of the render for the page script (always for a shot clip), null when the form takes the outcome of its submit (ok, reason)
-     */
-    public function sceneRender(string $projectId, string $sceneId, string $flow, array $data, ?string $actor, bool $wantsJson): array
-    {
-        if ($flow === self::SHOT_CLIP) {
-            try {
-                [$render, , $reason] = $this->renders->render($projectId, $sceneId, [
-                    'model_id' => (string) $data['model_id'],
-                    'resolution' => (string) $data['resolution'],
-                    'aspect_ratio' => (string) $data['aspect_ratio'],
-                    'duration_seconds' => (int) $data['duration_seconds'],
-                ], (int) $data['expected_intent_version'], (string) $data['operation_id'], (string) $data['expected_clip_hash']);
-            } catch (Throwable $e) {
-                return ['refused' => $e->getMessage(), 'state' => null, 'ok' => false, 'reason' => ''];
-            }
-
-            return ['refused' => null, 'state' => $this->selection->state($projectId, $render, $reason), 'ok' => true, 'reason' => $reason];
-        }
-
-        if ($flow === self::FILM_SEGMENT) {
-            [$render, $reason] = $this->videoProjectService->renderFilmSegment(
-                $projectId,
-                $actor,
-                $sceneId,
-                Arr::only($data, ['model_id', 'resolution', 'aspect_ratio', 'duration_seconds']),
-                (int) $data['expected_intent_version'],
-                (string) $data['operation_id'],
-            );
-
-            if ($render === null) {
-                return ['refused' => $reason, 'state' => null, 'ok' => false, 'reason' => ''];
-            }
-
-            return $this->submitted($projectId, $render, $wantsJson);
-        }
-
-        try {
-            $plan = $this->videoProjectService->selectedScenePlan($projectId);
-            $revision = (int) $plan['revision'];
-
-            $scene = $this->scenes->findSceneForRevision($projectId, $sceneId, $revision);
-
-            if ($scene === null) {
-                throw new RuntimeException('Scene khong thuoc ban ke hoach dang hien cua du an nay.');
-            }
-
-            $row = collect($plan['scenes'] ?? [])->firstWhere('scene_id', $sceneId);
-            $approved = $this->videoProjectService->sceneKeyframeCells($projectId, $revision)[$sceneId]['approved'] ?? null;
-
-            if ($row === null) {
-                throw new RuntimeException('Scene nay khong nam trong ban ke hoach dang hien.');
-            }
-
-            if ($approved === null) {
-                throw new RuntimeException('Scene chua co anh duyet — duyet o man hinh Scenes truoc.');
-            }
-
-            $source = $this->artifacts->findArtifactOfImage($approved['selected_artifact_id'], $approved['id']);
-
-            if ($source === null) {
-                throw new RuntimeException('Khong tim thay file anh da duyet cua scene nay.');
-            }
-
-            $review = $this->videoProjectService->clipSourcesNeedReview($scene);
-
-            if ($review !== null) {
-                throw new RuntimeException($review.' — render và duyệt lại keyframe trước khi render clip.');
-            }
-
-            $shot = $this->shots->forScene($scene, $row);
-            $render = $this->clips->create(
-                $shot,
-                $source,
-                (string) $data['model_id'],
-                Arr::except($data, ['model_id', 'expected_intent_version', 'operation_id']),
-                (int) $data['expected_intent_version'],
-                (string) $data['operation_id'],
-            );
-        } catch (Throwable $e) {
-            return ['refused' => $e->getMessage(), 'state' => null, 'ok' => false, 'reason' => ''];
-        }
-
-        return $this->submitted($projectId, $render, $wantsJson);
-    }
-
-    /** @return array{refused: null, state: ?array<string, mixed>, ok: bool, reason: string} a render of the earlier flow made: it is submitted now, and the page script takes its state */
-    private function submitted(string $projectId, VideoRender $render, bool $wantsJson): array
-    {
-        [$ok, $reason] = $this->clipExecution->submit($render->id);
-
-        return ['refused' => null, 'state' => $wantsJson ? $this->clipState($projectId, $this->videoRenders->refreshRender($render), $reason) : null, 'ok' => $ok, 'reason' => $reason];
-    }
-
-    /**
-     * @param  string  $flow  SHOT_CLIP: the result is approved for the final step; SCENE_CLIP: it is chosen for the timeline
-     * @param  array{render_id: string, expected_intent_version: int|string, operation_id: string}  $data  the validated form
-     * @param  ?string  $actor  who decides
-     * @return array{ok: bool, message: string} the notice of the choice
-     *
-     * @throws ModelNotFoundException on the earlier flow, when the shot or the render is not one of this project
-     */
-    public function sceneSelect(string $projectId, string $shotId, string $flow, array $data, ?string $actor): array
-    {
-        if ($flow === self::SHOT_CLIP) {
-            try {
-                [, $reason] = $this->selection->approve($projectId, $shotId, (string) $data['render_id'], (int) $data['expected_intent_version'], (string) $data['operation_id'], $actor);
-            } catch (RuntimeException $e) {
-                return ['ok' => false, 'message' => $e->getMessage()];
-            }
-
-            return ['ok' => true, 'message' => $reason === 'replayed' ? 'Thao tác duyệt này đã được ghi trước đó.' : 'Đã duyệt clip của '.$shotId.'.'];
-        }
-
-        $shot = $this->videoShots->findSceneShotOfProjectOrFail($projectId, $shotId);
-        $render = $this->videoRenders->findProductionRenderOfShotOrFail($data['render_id'], $shot->id);
-        [$selected, $reason] = $this->shotIntents->manualSelect(
-            $shot,
-            $render,
-            (int) $data['expected_intent_version'],
-            $data['operation_id'],
-            $actor,
-        );
-
-        if ($selected === null) {
-            return ['ok' => false, 'message' => match ($reason) {
-                'shot_selection_conflict' => 'Clip đã thay đổi ở một thao tác khác. Tải lại trang trước khi chọn.',
-                'shot_selection_incompatible' => 'Clip này không còn khớp đầu vào hiện tại của shot.',
-                'shot_selection_operation_conflict' => 'Mã thao tác đã được dùng cho một lựa chọn khác.',
-                default => 'Không thể chọn clip này.',
-            }];
-        }
-
-        return ['ok' => true, 'message' => $reason === 'replayed'
-            ? 'Thao tác chọn clip này đã được ghi trước đó; lựa chọn hiện tại không bị thay đổi.'
-            : 'Đã chọn clip dùng cho timeline.'];
-    }
-
-    /**
-     * @param  bool  $wantsJson  whether the answer is read by the page script (expectsJson)
-     * @return array{state: ?array<string, mixed>, ok: bool, reason: string} one round of following a clip render of this project with its provider: the state of the render for the page script (always for a moto clip), else the outcome of the poll for the page
-     *
-     * @throws ModelNotFoundException when the render is not one of this project
-     */
-    public function scenePoll(string $projectId, string $renderId, bool $wantsJson): array
-    {
-        if ($this->usesShotClipFlow($projectId)) {
-            $owned = $this->selection->ownedRender($projectId, $renderId);
-            [, $reason] = $this->renders->track((string) $owned->id);
-
-            return ['state' => $this->selection->state($projectId, $this->videoRenders->refreshRender($owned), $reason), 'ok' => true, 'reason' => $reason];
-        }
-
-        // Clip thuoc ve shot (CHECK video_renders_one_owner cho dung mot chu), nen
-        // duong so huu di qua shot. Nhanh `session` giu cho hang cu.
-        $owned = $this->videoRenders->findOwnedLegacyVideoRenderOrFail($projectId, $renderId);
-
-        [$ok, $reason] = $this->clipExecution->poll($owned->id);
-
-        return ['state' => $wantsJson ? $this->clipState($projectId, $this->videoRenders->refreshRender($owned), $reason) : null, 'ok' => $ok, 'reason' => $reason];
-    }
-
-    /**
-     * @param  list<array<string, mixed>>  $scenes
-     * @param  array<string, array<string, mixed>>  $clips
-     * @param  array<string, array<string, mixed>>  $keyframes
-     * @return array{with_keyframe: int, running: int, done: int, failed: int}
-     */
-    private function clipSummary(array $scenes, array $clips, array $keyframes): array
-    {
-        $summary = ['with_keyframe' => 0, 'running' => 0, 'done' => 0, 'failed' => 0];
-
-        foreach ($scenes as $scene) {
-            $key = (string) ($scene['scene_id'] ?? '');
-
-            if (array_key_exists('film_blocked', $scene) ? $scene['film_blocked'] === null : ($keyframes[$key]['approved'] ?? null) !== null) {
-                $summary['with_keyframe']++;
-            }
-
-            $status = $clips[$key]['status'] ?? null;
-
-            $summary['running'] += in_array($status, ['submitting', 'submitted', 'provider_running', 'polling'], true) ? 1 : 0;
-            $summary['done'] += ($clips[$key]['selected_status'] ?? null) === 'succeeded'
-                && ($clips[$key]['selected_validity'] ?? null) === 'valid' ? 1 : 0;
-            $summary['failed'] += $status === 'failed' ? 1 : 0;
-        }
-
-        return $summary;
-    }
-
-    /**
-     * Mot dong trang thai du de man hinh ve lai dung o do, khong phai tai lai trang.
-     *
-     * @return array<string, mixed>
-     */
-    private function clipState(string $id, VideoRender $render, string $reason): array
-    {
-        $shot = $this->videoShots->findShotOfRender($render);
-        $currentIsSelected = $shot !== null
-            && (string) $shot->video_render_id === (string) $render->id;
-        $currentSelectionValid = $currentIsSelected
-            && $this->shotSelections->verdict($shot, $render)['status'] === 'valid';
-        $status = $render->execution_status?->value;
-        $running = in_array($status, ['submitting', 'submitted', 'provider_running', 'polling'], true);
-
-        $state = match (true) {
-            $status === 'succeeded' => 'succeeded',
-            $running => 'running',
-            $status === 'failed' => 'failed',
-            default => 'idle',
-        };
-
-        $note = match ($state) {
-            'running' => 'đang dựng · đã hỏi ' . $render->provider_poll_count . ' lần',
-            'failed' => (string) ($render->failure_message ?? $reason)
-                . ($shot?->video_render_id !== null ? ' Clip đã chọn vẫn được giữ.' : ''),
-            'succeeded' => match (true) {
-                $currentSelectionValid => '',
-                $shot?->video_render_id !== null => 'Lượt mới đã xong; clip đã chọn vẫn được giữ.',
-                default => 'Lượt render đã xong nhưng không đủ điều kiện tự chọn.',
-            },
-            default => $reason,
-        };
-
-        return [
-            'state' => $state,
-            'reason' => $reason,
-            'note' => $note,
-            'poll_url' => route('video-projects.scene-clip-poll', [$id, $render->id]),
-            'file_url' => $state === 'succeeded' && $currentSelectionValid
-                ? route('video-projects.scene-clip-file', [$id, $render->id])
-                : null,
-            'meta' => $render->width && $render->height
-                ? $render->width . '×' . $render->height
-                . ($render->duration_ms ? ' · ' . round($render->duration_ms / 1000, 1) . 's' : '')
-                : '',
-            'intent_version' => $shot?->intent_version,
-            'selected_render_id' => $shot?->video_render_id,
-            'current_is_selected' => $currentSelectionValid,
-            'next_operation_id' => (string) Str::uuid(),
-        ];
-    }
-
-    /**
-     * Danh sach model clip duoc phep chon. Rong nghia la chua model nao duoc chung
-     * minh bang `video:list-gemini-models` — man hinh phai noi that, khong duoc bay
-     * ra mot nut bam vao thi hong.
-     *
-     * @return list<array{id: string, label: string, default: bool}>
-     */
-    private function clipModels(string $task = SceneClipDispatchService::TASK, ?int $segmentSeconds = null): array
-    {
-        $registry = $this->registry;
-
-        if (! $registry->available($task)) {
-            return [];
-        }
-
-        try {
-            $entries = $registry->forTask($task);
-        } catch (InvalidArgumentException $e) {
-            Log::warning('Registry clip hong: ' . $e->getMessage());
-
-            return [];
-        }
-
-        return array_map(static fn(array $entry): array => [
-            'id' => (string) $entry['id'],
-            'label' => (string) $entry['label'],
-            'default' => $entry['default'] === true,
-            'controls' => $segmentSeconds === null
-                ? $entry['controls']
-                : $entry['controls'] + ['durations' => [$segmentSeconds], 'default_duration' => $segmentSeconds],
-        ], $entries);
     }
 }

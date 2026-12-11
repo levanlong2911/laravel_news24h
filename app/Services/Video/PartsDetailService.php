@@ -202,6 +202,10 @@ class PartsDetailService implements QueuedImageService
         return DB::transaction(function () use ($projectId, $expectedHash): VideoPlanningStage {
             VideoProject::query()->whereKey($projectId)->lockForUpdate()->firstOrFail();
 
+            if (($problem = $this->runProblem($projectId)) !== null) {
+                throw new RuntimeException($problem);
+            }
+
             return $this->store($projectId, $this->preview($projectId), $expectedHash);
         });
     }
@@ -399,6 +403,10 @@ class PartsDetailService implements QueuedImageService
                     return ['existing' => (string) $existing->id];
                 }
 
+                if (($problem = $this->runProblem($projectId)) !== null) {
+                    throw new RuntimeException($problem);
+                }
+
                 $preview = $this->current($projectId, $planId);
                 $sheet = $this->sheetOf($projectId, $preview, $cellIds, ['prompt_ready']);
                 $this->same($sheetHash, $sheet['hash']);
@@ -486,6 +494,10 @@ class PartsDetailService implements QueuedImageService
 
         if ($image->image_type !== self::MASTER) {
             throw new RuntimeException('Sai loại ảnh master Reference.');
+        }
+
+        if (($problem = $this->runProblem((string) $image->project_id)) !== null) {
+            throw new RuntimeException($problem);
         }
 
         $preview = $this->current((string) $image->project_id, (string) ($spec['plan_id'] ?? ''));
@@ -984,14 +996,33 @@ class PartsDetailService implements QueuedImageService
         ];
     }
 
-    /** @return array{design: array<string, mixed>, views: array<string, array<string, mixed>>, manifest: array<string, mixed>} the approved model sheet with its design and the approved crop of every view */
-    private function sheetSources(string $projectId): array
+    /** @return array{0: array<string, mixed>, 1: VideoPlanningStage, 2: array<string, mixed>} the approved model sheet, its design stage and the decoded design */
+    private function approvedDesign(string $projectId): array
     {
         $sheet = app(ModelSheetService::class)->approvedSheet($projectId, true);
         $designStage = $this->stages->findStageForProjectOrFail($projectId, $sheet['design_stage_id']);
         $raw = (string) $designStage->raw_response;
-        // A legacy design is read as it is; a v3 design by its checkpoints, the way every later step reads the states.
         $answer = \App\Video\Moto\MotoDesign::decodedRows($raw, is_array($designStage->input_json) ? $designStage->input_json : []) ?? json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+
+        return [$sheet, $designStage, (array) $answer];
+    }
+
+    /** @return ?string why no new plan is saved and no master rendered or sent: the approved model sheet's design is not moto-design-v4 */
+    private function runProblem(string $projectId): ?string
+    {
+        [, , $answer] = $this->approvedDesign($projectId);
+
+        return ($answer['format'] ?? null) === \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4
+            ? null
+            : 'Bản thiết kế của model sheet đã duyệt không theo '.\App\Video\Moto\MotoContract::DESIGN_FORMAT_V4.' — định dạng thiết kế cũ thuộc luồng đã gỡ, không dựng ảnh chi tiết từ nó.';
+    }
+
+    /** @return array{design: array<string, mixed>, views: array<string, array<string, mixed>>, manifest: array<string, mixed>} the approved model sheet with its design and the approved crop of every view */
+    private function sheetSources(string $projectId): array
+    {
+        [$sheet, $designStage, $answer] = $this->approvedDesign($projectId);
+        // A v4 design is read as it is. Chỉ đọc lịch sử: an older design is read by its checkpoints, the way HEAD read it,
+        // so the plan, masters and reviews already stored for it still show; runs from it are refused by runProblem().
         $design = ($answer['format'] ?? null) === \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4
             ? (array) $answer['data']
             : \App\Video\Moto\MotoDesignStates::normalize($answer);
@@ -1023,7 +1054,7 @@ class PartsDetailService implements QueuedImageService
             'views' => $views,
             'manifest' => [
                 'design_stage_id' => (string) $designStage->id,
-                'design_raw_sha256' => hash('sha256', $raw),
+                'design_raw_sha256' => hash('sha256', (string) $designStage->raw_response),
                 'model_sheet_set_id' => (string) $sheet['set_id'],
                 'model_sheet_image_id' => (string) $sheet['master_image_id'],
                 'model_sheet_artifact_id' => (string) $sheet['master_artifact_id'],

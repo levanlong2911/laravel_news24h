@@ -145,6 +145,15 @@ final class MotoContract
     /** @var string the input of the locations of a script of moto-script-v4 (MotoLocations 5.x): variables with the aspect ratio, the actual length of the film from its stored timeline and the visual style; the main idea, hero beat and final payoff of the story; and each beat with its id, act, length, purpose, visual intent, action, result, transition and sound intent in the order of the script. Nothing of the design is sent */
     public const LOCATIONS_INPUT_V6 = 'moto-locations-input-v6';
 
+    /** @var string the input of the locations of a release of the story world: the sixth input whose story also carries story.world of the approved script, and the location history that script pinned (location_history). Nothing of the design is sent */
+    public const LOCATIONS_INPUT_V7 = 'moto-locations-input-v7';
+
+    /** @var string the input of the script of a release of the story world: the ninth input with the story context copied from the pinned design and its DNA (story_context) and the location history the ideas run pinned (location_history) */
+    public const SCRIPT_INPUT_V10 = 'moto-script-input-v10';
+
+    /** @var string the input of the ideas step of such a release: the second ideas input with story_context and location_history */
+    public const SCRIPT_IDEAS_INPUT_V3 = 'moto-script-ideas-input-v3';
+
     /** @var string the answer of such locations: places with their zones and the one design of their set, empty background views that each map the beat portions they serve (beat, part, sequence, zone), the continuity of connected views and the beat portions no view serves */
     public const LOCATIONS_FORMAT_V5 = 'moto-locations-v5';
 

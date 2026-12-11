@@ -15,6 +15,7 @@ use App\Video\Inspiration\ClaudeInspirationAnalyst;
 use App\Video\Inspiration\PhaseOneEvidence;
 use App\Video\Moto\MotoContract;
 use App\Video\Moto\MotoPipelineRelease;
+use App\Video\Moto\RetiredWorkflow;
 use App\Video\Superyacht\Spec\PhaseResolver;
 use RuntimeException;
 
@@ -80,7 +81,10 @@ final class InspirationInputBuilder
             throw new RuntimeException("Category {$category->slug} has no configured workflow.");
         }
 
-        $articleBlock ??= $this->article($project);
+        // A run of a retired workflow is not prepared — neither for a request nor for a worker that took a queued one.
+        RetiredWorkflow::refuse($project);
+
+        $articleBlock ??=$this->article($project);
         $bundle = $this->resolver->forProject($project, ClaudeInspirationAnalyst::ACTION);
 
         $moto = MotoContract::is($workflow);

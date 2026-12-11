@@ -12,7 +12,6 @@ use App\Repositories\Interfaces\VideoArtifactRepositoryInterface;
 use App\Repositories\Interfaces\VideoCostEntryRepositoryInterface;
 use App\Repositories\Interfaces\VideoDesignImageRepositoryInterface;
 use App\Video\Media\OpenAiImagePricing;
-use App\Video\Reference\ReferenceSheet;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -294,82 +293,6 @@ class DesignImageStore
             "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(prompt_spec_json, '$.subject_key')), ?) = ?",
             [VisualIdentityStore::DEFAULT_SUBJECT_KEY, $subjectKey],
         );
-    }
-
-    /**
-     * @param  array<string, mixed>  $spec
-     * @return array{0: ?VideoDesignImage, 1: string} [$image, $reason]
-     *                                                reason: created|already_exists|project_not_found
-     */
-    public function createReference(string $projectId, string $creator, array $spec): array
-    {
-        $spec = $this->withPriceSnapshot($spec);
-        $sha = $this->identityHash($spec, array_merge([
-            'source_artifact_sha256',
-            'view_key',
-            'environment',
-            'identity_lock_hash',
-            'derivation_version',
-        ], match ($spec['derivation_version'] ?? null) {
-            ReferencePromptWriter::DERIVATION_VERSION => ['identity_anchor_artifact_id', 'identity_anchor_sha256'],
-            ReferencePromptWriter::PLAN_DERIVATION_VERSION => [
-                'identity_anchor_artifact_id',
-                'identity_anchor_sha256',
-                'reference_mode',
-                'reference_plan_stage_id',
-                'request_id',
-                'build_stage',
-                'design_content_hash',
-            ],
-            ReferenceSheet::DERIVATION_VERSION => [
-                'identity_anchor_artifact_id',
-                'identity_anchor_sha256',
-                'reference_mode',
-                'sheet_state',
-                'layout_version',
-                'sheet_prompt_sha256',
-                'design_content_hash',
-            ],
-            default => [],
-        }));
-
-        try {
-            return DB::transaction(function () use ($projectId, $creator, $spec, $sha) {
-                VideoProject::query()->whereKey($projectId)->lockForUpdate()->firstOrFail();
-
-                $existing = $this->findReferenceByHash($projectId, $sha);
-
-                if ($existing !== null) {
-                    return [$existing, 'already_exists'];
-                }
-
-                return [
-                    VideoDesignImage::create([
-                        'project_id' => $projectId,
-                        'identity_id' => $spec['identity_id'] ?? null,
-                        'image_code' => $this->nextImageCode($projectId, $creator, '_reference_v'),
-                        'image_type' => self::REFERENCE_TYPE,
-                        'slot_index' => $spec['slot_index'],
-                        'source_image_id' => $spec['source_image_id'],
-                        'prompt_spec_json' => $spec,
-                        'prompt_sha256' => $sha,
-                        'status' => 'candidate',
-                        'revision' => 1,
-                    ]),
-                    'created',
-                ];
-            });
-        } catch (ModelNotFoundException) {
-            return [null, 'project_not_found'];
-        } catch (UniqueConstraintViolationException $e) {
-            $existing = $this->findReferenceByHash($projectId, $sha);
-
-            if ($existing === null) {
-                throw $e;
-            }
-
-            return [$existing, 'already_exists'];
-        }
     }
 
     /**
@@ -853,15 +776,6 @@ class DesignImageStore
             'status' => DesignImageStatus::CANDIDATE->value,
             'revision' => 1,
         ]);
-    }
-
-    private function findReferenceByHash(string $projectId, string $sha): ?VideoDesignImage
-    {
-        return VideoDesignImage::query()
-            ->where('project_id', $projectId)
-            ->where('image_type', self::REFERENCE_TYPE)
-            ->where('prompt_sha256', $sha)
-            ->first();
     }
 
     /**

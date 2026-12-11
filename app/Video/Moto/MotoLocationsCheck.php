@@ -51,6 +51,9 @@ final class MotoLocationsCheck
     }
 
     /**
+     * Chỉ đọc lịch sử for moto-locations-v1–v4: the panel still scores a stored location set of those formats so its history
+     * reads as before the cleanup; no run of them is written any more (MotoLocations::inputs() refuses them).
+     *
      * @param  ?array<string, mixed>  $response
      * @param  array<string, mixed>  $context
      * @param  list<array{code: string, path: string, message: string}>  $schema

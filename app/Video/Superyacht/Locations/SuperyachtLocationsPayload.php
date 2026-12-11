@@ -6,6 +6,7 @@ namespace App\Video\Superyacht\Locations;
 
 use RuntimeException;
 
+/** Chỉ đọc lịch sử: the design context of a stored yacht location set (SuperyachtLocations::completeContext()); build() and spatial() have no caller since the yacht inputs refuse. */
 final class SuperyachtLocationsPayload
 {
     public const VERSION = 'phase5-payload-v7';

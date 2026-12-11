@@ -15,6 +15,11 @@ interface VideoDesignImageRepositoryInterface extends RepositoryInterface
     public function findForProject(string $projectId, ?string $imageId): ?VideoDesignImage;
 
     /**
+     * @return Collection<int, string> the ids of the design images of the project whose render is queued, claimed or rendering, ordered by id
+     */
+    public function findInFlightImageIdsOfProject(string $projectId): Collection;
+
+    /**
      * @param  string  $projectId
      * @param  string  $imageType
      * @param  ?string  $imageId

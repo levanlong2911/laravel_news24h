@@ -153,6 +153,8 @@
                     @endif
                     @if($latestIdeas['problem'] !== null)
                         <div class="line"><span class="k">Bộ ý tưởng</span><span class="v" style="color:var(--vp-red)">{{ $latestIdeas['problem'] }} Không viết kịch bản từ bộ này.</span></div>
+                    @elseif($latestIdeas['rewrite_problem'] !== null)
+                        <div class="line"><span class="k">Bộ ý tưởng</span><span class="v" style="color:var(--vp-amber-fg)">Không còn phù hợp để viết lại dưới cấu hình hiện tại: {{ $latestIdeas['rewrite_problem'] }}</span></div>
                     @endif
                     @foreach($latestIdeas['warnings'] as $warning)
                         <div class="line"><span class="k">Cảnh báo ý tưởng</span><span class="v" style="color:var(--vp-amber-fg)">{{ $warning }}</span></div>
@@ -250,6 +252,9 @@
                         <div class="va-lbl" style="font-weight:400;color:var(--vp-red)">Lượt ý tưởng {{ $shownIdeas['stage_id'] }} mà bản này viết từ đó không còn.</div>
                     @else
                         <div class="va-lbl" style="font-weight:400">Ý tưởng đã chọn: {{ $shownIdeas['selected_idea_id'] ?? '—' }}@if($chosenIdea !== null) — {{ $chosenIdea['title'] ?? '' }}@endif (từ bộ ý tưởng rev {{ $shownIdeas['revision'] }})</div>
+                        @if($shownIdeas['rewrite_problem'] !== null)
+                            <div class="va-lbl" style="font-weight:400;color:var(--vp-amber-fg)">Bộ ý tưởng rev {{ $shownIdeas['revision'] }} không còn phù hợp để viết lại dưới cấu hình hiện tại: {{ $shownIdeas['rewrite_problem'] }}</div>
+                        @endif
                         <div class="va-lbl" style="font-weight:400;color:var(--vp-dim)">Chi phí: {{ $shownIdeas['model'] ?? '—' }}@if($shownIdeas['provider_model'] !== null) ({{ $shownIdeas['provider_model'] }})@endif ${{ number_format((float) ($shownIdeas['cost_usd'] ?? 0), 3) }} · {{ $shown['model'] ?? '—' }}@if($shown['provider_model'] !== null) ({{ $shown['provider_model'] }})@endif ${{ number_format((float) ($shown['cost_usd'] ?? 0), 3) }} · tổng ${{ number_format($shownIdeas['total_cost_usd'], 3) }}</div>
                         @include('video-projects.partials.script-ideas', ['ideas' => $shownIdeas['ideas'], 'selectedIdeaId' => $shownIdeas['selected_idea_id'], 'label' => 'Ba ý tưởng của bộ rev '.$shownIdeas['revision']])
                     @endif
@@ -367,6 +372,9 @@
                         <div class="line"><span class="k">Logline</span><span class="v">{{ $story['logline'] }}</span></div>
                         <div class="line"><span class="k">Hero</span><span class="v">{{ $story['hero_beat'] }}</span></div>
                         <div class="line"><span class="k">Khép lại</span><span class="v">{{ $story['final_payoff'] }}</span></div>
+                        @if(is_array($story['world'] ?? null))
+                            @include('video-projects.partials.story-world', ['world' => $story['world']])
+                        @endif
                         @foreach($doc['characters'] as $character)
                             <div class="line"><span class="k">{{ $character['id'] }} · {{ $character['role_id'] }}</span><span class="v">{{ $character['description'] }}</span></div>
                         @endforeach

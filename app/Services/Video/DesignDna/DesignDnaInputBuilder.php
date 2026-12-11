@@ -18,6 +18,7 @@ use App\Video\Llm\JsonAnswer;
 use App\Video\Moto\MotoContract;
 use App\Video\Moto\MotoDnaCheck;
 use App\Video\Moto\MotoPipelineRelease;
+use App\Video\Moto\RetiredWorkflow;
 use App\Video\Superyacht\Spec\PhaseResolver;
 use App\Video\Superyacht\Spec\ResolvedPhase;
 use RuntimeException;
@@ -98,6 +99,9 @@ final class DesignDnaInputBuilder
         if (! is_string($workflow) || $workflow === '') {
             throw new RuntimeException("Chủ đề {$category->slug} chưa cấu hình workflow.");
         }
+
+        // A run of a retired workflow is not prepared — neither for a request nor for a worker that took a queued one.
+        RetiredWorkflow::refuse($project);
 
         $moto = MotoContract::is($workflow);
         $stage = $this->stages->findStageOutputOrFail($phaseOne['stage_id']);

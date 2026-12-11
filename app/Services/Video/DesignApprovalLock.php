@@ -15,7 +15,9 @@ use App\Repositories\Interfaces\AiPhaseRepositoryInterface;
 use App\Repositories\Interfaces\VideoArtifactRepositoryInterface;
 use App\Repositories\Interfaces\VideoDesignImageRepositoryInterface;
 use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
+use App\Repositories\Interfaces\VideoProjectRepositoryInterface;
 use App\Video\Moto\MotoContract;
+use App\Video\Moto\MotoPipelineRelease;
 use App\Video\Moto\MotoDesignAssembly;
 use App\Video\Moto\MotoDesignCheck;
 use App\Video\Llm\JsonAnswer;
@@ -40,6 +42,7 @@ final class DesignApprovalLock
         private readonly VideoDesignImageRepositoryInterface $images,
         private readonly VideoArtifactRepositoryInterface $artifacts,
         private readonly AiPhaseRepositoryInterface $phases,
+        private readonly VideoProjectRepositoryInterface $projects,
     ) {}
 
     /** @return ?VideoPlanningStage the newest succeeded design, the one the panel shows and the model sheet works from */
@@ -119,6 +122,12 @@ final class DesignApprovalLock
             return $problem;
         }
 
+        $problem = $this->restartProblem($projectId, $design, $workflow);
+
+        if ($problem !== null) {
+            return $problem;
+        }
+
         if (! MotoCheckRules::usable($this->checkOf($design))) {
             return 'Bản thiết kế nguồn chưa đạt kiểm tự động.';
         }
@@ -133,6 +142,45 @@ final class DesignApprovalLock
         return is_string($pinned) && $newest !== null && (string) $newest !== $pinned
             ? 'Design DNA đã đổi so với bản thiết kế này.'
             : null;
+    }
+
+    /**
+     * Only for a moto project still under a controlled DNA restart (MotoPipelineRelease::activeRestart()): a design is a
+     * source of that restart when the runs it is built from were pinned to the revisions the target release pins for each
+     * restarted phase — Phase 3 by the design run, Phase 2 by its DNA run. The pinned ids alone are compared; nothing is
+     * judged from the content. A design written before the move stays readable but no new model sheet is rendered or
+     * approved from it. A project never moved this way keeps the rule of sourceProblem() as it was.
+     *
+     * @return ?string why this design is not a source of the restart the project is under, null when it is or no restart applies
+     */
+    public function restartProblem(string $projectId, VideoPlanningStage $design, string $workflow): ?string
+    {
+        if (! MotoContract::is($workflow)) {
+            return null;
+        }
+
+        $restart = MotoPipelineRelease::activeRestart((array) $this->projects->findMetadata($projectId));
+
+        if ($restart === null) {
+            return null;
+        }
+
+        $dnaId = $design->input_json['dna_stage_id'] ?? null;
+        $dna = is_string($dnaId) ? $this->stages->findStageForProject($projectId, $dnaId) : null;
+        $pinned = [
+            'phase-2' => $dna?->input_json['phase_id'] ?? null,
+            'phase-3' => $design->input_json['phase_id'] ?? null,
+        ];
+
+        foreach ($restart['phases'] as $code) {
+            $allowed = array_column((array) ($this->resolver->rule($workflow, $restart['to'], $code)['revisions'] ?? []), 'id');
+
+            if (! in_array($pinned[$code] ?? null, $allowed, true)) {
+                return "Dự án đã chuyển sang {$restart['to']} để chạy lại DNA (--restart-dna): bản thiết kế này không dựng từ {$code} của release đó — chạy DNA mới rồi thiết kế mới. Bản cũ vẫn xem được, nhưng không render hay duyệt model sheet mới từ nó.";
+            }
+        }
+
+        return null;
     }
 
     /** @var array<string, array<string, mixed>> the checks already made again in this request, by design, its raw answer and the sources it pinned */

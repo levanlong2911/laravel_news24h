@@ -47,6 +47,7 @@ final class ScriptPanel
         $estimate = null;
         $latestIdeas = null;
         $historyFromRevision = null;
+        $preview = null;
 
         if ($supported) {
             try {
@@ -95,6 +96,18 @@ final class ScriptPanel
         }
 
         $settings = $run['settings'] ?? null;
+        // Whether a script may still be written from a stored ideas run is the check the script step makes before any model call
+        // (ScriptInputBuilder::ideasRewriteProblem()); each ideas run is checked once per page, the newest one on the run the page already built.
+        $rewriteProblems = [];
+        $rewriteProblem = function (VideoPlanningStage $ideasStage) use ($projectId, $preview, &$rewriteProblems): ?string {
+            $id = (string) $ideasStage->id;
+
+            if (! array_key_exists($id, $rewriteProblems)) {
+                $rewriteProblems[$id] = $this->inputs->ideasRewriteProblem($projectId, $ideasStage, $preview);
+            }
+
+            return $rewriteProblems[$id];
+        };
         [$evaluation, $integrity] = $shown === null ? [[], null] : $this->sources->inspect($projectId, $shown);
         $briefForm = null;
         $sourceProblem = null;
@@ -129,7 +142,7 @@ final class ScriptPanel
             'stuck' => $active !== null && $active->status === VideoPlanningStageStatus::RUNNING->value && $active->lease_expires_at?->isFuture() !== true,
             'error' => $latest !== null && $latest->status === VideoPlanningStageStatus::FAILED->value ? $latest->error_message : null,
             'stream' => PlanningStageStore::streamOf($active),
-            'two_step' => $twoStep ? $this->twoStepState($projectId, $latestIdeas, $ideasOpen, $latest, $historyFromRevision, $estimate, $run) : null,
+            'two_step' => $twoStep ? $this->twoStepState($projectId, $latestIdeas, $ideasOpen, $latest, $historyFromRevision, $estimate, $run, $rewriteProblem) : null,
             'history' => $stages->map(static fn (VideoPlanningStage $stage): array => [
                 'id' => (string) $stage->id,
                 'revision' => (int) $stage->planning_revision,
@@ -162,7 +175,7 @@ final class ScriptPanel
                 'cost_usd' => $shown->cost_usd === null ? null : (float) $shown->cost_usd,
                 'model' => $shown->model,
                 'provider_model' => $shown->provider_model,
-                'ideas' => $this->ideasOfScript($projectId, $shown, $evaluation['document'] ?? null),
+                'ideas' => $this->ideasOfScript($projectId, $shown, $evaluation['document'] ?? null, $rewriteProblem),
                 'duration' => self::durationOf($shown, $integrity === null ? ($evaluation['derived'] ?? null) : null),
                 'has_requirements' => $check !== null && (array) ($check['requirements'] ?? []) !== [],
             ],
@@ -176,22 +189,25 @@ final class ScriptPanel
      * @param  ?int  $historyFromRevision  the ideas run whose pinned story history the estimate counts; null when it counts none
      * @param  ?array<string, mixed>  $estimate  ScriptInputBuilder::estimate()
      * @param  ?array<string, mixed>  $run  the ideas run the page previews (ScriptInputBuilder::buildIdeasPreview())
-     * @return array{progress: ?string, history_from_revision: ?int, continue: ?string, latest_ideas: ?array<string, mixed>, estimate: ?array<string, mixed>, ideas_model: ?string, writer_model: ?string, history_count: ?int, operation_ids: array<string, string>} what a two-step Phase 4 shows besides the runs of its script: the step that runs now, the step "continue" would run (ideas when the newest ideas failed, script when the newest ideas passed and no script was written from them or the newest one failed), the newest ideas and the estimate of one create
+     * @param  callable(VideoPlanningStage): ?string  $rewriteProblem  why a script can no longer be written from a stored ideas run (ScriptInputBuilder::ideasRewriteProblem(), once per run)
+     * @return array{progress: ?string, history_from_revision: ?int, continue: ?string, latest_ideas: ?array<string, mixed>, estimate: ?array<string, mixed>, ideas_model: ?string, writer_model: ?string, history_count: ?int, operation_ids: array<string, string>} what a two-step Phase 4 shows besides the runs of its script: the step that runs now, the step "continue" would run (ideas when the newest ideas failed, script when the newest ideas passed, still match the inputs of the ideas step now and no script was written from them or the newest one failed), the newest ideas — with why a script may no longer be written from them — and the estimate of one create
      */
-    private function twoStepState(string $projectId, ?VideoPlanningStage $latestIdeas, bool $ideasOpen, ?VideoPlanningStage $latestScript, ?int $historyFromRevision, ?array $estimate, ?array $run): array
+    private function twoStepState(string $projectId, ?VideoPlanningStage $latestIdeas, bool $ideasOpen, ?VideoPlanningStage $latestScript, ?int $historyFromRevision, ?array $estimate, ?array $run, callable $rewriteProblem): array
     {
         $scriptOpen = $latestScript !== null && in_array($latestScript->status, [VideoPlanningStageStatus::PENDING->value, VideoPlanningStageStatus::RUNNING->value], true);
         $continue = null;
         $problem = null;
+        $inputsProblem = null;
 
         if ($latestIdeas !== null && ! $ideasOpen && ! $scriptOpen) {
             if ($latestIdeas->status === VideoPlanningStageStatus::FAILED->value) {
                 $continue = 'ideas';
             } elseif ($latestIdeas->status === VideoPlanningStageStatus::SUCCEEDED->value) {
                 $problem = ScriptIdeaService::problem($latestIdeas);
+                $inputsProblem = $problem === null ? $rewriteProblem($latestIdeas) : null;
                 $written = $this->stages->findScriptRunsFromIdeas($projectId, (string) $latestIdeas->id)->first();
 
-                if ($problem === null && ($written === null || $written->status === VideoPlanningStageStatus::FAILED->value)) {
+                if ($problem === null && $inputsProblem === null && ($written === null || $written->status === VideoPlanningStageStatus::FAILED->value)) {
                     $continue = 'script';
                 }
             }
@@ -207,7 +223,8 @@ final class ScriptPanel
             'continue' => $continue,
             'latest_ideas' => $latestIdeas === null ? null : self::ideasSummary($latestIdeas) + [
                 'problem' => $problem,
-                'rewritable' => $latestIdeas->status === VideoPlanningStageStatus::SUCCEEDED->value && $problem === null,
+                'rewrite_problem' => $inputsProblem,
+                'rewritable' => $latestIdeas->status === VideoPlanningStageStatus::SUCCEEDED->value && $problem === null && $inputsProblem === null,
             ],
             'estimate' => $estimate,
             'ideas_model' => $run === null ? null : $run['settings']['model'].($run['settings']['effort'] === null ? '' : ' (effort '.$run['settings']['effort'].')'),
@@ -224,9 +241,10 @@ final class ScriptPanel
 
     /**
      * @param  ?array<string, mixed>  $document  the answer of the shown script as its check read it
-     * @return ?array<string, mixed> the ideas run a script of a two-step release was written from, with the idea it chose and the cost of both calls; null for a script written in one call
+     * @param  callable(VideoPlanningStage): ?string  $rewriteProblem  why a script can no longer be written from a stored ideas run (ScriptInputBuilder::ideasRewriteProblem(), once per run)
+     * @return ?array<string, mixed> the ideas run a script of a two-step release was written from, with the idea it chose, the cost of both calls and why a script may no longer be written from it; null for a script written in one call
      */
-    private function ideasOfScript(string $projectId, VideoPlanningStage $shown, ?array $document): ?array
+    private function ideasOfScript(string $projectId, VideoPlanningStage $shown, ?array $document, callable $rewriteProblem): ?array
     {
         $ideasStageId = is_array($shown->input_json) ? ($shown->input_json['source']['script_ideas_stage_id'] ?? null) : null;
 
@@ -242,10 +260,13 @@ final class ScriptPanel
         }
 
         $summary = self::ideasSummary($ideasStage);
+        $problem = ScriptIdeaService::problem($ideasStage);
+        $inputsProblem = $problem === null ? $rewriteProblem($ideasStage) : null;
 
         return $summary + [
             'missing' => false,
-            'rewritable' => ScriptIdeaService::problem($ideasStage) === null,
+            'rewrite_problem' => $inputsProblem,
+            'rewritable' => $problem === null && $inputsProblem === null,
             'selected_idea_id' => $selectedIdeaId,
             'total_cost_usd' => (float) ($summary['cost_usd'] ?? 0) + (float) ($shown->cost_usd ?? 0),
         ];

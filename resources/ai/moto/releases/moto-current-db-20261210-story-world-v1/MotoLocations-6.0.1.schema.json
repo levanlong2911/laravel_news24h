@@ -1,0 +1,280 @@
+{
+    "title": "MotoLocations 6.0.1",
+    "description": "The complete locations and empty background views of the approved script. One schema for API output and stored response. Compact rows reduce the compiled grammar; every row has exactly its documented columns, all cells are strings. Never omit a cell: use an empty string when appropriate. Boolean cells are exactly \"true\" or \"false\"; sequence cells are positive decimal integers written as strings. Each field carries one kind of information: state a fact once, in the field responsible for it, and do not retell architecture, light or negations in other fields.",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+        "format",
+        "status",
+        "data",
+        "flags"
+    ],
+    "properties": {
+        "format": {
+            "type": "string",
+            "const": "moto-locations-v6"
+        },
+        "status": {
+            "type": "string",
+            "enum": [
+                "ok",
+                "partial",
+                "fail"
+            ],
+            "description": "ok for a complete proposal; partial when some beat portions remain unassigned and are listed in unplated; fail when no usable proposal can be produced, with the reason in flags."
+        },
+        "data": {
+            "$ref": "#/$defs/data"
+        },
+        "flags": {
+            "type": "array",
+            "items": {
+                "type": "string"
+            }
+        }
+    },
+    "$defs": {
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "locations",
+                "backgrounds",
+                "continuity",
+                "unplated"
+            ],
+            "properties": {
+                "locations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/location"
+                    },
+                    "description": "Each physical place once."
+                },
+                "backgrounds": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/background"
+                    },
+                    "description": "Static empty background views."
+                },
+                "continuity": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/continuity"
+                    },
+                    "description": "Continuity of connected backgrounds."
+                },
+                "unplated": {
+                    "type": "array",
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Exactly 4 string cells: [beat, part, sequence, reason]. sequence starts at \"1\"."
+                    },
+                    "description": "Unassigned beat portions; empty for status ok."
+                }
+            }
+        },
+        "location": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "id",
+                "name",
+                "setting",
+                "space",
+                "architecture",
+                "identity_rules",
+                "zones",
+                "objects"
+            ],
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "LOC01, LOC02, ... unique in the answer."
+                },
+                "name": {
+                    "type": "string"
+                },
+                "setting": {
+                    "type": "string",
+                    "enum": [
+                        "interior",
+                        "exterior",
+                        "mixed"
+                    ]
+                },
+                "space": {
+                    "type": "string",
+                    "description": "The type of space, its scale and its overall organisation. Not the light of a particular view."
+                },
+                "architecture": {
+                    "type": "string",
+                    "description": "The structure, surfaces, openings and fixed geometry of the place. Not camera, action or time."
+                },
+                "identity_rules": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "The identifying features that must stay the same across every view of this place. Not a fixed darkness, light state or time of day unless the story itself locks it."
+                },
+                "zones": {
+                    "type": "array",
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Exactly 4 string cells: [id, name, purpose, description]. id is Z01, Z02, ... unique within this location."
+                    },
+                    "description": "Working zones of this location."
+                },
+                "objects": {
+                    "type": "array",
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Exactly 8 string cells: [id, name, zone, description, material, position, condition, present]. Each id is unique within this location. zone is a zone id or an empty string. This is the BASE state. present is exactly \"true\" or \"false\"."
+                    },
+                    "description": "Environmental equipment and props in their base state; no people, motorcycles or motorcycle components."
+                }
+            }
+        },
+        "background": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "id",
+                "name",
+                "location",
+                "view",
+                "uses",
+                "visible_objects",
+                "set_state",
+                "avoid"
+            ],
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "BG01, BG02, ... unique in the answer."
+                },
+                "name": {
+                    "type": "string"
+                },
+                "location": {
+                    "type": "string",
+                    "description": "The LOC id of this place."
+                },
+                "view": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Exactly 8 string cells: [sharing, composition, camera, time_of_day, lighting, weather, atmosphere, ground]. composition is the part of the space and the empty area this view shows, not a retelling of the whole location. camera is ONE static reference view in words, not a moving camera path. lighting names its sources, their direction and the areas that must read clearly, without repeating the architecture or negations. ground is exactly dry, wet or unspecified."
+                },
+                "uses": {
+                    "type": "array",
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Exactly 4 string cells: [beat, part, sequence, zone]. beat belongs to the supplied script; part names a portion of that beat (not a motorcycle component). sequence is \"1\", \"2\", ... within the beat. zone belongs to this location. Several views may serve the same portion."
+                    },
+                    "description": "All script portions this view serves."
+                },
+                "visible_objects": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "set_state": {
+                    "$ref": "#/$defs/set_state"
+                },
+                "avoid": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "What this view in particular must avoid. Do not repeat the fixed empty-environment requirement, and never exclude the environment the script chose."
+                }
+            }
+        },
+        "set_state": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "name",
+                "changes"
+            ],
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "changes": {
+                    "type": "array",
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Exactly 5 string cells: [ref, zone, position, condition, present]. ref is an object id of the location and occurs at most once here. An empty zone, position or condition keeps its base value. present is exactly \"true\" or \"false\". Only list objects that differ from the BASE state; [] when unchanged."
+                    },
+                    "description": "Only the changes of objects from their base state, never a copy of every object."
+                }
+            }
+        },
+        "continuity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "backgrounds",
+                "same_layout",
+                "same_camera",
+                "may_change",
+                "requirement"
+            ],
+            "properties": {
+                "backgrounds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Ids of the connected backgrounds."
+                },
+                "same_layout": {
+                    "type": "boolean"
+                },
+                "same_camera": {
+                    "type": "boolean"
+                },
+                "may_change": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "camera",
+                            "light",
+                            "time_of_day",
+                            "weather",
+                            "atmosphere",
+                            "ground",
+                            "objects"
+                        ]
+                    }
+                },
+                "requirement": {
+                    "type": "string",
+                    "description": "What stays the same between these backgrounds."
+                }
+            }
+        }
+    }
+}

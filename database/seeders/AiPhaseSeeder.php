@@ -27,10 +27,7 @@ class AiPhaseSeeder extends Seeder
         /** @var array{schemas: list<array<string, mixed>>, phases: list<array<string, mixed>>, links: list<array<string, mixed>>} $data */
         $data = ['schemas' => [], 'phases' => [], 'links' => []];
 
-        $files = glob(self::DATA_FILES) ?: [];
-        natsort($files);
-
-        foreach ($files as $file) {
+        foreach ($this->dataFiles() as $file) {
             $data = array_merge_recursive($data, require $file);
         }
 
@@ -56,6 +53,15 @@ class AiPhaseSeeder extends Seeder
 
             $this->assertOneCurrentPerPhase();
         });
+    }
+
+    /** @return list<string> the data files this seeder loads, in load order: every ai_phases*.php of data/ in natural order */
+    protected function dataFiles(): array
+    {
+        $files = glob(self::DATA_FILES) ?: [];
+        natsort($files);
+
+        return array_values($files);
     }
 
     /**

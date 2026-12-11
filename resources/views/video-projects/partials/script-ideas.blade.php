@@ -10,6 +10,9 @@
                                 <div class="line"><span class="k">Ra mắt</span><span class="v">{{ $idea['reveal'] ?? '' }}</span></div>
                                 <div class="line"><span class="k">Chạy</span><span class="v">{{ $idea['ride'] ?? '' }}</span></div>
                                 <div class="line"><span class="k">Kết</span><span class="v">{{ $idea['ending'] ?? '' }}</span></div>
+                                @if(is_array($idea['world'] ?? null))
+                                    @include('video-projects.partials.story-world', ['world' => $idea['world']])
+                                @endif
                                 <div class="line"><span class="k">Âm thanh</span><span class="v">{{ $idea['sound_direction'] ?? '' }}</span></div>
                                 <div class="line"><span class="k">Khác lịch sử</span><span class="v">{{ $idea['difference_from_history'] ?? '' }}</span></div>
                                 <div class="line"><span class="k">Rủi ro</span><span class="v">{{ implode(' · ', (array) ($idea['risks'] ?? [])) ?: '—' }}</span></div>

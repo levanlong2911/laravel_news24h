@@ -9,7 +9,7 @@
                     <em>Phase 3 — hồ sơ thiết kế (draft)</em>
                     <span class="grow"></span>
                     @if($yachtKept)<span class="va-tag ok">Đã duyệt (model sheet)</span>@elseif($yacht['analysed'])<span class="va-tag blue">Đã thiết kế</span>@endif
-                    @if($yachtKept || ($yacht['analysed'] && ! $yacht['dna_stale'] && ($yachtCheck['verdict'] ?? null) === \App\Video\YachtDesign\YachtDesignCheck::PASS))
+                    @if($yachtKept || ($yacht['analysed'] && ! $yacht['dna_stale'] && ($yachtCheck['verdict'] ?? null) === \App\Video\Moto\MotoDesignCheck::PASS))
                         <a class="vp-btn sm" href="#modelSheetPanel">Model sheet →</a>
                     @endif
                     @if($yacht['running'])
@@ -107,6 +107,7 @@
                             @if($yacht['name'])
                                 <div class="line"><span class="k">{{ $yacht['moto'] ? 'Tên xe' : 'Tên tàu' }}</span><span class="v">{{ $yacht['name'] }}@if($yacht['loa']) · LOA {{ $yacht['loa'] }} m @endif</span></div>
                             @endif
+                            {{-- LOA and YACHT ANCHOR: chỉ đọc lịch sử — a stored yacht design of the retired flow, shown as it was. --}}
                             @if($yacht['yacht_anchor'])
                                 <div class="line"><span class="k">YACHT ANCHOR</span><span class="v">{{ $yacht['yacht_anchor'] }}</span></div>
                             @endif

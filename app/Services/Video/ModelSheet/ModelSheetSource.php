@@ -82,6 +82,10 @@ final class ModelSheetSource
             throw new RuntimeException($problem);
         }
 
+        if (($problem = $this->approval->restartProblem($projectId, $stage, $workflow)) !== null) {
+            throw new RuntimeException($problem);
+        }
+
         $raw = (string) $stage->raw_response;
         $design = MotoDesign::decodedRows($raw, is_array($stage->input_json) ? $stage->input_json : []) ?? JsonAnswer::object($raw);
         $canonicalHash = ModelSheetService::designHash($stage, $workflow);
@@ -138,7 +142,12 @@ final class ModelSheetSource
         return $this->designPanels[$projectId] ??= $this->design->panel($projectId);
     }
 
-    /** @return array{0: VideoPlanningStage, 1: array<string, mixed>, 2: array<string, mixed>} */
+    /**
+     * The identity (input and snapshot) of the set of the project's current design. It reads stored rows and calls no model;
+     * opening the set is ModelSheetSets::activeSet(), which opens and sends sets for the moto workflow only.
+     *
+     * @return array{0: VideoPlanningStage, 1: array<string, mixed>, 2: array<string, mixed>}
+     */
     public function source(string $projectId): array
     {
         [$stage, $design, $canonicalHash, $categoryId, $workflow] = $this->context($projectId);
@@ -147,6 +156,9 @@ final class ModelSheetSource
         if (MotoContract::is($workflow)) {
             return self::motoSource($stage, $design, $canonicalHash, $designPhase);
         }
+
+        // Chỉ đọc lịch sử: the identity of a set of the retired yacht workflow, so ModelSheetSets finds the set it already
+        // opened; that set is shown and never opened anew, rendered, checked or sent (ModelSheetSets::activeSet()).
 
         $config = (array) config('video.superyacht.model_sheet');
         $qaPhase = $this->phases->findCurrentRevisions($categoryId, $workflow, (string) $config['qa']['phase_code'])

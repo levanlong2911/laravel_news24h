@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace App\Video\YachtDesign;
 
+/**
+ * The text of a stored Phase 3 record as the design panel shows it. The moto record is the current one; the yacht and vessel
+ * records are chỉ đọc lịch sử — kept so a stored design of the retired yacht flow still reads as it was. Nothing is run from it.
+ */
 final class DesignProse
 {
     /** @var string how a field stored without content is written on a complete record */

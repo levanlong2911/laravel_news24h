@@ -20,7 +20,6 @@ use App\Video\Moto\MotoDesignRefs;
 use App\Video\Moto\MotoSheetPrompt;
 use App\Video\Superyacht\Support\CanonicalJson;
 use App\Video\YachtDesign\DesignRunPolicy;
-use App\Video\YachtDesign\YachtDesignCheck;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -66,7 +65,8 @@ final class MotoDesignRevisionService
 
         $data = self::dataOf($answer);
         $themed = MotoDesign::themed($manifest);
-        $rowsDesign = MotoDesign::format($manifest) === MotoContract::DESIGN_FORMAT_V4;
+        // The diagnosis only reads a stored run: its format is the one it pinned (chỉ đọc lịch sử), even one no run may pin any more.
+        $rowsDesign = MotoDesign::storedFormat($manifest) === MotoContract::DESIGN_FORMAT_V4;
 
         try {
             $report['schema'] = PhaseOneEvidence::schemaDiagnostics($answer, $rowsDesign ? $this->design->pinnedSchemas($manifest) : $this->design->schemas($manifest));
@@ -160,17 +160,19 @@ final class MotoDesignRevisionService
             return ['reason' => 'Phản hồi đã lưu không đọc được JSON.'] + $report;
         }
 
-        $rowsSources = null;
-        $rowsSchemaVersion = null;
+        // A revision is a new design run written from the stored one: only a moto-design-v4 run is revised. An older run
+        // stays as it was stored and is still diagnosed (diagnose() reads it by storedFormat()); it is refused here, before
+        // the patch is applied, checked, claimed or written.
+        if (($format = MotoDesign::storedFormat($manifest)) !== MotoContract::DESIGN_FORMAT_V4) {
+            return ['reason' => "Bản rev {$stage->planning_revision} theo định dạng {$format} — định dạng thiết kế cũ thuộc luồng đã gỡ, không sửa tay; dữ liệu cũ giữ nguyên."] + $report;
+        }
 
-        if (MotoDesign::format($manifest) === MotoContract::DESIGN_FORMAT_V4) {
-            try {
-                $rowsSources = MotoDesign::rowsSources((array) $stage->input_json);
-                $rowsSchemaVersion = MotoDesign::rowsSchemaVersion((array) $stage->input_json);
-                $answer = json_decode(MotoDesignPatch::encode((object) MotoDesignAssembly::decodeV4((string) $stage->raw_response, $rowsSources, $rowsSchemaVersion)), false, 512, JSON_THROW_ON_ERROR);
-            } catch (\Throwable $e) {
-                return ['reason' => 'Không đọc được các hàng '.MotoContract::DESIGN_FORMAT_V4.' của lượt này: '.$e->getMessage()] + $report;
-            }
+        try {
+            $rowsSources = MotoDesign::rowsSources((array) $stage->input_json);
+            $rowsSchemaVersion = MotoDesign::rowsSchemaVersion((array) $stage->input_json);
+            $answer = json_decode(MotoDesignPatch::encode((object) MotoDesignAssembly::decodeV4((string) $stage->raw_response, $rowsSources, $rowsSchemaVersion)), false, 512, JSON_THROW_ON_ERROR);
+        } catch (\Throwable $e) {
+            return ['reason' => 'Không đọc được các hàng '.MotoContract::DESIGN_FORMAT_V4.' của lượt này: '.$e->getMessage()] + $report;
         }
 
         [$paths] = self::textPaths(self::dataOf($answer));
@@ -181,9 +183,7 @@ final class MotoDesignRevisionService
         }
 
         $report['changes'] = $applied['changes'];
-        $raw = $rowsSources === null || $rowsSchemaVersion === null
-            ? MotoDesignPatch::encode($applied['answer'])
-            : MotoDesignAssembly::encodeV4((array) json_decode(MotoDesignPatch::encode($applied['answer']), true, 512, JSON_THROW_ON_ERROR), $rowsSources, $rowsSchemaVersion);
+        $raw = MotoDesignAssembly::encodeV4((array) json_decode(MotoDesignPatch::encode($applied['answer']), true, 512, JSON_THROW_ON_ERROR), $rowsSources, $rowsSchemaVersion);
         [, $check] = $this->runs->evaluateAnswer($raw, $run, $manifest);
         $report['check'] = $check;
         $report['patch_hash'] = CanonicalJson::hash([

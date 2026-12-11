@@ -5,9 +5,7 @@ namespace App\Http\Controllers\Video;
 use App\Services\Video\RenderVideoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
-use Throwable;
 
 final class RenderVideoController extends VideoController
 {
@@ -17,24 +15,22 @@ final class RenderVideoController extends VideoController
         if (($refused = $this->refusedClipStep()) !== null) { return $refused; }
         abort_unless($videos->usesShotClipFlow($id), 404);
 
-        if ($action !== 'input' && $videos->usesClipExecution($id)) {
+        // The Render video screen of clips by shot without an execution policy was removed: such a project is told so, nothing runs.
+        if (($refused = $this->refusedUnsupported($videos->usesClipExecution($id))) !== null) {
+            return $refused;
+        }
+
+        if ($action !== 'input') {
             return $this->clipAction($request, $videos, $id, $shot, $action);
         }
 
-        $data = $request->validate(match ($action) {
-            'prompt' => ['operation_id' => 'required|uuid', 'confirm_cost' => 'accepted', 'regenerate' => 'nullable|boolean'],
-            'prompt-approve' => ['stage_id' => 'required|uuid'],
-            'input' => ['mode' => 'required|in:keyframe,references', 'include' => 'nullable|array', 'include.*' => 'uuid', 'expected_revision' => 'nullable|integer|min:0', 'expected_source_stage' => 'nullable|uuid', 'expected_source_hash' => 'nullable|string|max:100'],
-            default => abort(404),
-        });
-        $requester = auth()->id() === null ? null : ['id' => (string) auth()->id(), 'name' => (string) auth()->user()?->name];
+        $data = $request->validate(['mode' => 'required|in:keyframe,references', 'include' => 'nullable|array', 'include.*' => 'uuid', 'expected_revision' => 'nullable|integer|min:0', 'expected_source_stage' => 'nullable|uuid', 'expected_source_hash' => 'nullable|string|max:100']);
         $page = route('video-projects.render-video', $id);
-        $answer = static fn (bool $ok, string $message) => $request->expectsJson()
-            ? response()->json(['ok' => $ok, 'message' => $message])
-            : redirect()->to($page)->with($ok ? 'success' : 'error', $message);
-        $result = $videos->action($id, $shot, $action, $data, auth()->id() === null ? null : (string) auth()->id(), $requester, false, null, $this->sentFields($request), false);
+        $result = $videos->saveInput($id, $shot, $data);
 
-        return $answer($result['ok'], $result['message']);
+        return $request->expectsJson()
+            ? response()->json(['ok' => $result['ok'], 'message' => $result['message']])
+            : redirect()->to($page)->with($result['ok'] ? 'success' : 'error', $result['message']);
     }
 
     /**
@@ -127,203 +123,16 @@ final class RenderVideoController extends VideoController
     {
 
         $this->ownedProject($id);
+        if (! $videos->usesShotClipFlow($id) || ! $videos->usesClipExecution($id)) {
+            return view('video-projects.render-video', $this->chrome() + app(\App\Services\Video\VideoProjectHistoryService::class)->screen($id, 'render'));
+        }
         if (($refused = $this->refusedClipStep()) !== null) { return $refused; }
+        // The Render video screen of clips by shot without an execution policy was removed: such a project is told so.
+        if (($refused = $this->refusedUnsupported($videos->usesShotClipFlow($id) && $videos->usesClipExecution($id))) !== null) { return $refused; }
 
         $page = $videos->page($id);
 
         return view($page['view'], $this->chrome() + $page['data']);
-    }
-
-    /** Gui render mot clip theo shot: kiem hash trang dang mo, ma thao tac va thiet lap model; tra trang thai cho man. */
-    private function renderShotClip(Request $request, RenderVideoService $videos, string $id, string $shotId)
-    {
-        // Trinh duyet dong lai khong duoc lam dung mot yeu cau da toi provider.
-        ignore_user_abort(true);
-        @set_time_limit((int) config('video.omni.timeout') + 60);
-
-        try {
-            $data = $request->validate([
-                'model_id' => ['required', 'string'],
-                'resolution' => ['required', 'string'],
-                'aspect_ratio' => ['required', 'string'],
-                'duration_seconds' => ['required', 'integer', 'min:1'],
-                'expected_intent_version' => ['required', 'integer', 'min:0'],
-                'operation_id' => ['required', 'uuid'],
-                'expected_clip_hash' => ['required', 'string'],
-            ]);
-        } catch (\Illuminate\Validation\ValidationException $e) {
-            return $this->refusedShotClip(implode(' ', $e->validator->errors()->all()), $id, $shotId);
-        } catch (\Throwable $e) {
-            return $this->refusedShotClip($this->dispatchRefusal($e->getMessage()), $id, $shotId);
-        }
-
-        $clip = $videos->sceneRender($id, $shotId, RenderVideoService::SHOT_CLIP, $data, null, true);
-
-        if ($clip['refused'] !== null) {
-            return $this->refusedShotClip($this->dispatchRefusal($clip['refused']), $id, $shotId);
-        }
-
-        return response()->json($clip['state']);
-    }
-
-    /** Duyet ket qua cua mot shot cho buoc final; quyet dinh gan voi dung file do va phien ban y dinh cua shot. */
-    private function approveShotClip(Request $request, RenderVideoService $videos, string $id, string $shotId)
-    {
-        $data = $request->validate([
-            'render_id' => ['required', 'uuid'],
-            'expected_intent_version' => ['required', 'integer', 'min:0'],
-            'operation_id' => ['required', 'uuid'],
-        ]);
-
-        $result = $videos->sceneSelect($id, $shotId, RenderVideoService::SHOT_CLIP, $data, (string) auth()->id());
-
-        return back()->with($result['ok'] ? 'success' : 'error', $result['message']);
-    }
-
-    private function refusedShotClip(string $reason, string $id, string $shotId)
-    {
-        \Illuminate\Support\Facades\Log::warning('Clip shot bị từ chối trước khi gọi provider', ['project_id' => $id, 'shot_id' => $shotId, 'reason' => $reason]);
-
-        return response()->json(['state' => 'idle', 'reason' => $reason, 'note' => $reason, 'poll_url' => null, 'file_url' => null, 'meta' => '', 'idle_stage' => 'chờ — chưa gửi render'], 422);
-    }
-
-    /** @return string what a person reads of a render that was refused before it reached the provider: the conflicts of the dispatch named in words, any other reason as it was given */
-    private function dispatchRefusal(string $message): string
-    {
-        return match ($message) {
-            'shot_dispatch_conflict' => 'Clip đã thay đổi ở thao tác khác. Tải lại trang trước khi render.',
-            'shot_dispatch_operation_conflict' => 'Mã thao tác render đã được dùng cho một yêu cầu khác.',
-            'shot_dispatch_replay_missing' => 'Không còn tìm thấy lượt render của thao tác trước.',
-            default => $message,
-        };
-    }
-
-    /**
-     * Mot luot: sinh shot cho scene (neu chua co), dong bang anh da duyet lam nguon,
-     * tao hang render roi submit ngay.
-     *
-     * Khong cho san hang `queued` chua ai dinh gui: mot o nhu the la mot o treo.
-     */
-    /**
-     * @return \Illuminate\Http\JsonResponse|\Illuminate\Http\RedirectResponse
-     */
-    private function renderFilmSegment(Request $request, RenderVideoService $videos, string $id, string $sceneId)
-    {
-        try {
-            $data = $request->validate([
-                'model_id' => ['required', 'string'],
-                'resolution' => ['required', 'string'],
-                'aspect_ratio' => ['required', 'string'],
-                'duration_seconds' => ['required', 'integer', 'min:1'],
-                'expected_intent_version' => ['required', 'integer', 'min:0'],
-                'operation_id' => ['required', 'uuid'],
-            ]);
-        } catch (ValidationException $e) {
-            return $this->clipRefused($request, implode(' ', $e->validator->errors()->all()), $id, $sceneId);
-        }
-
-        $clip = $videos->sceneRender($id, $sceneId, RenderVideoService::FILM_SEGMENT, $data, $this->actorId(), $request->expectsJson());
-
-        if ($clip['refused'] !== null) {
-            $reason = $clip['refused'];
-            [$code, $detail] = array_pad(explode('|', $reason, 2), 2, null);
-
-            return $this->clipRefused($request, match (true) {
-                $detail === 'shot_dispatch_conflict' => 'Clip đã thay đổi ở thao tác khác. Tải lại trang trước khi render.',
-                $code === 'film_segment_blocked' => (string) $detail,
-                default => $this->sceneKeyframeMessage($reason),
-            }, $id, $sceneId);
-        }
-
-        if ($clip['state'] !== null) {
-            return response()->json($clip['state']);
-        }
-
-        return back()->with($clip['ok'] ? 'status' : 'error', 'Clip: ' . $clip['reason']);
-    }
-
-    public function sceneRender(Request $request, RenderVideoService $videos, string $id, string $sceneId)
-    {
-        $this->ownedProject($id);
-        if (($refused = $this->refusedClipStep()) !== null) { return $refused; }
-
-        // Luong clip theo shot: `sceneId` la ma shot cua ke hoach shot da duyet.
-        if ($videos->usesShotClipFlow($id)) {
-            return $this->renderShotClip($request, $videos, $id, $sceneId);
-        }
-
-        if ($videos->rendersFilmSegment($id, $sceneId)) {
-            return $this->renderFilmSegment($request, $videos, $id, $sceneId);
-        }
-
-        // MOI thu nam trong try, ke ca validate va tra cuu scene. Mot ngoai le lot ra
-        // ngoai se thanh trang loi HTML, ma man hinh lai doc JSON — luc do no that bai
-        // IM LANG: hang tu reset, khong ai biet vi sao.
-        try {
-            $data = $this->form->validate($request, 'SceneClipRenderForm');
-        } catch (ValidationException $e) {
-            return $this->clipRefused($request, implode(' ', $e->validator->errors()->all()), $id, $sceneId);
-        } catch (Throwable $e) {
-            return $this->clipRefused($request, $this->dispatchRefusal($e->getMessage()), $id, $sceneId);
-        }
-
-        $clip = $videos->sceneRender($id, $sceneId, RenderVideoService::SCENE_CLIP, $data, null, $request->expectsJson());
-
-        if ($clip['refused'] !== null) {
-            return $this->clipRefused($request, $this->dispatchRefusal($clip['refused']), $id, $sceneId);
-        }
-
-        if ($clip['state'] !== null) {
-            return response()->json($clip['state']);
-        }
-
-        return back()->with($clip['ok'] ? 'status' : 'error', 'Clip: ' . $clip['reason']);
-    }
-
-    public function sceneSelect(Request $request, RenderVideoService $videos, string $id, string $shotId)
-    {
-        $this->ownedProject($id);
-        if (($refused = $this->refusedClipStep()) !== null) { return $refused; }
-
-        // Luong clip theo shot: `shotId` la ma shot; chon clip la duyet ket qua do cho buoc final.
-        if ($videos->usesShotClipFlow($id)) {
-            return $this->approveShotClip($request, $videos, $id, $shotId);
-        }
-
-        $data = $request->validate([
-            'render_id' => ['required', 'uuid'],
-            'expected_intent_version' => ['required', 'integer', 'min:0'],
-            'operation_id' => ['required', 'uuid'],
-        ]);
-        $result = $videos->sceneSelect($id, $shotId, RenderVideoService::SCENE_CLIP, $data, $this->actorId());
-
-        return back()->with($result['ok'] ? 'success' : 'error', $result['message']);
-    }
-
-    /**
-     * Mot lan bam bi tu choi van phai NOI RA ly do — va de lai dau vet doc duoc.
-     * Khong co dong log nay thi lan hong nao cung chi con mot o tu reset.
-     */
-    private function clipRefused(Request $request, string $reason, string $id, string $sceneId)
-    {
-        Log::warning('Clip bi tu choi truoc khi goi provider', [
-            'project_id' => $id,
-            'scene_id' => $sceneId,
-            'reason' => $reason,
-        ]);
-
-        if ($request->expectsJson()) {
-            return response()->json([
-                'state' => 'idle',
-                'reason' => $reason,
-                'note' => $reason,
-                'poll_url' => null,
-                'file_url' => null,
-                'meta' => '',
-            ], 422);
-        }
-
-        return back()->with('error', 'Clip: ' . $reason);
     }
 
     /**
@@ -333,7 +142,8 @@ final class RenderVideoController extends VideoController
     public function sceneFile(RenderVideoService $videos, string $id, string $render)
     {
         $this->ownedProject($id);
-        if (($refused = $this->refusedClipStep()) !== null) { return $refused; }
+        // Reads a stored clip file only: a clip of an earlier flow stays readable as history (RenderVideoService::clipFile).
+        // Stored media is authorized by project ownership, independent of a current shot-plan approval.
 
         $file = $videos->clipFile($id, $render);
         $disk = app(\Illuminate\Contracts\Filesystem\Factory::class)->disk($file['disk']);
@@ -353,19 +163,5 @@ final class RenderVideoController extends VideoController
         }
 
         return $disk->response($path, basename($path), $headers);
-    }
-
-    public function scenePoll(RenderVideoService $videos, string $id, string $render)
-    {
-        $this->ownedProject($id);
-        if (($refused = $this->refusedClipStep()) !== null) { return $refused; }
-
-        $poll = $videos->scenePoll($id, $render, request()->expectsJson());
-
-        if ($poll['state'] !== null) {
-            return response()->json($poll['state']);
-        }
-
-        return back()->with($poll['ok'] ? 'status' : 'error', 'Clip: ' . $poll['reason']);
     }
 }

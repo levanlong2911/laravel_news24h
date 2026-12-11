@@ -9,7 +9,7 @@ use App\Models\VideoPlanningStage;
 use App\Models\VideoProject;
 use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
 use App\Services\Video\ModelSheet\ModelSheetService;
-use App\Video\Inspiration\PhaseOneEvidence;
+use App\Services\Video\Script\StoryContextBuilder;
 use App\Video\Llm\JsonAnswer;
 use App\Video\Script\ProjectsScriptDocument;
 use App\Video\Script\ScriptWorkflow;
@@ -70,8 +70,6 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
 
     public const EVENT_PROJECTION_VERSION = 'moto-script-events-v1';
 
-    public const SHOT_DURATION_MS = 3000;
-
     /** @var string the projection of a moto-script-v4 answer: each beat with the milliseconds it starts and ends at in the edited film, the totals of the film and of its two halves, and the beats whose motion Three.js gives */
     public const FILM_STORY_PROJECTION_VERSION = 'moto-script-film-timeline-v1';
 
@@ -99,11 +97,8 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
     /** @var bool whether the release designs seven stages with checkpoints, so the beats name the checkpoints they run through */
     private bool $checkpointed = false;
 
-    /** @var array<string, mixed> what the release of the project adds to the check policy of a new run; a run keeps the policy it was made with in its context */
-    private array $releasePolicy = [];
-
-    /** @var ?array<string, int> the film limits of the release (MotoPipelineRelease::filmLimits): sent to the model as variables.film and pinned with the check policy of the run; null for a release that sets none */
-    private ?array $film = null;
+    /** @var ?array{version: string} the story context the release sends beside the film subject (MotoPipelineRelease::storyContext); null for a release that sends none */
+    private ?array $storyContext = null;
 
     /** @var list<string> */
     private const MOTORCYCLE_COORDINATES = ['coordinate_system', 'profile_curve'];
@@ -120,16 +115,16 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
     public function __construct(
         private readonly ModelSheetService $sheets,
         private readonly VideoPlanningStageRepositoryInterface $stages,
+        private readonly StoryContextBuilder $stories,
     ) {}
 
     public function bind(VideoProject $project): void
     {
         $this->eventful = MotoPipelineRelease::cinematic($project);
         $this->checkpointed = $this->eventful && MotoPipelineRelease::checkpointed($project);
-        $this->releasePolicy = MotoPipelineRelease::policy($project, 'script');
-        $this->film = $this->eventful ? MotoPipelineRelease::filmLimits($project) : null;
         $this->storyFilm = $this->eventful ? MotoPipelineRelease::storyFilm($project) : null;
         $this->scriptSteps = $this->storyFilm !== null ? MotoPipelineRelease::scriptSteps($project) : null;
+        $this->storyContext = $this->scriptSteps !== null ? MotoPipelineRelease::storyContext($project) : null;
     }
 
     /** @return bool whether the release of the project writes its script in two steps: three ideas from one model, then the script from one of them by another */
@@ -205,75 +200,11 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
 
     public function inputs(VideoProject $project, array $brief, array $history, string $prompt): array
     {
-        if ($this->storyFilm !== null) {
-            return $this->filmStoryInputs($project, $brief, $this->storyFilm);
+        if ($this->storyFilm === null) {
+            throw new RuntimeException('Release của dự án không viết kịch bản '.MotoContract::SCRIPT_FORMAT_V4.' — định dạng kịch bản cũ thuộc luồng đã gỡ; dữ liệu cũ giữ nguyên, không viết kịch bản mới theo định dạng đó.');
         }
 
-        $projectId = (string) $project->id;
-        // One chain of source reads: the approved sheet is found from the approved design, which is then read once for its hash.
-        [$sheet, $designHash] = ModelSheetService::readOnce(fn (): array => [$this->sheets->approvedSheet($projectId, true), $this->sheets->approvedSource($projectId)[1]]);
-        [$design, $data, $rawSha256] = $this->pinnedDesign($projectId, $sheet);
-
-        $designFormat = match (true) {
-            $this->checkpointed => MotoContract::DESIGN_FORMAT_V3,
-            $this->eventful => MotoContract::DESIGN_FORMAT_V2,
-            default => MotoContract::DESIGN_FORMAT,
-        };
-
-        $writtenFormat = JsonAnswer::object((string) $design->raw_response)['format'] ?? null;
-
-        if ($writtenFormat === MotoContract::DESIGN_FORMAT_V4) {
-            throw new RuntimeException('Kịch bản (Phase 4) chưa hỗ trợ Design '.MotoContract::DESIGN_FORMAT_V4.' (thiết kế xe hoàn chỉnh, không có giai đoạn hay checkpoint) — không viết kịch bản moto từ bản thiết kế này.');
-        }
-
-        if ($writtenFormat !== $designFormat) {
-            throw new RuntimeException('Bản thiết kế đã duyệt không theo định dạng '.$designFormat.' — không viết kịch bản moto từ nó.');
-        }
-
-        $dnaStage = $this->stage($projectId, $design->input_json['dna_stage_id'] ?? null, PlanningStageName::DESIGN_DNA, 'Design DNA của bản thiết kế');
-        $phaseOne = $this->stage($projectId, $dnaStage->input_json['inspiration_stage_id'] ?? null, PlanningStageName::INSPIRATION, 'Phase 1 của Design DNA');
-        $identity = PhaseOneEvidence::inspiration(JsonAnswer::object((string) ($phaseOne->output_json['raw_text'] ?? '')))['source_identity'] ?? null;
-
-        if (! is_array($identity) || array_is_list($identity)) {
-            throw new RuntimeException('Không đọc được source_identity trong chuỗi nguồn của bản thiết kế.');
-        }
-
-        // The check reads the states as later steps do (a v3 design by its checkpoints); the model reads the design as it was written.
-        $selected = self::select(MotoDesignStates::normalize(['format' => $designFormat, 'data' => $data]));
-        $facts = MotoScriptCheck::facts($selected);
-        $config = (array) config('video.moto.script');
-        $baseCard = ! $this->eventful && (bool) $config['base_card'];
-
-        return [
-            'payload' => [
-                'variables' => (match (true) {
-                    $this->film !== null => ['timing_policy' => 'per_shot', 'film' => $this->film],
-                    $this->eventful => ['timing_policy' => 'per_shot', 'shot_duration_ms' => self::SHOT_DURATION_MS, 'target_film_duration_ms' => null],
-                    default => ['video_length' => $brief['video_length']],
-                }) + [
-                        'aspect_ratio' => $brief['aspect_ratio'],
-                        'platform' => $brief['platform'],
-                        'tone_notes' => $brief['tone_notes'],
-                        'base_card' => $baseCard,
-                    ],
-                'design' => $this->checkpointed ? self::select($data) : $selected,
-                'film_facts' => MotoScriptCheck::filmFacts($facts),
-                'channel_history' => $history,
-            ],
-            'source' => [
-                'design_stage_id' => (string) $design->id,
-                'design_raw_sha256' => $rawSha256,
-                'design_hash' => (string) $designHash,
-            ],
-            'context' => [
-                'format' => $this->format(),
-                'video_length' => $this->eventful ? null : $brief['video_length'],
-                'base_card' => $baseCard,
-                'design' => $facts,
-                'source_names' => self::sourceNames($identity),
-                'policy' => array_replace((array) $config['check'], $this->releasePolicy, $this->film === null ? [] : ['film' => $this->film]),
-            ] + ($this->eventful ? [MotoScriptValidation::KEY => MotoScriptValidation::current()] : []),
-        ];
+        return $this->filmStoryInputs($project, $brief, $this->storyFilm);
     }
 
     public function sourceProblem(string $projectId, array $source): ?string
@@ -306,6 +237,10 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
                 return 'Bản thiết kế nguồn đã ghim không còn nguyên vẹn.';
             }
 
+            if (($problem = $this->stories->sourceProblem($projectId, $source)) !== null) {
+                return $problem;
+            }
+
             if (array_key_exists('script_ideas_stage_id', $source)) {
                 $ideas = $this->stages->findSucceededStageOfKind($projectId, (string) $source['script_ideas_stage_id'], PlanningStageName::SCRIPT_IDEAS);
 
@@ -333,6 +268,8 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
             return self::filmStoryTimeline($document);
         }
 
+        // Chỉ đọc lịch sử: the derived data of a stored script of moto-script-v1/v2/v3 — the panel compares it with what the run
+        // stored. No run of those formats is written any more (inputs() refuses them).
         if (in_array($context['format'] ?? null, [MotoContract::SCRIPT_FORMAT_V2, MotoContract::SCRIPT_FORMAT_V3], true)) {
             $derived = [
                 'version' => self::EVENT_PROJECTION_VERSION,
@@ -443,6 +380,8 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
 
         $styleReference = MotoPipelineRelease::storyStyleReference($project);
         $designInput = is_array($design->input_json) ? $design->input_json : [];
+        // A release of the story world sends the story context copied from this design and the DNA it names (StoryContextBuilder).
+        $story = $this->storyContext === null ? null : $this->stories->build($projectId, $design, $data, $this->storyContext['version']);
 
         return [
             'payload' => [
@@ -453,6 +392,7 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
                     'tone_notes' => $brief['tone_notes'],
                 ],
                 'film_subject' => $filmSubject,
+            ] + ($story === null ? [] : ['story_context' => $story['content']]) + [
                 'style_reference' => $styleReference['content'],
             ],
             'source' => [
@@ -463,7 +403,7 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
                 'model_sheet_set_id' => $sheet['set_id'],
                 'model_sheet_master_image_id' => $sheet['master_image_id'],
                 'model_sheet_master_sha256' => $sheet['master_artifact_sha256'],
-            ],
+            ] + ($story === null ? [] : $story['source']),
             'context' => [
                 'format' => MotoContract::SCRIPT_FORMAT_V4,
                 'release' => MotoPipelineRelease::of($project),
@@ -476,7 +416,7 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
                 ],
                 'style_reference' => ['version' => $styleReference['version'], 'sha256' => $styleReference['sha256']],
                 'policy' => ['film' => $film],
-            ],
+            ] + ($story === null ? [] : ['story_context' => $story['pin']]),
         ];
     }
 
@@ -675,25 +615,6 @@ final class MotoScript implements ProjectsScriptDocument, ReleaseBound, ScriptWo
             'reveal_ride_total_ms' => $revealRideMs,
             'beats' => $beats,
         ];
-    }
-
-    /**
-     * @param  array<string, mixed>  $identity
-     * @return list<string> the names of the source motorcycle, its builder and its designers, as Phase 1 recorded them
-     */
-    private static function sourceNames(array $identity): array
-    {
-        $names = [];
-
-        foreach (['name', 'builder', 'designers'] as $field) {
-            foreach ((array) (is_array($identity[$field] ?? null) ? ($identity[$field]['value'] ?? null) : ($identity[$field] ?? null)) as $value) {
-                if (is_string($value) && trim($value) !== '') {
-                    $names[] = trim($value);
-                }
-            }
-        }
-
-        return array_values(array_unique($names));
     }
 
     /**

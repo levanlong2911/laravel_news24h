@@ -57,7 +57,7 @@ final class MotoPipelineRelease
     public const HISTORY_KEY = 'moto_pipeline_release_history';
 
     /** @var list<string> the releases of three-second takes made from references: every one runs the same eventful pipeline, each with its own catalogue of revisions and its own check policy */
-    public const CINEMATIC_RELEASES = [self::CINEMATIC, self::CINEMATIC_V2, self::CINEMATIC_V3, self::CINEMATIC_V4, self::CINEMATIC_V5, self::CINEMATIC_V7, self::CINEMATIC_V8, self::CINEMATIC_V9, self::CINEMATIC_V10, self::CINEMATIC_V11, self::CINEMATIC_V12, self::CINEMATIC_V13, self::CINEMATIC_V14, self::CINEMATIC_V15, self::CINEMATIC_V16, self::CINEMATIC_V17, self::CINEMATIC_V18, self::CINEMATIC_V19, self::CINEMATIC_V20, self::CINEMATIC_V21, self::CINEMATIC_V22, self::CINEMATIC_V24];
+    public const CINEMATIC_RELEASES = [self::CINEMATIC, self::CINEMATIC_V2, self::CINEMATIC_V3, self::CINEMATIC_V4, self::CINEMATIC_V5, self::CINEMATIC_V7, self::CINEMATIC_V8, self::CINEMATIC_V9, self::CINEMATIC_V10, self::CINEMATIC_V11, self::CINEMATIC_V12, self::CINEMATIC_V13, self::CINEMATIC_V14, self::CINEMATIC_V15, self::CINEMATIC_V16, self::CINEMATIC_V17, self::CINEMATIC_V18, self::CINEMATIC_V19, self::CINEMATIC_V20, self::CINEMATIC_V21, self::CINEMATIC_V22, self::CINEMATIC_V24, self::CURRENT_DB, self::CURRENT_DB_CRUISER, self::CURRENT_DB_STORY_WORLD, self::CURRENT_DB_STORY_WORLD_V2, self::CURRENT_DB_STORY_WORLD_V3];
 
     /** @var string the release that extends the two-step release with a film of at most 20 seconds whose design and assembly take half of its actual length (script.film duration_mode maximum), Claude Haiku ideas revision 2 (MotoScriptIdeas 1.0.1) and Claude Sonnet script revision 23 (MotoScript 4.2.0); the answer formats and every other revision are those of the release it extends */
     public const CINEMATIC_V15 = 'moto-cinematic-3s-v15';
@@ -85,6 +85,186 @@ final class MotoPipelineRelease
 
     /** @var string the release that extends the typed camera release with a Phase 7 answered as moto-shots-v8 (phase-7 revision 29, moto-shots-input-v17, MotoShots 8.0.0): the camera choices stay typed enums and every other camera value is a string cell in a fixed order, so the schema the API compiles holds no union; PHP checks the answer by the whole pinned schema, reads its cells back to the typed camera of moto-shots-v6 (moto-shots-compact-codec-v4) under the camera catalog the release pins, checks its schedule and its camera, converts it to moto-shots-canonical-v1 and hands on moto-shots-handoff-v2; every other phase is that of the release it extends */
     public const CINEMATIC_V24 = 'moto-cinematic-3s-v24';
+
+    /** @var string the release of new projects pinned to the published DB set of 2026-12-09: each of its 17 phases names its one revision by id and content hash, its actions and policy are written out in full, and it extends no release */
+    public const CURRENT_DB = 'moto-current-db-20261209';
+
+    /** @var string the release of the muscular cruiser direction: CURRENT_DB as it is, design_format, actions and policy included, with Phase 2 revision 8 and Phase 3 revision 23 pinned anew; it extends CURRENT_DB, and a project moves to it only through the controlled DNA restart (RESTART_DNA) */
+    public const CURRENT_DB_CRUISER = 'moto-current-db-20261210-cruiser-v1';
+
+    /** @var array<string, array{to: string, phases: list<string>}> the only moves the controlled DNA restart (video:moto-release --restart-dna) allows: from the release a project pinned, to the one release it may move to, and the phases whose pinned revision that move may change. Every other move keeps the policy of moveProblems() */
+    public const RESTART_DNA = [
+        self::CURRENT_DB => ['to' => self::CURRENT_DB_CRUISER, 'phases' => ['phase-2', 'phase-3']],
+    ];
+
+    /** @var string the release of the story world: CURRENT_DB_CRUISER as it is, with Phase 4 ideas revision 3 (MotoScriptIdeas 1.1.0), Phase 4 revision 24 (MotoScript 4.3.0) and Phase 5 revision 11 (MotoLocations 6.0.1) pinned anew, their three actions, and the script and locations policy that send the story context, the location history and story.world; it extends CURRENT_DB_CRUISER, and a project moves to it only through the controlled story restart (RESTART_STORY) */
+    public const CURRENT_DB_STORY_WORLD = 'moto-current-db-20261210-story-world-v1';
+
+    /** @var string the second edition of the story world: CURRENT_DB_STORY_WORLD as it is, policy and Phase 5 included, with Phase 4 ideas revision 4 (MotoScriptIdeas 1.1.1) and Phase 4 revision 25 (MotoScript 4.3.1) pinned anew and their two actions; both schemas change descriptions only. It extends CURRENT_DB_STORY_WORLD directly, so a project moves to it by the ordinary change of release (moveProblems()) */
+    public const CURRENT_DB_STORY_WORLD_V2 = 'moto-current-db-20261210-story-world-v2';
+
+    /** @var string the third edition of the story world: CURRENT_DB_STORY_WORLD_V2 as it is, its schemas, actions, policy and Phase 5 included, with Phase 4 ideas revision 5 and Phase 4 revision 26 pinned anew — each replaces the sentence that stated the creative freedom too narrowly. It extends CURRENT_DB_STORY_WORLD_V2 directly, so a project moves to it by the ordinary change of release (moveProblems()) */
+    public const CURRENT_DB_STORY_WORLD_V3 = 'moto-current-db-20261210-story-world-v3';
+
+    /** @var array<string, array{to: string, phases: list<string>, actions: list<string>, policy: list<string>}> the only moves the controlled story restart (video:moto-release --restart-story) allows: from the release a project pinned, to the one release it may move to, the phases whose pinned revision, the actions whose schema and the policy steps that move may change. Every other move keeps the policy of moveProblems() */
+    public const RESTART_STORY = [
+        self::CURRENT_DB_CRUISER => [
+            'to' => self::CURRENT_DB_STORY_WORLD,
+            'phases' => ['phase-4-ideas', 'phase-4', 'phase-5'],
+            'actions' => ['spec.script_ideas', 'spec.script', 'spec.locations'],
+            'policy' => ['script', 'locations'],
+        ],
+    ];
+
+    /** @var string the key of a history entry written by the controlled story restart */
+    public const RESTART_STORY_KEY = 'restart_story';
+
+    /** @var string the key of a history entry that undid a controlled story restart */
+    public const UNDO_RESTART_STORY_KEY = 'undo_restart_story';
+
+    /**
+     * @param  array<string, mixed>  $metadata  the metadata of a project
+     * @return ?array{to: string, phases: list<string>, plan_hash: ?string} the controlled DNA restart the project is still under: the newest
+     *                                                                       history entry that is none of the moves below is a DNA restart, and following the moves after it — each a
+     *                                                                       story restart, its undo or an ordinary change that keeps every Phase 2 and Phase 3 pin (keepsRestartedPhases()),
+     *                                                                       each from the release the move before it reached — leads to the release the project pins now; null otherwise.
+     *                                                                       None of these moves changes a Phase 2 or Phase 3 pin, so each keeps a DNA restart in force
+     */
+    public static function activeRestart(array $metadata): ?array
+    {
+        $history = array_values(array_filter((array) ($metadata[self::HISTORY_KEY] ?? []), 'is_array'));
+        $reached = $metadata[self::KEY] ?? null;
+
+        for ($index = count($history) - 1; $index >= 0; $index--) {
+            $entry = $history[$index];
+
+            if (! is_string($entry['to'] ?? null) || $entry['to'] !== $reached) {
+                return null;
+            }
+
+            if (is_array($entry[self::RESTART_STORY_KEY] ?? null) || is_array($entry[self::UNDO_RESTART_STORY_KEY] ?? null) || self::keepsRestartedPhases($entry)) {
+                $reached = $entry['from'] ?? null;
+
+                continue;
+            }
+
+            $phases = $entry['restart_dna']['phases'] ?? null;
+
+            if (! is_array($phases)) {
+                return null;
+            }
+
+            return ['to' => $entry['to'], 'phases' => array_values(array_filter($phases, 'is_string')), 'plan_hash' => is_string($entry['restart_dna']['plan_hash'] ?? null) ? $entry['restart_dna']['plan_hash'] : null];
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $entry  one entry of the history of releases of a project
+     * @return bool whether the entry is an ordinary change of release (record(): no restart or undo of one) to the direct successor
+     *              of the release left, both declared and pinning the same revisions for every phase a controlled DNA restart may change: such a move, like a
+     *              story restart, leaves the DNA restart before it in force. A release that does not write those phases out is
+     *              never taken as keeping them
+     */
+    private static function keepsRestartedPhases(array $entry): bool
+    {
+        if (is_array($entry['restart_dna'] ?? null) || ! is_string($entry['from'] ?? null) || ! is_string($entry['to'] ?? null)) {
+            return false;
+        }
+
+        $releases = (array) config('video.superyacht.contracts.workflows.'.MotoContract::WORKFLOW.'.releases');
+
+        // Only the move moveProblems() allows: to the direct successor of the release left.
+        if (($releases[$entry['to']]['extends'] ?? null) !== $entry['from']) {
+            return false;
+        }
+
+        foreach (array_unique(array_merge(...array_column(self::RESTART_DNA, 'phases'))) as $code) {
+            $from = $releases[$entry['from']]['phases'][$code] ?? null;
+
+            if ($from === null || $from != ($releases[$entry['to']]['phases'][$code] ?? null)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  array<string, mixed>  $metadata  the metadata of a project
+     * @return ?array{at: ?string, selections: array<string, mixed>} the script and background selections the newest controlled story restart of the project kept in its history entry, while no undo of a story restart came after it; null otherwise. The histories of Phase 4 read the version they name as the earlier version of this film, never as its selection
+     */
+    public static function keptStorySelections(array $metadata): ?array
+    {
+        $history = array_values(array_filter((array) ($metadata[self::HISTORY_KEY] ?? []), 'is_array'));
+
+        for ($index = count($history) - 1; $index >= 0; $index--) {
+            $entry = $history[$index];
+
+            if (is_array($entry[self::UNDO_RESTART_STORY_KEY] ?? null)) {
+                return null;
+            }
+
+            if (is_array($entry[self::RESTART_STORY_KEY] ?? null)) {
+                $selections = $entry[self::RESTART_STORY_KEY]['selections'] ?? null;
+
+                return is_array($selections) ? ['at' => is_string($entry['at'] ?? null) ? $entry['at'] : null, 'selections' => $selections] : null;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return ?array{version: string} the story context the release of the project sends to both steps of Phase 4 (policy script.story_context); null for a release that sends none
+     *
+     * @throws RuntimeException when the release declares a story context without a version
+     */
+    public static function storyContext(VideoProject $project): ?array
+    {
+        $declared = self::policy($project, 'script')['story_context'] ?? null;
+
+        if ($declared === null) {
+            return null;
+        }
+
+        if (! is_string($declared['version'] ?? null) || $declared['version'] === '') {
+            throw new RuntimeException('Bản phát hành '.self::of($project).' khai script.story_context không có version — không gọi model.');
+        }
+
+        return ['version' => $declared['version']];
+    }
+
+    /**
+     * @return ?array{version: string, scope: string, limit: int, project_max_chars: int} the location history the release of the project sends to both steps of Phase 4 and, as the script pinned it, to Phase 5 (policy script.location_history); null for a release that sends none
+     *
+     * @throws RuntimeException when the release declares it without a version, with another scope than owner_workflow or without positive limits
+     */
+    public static function locationHistory(VideoProject $project): ?array
+    {
+        $declared = self::policy($project, 'script')['location_history'] ?? null;
+
+        if ($declared === null) {
+            return null;
+        }
+
+        if (! is_string($declared['version'] ?? null) || $declared['version'] === '') {
+            throw new RuntimeException('Bản phát hành '.self::of($project).' khai script.location_history không có version — không gọi model.');
+        }
+
+        if (($declared['scope'] ?? null) !== self::HISTORY_SCOPE_OWNER_WORKFLOW) {
+            throw new RuntimeException('Bản phát hành '.self::of($project).' khai script.location_history.scope '.json_encode($declared['scope'] ?? null).'; lịch sử bối cảnh chỉ đọc phạm vi '.self::HISTORY_SCOPE_OWNER_WORKFLOW.' — không gọi model.');
+        }
+
+        foreach (['limit', 'project_max_chars'] as $number) {
+            if (! is_int($declared[$number] ?? null) || $declared[$number] < 1) {
+                throw new RuntimeException('Bản phát hành '.self::of($project)." khai script.location_history.{$number} không phải số nguyên dương — không gọi model.");
+            }
+        }
+
+        return ['version' => $declared['version'], 'scope' => self::HISTORY_SCOPE_OWNER_WORKFLOW, 'limit' => $declared['limit'], 'project_max_chars' => $declared['project_max_chars']];
+    }
 
     /** @var string the scope of the story history of a two-step script: the approved scripts of projects of the same owner in the same workflow; never the channel history */
     public const HISTORY_SCOPE_OWNER_WORKFLOW = 'owner_workflow';
@@ -635,12 +815,40 @@ final class MotoPipelineRelease
     }
 
     /**
+     * A project that pinned no release is one that existed before releases were pinned at creation (VideoProjectRepository
+     * pins every new moto project with default_release): it keeps the release of the policy it was opened under,
+     * unpinned_release, never the default of new projects.
+     *
      * @param  bool|\Closure(): bool  $hasRuns  whether the project already ran Phase 2 under no pinned release; a closure is asked only when the project pinned none
-     * @return string the release the project keeps: the one it pinned, the legacy release when it already ran, otherwise the configured release of new projects. Reads only, nothing is stored
+     * @return string the release the project keeps: the one it pinned, the legacy release when it already ran, otherwise the configured release of existing unpinned projects. Reads only, nothing is stored
+     *
+     * @throws RuntimeException when that release is not declared
+     */
+    public static function chosen(VideoProject $project, bool|\Closure $hasRuns): string
+    {
+        return self::choose($project, $hasRuns, 'unpinned_release');
+    }
+
+    /**
+     * @param  bool  $hasRuns  whether the project already ran Phase 2 under no pinned release
+     * @return string the release of a project being created, stored with it when it pinned none: default_release, the release of new projects; the caller holds the project as it is stored now, since every other key of its metadata is written back from this copy
      *
      * @throws RuntimeException when the configured release of new projects is not declared
      */
-    public static function chosen(VideoProject $project, bool|\Closure $hasRuns): string
+    public static function pin(VideoProject $project, bool $hasRuns): string
+    {
+        $release = self::choose($project, $hasRuns, 'default_release');
+        self::keep($project, $release);
+
+        return $release;
+    }
+
+    /**
+     * @param  string  $key  the workflow key naming the release of a project that pinned none: default_release for a project being created, unpinned_release for one that already exists
+     *
+     * @throws RuntimeException when the release is not declared
+     */
+    private static function choose(VideoProject $project, bool|\Closure $hasRuns, string $key): string
     {
         $pinned = $project->metadata_json[self::KEY] ?? null;
 
@@ -649,25 +857,11 @@ final class MotoPipelineRelease
         }
 
         $workflow = (array) config('video.superyacht.contracts.workflows.'.MotoContract::WORKFLOW);
-        $release = ($hasRuns instanceof \Closure ? $hasRuns() : $hasRuns) ? self::LEGACY : (string) ($workflow['default_release'] ?? self::LEGACY);
+        $release = ($hasRuns instanceof \Closure ? $hasRuns() : $hasRuns) ? self::LEGACY : (string) ($workflow[$key] ?? self::LEGACY);
 
         if (! isset($workflow['releases'][$release])) {
             throw new RuntimeException("Release {$release} chưa được khai trong cấu hình moto — không ghim, không gọi model.");
         }
-
-        return $release;
-    }
-
-    /**
-     * @param  bool  $hasRuns  whether the project already ran Phase 2 under no pinned release
-     * @return string the release chosen() gives, stored with the project when it pinned none; the caller holds the project as it is stored now, since every other key of its metadata is written back from this copy
-     *
-     * @throws RuntimeException when the configured release of new projects is not declared
-     */
-    public static function pin(VideoProject $project, bool $hasRuns): string
-    {
-        $release = self::chosen($project, $hasRuns);
-        self::keep($project, $release);
 
         return $release;
     }

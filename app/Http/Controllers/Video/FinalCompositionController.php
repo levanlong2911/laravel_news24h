@@ -11,69 +11,29 @@ final class FinalCompositionController extends VideoController
     public function index(string $id)
     {
         $this->ownedProject($id);
-        if (($refused = $this->refusedClipStep()) !== null) { return $refused; }
-        $project = VideoProject::query()->select(['id', 'title'])->findOrFail($id);
-
-        // Du an dung phim theo chinh sach trong DB dung chinh man nay: cung cac o cua man, them phan rieng cua ke hoach phim.
-        if ($this->usesFilmPolicyFlow($id)) {
-            // `final` chon ban dung ma trang dang xem va kiem QC; khong co, hoac khong phai ban co file cua du an nay, thi trang xem ban moi nhat co file.
-            $selected = request()->query('final');
-
-            return view('video-projects.final-composition-preview', $this->chrome() + ['id' => $id, 'project' => $project] + app(\App\Services\Video\MotoFilmRenderService::class)->screen($id, is_string($selected) && $selected !== '' ? $selected : null));
+        if (\App\Video\Moto\RetiredWorkflow::problemOf($id) !== null || ! $this->usesFilmPolicyFlow($id)) {
+            return view('video-projects.final-composition-preview', $this->chrome() + app(\App\Services\Video\VideoProjectHistoryService::class)->screen($id, 'final'));
         }
+        if (($refused = $this->refusedClipStep()) !== null) { return $refused; }
+        // The composition of the earlier flow was removed: a project that does not cut its film by the policy in the DB is told so.
+        if (($refused = $this->refusedUnsupported($this->usesFilmPolicyFlow($id))) !== null) { return $refused; }
+        $project = VideoProject::query()->select(['id', 'title'])->findOrFail($id);
+        // `final` chon ban dung ma trang dang xem va kiem QC; khong co, hoac khong phai ban co file cua du an nay, thi trang xem ban moi nhat co file.
+        $selected = request()->query('final');
 
-        return view('video-projects.final-composition-preview', $this->chrome() + [
-            'id' => $id,
-            'project' => $project,
-            'composition' => $this->videoProjectService->finalCompositionCells($id),
-        ]);
+        return view('video-projects.final-composition-preview', $this->chrome() + ['id' => $id, 'project' => $project] + app(\App\Services\Video\MotoFilmRenderService::class)->screen($id, is_string($selected) && $selected !== '' ? $selected : null));
     }
 
-    /**
-     * Ghep ban final. CHAY DONG BO ngay trong request.
-     *
-     * Khong dung queue o buoc nay, nen thoi gian chay phai co tran: ngan sach nam o
-     * `video.veo.compose_budget_seconds`, va no phai thap hon gioi han cua may chu
-     * web. Mot vong polling tren trinh duyet KHONG giu cho tien trinh PHP song.
-     */
+    /** Dung phim theo chinh sach Phase 11 trong DB (requestPolicyFilm); ban ghep dong bo cua luong cu da go. */
     public function render(Request $request, string $id)
     {
         $this->ownedProject($id);
         if (($refused = $this->refusedClipStep()) !== null) { return $refused; }
 
-        if ($this->usesFilmPolicyFlow($id)) {
-            return $this->requestPolicyFilm($request, $id);
-        }
+        // The composition of the earlier flow was removed: a project that does not cut its film by the policy in the DB is told so.
+        if (($refused = $this->refusedUnsupported($this->usesFilmPolicyFlow($id))) !== null) { return $refused; }
 
-        $data = $request->validate([
-            'size' => ['required', 'string', Rule::in(\App\Video\FinalComposition\CompositionPlanBuilder::SIZES)],
-            'fps' => 'required|integer|in:24,25,30',
-            'crf' => 'required|integer|between:16,28',
-            'crossfade' => 'nullable|boolean',
-        ]);
-
-        [$width, $height] = array_map('intval', explode('x', $data['size']));
-        $fps = (int) $data['fps'];
-
-        $result = $this->videoProjectService->renderFinalComposition($id, [
-            'width' => $width,
-            'height' => $height,
-            'fps' => $fps,
-            'crf' => (int) $data['crf'],
-            // 0,5 giay quy ra KHUNG o dung fps da chon: chong lan phai roi vao bien
-            // khung, va mot con so mili giay se phai lam tron o dau do.
-            'crossfade_frames' => $request->boolean('crossfade') ? (int) round($fps / 2) : 0,
-        ]);
-
-        if ($result['ok']) {
-            return back()->with('success', 'Ghep xong ban final.');
-        }
-
-        // Ly do tu verifier rat cu the (thieu khung, sai profile, lech tieng) — dua
-        // ca ra thay vi rut gon thanh "that bai", vi do la thu noi duoc phai sua gi.
-        return back()->with('error', trim(
-            $result['error'] . (isset($result['reasons']) ? ': ' . implode(' | ', $result['reasons']) : ''),
-        ));
+        return $this->requestPolicyFilm($request, $id);
     }
 
     /**
@@ -83,10 +43,16 @@ final class FinalCompositionController extends VideoController
     public function file(string $id, string $finalId)
     {
         $this->ownedProject($id);
-        if (($refused = $this->refusedClipStep()) !== null) { return $refused; }
+        // Reads a stored final only: the final of an earlier flow stays readable as history (chỉ đọc lịch sử).
+        // File ownership/receipt checks below protect history reads without requiring a current shot plan.
 
-        // Phim dung theo chinh sach: gui mot ban sao vua bam lai, chi khi dung hash receipt da ghi.
-        if ($this->usesFilmPolicyFlow($id)) {
+        $final = \App\Models\VideoFinal::query()
+            ->whereKey($finalId)
+            ->whereHas('session', fn($scope) => $scope->where('project_id', $id))
+            ->firstOrFail();
+
+        // The row, not the project's present release, decides its file contract. Policy films always keep receipt/hash checks.
+        if (array_key_exists('moto_film', (array) $final->plan_json)) {
             $final = app(\App\Services\Video\MotoFilmRenderService::class)->ownedFinal($id, $finalId);
             $approvals = app(\App\Services\Video\MotoFilmApprovalService::class);
             abort_if($approvals->receipt($final) === null, 404);
@@ -95,11 +61,6 @@ final class FinalCompositionController extends VideoController
 
             return response()->file($copy['path'], ['Content-Type' => 'video/mp4', 'Accept-Ranges' => 'bytes'])->deleteFileAfterSend(true);
         }
-
-        $final = \App\Models\VideoFinal::query()
-            ->whereKey($finalId)
-            ->whereHas('session', fn($scope) => $scope->where('project_id', $id))
-            ->firstOrFail();
 
         // `realpath` CA HAI dau truoc khi so. `storage_path()` tra ve dau phan cach
         // lan (`storage\app/video-compose-final`) con `realpath` chuan hoa het ve

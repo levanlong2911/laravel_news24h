@@ -8,7 +8,6 @@ use App\Models\VideoPlanningStage;
 use App\Services\Video\DesignApprovalLock;
 use App\Services\Video\PlanningStageStore;
 use App\Services\Video\StageAnswerRejected;
-use App\Services\Video\StageQueue;
 use App\Video\Llm\JsonAnswer;
 use App\Video\Moto\MotoCheckRules;
 use App\Video\Moto\MotoContract;
@@ -41,51 +40,23 @@ final class DesignAnswer
 
     /**
      * @param  array<string, mixed>  $run  the prepared run
-     * @return array<string, mixed> the output a run stores for the answer of the model: turned back from the entries the API held it to when the run names a converter, then joined into the whole record when the run assembles one
+     * @return array<string, mixed> the output a run stores for the answer of the model: a Design 4.x answer is read back through its rows and stored as it was checked
      *
-     * @throws StageAnswerRejected when the run names a converter the code does not have or one without an assembly, or the answer cannot be turned back or joined
+     * @throws StageAnswerRejected when the run is not a Design 4.x run — the converters and assembly of the older design formats belong to the retired flow — or names a converter or assembly, or its rows cannot be read back
      */
     public function output(array $run, string $raw): array
     {
-        $converter = $run['input']['output_converter'] ?? null;
-
-        if (array_key_exists(MotoDesignAssembly::SOURCES_V4, (array) $run['input'])) {
-            if ($converter !== null || is_array($run['assembly'] ?? null)) {
-                throw new StageAnswerRejected('Lượt chạy '.MotoContract::DESIGN_FORMAT_V4.' khai converter hoặc assembly — bản v4 lưu nguyên câu trả lời đã kiểm, không đổi dạng.');
-            }
-
-            MotoDesignAssembly::decodeV4($raw, MotoDesign::rowsSources((array) $run['input']), MotoDesign::rowsSchemaVersion((array) $run['input']));
-
-            return $this->recorded($run, $raw);
+        if (! array_key_exists(MotoDesignAssembly::SOURCES_V4, (array) $run['input'])) {
+            throw new StageAnswerRejected('Lượt chạy không theo '.MotoContract::DESIGN_FORMAT_V4.' — định dạng thiết kế cũ thuộc luồng đã gỡ, không đọc phản hồi.');
         }
 
-        if (! is_array($run['assembly'] ?? null)) {
-            if ($converter !== null) {
-                throw new StageAnswerRejected("Lượt chạy khai converter {$converter} mà không có assembly — không đọc phản hồi.");
-            }
-
-            return $this->recorded($run, $raw);
+        if (($run['input']['output_converter'] ?? null) !== null || is_array($run['assembly'] ?? null)) {
+            throw new StageAnswerRejected('Lượt chạy '.MotoContract::DESIGN_FORMAT_V4.' khai converter hoặc assembly — bản v4 lưu nguyên câu trả lời đã kiểm, không đổi dạng.');
         }
 
-        $converted = match ($converter) {
-            null => $raw,
-            MotoDesignAssembly::API_CONVERTER => MotoDesignAssembly::fromApiEntries($raw),
-            MotoDesignAssembly::API_COMPACT_CONVERTER => MotoDesignAssembly::fromApiCompact($raw),
-            MotoDesignAssembly::API_ROWS_CONVERTER => MotoDesignAssembly::fromApiRows($raw),
-            default => throw new StageAnswerRejected('Lượt chạy khai converter '.json_encode($converter, JSON_UNESCAPED_UNICODE).' mà code không có — không đọc phản hồi.'),
-        };
+        MotoDesignAssembly::decodeV4($raw, MotoDesign::rowsSources((array) $run['input']), MotoDesign::rowsSchemaVersion((array) $run['input']));
 
-        [$record, $found] = $run['adapter']->assemble($converted, $run['assembly']);
-        $conversion = $converter === null ? [] : [
-            'converter' => $converter,
-            'converted_text' => $converted,
-            'converted_sha256' => hash('sha256', $converted),
-        ];
-
-        return $this->recorded($run, $record) + [
-            DesignService::ASSEMBLY_KEY => $found + ['provider_raw_text' => $raw, 'provider_sha256' => hash('sha256', $raw)] + $conversion + ['dna_stage_id' => $run['input']['dna_stage_id']],
-            StageQueue::RECORD => $record,
-        ];
+        return $this->recorded($run, $raw);
     }
 
     /**

@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://superyacht.local/schemas/MotoScriptIdeas",
+  "title": "MotoScriptIdeas 1.1.1",
+  "description": "Three different storytelling directions for one custom motorcycle film of no more than 20 seconds, each grounded in the film subject and the story context prepared by PHP, each with the environment it proposes. A later step chooses one and writes the script; this answer is no script, shot list or assembly plan.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "status", "data", "flags"],
+  "properties": {
+    "format": {"type": "string", "const": "moto-script-ideas-v1"},
+    "status": {"type": "string", "enum": ["ok", "fail"]},
+    "data": {"$ref": "#/$defs/data"},
+    "flags": {"$ref": "#/$defs/strings"}
+  },
+  "$defs": {
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ideas"],
+      "properties": {
+        "ideas": {"type": "array", "items": {"$ref": "#/$defs/idea"}, "description": "Exactly three ideas: IDEA01, IDEA02 and IDEA03. Empty when status is fail."}
+      }
+    },
+    "idea": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "core_idea", "feature_refs", "part_refs", "opening", "design_assembly", "reveal", "ride", "ending", "world", "sound_direction", "difference_from_history", "risks"],
+      "properties": {
+        "id": {"type": "string", "enum": ["IDEA01", "IDEA02", "IDEA03"]},
+        "title": {"type": "string", "description": "A short name of the direction."},
+        "core_idea": {"type": "string", "description": "The central theme of this motorcycle and how the story develops it."},
+        "feature_refs": {"type": "array", "items": {"type": "string"}, "description": "Ids of film_subject.visual_features the direction rests on."},
+        "part_refs": {"type": "array", "items": {"type": "string"}, "description": "Ids of film_subject.part_index the direction rests on."},
+        "opening": {"type": "string", "description": "The opening image only."},
+        "design_assembly": {"type": "string", "description": "How the idea develops into this motorcycle through design and assembly; omitted work may happen between images, so not every operation is shown."},
+        "reveal": {"type": "string", "description": "How the viewer recognises the finished design."},
+        "ride": {"type": "string", "description": "The riding experience shown: one part of a journey, not a sequence of operations."},
+        "ending": {"type": "string", "description": "The final image or action; it completes the idea without depending on a chain of separate physical operations."},
+        "world": {"$ref": "#/$defs/world"},
+        "sound_direction": {"type": "string", "description": "A short direction for sound."},
+        "difference_from_history": {"type": "string", "description": "How this direction differs from the films in story_history."},
+        "risks": {"type": "array", "items": {"type": "string"}, "description": "Points specific to this direction that the script writer must handle carefully."}
+      }
+    },
+    "world": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The places this direction proposes and how they relate to the theme, one short sentence per field; what other fields of the direction say is not repeated here. No object list, detailed lighting plan, lens or camera path.",
+      "required": ["design_place", "assembly_place", "reveal_place", "ride_place", "design_connection"],
+      "properties": {
+        "design_place": {"type": "string", "description": "Where the design idea appears."},
+        "assembly_place": {"type": "string", "description": "Where the assembly happens; say that it is the design place when both share one place."},
+        "reveal_place": {"type": "string", "description": "The environment in which the finished motorcycle is presented."},
+        "ride_place": {"type": "string", "description": "The environment in which the riding is shown."},
+        "design_connection": {"type": "string", "description": "One sentence: how this environment supports the approved theme of this motorcycle; it does not establish a different origin for the design."}
+      }
+    }
+  }
+}

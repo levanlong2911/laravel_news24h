@@ -19,6 +19,9 @@ final class MotoLocationPlanner
 
     public const COMPACT_VERSION = 'moto-locations-plan-v5';
 
+    /** @var string the plan of the story world release (moto-locations-v6 with moto-locations-input-v7): the plan of COMPACT_VERSION whose prompt parts are joined cleanly — each piece of a joined list loses the commas, semicolons, colons and full stops left at its end before it is joined, and a weather of "indoor" adds no part. Taken only by a run that pins it as its context's planner_version; every other run of moto-locations-v6 derives COMPACT_VERSION as before */
+    public const STORY_WORLD_VERSION = 'moto-locations-plan-v6';
+
     /** @var list<string> the kinds of place rendered in the style of open ground */
     private const OPEN_KINDS = ['yard', 'road'];
 
@@ -33,6 +36,9 @@ final class MotoLocationPlanner
     }
 
     /**
+     * moto-locations-v6 plans through film(); every earlier format is chỉ đọc lịch sử — kept so a stored location set of the
+     * retired flow derives the same plan when its run is read again. No run of those formats is prepared any more.
+     *
      * @param  array<string, mixed>  $document  a moto Phase 5 document that passed its schema
      * @param  array<string, mixed>  $context  the check context pinned with the run
      * @return array{version: string, locations: list<array<string, mixed>>, images: list<array<string, mixed>>, unplated: list<array<string, mixed>>, unresolved: list<array<string, mixed>>, conflicts: list<array<string, mixed>>, continuity: list<array<string, mixed>>, script_continuity: list<array<string, mixed>>} the places of the answer, then every plate in the order the script first uses it, each with the parts its prompt is built from; only a blocking conflict holds a plate back, in the shape the Locations screen and the shot hand-off read
@@ -40,7 +46,9 @@ final class MotoLocationPlanner
     public static function plan(array $document, array $context): array
     {
         if (($context['format'] ?? null) === MotoContract::LOCATIONS_FORMAT_V6) {
-            return ['version' => self::COMPACT_VERSION] + self::film(self::compactData($document['data']), $context);
+            $clean = ($context['planner_version'] ?? null) === self::STORY_WORLD_VERSION;
+
+            return ['version' => $clean ? self::STORY_WORLD_VERSION : self::COMPACT_VERSION] + self::film(self::compactData($document['data']), $context, $clean);
         }
 
         if (($context['format'] ?? null) === MotoContract::LOCATIONS_FORMAT_V5) {
@@ -165,7 +173,7 @@ final class MotoLocationPlanner
      * @param  array<string, mixed>  $context  the check context pinned with the run: the beats of the script in their order
      * @return array{version: string, locations: list<array<string, mixed>>, images: list<array<string, mixed>>, unplated: list<array<string, mixed>>, unresolved: list<array<string, mixed>>, conflicts: list<array<string, mixed>>, continuity: list<array<string, mixed>>, script_continuity: list<array<string, mixed>>, beats: list<array{beat: string, portions: list<array<string, mixed>>}>} the locations as answered; one row for every background whose location the answer holds, in the order the script first uses it, with the fields the Locations screen, the image plan and the hand-off read; the unplated portions; each continuity entry with the beats its backgrounds serve; and, for every beat of the script in its order, its portions in their order with the backgrounds and zones that serve each or why none does
      */
-    private static function film(array $data, array $context): array
+    private static function film(array $data, array $context, bool $clean = false): array
     {
         $places = array_column(array_values((array) $data['locations']), null, 'id');
         $order = array_values(array_map('strval', array_column((array) ($context['beats'] ?? []), 'id')));
@@ -221,7 +229,7 @@ final class MotoLocationPlanner
                 'blocked' => false,
                 'continuity' => array_values(array_filter($continuity, static fn (array $entry): bool => in_array($id, (array) $entry['backgrounds'], true))),
                 'script_continuity' => [],
-                'prompt_parts' => self::filmParts($background, $place, $objects),
+                'prompt_parts' => self::filmParts($background, $place, $objects, $clean),
                 'order' => count($rows),
                 'view' => $background,
                 'objects' => $objects,
@@ -444,9 +452,10 @@ final class MotoLocationPlanner
      * @param  array<string, mixed>  $background  a background of a moto-locations-v5 answer
      * @param  array<string, mixed>  $place  its location
      * @param  list<array<string, mixed>>  $objects  inView() of the background
+     * @param  bool  $clean  STORY_WORLD_VERSION: every piece of a joined list loses the punctuation left at its end before it is joined, and a weather of "indoor" adds no part
      * @return list<array{key: string, text: string, source: string}> what the still image must show, each part a field of the answer joined by code, in this order: the composition with the space left empty and the viewpoint of the frame; the objects the view shows that stand in the place in this view, each with its description, material, condition and position in this view; the light, the time of day, the weather, the atmosphere and the ground; then the space, architecture and identity rules of the place; every object of the place that is absent in this view (absent()), each with its description and material; what to avoid. The style comes before them and the empty-environment requirement after them (LocationReferencePrompt::compose()). A ground left unspecified adds nothing
      */
-    private static function filmParts(array $background, array $place, array $objects): array
+    private static function filmParts(array $background, array $place, array $objects, bool $clean = false): array
     {
         $parts = [];
         $add = static function (string $key, mixed $text, string $source) use (&$parts): void {
@@ -454,33 +463,45 @@ final class MotoLocationPlanner
                 $parts[] = ['key' => $key, 'text' => $text, 'source' => $source];
             }
         };
+        // Clean joins only: a piece keeps its words, only the punctuation at its end goes, so "grain." and "asphalt" join as "grain, asphalt".
+        $piece = $clean
+            ? static fn (mixed $text): string => (string) preg_replace('/[\s.,;:]+$/u', '', trim((string) $text))
+            : static fn (mixed $text): string => (string) $text;
         $plate = (string) $background['id'];
         $id = (string) $place['id'];
-        $described = static function (array $object): string {
-            $details = array_values(array_filter([$object['description'], $object['material'], $object['condition'], $object['position']], static fn (mixed $text): bool => is_string($text) && trim($text) !== ''));
+        $described = static function (array $object) use ($piece): string {
+            $details = array_values(array_filter(array_map($piece, array_filter([$object['description'], $object['material'], $object['condition'], $object['position']], static fn (mixed $text): bool => is_string($text) && trim($text) !== '')), static fn (string $text): bool => trim($text) !== ''));
 
             return $details === [] ? (string) $object['name'] : $object['name'].': '.implode(', ', $details);
         };
 
-        $identified = static function (array $object): string {
-            $details = array_values(array_filter([$object['description'], $object['material']], static fn (mixed $text): bool => is_string($text) && trim($text) !== ''));
+        $identified = static function (array $object) use ($piece): string {
+            $details = array_values(array_filter(array_map($piece, array_filter([$object['description'], $object['material']], static fn (mixed $text): bool => is_string($text) && trim($text) !== '')), static fn (string $text): bool => trim($text) !== ''));
 
             return $details === [] ? (string) $object['name'] : $object['name'].': '.implode(', ', $details);
         };
+        $listed = $clean
+            ? static fn (array $items): array => array_values(array_filter(array_map($piece, $items), static fn (string $text): bool => trim($text) !== ''))
+            : static fn (array $items): array => $items;
+        $weather = $background['weather'];
+
+        if ($clean && is_string($weather) && mb_strtolower(trim($weather)) === 'indoor') {
+            $weather = '';
+        }
 
         $add('composition', $background['composition'], $plate);
         $add('camera', $background['camera'], $plate);
         $add('equipment', implode('; ', array_map($described, array_values(array_filter($objects, static fn (array $object): bool => $object['present'] === true)))), $plate);
         $add('light', $background['lighting'], $plate);
         $add('time', $background['time_of_day'], $plate);
-        $add('weather', $background['weather'], $plate);
+        $add('weather', $weather, $plate);
         $add('atmosphere', $background['atmosphere'], $plate);
         $add('ground', $background['ground'] === 'unspecified' ? '' : $background['ground'], $plate);
         $add('space', $place['space'], $id);
         $add('architecture', $place['set_design']['architecture'], $id);
-        $add('identity', implode('; ', array_map('strval', (array) $place['set_design']['identity_rules'])), $id);
+        $add('identity', implode('; ', $listed(array_map('strval', (array) $place['set_design']['identity_rules']))), $id);
         $add('absent', implode('; ', array_map($identified, self::absent($place, $background))), $plate);
-        $add('avoid', implode(', ', (array) $background['avoid']), $plate);
+        $add('avoid', implode(', ', $listed(array_map('strval', (array) $background['avoid']))), $plate);
 
         return $parts;
     }

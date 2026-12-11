@@ -185,36 +185,11 @@
         paint();
     }
 
-    /**
-     * Ti le khung hinh di theo do phan giai.
-     *
-     * O ti le la thu SUY RA, khong phai lua chon rieng — nhung neu no dung im khi o
-     * do phan giai doi thi no dang noi sai, va do con te hon khong hien gi.
-     */
-    function mirrorRatio(root) {
-        var size = root.querySelector('[data-fcomp-size]');
-        var ratio = root.querySelector('[data-fcomp-ratio] option');
-
-        if (size === null || ratio === null) {
-            return;
-        }
-
-        size.addEventListener('change', function () {
-            var chosen = size.options[size.selectedIndex];
-
-            if (chosen && chosen.dataset.ratio) {
-                ratio.textContent = chosen.dataset.ratio;
-            }
-        });
-    }
-
     var root = document.querySelector('.fcomp');
 
     if (root === null) {
         return;
     }
-
-    mirrorRatio(root);
 
     var payload = root.querySelector('[data-fcomp-playlist]');
     var decks = Array.prototype.slice.call(root.querySelectorAll('[data-fcomp-deck]'));

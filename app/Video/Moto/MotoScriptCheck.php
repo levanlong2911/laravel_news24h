@@ -89,6 +89,9 @@ final class MotoScriptCheck
     }
 
     /**
+     * Chỉ đọc lịch sử for moto-script-v1/v2/v3: the panel still scores a stored script of those formats so its history reads as
+     * before the cleanup; no run of them is written any more (MotoScript::inputs() refuses a release without the film story).
+     *
      * @param  ?array<string, mixed>  $response
      * @param  array<string, mixed>  $context
      * @param  list<array{code: string, path: string, message: string}>  $schema  the violations of the structure, and under UNDECLARED_ACT each beat whose act the pinned schema does not declare: those hold the script back as a requirement and the rules still run

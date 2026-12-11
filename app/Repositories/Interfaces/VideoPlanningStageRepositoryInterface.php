@@ -300,6 +300,36 @@ interface VideoPlanningStageRepositoryInterface extends RepositoryInterface
     public function existsStageOfKind(string $projectId, PlanningStageName $stage): bool;
 
     /**
+     * @return Collection<int, VideoPlanningStage> every run of the project, of any step, that waits or runs (pending or running), with only id, stage and status, ordered by id
+     */
+    public function findActiveStagesOfProject(string $projectId): Collection;
+
+    /**
+     * @param  list<PlanningStageName>  $stages
+     * @return array<string, ?string> for each step, by its value, the id of the newest succeeded run of the project that is not an orphan (by planning_revision), null when there is none
+     */
+    public function findLatestSucceededStageIdsOfKinds(string $projectId, array $stages): array;
+
+    /**
+     * @param  list<string>  $stageIds
+     * @return Collection<string, VideoPlanningStage> the runs of the project among these ids, keyed by id, with the columns a source is fingerprinted
+     *                                                by: id, stage, planning_revision, status, input_hash, input_json, raw_response, output_json, output_hash
+     */
+    public function findStagesForFingerprint(string $projectId, array $stageIds): Collection;
+
+    /**
+     * @param  list<string>  $phaseIds
+     * @return list<string> the ids of the succeeded runs of this step of the project whose input pins one of these prompt revisions (input_json.phase_id)
+     */
+    public function findSucceededStageIdsPinnedToPhases(string $projectId, PlanningStageName $stage, array $phaseIds): array;
+
+    /**
+     * @param  list<string>  $phaseIds
+     * @return list<string> the ids of the runs of this step of the project, whatever their status, whose input pins one of these prompt revisions (input_json.phase_id), ordered by id
+     */
+    public function findStageIdsPinnedToPhases(string $projectId, PlanningStageName $stage, array $phaseIds): array;
+
+    /**
      * @param  list<string>  $executions  the model-sheet executions a set may have been opened with
      * @return ?VideoPlanningStage the newest succeeded model-sheet set of the project of one of those executions, not an orphan, read whole
      */

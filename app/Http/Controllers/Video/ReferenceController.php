@@ -11,57 +11,45 @@ final class ReferenceController extends VideoController
     public function index(Request $request, string $id)
     {
         $this->ownedProject($id);
-        if (($refused = $this->refusedBy(\App\Http\Middleware\RefuseV63Project::class)) !== null) { return $refused; }
-
         $parts = app(\App\Services\Video\PartsDetailService::class);
-
-        if ($parts->supports($id)) {
-            if ($request->isMethod('post')) {
-                return redirect()->route('video-projects.reference', $id)->with('error', 'Dùng các thao tác của bảng Reference.');
-            }
-
-            if (is_string($request->query('shots_approved')) && (app(ShotSourceService::class)->selection($id)['stage_id'] ?? null) === $request->query('shots_approved') && ! session()->has('success')) {
-                session()->now('success', self::SHOT_PLAN_APPROVED);
-            }
-
-            $panel = $parts->panel($id);
-            $impact = null;
-
-            if ($panel['preview'] !== null && $panel['stage'] === null) {
-                try {
-                    $impact = app(\App\Services\Video\MotoClipSourceService::class)->impact($id);
-                } catch (\RuntimeException) {
-                    $impact = null;
-                }
-            }
-
-            return view('video-projects.reference', $this->chrome() + [
-                'id' => $id,
-                'project' => VideoProject::query()->findOrFail($id),
-                'motoReference' => $panel,
-                'motoImpact' => $impact,
-                'motoCharacters' => app(\App\Services\Video\MotoCharacterReferenceService::class)->panel($id),
-            ]);
+        // The reference and environment screens of the earlier flow were removed: a project the current Reference step does not read is told so.
+        if ($request->isMethod('GET') && ! $parts->supports($id)) {
+            return view('video-projects.reference', $this->chrome() + app(\App\Services\Video\VideoProjectHistoryService::class)->screen($id, 'reference'));
         }
+        if (($refused = $this->refusedUnsupported($parts->supports($id))) !== null) { return $refused; }
 
         if ($request->isMethod('post')) {
-            return $this->createReference($request, $id);
+            return redirect()->route('video-projects.reference', $id)->with('error', 'Dùng các thao tác của bảng Reference.');
         }
 
-        $data = $this->videoProjectService->referencePageData($id);
-
-        if ($data === null) {
-            return redirect()->route('video-projects.index')
-                ->with('error', __('messages.project_not_found'));
+        if (is_string($request->query('shots_approved')) && (app(ShotSourceService::class)->selection($id)['stage_id'] ?? null) === $request->query('shots_approved') && ! session()->has('success')) {
+            session()->now('success', self::SHOT_PLAN_APPROVED);
         }
 
-        return view('video-projects.reference', $this->chrome() + $data);
+        $panel = $parts->panel($id);
+        $impact = null;
+
+        if ($panel['preview'] !== null && $panel['stage'] === null) {
+            try {
+                $impact = app(\App\Services\Video\MotoClipSourceService::class)->impact($id);
+            } catch (\RuntimeException) {
+                $impact = null;
+            }
+        }
+
+        return view('video-projects.reference', $this->chrome() + [
+            'id' => $id,
+            'project' => VideoProject::query()->findOrFail($id),
+            'motoReference' => $panel,
+            'motoImpact' => $impact,
+            'motoCharacters' => app(\App\Services\Video\MotoCharacterReferenceService::class)->panel($id),
+        ]);
     }
 
     public function partsDetail(Request $request, string $id, string $action)
     {
         $this->ownedProject($id);
-        if (($refused = $this->refusedBy(\App\Http\Middleware\RefuseV63Project::class)) !== null) { return $refused; }
+        if (($refused = $this->refusedUnsupported(app(\App\Services\Video\PartsDetailService::class)->supports($id))) !== null) { return $refused; }
         $service = app(\App\Services\Video\PartsDetailService::class);
         abort_unless($service->supports($id), 404);
         $cells = ['cells' => 'required|array|min:1|max:100', 'cells.*' => 'required|string|regex:/^R[0-9a-f]{10}$/'];
@@ -219,26 +207,5 @@ final class ReferenceController extends VideoController
         } catch (\RuntimeException $e) {
             return redirect()->to($page)->with('error', $e->getMessage());
         }
-    }
-
-    private function createReference(Request $request, string $id)
-    {
-        $data = $this->form->validate($request, 'ReferenceImageForm');
-
-        [$image, $reason] = $this->videoProjectService->renderReferenceDirect(
-            $id,
-            (string) auth()->user()?->name,
-            $data,
-        );
-
-        if ($image === null) {
-            return back()->with('error', $this->referenceMessage($reason));
-        }
-
-        $level = in_array($reason, ['rendered', 'already_exists'], true) ? 'success' : 'error';
-
-        return redirect()
-            ->route('video-projects.reference', $id)
-            ->with($level, $this->renderOutcome($reason, $image));
     }
 }

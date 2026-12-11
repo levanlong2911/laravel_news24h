@@ -28,7 +28,6 @@ use App\Http\Controllers\Video\DesignDnaController;
 use App\Http\Controllers\Video\FinalCompositionController;
 use App\Http\Controllers\Video\InspirationController;
 use App\Http\Controllers\Video\KeyframeController;
-use App\Http\Controllers\Video\LegacyVideoController;
 use App\Http\Controllers\Video\LocationController;
 use App\Http\Controllers\Video\ReferenceController;
 use App\Http\Controllers\Video\RenderVideoController;
@@ -175,7 +174,8 @@ Route::group(
         });
 
         // video projects — chủ thể sống qua nhiều lượt: ảnh neo & ảnh tham chiếu
-        Route::group(['prefix' => 'video-projects'], function () {
+        // video.live: a project of a retired workflow is read only — every write request on it is refused (RefuseRetiredWorkflow).
+        Route::group(['prefix' => 'video-projects', 'middleware' => 'video.live'], function () {
             Route::get('/', [VideoProjectController::class, 'index'])->name('video-projects.index');
             Route::post('/from-article/{article}', [VideoProjectController::class, 'store'])->name('video-projects.store');
             Route::get('/{id}/anchor', [VideoProjectController::class, 'show'])->name('video-projects.anchor');
@@ -248,9 +248,6 @@ Route::group(
                 Route::post('/render-video/{shot}/{action}', [RenderVideoController::class, 'action'])->where('shot', 'SC\d+_SH\d+')->whereIn('action', ['prompt', 'prompt-approve', 'input', 'settings', 'render', 'approve', 'reject', 'revoke', 'poll'])->name('video-projects.clip-prompt-action');
                 Route::get('/render-video/{shot}/review/{render}', [RenderVideoController::class, 'review'])->where('shot', 'SC\d+_SH\d+')->whereUuid('render')->name('video-projects.clip-review');
                 Route::get('/render-video/stills/{render}/{key}/{index}', [RenderVideoController::class, 'still'])->whereUuid('render')->where('key', '[a-f0-9]{64}')->whereNumber('index')->name('video-projects.clip-still');
-                Route::post('/scenes/{sceneId}/clip', [RenderVideoController::class, 'sceneRender'])->name('video-projects.scene-clip-render');
-                Route::post('/scene-clips/{shotId}/select', [RenderVideoController::class, 'sceneSelect'])->name('video-projects.scene-clip-select');
-                Route::post('/scene-clips/{render}/poll', [RenderVideoController::class, 'scenePoll'])->name('video-projects.scene-clip-poll');
                 Route::get('/scene-clips/{render}/file', [RenderVideoController::class, 'sceneFile'])->name('video-projects.scene-clip-file');
             });
             /** Mô-đun 3D — khối "Mô hình Moto 3D" của màn Tham chiếu 3D; mọi route trả 404 khi VIDEO_3D_ENABLED tắt. */
@@ -320,41 +317,11 @@ Route::group(
                 // Cac dau ra da luu cua mot ban final, tai ve duoi dang JSON: danh sach quyet dinh dung, timeline, bao cao QC, quyet dinh duyet. Chi doc.
                 Route::get('/final-composition/{final}/document/{kind}', [FinalCompositionController::class, 'document'])->whereIn('kind', ['edit-decisions', 'timeline', 'qc-report', 'approval'])->name('video-projects.final-document');
             });
-
-            // luồng du thuyền cũ (v6.3): reference cũ, environment
-            Route::group(['prefix' => '{id}', 'middleware' => 'video.v4'], function () {
-                Route::post('/design-images/{imageId}/enqueue', [LegacyVideoController::class, 'renderDesignImage'])->name('video-projects.design-image-enqueue');
-                Route::post('/reference/approve', [LegacyVideoController::class, 'approveReference'])->name('video-projects.reference-approve');
-                Route::post('/reference/delete', [LegacyVideoController::class, 'deleteReference'])->name('video-projects.reference-delete');
-                Route::post('/reference/prompt', [LegacyVideoController::class, 'writeReferencePrompt'])->name('video-projects.reference-prompt');
-                Route::get('/reference/sheet-preview', [LegacyVideoController::class, 'referenceSheetPreview'])->name('video-projects.reference-sheet-preview');
-                Route::post('/reference/lock', [LegacyVideoController::class, 'lockReferences'])->name('video-projects.reference-lock');
-                Route::post('/reference/plan', [LegacyVideoController::class, 'writeReferencePlan'])->name('video-projects.reference-plan');
-                Route::post('/reference/plan/decide', [LegacyVideoController::class, 'decideReferencePlanItem'])->name('video-projects.reference-plan-decide');
-                Route::post('/reference/plan/render', [LegacyVideoController::class, 'renderReferencePlanItem'])->name('video-projects.reference-plan-render');
-                Route::post('/environment/approve', [LegacyVideoController::class, 'approveEnvironment'])->name('video-projects.environment-approve');
-                Route::match(['get', 'post'], '/environment', [LegacyVideoController::class, 'environment'])->name('video-projects.environment');
-            });
-            // luồng du thuyền cũ (v6.3): storyboard và keyframe theo scene
-            Route::group(['prefix' => '{id}', 'middleware' => ['video.shot-plan', 'video.v4']], function () {
-                Route::post('/storyboard/generate', [LegacyVideoController::class, 'generateStoryboard'])->name('video-projects.storyboard-generate');
-                Route::post('/storyboard/approve', [LegacyVideoController::class, 'approveStoryboard'])->name('video-projects.storyboard-approve');
-                Route::post('/storyboard/recheck', [LegacyVideoController::class, 'recheckStoryboard'])->name('video-projects.storyboard-recheck');
-                Route::post('/storyboard/findings/accept', [LegacyVideoController::class, 'acceptStoryboardFinding'])->name('video-projects.storyboard-finding-accept');
-                Route::post('/scenes/{sceneId}/reference-confirm', [LegacyVideoController::class, 'confirmShotReference'])->name('video-projects.scene-reference-confirm');
-                Route::get('/scenes/{sceneId}/keyframe/preview', [LegacyVideoController::class, 'sceneKeyframePreview'])->name('video-projects.scene-keyframe-preview');
-                Route::post('/scenes/{sceneId}/keyframe', [LegacyVideoController::class, 'renderSceneKeyframe'])->name('video-projects.scene-keyframe-render');
-                Route::post('/scenes/{sceneId}/references', [LegacyVideoController::class, 'saveSceneReferences'])->name('video-projects.scene-references');
-                Route::post('/scenes/{sceneId}/keyframe/use', [LegacyVideoController::class, 'chooseSceneKeyframe'])->name('video-projects.scene-keyframe-use');
-                Route::post('/scenes/{sceneId}/film-views', [LegacyVideoController::class, 'chooseFilmViews'])->name('video-projects.film-reference-views');
-                Route::post('/scene-keyframes/{image}/retry', [LegacyVideoController::class, 'retrySceneKeyframe'])->name('video-projects.scene-keyframe-retry');
-                Route::post('/scene-keyframes/{image}/approve', [LegacyVideoController::class, 'approveSceneKeyframe'])->name('video-projects.scene-keyframe-approve');
-            });
         });
 
         // Phase 12 — Social Publishing: goi noi dung cho tung kenh tu phim da duyet. Man hinh va controller rieng;
         // moi thao tac kiem co bat chuc nang, quyen tren du an va quyen theo vai tro o server (SocialPublishingController::open).
-        Route::group(['prefix' => 'video-projects/{id}/social-publishing'], function () {
+        Route::group(['prefix' => 'video-projects/{id}/social-publishing', 'middleware' => 'video.live'], function () {
             Route::get('/', [SocialPublishingController::class, 'index'])->name('video-projects.social-publishing');
             Route::post('/channels', [SocialPublishingController::class, 'storeChannel'])->name('video-projects.social-channel-store');
             Route::post('/channels/{channel}', [SocialPublishingController::class, 'updateChannel'])->whereUuid('channel')->name('video-projects.social-channel-update');

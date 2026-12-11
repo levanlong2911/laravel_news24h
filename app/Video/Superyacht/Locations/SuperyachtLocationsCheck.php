@@ -6,6 +6,7 @@ namespace App\Video\Superyacht\Locations;
 
 use App\Video\Locations\LocationReferencePlanner;
 
+/** Chỉ đọc lịch sử: scores a stored location set of the retired yacht workflow as before the cleanup (SuperyachtLocations); no new yacht set is written. */
 final class SuperyachtLocationsCheck
 {
     public const FORMAT = 'phase5-locations-v4';

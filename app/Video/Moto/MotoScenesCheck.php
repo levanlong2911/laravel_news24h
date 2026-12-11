@@ -45,6 +45,9 @@ final class MotoScenesCheck
     }
 
     /**
+     * Chỉ đọc lịch sử for moto-scenes-v1–v3: the panel still scores a stored scene plan of those formats so its history reads
+     * as before the cleanup; no run of them is written any more (MotoScenes::inputs() refuses them).
+     *
      * @param  ?array<string, mixed>  $response
      * @param  array<string, mixed>  $context
      * @param  list<array{code: string, path: string, message: string}>  $schema

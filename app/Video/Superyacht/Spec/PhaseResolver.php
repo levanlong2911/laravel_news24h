@@ -231,6 +231,16 @@ final class PhaseResolver
      *
      * @throws RuntimeException when the release is not configured
      */
+    /**
+     * @return array{phases: array<string, array<string, mixed>>, actions: array<string, array<string, mixed>>} the phases and actions of the release as release() resolves them, extends included; read only, no row is read
+     *
+     * @throws RuntimeException when the release is not configured or extends itself
+     */
+    public function resolvedRelease(string $workflow, string $release): array
+    {
+        return $this->release($workflow, $release);
+    }
+
     public function rule(string $workflow, ?string $release, string $code): ?array
     {
         $rule = $this->release($workflow, $release)['phases'][$code] ?? null;

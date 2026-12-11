@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Video\Superyacht\Script;
 
+/** Chỉ đọc lịch sử: scores a stored script of the retired yacht workflow as before the cleanup (SuperyachtScript); no new yacht script is written. */
 final class SuperyachtScriptCheck
 {
     public const FORMAT = 'phase4-script-v2';

@@ -30,6 +30,20 @@ interface VideoRenderRepositoryInterface extends RepositoryInterface
     public function findProviderOf(string $renderId): ?string;
 
     /**
+     * @return ?string the project the render belongs to, read through the one owner the row names (video_renders_one_owner):
+     *                 its session, its shot's session, or its design image; null when the row names no owner or the owner
+     *                 can no longer be read
+     */
+    public function findProjectIdOfRender(string $renderId): ?string;
+
+    /**
+     * @return Collection<int, string> the ids of the renders of the project whose execution has not ended (a worker row, with a request_hash,
+     *                                 whose execution_status is not terminal; ledger rows written after the work ended are never active),
+     *                                 read through each owner a row may name: a session of the project, a shot of one of its sessions or one of its design images
+     */
+    public function findActiveRenderIdsOfProject(string $projectId): Collection;
+
+    /**
      * @param  string  $renderId
      * @return ?RenderStatus execution_status of the render as the model casts it
      */

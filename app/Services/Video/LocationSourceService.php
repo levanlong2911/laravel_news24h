@@ -139,22 +139,24 @@ final class LocationSourceService
     }
 
     /**
-     * @param  array<string, mixed>  $plan  LocationReferencePlanner::plan() of a Phase 5 document
+     * @param  array<string, mixed>  $plan  the Phase 5 planner's plan (MotoLocationPlanner::plan()) of a Phase 5 document
      * @param  array<string, mixed>  $config  video.superyacht.locations.reference
-     * @return array{composer: string, config_hash: string, images: array<string, array{prompt: string, sha256: string}>, hash: string} the whole prompt of every background of the plan, as the page shows it, the approval stores it and the render sends it
+     * @return array{composer: string, config_hash: string, images: array<string, array{prompt: string, sha256: string}>, hash: string} the whole prompt of every background of the plan, as the page shows it, the approval stores it and the render sends it. The composer is the one the variant of the plan's version names ('composer'), LocationReferencePrompt::VERSION when it names none: a plan keeps the composer of its planner version, never the newest one, and the configuration hashed is the variant without that key, so a set composed before composers were named keeps its prompts and hash
      */
     public static function prompts(array $plan, array $config): array
     {
         $variant = $config['variants'][(string) ($plan['version'] ?? '')] ?? null;
         $config = is_array($variant) ? $variant : array_diff_key($config, ['variants' => true]);
+        $composer = is_string($config['composer'] ?? null) ? $config['composer'] : LocationReferencePrompt::VERSION;
+        $config = array_diff_key($config, ['composer' => true]);
         $images = [];
 
         foreach ((array) $plan['images'] as $row) {
-            $prompt = LocationReferencePrompt::compose($row, $config);
+            $prompt = LocationReferencePrompt::compose($row, $config, $composer);
             $images[(string) $row['id']] = ['prompt' => $prompt, 'sha256' => CanonicalJson::hashString($prompt)];
         }
 
-        $set = ['composer' => LocationReferencePrompt::VERSION, 'config_hash' => CanonicalJson::hash($config), 'images' => $images];
+        $set = ['composer' => $composer, 'config_hash' => CanonicalJson::hash($config), 'images' => $images];
 
         return $set + ['hash' => CanonicalJson::hash($set)];
     }
@@ -795,7 +797,7 @@ final class LocationSourceService
             throw new RuntimeException('Bộ bối cảnh chưa đủ: còn xung đột kịch bản / thiết kế — '.$conflict['field'].'.');
         }
 
-        $manifest = self::handoff($rows);
+        $manifest = self::handoff($rows, (string) ($text['prompts']['composer'] ?? LocationReferencePrompt::VERSION));
         $source = $this->source($text['stage']);
 
         return [
@@ -1018,9 +1020,10 @@ final class LocationSourceService
 
     /**
      * @param  list<array<string, mixed>>  $rows
+     * @param  string  $composer  the composer prompts() used for the set (its 'composer'), so the hand-off names the one that really made the prompt
      * @return list<array<string, mixed>> every chosen background with its source, the location it stands on, its state, the beats it serves, the changes and continuity the shot step must keep and the prompt it was rendered from; in a set rendered under the shared reference also the mechanism, the role of the plate, the standard plate of its place and the source the image was really made from. A set rendered plate by plate is handed on exactly as before
      */
-    private static function handoff(array $rows): array
+    private static function handoff(array $rows, string $composer): array
     {
         $manifest = [];
 
@@ -1051,7 +1054,7 @@ final class LocationSourceService
                 'assumptions' => $request['assumptions'],
                 'prompt' => $row['prompt'],
                 'prompt_sha256' => (string) $row['chosen']['prompt_sha256'],
-                'composer' => LocationReferencePrompt::VERSION,
+                'composer' => $composer,
                 'image_id' => (string) $row['chosen']['image_id'],
                 'artifact_id' => (string) $row['chosen']['artifact_id'],
                 'sha256' => (string) $row['chosen']['sha256'],

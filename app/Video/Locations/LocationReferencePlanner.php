@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Video\Locations;
 
+/** Chỉ đọc lịch sử: the plate planner of a stored location set of the retired yacht workflow (SuperyachtLocations, SuperyachtLocationsCheck). */
 final class LocationReferencePlanner
 {
     public const VERSION = 'phase5-background-plan-v6';

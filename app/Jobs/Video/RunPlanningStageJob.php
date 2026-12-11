@@ -2,6 +2,7 @@
 
 namespace App\Jobs\Video;
 
+use App\Models\VideoPlanningStage;
 use App\Services\Video\DesignDna\DesignDnaService;
 use App\Services\Video\ClipPromptWriterService;
 use App\Services\Video\Inspiration\InspirationService;
@@ -17,6 +18,7 @@ use App\Services\Video\Script\ScriptService;
 use App\Services\Video\ShotWriterService;
 use App\Services\Video\Social\SocialContentService;
 use App\Services\Video\Design\DesignService;
+use App\Video\Moto\RetiredWorkflow;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -63,6 +65,17 @@ class RunPlanningStageJob implements ShouldQueue
     public function handle(): void
     {
         $service = self::STEPS[$this->step] ?? throw new InvalidArgumentException("Bước {$this->step} không chạy được bằng hàng đợi.");
+        $projectId = VideoPlanningStage::query()->whereKey($this->stageId)->value('project_id');
+        $retired = is_string($projectId) ? RetiredWorkflow::problemOf($projectId) : null;
+
+        // A run queued before its project's workflow was retired ends here, failed with the reason, before any model call.
+        if ($retired !== null) {
+            app(PlanningStageStore::class)->finishFailed($this->stageId, $this->claimToken, $retired);
+            Log::info('planning stage job: the queued run belongs to a retired workflow', ['step' => $this->step, 'stage_id' => $this->stageId]);
+
+            return;
+        }
+
         [, $reason] = app($service)->execute($this->stageId, $this->claimToken);
 
         Log::info('planning stage job: the queued run ended', ['step' => $this->step, 'stage_id' => $this->stageId, 'reason' => Str::limit($reason, 300)]);

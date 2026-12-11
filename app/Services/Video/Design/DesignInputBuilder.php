@@ -16,6 +16,7 @@ use App\Video\Moto\MotoContract;
 use App\Video\Moto\MotoDesign;
 use App\Video\Moto\MotoDesignAssembly;
 use App\Video\Moto\MotoPipelineRelease;
+use App\Video\Moto\RetiredWorkflow;
 use App\Video\Superyacht\Spec\PhaseResolver;
 use App\Video\Superyacht\Spec\ResolvedPhase;
 use App\Video\Superyacht\Support\CanonicalJson;
@@ -78,7 +79,8 @@ final class DesignInputBuilder
         }
 
         $category = $project->article?->category ?? throw new RuntimeException('Bài viết của dự án không có chủ đề.');
-        $workflow = (string) (config('video.superyacht.contracts.categories')[$category->slug] ?? '');
+        // A run of a retired workflow is not prepared — neither for a request nor for a worker that took a queued one.
+        $workflow = RetiredWorkflow::refuse($project);
         $adapter = DesignService::adapter($workflow);
         $bundle = $this->resolver->forProject((string) $project->id, DesignService::ACTION);
 
@@ -95,55 +97,27 @@ final class DesignInputBuilder
             }
         }
 
+        // Only MotoDesign 4.x (moto-design-v4, rows) runs; MotoDesign::format() refuses every earlier format.
+        MotoDesign::format($manifest);
         $modelSheet = DesignService::modelSheet($adapter->modelSheetConfig($manifest));
         $outputSchemas = $bundle->outputSchemas();
-        $rowsDesign = MotoContract::is($workflow) && MotoDesign::format($manifest) === MotoContract::DESIGN_FORMAT_V4;
-        $designSources = $rowsDesign ? MotoDesignAssembly::sourcesV4((string) $project->id, DesignService::instructionVersion($prompt), $dna, $modelSheet) : null;
-        $assembly = $rowsDesign ? null : $adapter->assembly((string) $prompt->prompt_content, [
-            'project_id' => (string) $project->id,
-            'prompt_version' => DesignService::instructionVersion($prompt),
-            'dna' => $dna,
-            'model_sheet' => $modelSheet,
-            'schemas' => $outputSchemas,
-        ]);
+        $designSources = MotoDesignAssembly::sourcesV4((string) $project->id, DesignService::instructionVersion($prompt), $dna, $modelSheet);
         $payload = (string) json_encode(
             $adapter->payload((string) $project->id, DesignService::instructionVersion($prompt), $dna, $source, $dnaPanel, $modelSheet)
-                + ($assembly === null ? [] : ['assembly' => $assembly['input']])
-                + ($designSources === null ? [] : [self::DESIGN_KEYS => MotoDesignAssembly::inputV4($designSources)]),
+                + [self::DESIGN_KEYS => MotoDesignAssembly::inputV4($designSources)],
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
         );
-        $heading = (string) config('video.superyacht.design.schema_heading');
-        $schemas = match (true) {
-            $rowsDesign => [],
-            $assembly !== null => ["## {$heading} — {$assembly['label']}\n\n```json\n{$assembly['schema']}\n```"],
-            default => array_map(
-                static fn (array $schema): string => "## {$heading} — {$schema['label']}\n\n```json\n".$adapter->schemaText((string) $schema['content'])."\n```",
-                $outputSchemas,
-            ),
-        };
         $settings = array_replace(DesignService::settings(), array_intersect_key($adapter->runSettings(), DesignService::settings()));
-        $apiOutput = MotoContract::is($workflow) ? MotoPipelineRelease::structuredOutput($project, DesignService::ACTION, $bundle, (string) $settings['model']) : null;
-        $outputSchema = null;
-        $apiOutputInput = [];
-
-        if ($rowsDesign) {
-            $outputSchema = self::singleSchema($apiOutput, $outputSchemas, (int) $prompt->revision);
-            $apiOutputInput = StageQueue::apiOutputInput($apiOutput, $outputSchema) + [
-                MotoDesignAssembly::SOURCES_V4 => $designSources,
-                MotoDesignAssembly::SOURCES_V4.'_sha256' => CanonicalJson::hash($designSources),
-            ];
-        } elseif ($apiOutput !== null) {
-            if ($assembly === null) {
-                throw new RuntimeException("Schema API {$apiOutput['label']} chỉ dùng với assembly protocol ".MotoDesignAssembly::PROTOCOL." mà prompt phase-3 revision {$prompt->revision} không khai — không gọi model.");
-            }
-
-            $outputSchema = MotoDesignAssembly::apiOutputSchema($apiOutput['content'], $assembly['sources']);
-            $apiOutputInput = StageQueue::apiOutputInput($apiOutput, $outputSchema, MotoDesignAssembly::apiConverter($apiOutput['label']));
-        }
+        $apiOutput = MotoPipelineRelease::structuredOutput($project, DesignService::ACTION, $bundle, (string) $settings['model']);
+        $outputSchema = self::singleSchema($apiOutput, $outputSchemas, (int) $prompt->revision);
+        $apiOutputInput = StageQueue::apiOutputInput($apiOutput, $outputSchema) + [
+            MotoDesignAssembly::SOURCES_V4 => $designSources,
+            MotoDesignAssembly::SOURCES_V4.'_sha256' => CanonicalJson::hash($designSources),
+        ];
 
         return [
             'prompt' => $prompt,
-            'system' => implode("\n\n", [...array_column($bundle->parts(), 'content'), ...$schemas]),
+            'system' => implode("\n\n", array_column($bundle->parts(), 'content')),
             'manifest' => $manifest,
             'payload' => $payload,
             'prompt_version' => DesignService::instructionVersion($prompt),
@@ -154,15 +128,9 @@ final class DesignInputBuilder
             'project_id' => (string) $project->id,
             'model_sheet' => $modelSheet,
             'adapter' => $adapter,
-            'assembly' => $assembly,
+            'assembly' => null,
             'output_schema' => $outputSchema,
-            'input' => $apiOutputInput + ($assembly === null ? [] : [
-                'assembly_protocol' => $assembly['protocol'],
-                'assembly_sources_sha256' => $assembly['sources_sha256'],
-                'assembly_dna_sha256' => $assembly['dna_sha256'],
-                'generation_schema_sha256' => $assembly['schema_sha256'],
-                'final_schema_sha256' => $assembly['final_schema_sha256'],
-            ]) + [
+            'input' => $apiOutputInput + [
                 'execution' => $adapter->execution(),
                 'article_id' => (string) $project->article->id,
                 'category_id' => (string) $category->id,
