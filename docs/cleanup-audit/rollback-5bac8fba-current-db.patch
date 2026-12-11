@@ -1,0 +1,623 @@
+diff --git a/app/Video/Moto/MotoPipelineRelease.php b/app/Video/Moto/MotoPipelineRelease.php
+index 9283618d..d8267709 100644
+--- a/app/Video/Moto/MotoPipelineRelease.php
++++ b/app/Video/Moto/MotoPipelineRelease.php
+@@ -57,7 +57,7 @@ final class MotoPipelineRelease
+     public const HISTORY_KEY = 'moto_pipeline_release_history';
+ 
+     /** @var list<string> the releases of three-second takes made from references: every one runs the same eventful pipeline, each with its own catalogue of revisions and its own check policy */
+-    public const CINEMATIC_RELEASES = [self::CINEMATIC, self::CINEMATIC_V2, self::CINEMATIC_V3, self::CINEMATIC_V4, self::CINEMATIC_V5, self::CINEMATIC_V7, self::CINEMATIC_V8, self::CINEMATIC_V9, self::CINEMATIC_V10, self::CINEMATIC_V11, self::CINEMATIC_V12, self::CINEMATIC_V13, self::CINEMATIC_V14, self::CINEMATIC_V15, self::CINEMATIC_V16, self::CINEMATIC_V17, self::CINEMATIC_V18, self::CINEMATIC_V19, self::CINEMATIC_V20, self::CINEMATIC_V21, self::CINEMATIC_V22, self::CINEMATIC_V24];
++    public const CINEMATIC_RELEASES = [self::CINEMATIC, self::CINEMATIC_V2, self::CINEMATIC_V3, self::CINEMATIC_V4, self::CINEMATIC_V5, self::CINEMATIC_V7, self::CINEMATIC_V8, self::CINEMATIC_V9, self::CINEMATIC_V10, self::CINEMATIC_V11, self::CINEMATIC_V12, self::CINEMATIC_V13, self::CINEMATIC_V14, self::CINEMATIC_V15, self::CINEMATIC_V16, self::CINEMATIC_V17, self::CINEMATIC_V18, self::CINEMATIC_V19, self::CINEMATIC_V20, self::CINEMATIC_V21, self::CINEMATIC_V22, self::CINEMATIC_V24, self::CURRENT_DB];
+ 
+     /** @var string the release that extends the two-step release with a film of at most 20 seconds whose design and assembly take half of its actual length (script.film duration_mode maximum), Claude Haiku ideas revision 2 (MotoScriptIdeas 1.0.1) and Claude Sonnet script revision 23 (MotoScript 4.2.0); the answer formats and every other revision are those of the release it extends */
+     public const CINEMATIC_V15 = 'moto-cinematic-3s-v15';
+@@ -86,6 +86,9 @@ final class MotoPipelineRelease
+     /** @var string the release that extends the typed camera release with a Phase 7 answered as moto-shots-v8 (phase-7 revision 29, moto-shots-input-v17, MotoShots 8.0.0): the camera choices stay typed enums and every other camera value is a string cell in a fixed order, so the schema the API compiles holds no union; PHP checks the answer by the whole pinned schema, reads its cells back to the typed camera of moto-shots-v6 (moto-shots-compact-codec-v4) under the camera catalog the release pins, checks its schedule and its camera, converts it to moto-shots-canonical-v1 and hands on moto-shots-handoff-v2; every other phase is that of the release it extends */
+     public const CINEMATIC_V24 = 'moto-cinematic-3s-v24';
+ 
++    /** @var string the release of new projects pinned to the published DB set of 2026-12-09: each of its 17 phases names its one revision by id and content hash, its actions and policy are written out in full, and it extends no release */
++    public const CURRENT_DB = 'moto-current-db-20261209';
++
+     /** @var string the scope of the story history of a two-step script: the approved scripts of projects of the same owner in the same workflow; never the channel history */
+     public const HISTORY_SCOPE_OWNER_WORKFLOW = 'owner_workflow';
+ 
+diff --git a/config/video.php b/config/video.php
+index d30de53b..feda26cd 100644
+--- a/config/video.php
++++ b/config/video.php
+@@ -3050,6 +3050,595 @@
+                                 'locations' => ['format' => \App\Video\Moto\MotoContract::LOCATIONS_FORMAT_V5],
+                             ]),
+                         ],
++
++                        // Release of new projects since 2026-12-09: the published DB set, pinned by id and content hash for all 17 phases; actions and policy written out in full, no `extends`.
++                        \App\Video\Moto\MotoPipelineRelease::CURRENT_DB => [
++                            'design_format' => 'moto-design-v4',
++                            'phases' => [
++                                'phase-1' => [
++                                    'input_format' => 'phase1-article-v1',
++                                    'revisions' => [
++                                        [
++                                            'id' => 'f19f5237-dac8-46aa-b0ea-70df8c1b93b7',
++                                            'sha256' => '3e2d14bb82729f089a978310dd67a7ceb55dd973e93ec19cdbded9abe9db37b2',
++                                        ],
++                                    ],
++                                ],
++                                'phase-2' => [
++                                    'input_format' => 'moto-dna-input-v3',
++                                    'revisions' => [
++                                        [
++                                            'id' => '85674279-bf65-4102-8f79-31c40ec949a7',
++                                            'sha256' => '6ee08f4c527bdcdbe010394b3d7bea1beb87e0893f89271af393ed0da07f3d7a',
++                                        ],
++                                    ],
++                                ],
++                                'phase-3' => [
++                                    'input_format' => 'moto-design-input-v2',
++                                    'revisions' => [
++                                        [
++                                            'id' => '93e8b8e1-6d76-48c0-bdb2-11fa9df3370f',
++                                            'sha256' => '833a426c433bb4befb77131171bc0badb2d1fa4b9287246d10b392cc2dc97a5c',
++                                        ],
++                                    ],
++                                ],
++                                'phase-4-ideas' => [
++                                    'input_format' => 'moto-script-ideas-input-v2',
++                                    'revisions' => [
++                                        [
++                                            'id' => '8d4e601e-9eb7-4b2e-a3f5-a21503c013fe',
++                                            'sha256' => '6b668dcfeefd7ac6489a8b710a2e8c7679eda42b4af0213416f1b6686f32fa0e',
++                                        ],
++                                    ],
++                                ],
++                                'phase-4' => [
++                                    'input_format' => 'moto-script-input-v9',
++                                    'revisions' => [
++                                        [
++                                            'id' => 'bd3dfec0-70cc-4778-8665-871337f60a6b',
++                                            'sha256' => 'e99722597ad0a8767fdbe0c86c3b44f94cbeffbf82b6d5aab0c0775d58783f8b',
++                                        ],
++                                    ],
++                                ],
++                                'phase-5' => [
++                                    'input_format' => 'moto-locations-input-v6',
++                                    'revisions' => [
++                                        [
++                                            'id' => '8631ed0c-eb84-4866-9a7f-b5a9b7fbe091',
++                                            'sha256' => '0ad33e8e9a6d3f9c03177e01806354dc7315ea94e0faff7bd535b40cc7892956',
++                                        ],
++                                    ],
++                                ],
++                                'phase-6' => [
++                                    'input_format' => 'moto-scenes-input-v10',
++                                    'revisions' => [
++                                        [
++                                            'id' => '9404b108-7d86-49e6-963f-63d11de68d18',
++                                            'sha256' => 'f02d7bbb740cddfe854925f152f569fc54b1805b1da95576115427ce17e5a209',
++                                        ],
++                                    ],
++                                ],
++                                'phase-7' => [
++                                    'input_format' => 'moto-shots-input-v17',
++                                    'revisions' => [
++                                        [
++                                            'id' => '7c67f081-7756-4a2d-9608-5e8160954b68',
++                                            'sha256' => '152ab486966623457fe85be8c11725ddd28ea782a4f79c83db21c8f2c5e53b71',
++                                        ],
++                                    ],
++                                ],
++                                'phase-8' => [
++                                    'revisions' => [
++                                        [
++                                            'id' => 'fd5cc579-5bc1-41c1-ba6a-0c8b506f632d',
++                                            'sha256' => 'a0f99a01960852cd5061f707b632a024d8ae5f513c91440caf48ea94c7a4cc3b',
++                                        ],
++                                    ],
++                                ],
++                                'phase-9' => [
++                                    'input_format' => 'moto-keyframe-prompt-input-v6',
++                                    'revisions' => [
++                                        [
++                                            'id' => 'ec5bbd46-3abf-42ad-bf01-63ae8504e7e7',
++                                            'sha256' => 'b902321fee3b6cfc93a65d7ed9711f1256c629d233dca95ef7ff1c69749f96a6',
++                                        ],
++                                    ],
++                                ],
++                                'phase-10' => [
++                                    'input_format' => 'moto-clip-prompt-input-v12',
++                                    'revisions' => [
++                                        [
++                                            'id' => '614b92f3-f57a-47f9-bcad-97987da85a3f',
++                                            'sha256' => '573bdbabd4e4ef37eeb84241538398afcdecd6ed995fd8747efef70b769e09f9',
++                                        ],
++                                    ],
++                                ],
++                                'phase-11' => [
++                                    'revisions' => [
++                                        [
++                                            'id' => 'c7f0db6c-0304-4eb1-aba4-ba092b2cd5bc',
++                                            'sha256' => '4750a1200e2c3ffc3535d0c5aeb042988c020a9d2cec955a032a57b7ad58d24a',
++                                        ],
++                                    ],
++                                ],
++                                'phase-11-edit' => [
++                                    'revisions' => [
++                                        [
++                                            'id' => 'cfaefec5-5df6-4613-a9d9-9603886507a2',
++                                            'sha256' => '9e9984cc7cd0f8b5c22922d3903e1fb60f91ee342e6a1fc77ac2679ab681926d',
++                                        ],
++                                    ],
++                                ],
++                                'phase-11-qc' => [
++                                    'revisions' => [
++                                        [
++                                            'id' => '1ea30f37-a0ad-4f12-937d-2f5b053bea5b',
++                                            'sha256' => 'f6a66d85eaa262896ca2ea3f476fb4a6a3bb2a4b0bceda9a302628c6419970e2',
++                                        ],
++                                    ],
++                                ],
++                                'phase-12' => [
++                                    'revisions' => [
++                                        [
++                                            'id' => '0ce7becd-de4d-4c71-afd5-9f44f0459c26',
++                                            'sha256' => 'c370d2a2774fc3e3e60da0de00df67fa57ce333774998e046bc9aff089f23776',
++                                        ],
++                                    ],
++                                ],
++                                'phase-12-review' => [
++                                    'revisions' => [
++                                        [
++                                            'id' => '37f7900b-7a97-4770-b97a-47d9b4f58d06',
++                                            'sha256' => '4686b3da5fc533545f82ff25f1cb2b3336ea2ff1da68592636d0de71ddd8afa5',
++                                        ],
++                                    ],
++                                ],
++                                'phase-12-platforms' => [
++                                    'revisions' => [
++                                        [
++                                            'id' => '304b261f-85cd-48bd-a1c4-1c19daeecb0f',
++                                            'sha256' => 'de1bb0a976d96c7a9a19d20f49871f16041cec56178d4275a963c3819a641938',
++                                        ],
++                                    ],
++                                ],
++                            ],
++                            'actions' => [
++                                'spec.dna' => [
++                                    'phase' => 'phase-2',
++                                    'instructions' => [],
++                                    'executor' => 'none',
++                                    'model_profile' => NULL,
++                                    'contract_version' => '1',
++                                    'outputs' => [
++                                        'dna' => [
++                                            'namespace' => 'moto',
++                                            'schema' => 'MotoDna',
++                                            'version' => '2.0.0',
++                                            'pointer' => '',
++                                            'mode' => 'whole',
++                                            'required' => true,
++                                            'source' => 'Moto Phase 2 Output (format moto-dna-v2): the resolved brief, theme, emotion, visual identity, departures, kept base features, 1-3 signature features, silhouette, must-avoid list and hero moment of a themed custom; release moto-cinematic-3s-v1',
++                                        ],
++                                    ],
++                                ],
++                                'spec.design' => [
++                                    'phase' => 'phase-3',
++                                    'instructions' => [],
++                                    'executor' => 'none',
++                                    'model_profile' => NULL,
++                                    'contract_version' => '1',
++                                    'stages' => [
++                                        'draft' => ['design'],
++                                    ],
++                                    'outputs' => [
++                                        'design' => [
++                                            'namespace' => 'moto',
++                                            'schema' => 'MotoDesign',
++                                            'version' => '4.1.0',
++                                            'pointer' => '',
++                                            'mode' => 'whole',
++                                            'required' => true,
++                                            'source' => 'Moto Phase 3 Output (format moto-design-v4): the finished themed Harley-Davidson custom motorcycle, the motorcycle and each operational limit as objects with named fields and every other value as rows by kind — motorcycle with its ornament, parts with their surfaces, systems, rider interface, connections, features, operational limits, the three fixed participant roles ROLE01–ROLE03, identity rules, source issues and the model sheet with its displayed configuration and eight views; no build state, stage or checkpoint; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v12',
++                                        ],
++                                    ],
++                                ],
++                                'spec.script' => [
++                                    'phase' => 'phase-4',
++                                    'instructions' => [],
++                                    'executor' => 'none',
++                                    'model_profile' => NULL,
++                                    'contract_version' => '1',
++                                    'stages' => [
++                                        'draft' => ['script'],
++                                    ],
++                                    'outputs' => [
++                                        'script' => [
++                                            'namespace' => 'moto',
++                                            'schema' => 'MotoScript',
++                                            'version' => '4.2.0',
++                                            'pointer' => '',
++                                            'mode' => 'whole',
++                                            'required' => true,
++                                            'source' => 'Moto Phase 4 Output (format moto-script-v4, MotoScript 4.2.0): one cinematic story of a custom motorcycle film of no more than 20000 ms written from the one idea it chose among the three of the script_ideas run it pins, named in data.story.selected_idea_id — the story with its hero beat and final payoff, exactly three characters by role ROLE01–ROLE03, beats in the acts design, assembly, reveal and ride with their milliseconds (design plus assembly half of the actual length, reveal plus ride the other half), purpose, visual intent, action, result, references, transition, sound and overlay text, and the music brief; mechanical assembly belongs to Three.js; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v15',
++                                        ],
++                                    ],
++                                ],
++                                'spec.locations' => [
++                                    'phase' => 'phase-5',
++                                    'instructions' => [],
++                                    'executor' => 'none',
++                                    'model_profile' => NULL,
++                                    'contract_version' => '1',
++                                    'stages' => [
++                                        'draft' => ['locations'],
++                                    ],
++                                    'outputs' => [
++                                        'locations' => [
++                                            'namespace' => 'moto',
++                                            'schema' => 'MotoLocations',
++                                            'version' => '6.0.0',
++                                            'pointer' => '',
++                                            'mode' => 'whole',
++                                            'required' => true,
++                                            'source' => 'Moto Phase 5 compact records (moto-locations-v6): all fields of the locations, zones, objects, background views, uses, continuity and unplated portions of 5.0.0; repeated records use fixed string cells with columns documented in the one API and stored schema. No design input, no information omitted, no automatic repair. Release moto-cinematic-3s-v17.',
++                                        ],
++                                    ],
++                                ],
++                                'spec.scenes' => [
++                                    'phase' => 'phase-6',
++                                    'instructions' => [],
++                                    'executor' => 'none',
++                                    'model_profile' => NULL,
++                                    'contract_version' => '1',
++                                    'stages' => [
++                                        'draft' => ['scenes'],
++                                    ],
++                                    'outputs' => [
++                                        'scenes' => [
++                                            'namespace' => 'moto',
++                                            'schema' => 'MotoScenes',
++                                            'version' => '4.0.0',
++                                            'pointer' => '',
++                                            'mode' => 'whole',
++                                            'required' => true,
++                                            'source' => 'Moto Phase 6 staging (moto-scenes-v4, MotoScenes 4.0.0) of an approved moto-script-v4 made from the whole design the script pinned (moto-scenes-input-v10): resources, scenes of consecutive beats with their staging, actions with operation and roles of the pinned operation catalog, placements, states, connection changes, incoming transition and assumptions, and conflicts; repeated records are compact string rows with fixed columns; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v19',
++                                        ],
++                                    ],
++                                ],
++                                'spec.shots' => [
++                                    'phase' => 'phase-7',
++                                    'instructions' => [],
++                                    'executor' => 'none',
++                                    'model_profile' => NULL,
++                                    'contract_version' => '1',
++                                    'stages' => [
++                                        'draft' => ['shots'],
++                                    ],
++                                    'outputs' => [
++                                        'shots' => [
++                                            'namespace' => 'moto',
++                                            'schema' => 'MotoShots',
++                                            'version' => '8.0.0',
++                                            'pointer' => '',
++                                            'mode' => 'whole',
++                                            'required' => true,
++                                            'source' => 'Moto Phase 7 shot plan as the model answers it (moto-shots-v8, MotoShots 8.0.0) of an approved film staging handoff (moto-shots-input-v17): the schedule of moto-shots-v5 — every use and every action once on the film timeline — and shots SCxx_SHyy each with a typed camera whose choices are enums of the pinned camera catalog (moto-camera-catalog-v1) and whose other values are string cells in a fixed order: nine for the opening camera; for a path segment its end, framing_ref, look_at_ref, description, one value per param key and the references its technique requires; for an effect its start, end, description, parameters and references. PHP checks the answer by the whole schema, reads the cells back to the typed camera of moto-shots-v6 (moto-shots-compact-codec-v4), checks the schedule and the camera, converts it to moto-shots-canonical-v1 and hands on moto-shots-handoff-v2; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v24',
++                                        ],
++                                    ],
++                                ],
++                                'spec.clips' => [
++                                    'phase' => 'phase-10',
++                                    'instructions' => [],
++                                    'executor' => 'none',
++                                    'model_profile' => NULL,
++                                    'contract_version' => '1',
++                                    'stages' => [
++                                        'draft' => ['clip_plan'],
++                                    ],
++                                    'outputs' => [
++                                        'clip_plan' => [
++                                            'namespace' => 'moto',
++                                            'schema' => 'MotoClipPlan',
++                                            'version' => '3.1.0',
++                                            'pointer' => '',
++                                            'mode' => 'whole',
++                                            'required' => true,
++                                            'source' => 'Moto Phase 10 plan (format moto-clip-plan-v3, policy moto-clip-execution-v1, schema 3.1.0 from phase-10 revision 25 once VIDEO_3D_ENABLED is on, 3.0.0 before): for every approved shot how its clip is moved (AI video or dynamic crop), what it opens from (its approved keyframe set, reference images, or the approved 3D motion reference video edited with identity images — input video_3d, its source_video pinned), the model or processor, the length of the file and the part the film keeps, the images as sent with their role, the crop path, the audio and media policies (with the checks of the source video) and why it cannot be sent; compiled by PHP; release moto-cinematic-3s-v9',
++                                        ],
++                                        'clip_prompt' => [
++                                            'namespace' => 'moto',
++                                            'schema' => 'MotoClipPrompt',
++                                            'version' => '1.0.1',
++                                            'pointer' => '',
++                                            'mode' => 'whole',
++                                            'required' => true,
++                                            'source' => 'Moto Phase 10 Output (format moto-clip-prompt-v1): for one shot, the one English video prompt the model wrote from the approved shot, its scene, events and timeline, and the images the clip is sent — its approved keyframe as first frame or the reference images a person chose — with the source ids it relies on and what the sources do not give or where they disagree; release moto-cinematic-3s-v9',
++                                        ],
++                                    ],
++                                ],
++                                'spec.clip_prompt' => [
++                                    'phase' => 'phase-10',
++                                    'instructions' => [],
++                                    'executor' => 'none',
++                                    'model_profile' => NULL,
++                                    'contract_version' => '1',
++                                    'stages' => [
++                                        'draft' => ['clip_prompt'],
++                                    ],
++                                    'outputs' => [
++                                        'clip_plan' => [
++                                            'namespace' => 'moto',
++                                            'schema' => 'MotoClipPlan',
++                                            'version' => '3.1.0',
++                                            'pointer' => '',
++                                            'mode' => 'whole',
++                                            'required' => true,
++                                            'source' => 'Moto Phase 10 plan (format moto-clip-plan-v3, policy moto-clip-execution-v1, schema 3.1.0 from phase-10 revision 25 once VIDEO_3D_ENABLED is on, 3.0.0 before): for every approved shot how its clip is moved (AI video or dynamic crop), what it opens from (its approved keyframe set, reference images, or the approved 3D motion reference video edited with identity images — input video_3d, its source_video pinned), the model or processor, the length of the file and the part the film keeps, the images as sent with their role, the crop path, the audio and media policies (with the checks of the source video) and why it cannot be sent; compiled by PHP; release moto-cinematic-3s-v9',
++                                        ],
++                                        'clip_prompt' => [
++                                            'namespace' => 'moto',
++                                            'schema' => 'MotoClipPrompt',
++                                            'version' => '1.0.1',
++                                            'pointer' => '',
++                                            'mode' => 'whole',
++                                            'required' => true,
++                                            'source' => 'Moto Phase 10 Output (format moto-clip-prompt-v1): for one shot, the one English video prompt the model wrote from the approved shot, its scene, events and timeline, and the images the clip is sent — its approved keyframe as first frame or the reference images a person chose — with the source ids it relies on and what the sources do not give or where they disagree; release moto-cinematic-3s-v9',
++                                        ],
++                                    ],
++                                ],
++                                'spec.film_edit' => [
++                                    'phase' => 'phase-11-edit',
++                                    'instructions' => [],
++                                    'executor' => 'none',
++                                    'model_profile' => NULL,
++                                    'contract_version' => '1',
++                                    'stages' => [
++                                        'draft' => ['edit_plan'],
++                                    ],
++                                    'outputs' => [
++                                        'edit_plan' => [
++                                            'namespace' => 'moto',
++                                            'schema' => 'MotoFilmEditPlan',
++                                            'version' => '1.0.0',
++                                            'pointer' => '',
++                                            'mode' => 'whole',
++                                            'required' => true,
++                                            'source' => 'Moto Phase 11 edit plan (format moto-film-edit-plan-v1): what a film is cut for, its segments in order with the take, the interval and the transition of each, the shots it lacks with why, and its sound, colour and text tracks, under the edit policy of phase-11-edit (input slot edit_policy, MotoFilmEditPolicy 1.0.0). Code writes the default plan from the approved shot plan, the approved Phase 10 clips and the cards of the pinned script; who wrote and who confirmed it are recorded by the server. No model writes it under this revision.',
++                                        ],
++                                    ],
++                                ],
++                                'spec.film_qc' => [
++                                    'phase' => 'phase-11-qc',
++                                    'instructions' => [],
++                                    'executor' => 'none',
++                                    'model_profile' => NULL,
++                                    'contract_version' => '1',
++                                    'stages' => [
++                                        'draft' => ['qc_report'],
++                                    ],
++                                    'outputs' => [
++                                        'qc_report' => [
++                                            'namespace' => 'moto',
++                                            'schema' => 'MotoFilmQCReport',
++                                            'version' => '1.0.0',
++                                            'pointer' => '',
++                                            'mode' => 'whole',
++                                            'required' => true,
++                                            'source' => 'Moto Phase 11 QC report (format moto-film-qc-report-v1): for one cut film, by the hash of its file and of its plans, the technical result code measured on the file, the content review of a person, what was not checked and every finding with what became of it, under the QC policy of phase-11-qc (input slot qc_policy, MotoFilmQCPolicy 1.0.0). Code puts it together; who reviewed and who settled a finding are recorded by the server. No model writes it under this revision.',
++                                        ],
++                                    ],
++                                ],
++                                'spec.script_ideas' => [
++                                    'phase' => 'phase-4-ideas',
++                                    'instructions' => [],
++                                    'executor' => 'none',
++                                    'model_profile' => NULL,
++                                    'contract_version' => '1',
++                                    'stages' => [
++                                        'draft' => ['ideas'],
++                                    ],
++                                    'outputs' => [
++                                        'ideas' => [
++                                            'namespace' => 'moto',
++                                            'schema' => 'MotoScriptIdeas',
++                                            'version' => '1.0.1',
++                                            'pointer' => '',
++                                            'mode' => 'whole',
++                                            'required' => true,
++                                            'source' => 'Moto Phase 4 ideas Output (format moto-script-ideas-v1): exactly three storytelling directions IDEA01–IDEA03 for a film of no more than 20 seconds from the approved moto-design-v4, each with its title, core idea, the feature and part ids it rests on, opening, design and assembly, reveal, ride, ending, sound direction, difference from the story history and risks; no script, shot list or assembly plan; the one schema sent to the API, checked by PHP and stored as the answer is; release moto-cinematic-3s-v15',
++                                        ],
++                                    ],
++                                ],
++                            ],
++                            'policy' => [
++                                'locations' => [
++                                    'format' => 'moto-locations-v6',
++                                ],
++                                'scenes' => [
++                                    'format' => 'moto-scenes-v4',
++                                    'operations' => [
++                                        'version' => '1.0.0',
++                                        'file' => 'resources/ai/moto/releases/moto-cinematic-3s-v18/MotoSceneOperations-1.0.0.json',
++                                        'sha256' => '1476f93aa8e3e8380b8c6cb895b8fa872c1729c3dbcbca3aed9d2f43e8b1a596',
++                                    ],
++                                    'input_format' => 'moto-scenes-input-v10',
++                                ],
++                                'keyframe_prompt' => [
++                                    'input_format' => 'moto-keyframe-prompt-input-v6',
++                                ],
++                                'keyframe' => [
++                                    'spec_version' => 'moto-keyframe-v2',
++                                    'framing' => [
++                                        'version' => 'moto-keyframe-framing-v1',
++                                        'master_aspect_ratio' => '16:9',
++                                        'delivery_aspect_ratio' => '9:16',
++                                        'delivery_size' => '1080x1920',
++                                        'master_sizes' => [
++                                            'openai' => ['3840x2160'],
++                                            'gemini' => ['4K'],
++                                        ],
++                                    ],
++                                ],
++                                'shots' => [
++                                    'format' => 'moto-shots-v8',
++                                    'input_format' => 'moto-shots-input-v17',
++                                    'shots_max' => 15,
++                                    'camera_catalog' => [
++                                        'version' => '1.0.0',
++                                        'file' => 'resources/ai/moto/releases/moto-cinematic-3s-v22/MotoCameraCatalog-1.0.0.json',
++                                        'sha256' => '8a71bc43efa9603657e804649bf4c3a55ab9c863543b3e94d908e694a2167f1b',
++                                    ],
++                                ],
++                                'clip_prompt' => [
++                                    'input_format' => 'moto-clip-prompt-input-v12',
++                                ],
++                                'clip_execution' => [
++                                    'version' => 'moto-clip-execution-v1',
++                                    'content_duration_ms' => 3000,
++                                    'default_motion_method' => 'ai_video',
++                                    'default_input_mode' => 'keyframe',
++                                    'audio_policy' => [
++                                        'ai_video' => 'allow_silent',
++                                        'dynamic_crop' => 'allow_silent',
++                                    ],
++                                    'offers' => [
++                                        'ai_video' => [
++                                            'keyframe' => [
++                                                [
++                                                    'model' => 'gemini:gemini-omni-1.2-flash',
++                                                    'send' => 'first_frame',
++                                                    'task' => 'image_to_video',
++                                                    'resolutions' => ['720p', '1080p'],
++                                                    'max_images' => 1,
++                                                    'evidence' => ['omni_video_contract_2026_11_10.json'],
++                                                ],
++                                                [
++                                                    'model' => 'gemini:veo-3.1-lite-generate-preview',
++                                                    'send' => 'first_frame',
++                                                    'task' => NULL,
++                                                    'resolutions' => ['720p'],
++                                                    'unavailable_resolutions' => [
++                                                        [
++                                                            'resolution' => '1080p',
++                                                            'reason' => 'Veo 3.1 Lite ở 1080p buộc file 8 giây và repo chưa có lượt đo nào ở 1080p.',
++                                                        ],
++                                                    ],
++                                                    'max_images' => 1,
++                                                    'evidence' => ['veo_last_frame_canary_2026_09_15.json', 'veo_video_contract_2026_09_15.json'],
++                                                ],
++                                                [
++                                                    'model' => 'gemini:veo-3.1-fast-generate-preview',
++                                                    'unavailable' => 'Chưa có canary nào chạy trên Veo 3.1 Fast; canary ảnh của Veo chỉ chạy trên bản Lite.',
++                                                ],
++                                                [
++                                                    'model' => 'gemini:veo-3.1-generate-preview',
++                                                    'unavailable' => 'Chưa có canary nào chạy trên Veo 3.1; canary ảnh của Veo chỉ chạy trên bản Lite.',
++                                                ],
++                                            ],
++                                            'references' => [
++                                                [
++                                                    'model' => 'gemini:gemini-omni-1.2-flash',
++                                                    'send' => 'references',
++                                                    'task' => 'reference_to_video',
++                                                    'resolutions' => ['720p', '1080p'],
++                                                    'max_images' => 6,
++                                                    'evidence' => ['omni_video_canary_2026_11_10_100134_v5l9vt.json', 'omni_video_contract_2026_11_10.json'],
++                                                ],
++                                                [
++                                                    'model' => 'gemini:veo-3.1-lite-generate-preview',
++                                                    'unavailable' => 'Veo không nhận bộ ảnh tham chiếu như Omni; đường gửi ảnh tham chiếu chỉ đi qua interactions.',
++                                                ],
++                                            ],
++                                            'video_3d' => [
++                                                [
++                                                    'model' => 'gemini:gemini-omni-1.2-flash',
++                                                    'send' => 'source_video',
++                                                    'task' => NULL,
++                                                    'resolutions' => ['720p', '1080p'],
++                                                    'max_images' => 6,
++                                                    'evidence' => ['omni_video_edit_contract_2026_11_28.json', 'omni_video_contract_2026_11_10.json'],
++                                                ],
++                                                [
++                                                    'model' => 'gemini:veo-3.1-lite-generate-preview',
++                                                    'unavailable' => 'Veo không sửa video đã tải lên; Video tham chiếu chuyển động chỉ gửi qua interactions (Omni).',
++                                                ],
++                                            ],
++                                        ],
++                                        'dynamic_crop' => [
++                                            'keyframe' => [
++                                                [
++                                                    'model' => NULL,
++                                                    'send' => 'crop_source',
++                                                    'processor' => 'moto-dynamic-crop-v1',
++                                                    'resolutions' => ['1080p'],
++                                                    'max_images' => 1,
++                                                    'evidence' => [],
++                                                ],
++                                            ],
++                                        ],
++                                    ],
++                                    'dynamic_crop' => [
++                                        'processor' => 'moto-dynamic-crop-v1',
++                                        'width' => 1080,
++                                        'height' => 1920,
++                                        'fps' => 30,
++                                        'frames' => 90,
++                                        'sar' => '1:1',
++                                        'codec' => 'h264',
++                                        'pixel_format' => 'yuv420p',
++                                        'duration_tolerance_ms' => 34,
++                                    ],
++                                ],
++                                'structured_output' => [
++                                    'actions' => ['spec.inspiration', 'spec.dna', 'spec.design', 'spec.script_ideas', 'spec.script', 'spec.locations', 'spec.scenes', 'spec.shots'],
++                                ],
++                                'script' => [
++                                    'format' => 'moto-script-v4',
++                                    'film' => [
++                                        'duration_mode' => 'maximum',
++                                        'max_total_duration_ms' => 20000,
++                                        'design_assembly_share_percent' => 50,
++                                        'reveal_ride_share_percent' => 50,
++                                    ],
++                                    'style_reference' => [
++                                        'version' => 'moto-style-reference-v1',
++                                        'file' => 'resources/ai/moto/releases/moto-cinematic-3s-v13/style-reference-v1.json',
++                                        'sha256' => '44f989887a9979c859b3a5362e094bfc47b04d9463adb236db3829d6717d3ac1',
++                                    ],
++                                    'ideas' => [
++                                        'model' => 'haiku5',
++                                        'effort' => NULL,
++                                        'max_tokens' => 16000,
++                                        'timeout_seconds' => 300,
++                                        'estimate_output_tokens' => 6500,
++                                        'word_budget' => [
++                                            'min' => 120,
++                                            'max' => 180,
++                                        ],
++                                    ],
++                                    'writer' => [
++                                        'model' => 'sonnet55',
++                                        'effort' => 'high',
++                                        'max_tokens' => 128000,
++                                        'timeout_seconds' => 600,
++                                        'estimate_output_tokens' => 9000,
++                                    ],
++                                    'execution_constraints' => [
++                                        'version' => 'moto-execution-constraints-v1',
++                                        'assembly' => 'Three.js performs the mechanical assembly of the motorcycle from the approved design. The story states which parts or features the viewer should see come together and the visual result, never the installation steps.',
++                                        'limited' => ['An action outside supported_actions is not a confirmed capability of the production. Do not make it a decisive action of the film, and do not assume that any model can produce it.', 'The motorcycle moves under its own power only with its rider on it.'],
++                                        'camera' => 'Phase 4 states camera intention in words only: what the view reveals and why. Lens, path, speed and framing values are set by later steps.',
++                                        'frame' => 'The film is framed 9:16. The whole motorcycle and every identity detail the story relies on must read clearly in a tall, narrow frame.',
++                                    ],
++                                    'history' => [
++                                        'version' => 'moto-story-history-v1',
++                                        'scope' => 'owner_workflow',
++                                        'limit' => 5,
++                                        'text_max_chars' => 400,
++                                    ],
++                                ],
++                            ],
++                        ],
+                     ],
+                     'actions' => [
+                         'spec.inspiration' => [

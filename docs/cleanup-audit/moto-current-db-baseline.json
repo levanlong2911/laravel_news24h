@@ -1,0 +1,574 @@
+{
+    "captured_on": "2026-12-09",
+    "scope": "local database; published highest revision per phase, every is_current checked separately",
+    "workflow": "harley_custom_v1",
+    "default_release_in_config": "moto-cinematic-3s-v17",
+    "phases": [
+        {
+            "phase_code": "phase-1",
+            "id": "f19f5237-dac8-46aa-b0ea-70df8c1b93b7",
+            "revision": 4,
+            "is_current": true,
+            "sha256": "3e2d14bb82729f089a978310dd67a7ceb55dd973e93ec19cdbded9abe9db37b2",
+            "hash_ok": true,
+            "source_file": null,
+            "schemas": [
+                {
+                    "role": "input",
+                    "context_key": null,
+                    "schema_id": "3bb5de35-595b-4734-a36d-458c53b15494",
+                    "namespace": "moto",
+                    "schema_key": "MotoEvidenceApiOutput",
+                    "version": "2.0.0",
+                    "status": "published",
+                    "sha256": "01ed90e286d922ae651b2cb9522eb38b5ba8e0e24268a9147a2a7924ce2c4f5e",
+                    "source_file": "resources/ai/moto/releases/moto-cinematic-3s-v11/MotoEvidenceApiOutput-2.0.0.schema.json",
+                    "dependencies": []
+                },
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "a31f28be-df0c-495d-8d37-57edb3568385",
+                    "namespace": "moto",
+                    "schema_key": "MotoEvidence",
+                    "version": "1.0.0",
+                    "status": "published",
+                    "sha256": "7d316e7159039a5eada30f5a3d430a7cc31bffb4b029ef3d8d099d05959a2099",
+                    "source_file": "release:moto-phase-1-inspiration-v1/MotoEvidence.schema.json",
+                    "dependencies": []
+                }
+            ]
+        },
+        {
+            "phase_code": "phase-10",
+            "id": "614b92f3-f57a-47f9-bcad-97987da85a3f",
+            "revision": 25,
+            "is_current": true,
+            "sha256": "573bdbabd4e4ef37eeb84241538398afcdecd6ed995fd8747efef70b769e09f9",
+            "hash_ok": true,
+            "source_file": null,
+            "schemas": [
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "4e8b743e-961b-41c2-8074-6b762639ea90",
+                    "namespace": "moto",
+                    "schema_key": "MotoClipPlan",
+                    "version": "3.1.0",
+                    "status": "published",
+                    "sha256": "fdcbcc4efd990f9834c79e1cc49ce215d23db31b2c6d96e3350faf343e85a9df",
+                    "source_file": "resources/ai/moto/releases/moto-cinematic-3s-v9/MotoClipPlan-3.1.0.schema.json",
+                    "dependencies": []
+                },
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "8e0da8b5-5e72-490d-b9db-5a2d68986fbe",
+                    "namespace": "moto",
+                    "schema_key": "MotoClipPrompt",
+                    "version": "1.0.1",
+                    "status": "published",
+                    "sha256": "a4865663ece3022ebb7f9ffc17f843b3ad5c7e65f417585388935c0ebefbbb6c",
+                    "source_file": "resources/ai/moto/releases/moto-cinematic-3s-v9/MotoClipPrompt-1.0.1.schema.json",
+                    "dependencies": []
+                }
+            ]
+        },
+        {
+            "phase_code": "phase-11",
+            "id": "c7f0db6c-0304-4eb1-aba4-ba092b2cd5bc",
+            "revision": 1,
+            "is_current": true,
+            "sha256": "4750a1200e2c3ffc3535d0c5aeb042988c020a9d2cec955a032a57b7ad58d24a",
+            "hash_ok": true,
+            "source_file": null,
+            "schemas": [
+                {
+                    "role": "input",
+                    "context_key": null,
+                    "schema_id": "1c40933f-f464-45de-bff5-76718918d8dc",
+                    "namespace": "moto",
+                    "schema_key": "MotoFilmPolicy",
+                    "version": "1.0.0",
+                    "status": "published",
+                    "sha256": "9f9d06d7a7fb4b89ae65c588dd588d9d54a4c26b5b6df08459ed95fe994e7668",
+                    "source_file": "resources/ai/moto/schemas/MotoFilmPolicy-1.0.0.schema.json",
+                    "dependencies": []
+                },
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "19d24db5-a63a-4765-8d59-b7057f2bd616",
+                    "namespace": "moto",
+                    "schema_key": "MotoFilmPlan",
+                    "version": "1.1.0",
+                    "status": "published",
+                    "sha256": "ea28042f290f3cb6230251f5195acbf644678c1a95a4d35b7338768b13874843",
+                    "source_file": "resources/ai/moto/schemas/MotoFilmPlan-1.1.0.schema.json",
+                    "dependencies": []
+                }
+            ]
+        },
+        {
+            "phase_code": "phase-11-edit",
+            "id": "cfaefec5-5df6-4613-a9d9-9603886507a2",
+            "revision": 1,
+            "is_current": true,
+            "sha256": "9e9984cc7cd0f8b5c22922d3903e1fb60f91ee342e6a1fc77ac2679ab681926d",
+            "hash_ok": true,
+            "source_file": null,
+            "schemas": [
+                {
+                    "role": "input",
+                    "context_key": null,
+                    "schema_id": "5186e5cb-bb54-4d1e-beb4-2813b96828bf",
+                    "namespace": "moto",
+                    "schema_key": "MotoFilmEditPolicy",
+                    "version": "1.0.0",
+                    "status": "published",
+                    "sha256": "b1ed715eef92bcab8e7184109d9dae6a9efc27bdef8e8a1869a0dea140ada3b4",
+                    "source_file": "resources/ai/moto/schemas/MotoFilmEditPolicy-1.0.0.schema.json",
+                    "dependencies": []
+                },
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "80b603f6-6080-425d-b639-d94b4cc2236e",
+                    "namespace": "moto",
+                    "schema_key": "MotoFilmEditPlan",
+                    "version": "1.0.0",
+                    "status": "published",
+                    "sha256": "37c79199954d280a0ed34b207334d6682b2204d166258c739d13278224df55be",
+                    "source_file": "resources/ai/moto/schemas/MotoFilmEditPlan-1.0.0.schema.json",
+                    "dependencies": []
+                }
+            ]
+        },
+        {
+            "phase_code": "phase-11-qc",
+            "id": "1ea30f37-a0ad-4f12-937d-2f5b053bea5b",
+            "revision": 1,
+            "is_current": true,
+            "sha256": "f6a66d85eaa262896ca2ea3f476fb4a6a3bb2a4b0bceda9a302628c6419970e2",
+            "hash_ok": true,
+            "source_file": null,
+            "schemas": [
+                {
+                    "role": "input",
+                    "context_key": null,
+                    "schema_id": "36edc675-bcd3-4977-bc5d-9f7e39af2e78",
+                    "namespace": "moto",
+                    "schema_key": "MotoFilmQCPolicy",
+                    "version": "1.0.0",
+                    "status": "published",
+                    "sha256": "4a96e90fe622aee4f3f9ebbcda8948833e4af64637b47ea883aca5e47e4ad192",
+                    "source_file": "resources/ai/moto/schemas/MotoFilmQCPolicy-1.0.0.schema.json",
+                    "dependencies": []
+                },
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "c6cbfad4-0919-48cc-b396-62e10a85f6dc",
+                    "namespace": "moto",
+                    "schema_key": "MotoFilmQCReport",
+                    "version": "1.0.0",
+                    "status": "published",
+                    "sha256": "fa81986c0dfeb46dbc6033e686f8a70c4ee0eb2b504010d916b380a342313bc5",
+                    "source_file": "resources/ai/moto/schemas/MotoFilmQCReport-1.0.0.schema.json",
+                    "dependencies": []
+                }
+            ]
+        },
+        {
+            "phase_code": "phase-12",
+            "id": "0ce7becd-de4d-4c71-afd5-9f44f0459c26",
+            "revision": 1,
+            "is_current": true,
+            "sha256": "c370d2a2774fc3e3e60da0de00df67fa57ce333774998e046bc9aff089f23776",
+            "hash_ok": true,
+            "source_file": "resources/ai/social/prompts/phase-12.md",
+            "schemas": [
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "d7cedae4-becd-496d-ac85-400417d78ba7",
+                    "namespace": "social",
+                    "schema_key": "SocialPublishingPlan",
+                    "version": "1.0.0",
+                    "status": "published",
+                    "sha256": "623ab2a0e80a5c943594bcbcb197c2a08fef41e0aedd67e9c4a793c92b13a31c",
+                    "source_file": "resources/ai/social/schemas/SocialPublishingPlan-1.0.0.schema.json",
+                    "dependencies": []
+                }
+            ]
+        },
+        {
+            "phase_code": "phase-12-platforms",
+            "id": "304b261f-85cd-48bd-a1c4-1c19daeecb0f",
+            "revision": 1,
+            "is_current": true,
+            "sha256": "de1bb0a976d96c7a9a19d20f49871f16041cec56178d4275a963c3819a641938",
+            "hash_ok": true,
+            "source_file": null,
+            "schemas": [
+                {
+                    "role": "input",
+                    "context_key": null,
+                    "schema_id": "5af7423e-a072-4384-9873-93a55dc2d786",
+                    "namespace": "social",
+                    "schema_key": "SocialPlatformPolicy",
+                    "version": "1.0.0",
+                    "status": "published",
+                    "sha256": "2fa169d18618e7a78377c3e68d210a1eed36773e1e8f0c3c126e42fd18150c7e",
+                    "source_file": "resources/ai/social/schemas/SocialPlatformPolicy-1.0.0.schema.json",
+                    "dependencies": []
+                },
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "ae69937b-d017-42f9-8939-efb4a518e942",
+                    "namespace": "social",
+                    "schema_key": "SocialPackage",
+                    "version": "1.0.0",
+                    "status": "published",
+                    "sha256": "9a127b716c1b858a5193e4c052a11564b057b248912635a1bfd4d63007da895c",
+                    "source_file": "resources/ai/social/schemas/SocialPackage-1.0.0.schema.json",
+                    "dependencies": []
+                }
+            ]
+        },
+        {
+            "phase_code": "phase-12-review",
+            "id": "37f7900b-7a97-4770-b97a-47d9b4f58d06",
+            "revision": 1,
+            "is_current": true,
+            "sha256": "4686b3da5fc533545f82ff25f1cb2b3336ea2ff1da68592636d0de71ddd8afa5",
+            "hash_ok": true,
+            "source_file": "resources/ai/social/prompts/phase-12-review.md",
+            "schemas": [
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "319ef93d-2aa9-492c-bdb5-f87645618869",
+                    "namespace": "social",
+                    "schema_key": "SocialPublishingReview",
+                    "version": "1.0.0",
+                    "status": "published",
+                    "sha256": "4099133e28e26d8777daa23fc21c07868203d99572bfb3a0f2d352a146e67de3",
+                    "source_file": "resources/ai/social/schemas/SocialPublishingReview-1.0.0.schema.json",
+                    "dependencies": []
+                }
+            ]
+        },
+        {
+            "phase_code": "phase-2",
+            "id": "85674279-bf65-4102-8f79-31c40ec949a7",
+            "revision": 7,
+            "is_current": true,
+            "sha256": "6ee08f4c527bdcdbe010394b3d7bea1beb87e0893f89271af393ed0da07f3d7a",
+            "hash_ok": true,
+            "source_file": null,
+            "schemas": [
+                {
+                    "role": "input",
+                    "context_key": null,
+                    "schema_id": "65896df5-4568-4cc4-aa90-5b1c0e08da82",
+                    "namespace": "moto",
+                    "schema_key": "MotoDnaApiOutput",
+                    "version": "1.0.0",
+                    "status": "published",
+                    "sha256": "e5fb75ebf2dd1d1470ee30c0b61e92855e955592872e46624af720b7dfff1f78",
+                    "source_file": "resources/ai/moto/releases/moto-cinematic-3s-v11/MotoDnaApiOutput-1.0.0.schema.json",
+                    "dependencies": []
+                },
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "c8514b0c-c340-4d94-bbd0-eaced2c9f259",
+                    "namespace": "moto",
+                    "schema_key": "MotoDna",
+                    "version": "2.0.0",
+                    "status": "published",
+                    "sha256": "4b35180d5fd4b61535644e25f9209be01dbfa0bbf73e4fc214a47c80f8885d78",
+                    "source_file": "resources/ai/moto/releases/moto-cinematic-3s-v1/MotoDna-2.0.0.schema.json",
+                    "dependencies": []
+                }
+            ]
+        },
+        {
+            "phase_code": "phase-3",
+            "id": "93e8b8e1-6d76-48c0-bdb2-11fa9df3370f",
+            "revision": 22,
+            "is_current": true,
+            "sha256": "833a426c433bb4befb77131171bc0badb2d1fa4b9287246d10b392cc2dc97a5c",
+            "hash_ok": true,
+            "source_file": null,
+            "schemas": [
+                {
+                    "role": "input",
+                    "context_key": null,
+                    "schema_id": "9756381d-19ac-458d-80d8-201cebedbc88",
+                    "namespace": "moto",
+                    "schema_key": "MotoDesign",
+                    "version": "4.1.0",
+                    "status": "published",
+                    "sha256": "be705a0c771bb288f3308041ea82c3c04c77c7d059ecc82f65a33db6c44ab626",
+                    "source_file": "resources/ai/moto/releases/moto-cinematic-3s-v12/MotoDesign-4.1.0.schema.json",
+                    "dependencies": []
+                },
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "9756381d-19ac-458d-80d8-201cebedbc88",
+                    "namespace": "moto",
+                    "schema_key": "MotoDesign",
+                    "version": "4.1.0",
+                    "status": "published",
+                    "sha256": "be705a0c771bb288f3308041ea82c3c04c77c7d059ecc82f65a33db6c44ab626",
+                    "source_file": "resources/ai/moto/releases/moto-cinematic-3s-v12/MotoDesign-4.1.0.schema.json",
+                    "dependencies": []
+                }
+            ]
+        },
+        {
+            "phase_code": "phase-4",
+            "id": "bd3dfec0-70cc-4778-8665-871337f60a6b",
+            "revision": 23,
+            "is_current": true,
+            "sha256": "e99722597ad0a8767fdbe0c86c3b44f94cbeffbf82b6d5aab0c0775d58783f8b",
+            "hash_ok": true,
+            "source_file": null,
+            "schemas": [
+                {
+                    "role": "input",
+                    "context_key": null,
+                    "schema_id": "aa313c73-9881-45d3-98c0-e6230c2659b6",
+                    "namespace": "moto",
+                    "schema_key": "MotoScript",
+                    "version": "4.2.0",
+                    "status": "published",
+                    "sha256": "df08a6e4f1ee85156f968ddcb02eaa3e962d774455628175f599b41906efc5bc",
+                    "source_file": "resources/ai/moto/releases/moto-cinematic-3s-v15/MotoScript-4.2.0.schema.json",
+                    "dependencies": []
+                },
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "aa313c73-9881-45d3-98c0-e6230c2659b6",
+                    "namespace": "moto",
+                    "schema_key": "MotoScript",
+                    "version": "4.2.0",
+                    "status": "published",
+                    "sha256": "df08a6e4f1ee85156f968ddcb02eaa3e962d774455628175f599b41906efc5bc",
+                    "source_file": "resources/ai/moto/releases/moto-cinematic-3s-v15/MotoScript-4.2.0.schema.json",
+                    "dependencies": []
+                }
+            ]
+        },
+        {
+            "phase_code": "phase-4-ideas",
+            "id": "8d4e601e-9eb7-4b2e-a3f5-a21503c013fe",
+            "revision": 2,
+            "is_current": true,
+            "sha256": "6b668dcfeefd7ac6489a8b710a2e8c7679eda42b4af0213416f1b6686f32fa0e",
+            "hash_ok": true,
+            "source_file": null,
+            "schemas": [
+                {
+                    "role": "input",
+                    "context_key": null,
+                    "schema_id": "f4d48ccf-6c60-448b-b102-2eb24a4c991f",
+                    "namespace": "moto",
+                    "schema_key": "MotoScriptIdeas",
+                    "version": "1.0.1",
+                    "status": "published",
+                    "sha256": "67e11f7249d41f90d75d516a8e3e109e6d342efd54e6c2908b4891baadc2f5ab",
+                    "source_file": "resources/ai/moto/releases/moto-cinematic-3s-v15/MotoScriptIdeas-1.0.1.schema.json",
+                    "dependencies": []
+                },
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "f4d48ccf-6c60-448b-b102-2eb24a4c991f",
+                    "namespace": "moto",
+                    "schema_key": "MotoScriptIdeas",
+                    "version": "1.0.1",
+                    "status": "published",
+                    "sha256": "67e11f7249d41f90d75d516a8e3e109e6d342efd54e6c2908b4891baadc2f5ab",
+                    "source_file": "resources/ai/moto/releases/moto-cinematic-3s-v15/MotoScriptIdeas-1.0.1.schema.json",
+                    "dependencies": []
+                }
+            ]
+        },
+        {
+            "phase_code": "phase-5",
+            "id": "8631ed0c-eb84-4866-9a7f-b5a9b7fbe091",
+            "revision": 10,
+            "is_current": true,
+            "sha256": "0ad33e8e9a6d3f9c03177e01806354dc7315ea94e0faff7bd535b40cc7892956",
+            "hash_ok": true,
+            "source_file": null,
+            "schemas": [
+                {
+                    "role": "input",
+                    "context_key": null,
+                    "schema_id": "61650d20-78b0-49f6-b4c2-72db8fd4f393",
+                    "namespace": "moto",
+                    "schema_key": "MotoLocations",
+                    "version": "6.0.0",
+                    "status": "published",
+                    "sha256": "920974d359c69c58653ee9a9d870df5d54c17ad0890bc791dbb7cf967548ceeb",
+                    "source_file": "resources/ai/moto/releases/moto-cinematic-3s-v17/MotoLocations-6.0.0.schema.json",
+                    "dependencies": []
+                },
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "61650d20-78b0-49f6-b4c2-72db8fd4f393",
+                    "namespace": "moto",
+                    "schema_key": "MotoLocations",
+                    "version": "6.0.0",
+                    "status": "published",
+                    "sha256": "920974d359c69c58653ee9a9d870df5d54c17ad0890bc791dbb7cf967548ceeb",
+                    "source_file": "resources/ai/moto/releases/moto-cinematic-3s-v17/MotoLocations-6.0.0.schema.json",
+                    "dependencies": []
+                }
+            ]
+        },
+        {
+            "phase_code": "phase-6",
+            "id": "9404b108-7d86-49e6-963f-63d11de68d18",
+            "revision": 19,
+            "is_current": true,
+            "sha256": "f02d7bbb740cddfe854925f152f569fc54b1805b1da95576115427ce17e5a209",
+            "hash_ok": true,
+            "source_file": null,
+            "schemas": [
+                {
+                    "role": "input",
+                    "context_key": null,
+                    "schema_id": "4b5b2fcb-f18b-4ed4-ba8a-7b975475fe58",
+                    "namespace": "moto",
+                    "schema_key": "MotoScenes",
+                    "version": "4.0.0",
+                    "status": "published",
+                    "sha256": "c6f7f52bf160e67ca21004f3fc254050d33e2dca5aaa06cf22cd70f2a50d29d9",
+                    "source_file": "resources/ai/moto/releases/moto-cinematic-3s-v18/MotoScenes-4.0.0.schema.json",
+                    "dependencies": []
+                },
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "4b5b2fcb-f18b-4ed4-ba8a-7b975475fe58",
+                    "namespace": "moto",
+                    "schema_key": "MotoScenes",
+                    "version": "4.0.0",
+                    "status": "published",
+                    "sha256": "c6f7f52bf160e67ca21004f3fc254050d33e2dca5aaa06cf22cd70f2a50d29d9",
+                    "source_file": "resources/ai/moto/releases/moto-cinematic-3s-v18/MotoScenes-4.0.0.schema.json",
+                    "dependencies": []
+                }
+            ]
+        },
+        {
+            "phase_code": "phase-7",
+            "id": "7c67f081-7756-4a2d-9608-5e8160954b68",
+            "revision": 30,
+            "is_current": true,
+            "sha256": "152ab486966623457fe85be8c11725ddd28ea782a4f79c83db21c8f2c5e53b71",
+            "hash_ok": true,
+            "source_file": null,
+            "schemas": [
+                {
+                    "role": "input",
+                    "context_key": null,
+                    "schema_id": "6e42bfbd-fb6d-4fa5-a0a2-710689cb2416",
+                    "namespace": "moto",
+                    "schema_key": "MotoShots",
+                    "version": "8.0.0",
+                    "status": "published",
+                    "sha256": "7abd93f6114475aaf721dc5c84352c21fe0ee557664ab372629eb8b9a4c1f2a5",
+                    "source_file": "resources/ai/moto/releases/moto-cinematic-3s-v24/MotoShots-8.0.0.schema.json",
+                    "dependencies": []
+                },
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "6e42bfbd-fb6d-4fa5-a0a2-710689cb2416",
+                    "namespace": "moto",
+                    "schema_key": "MotoShots",
+                    "version": "8.0.0",
+                    "status": "published",
+                    "sha256": "7abd93f6114475aaf721dc5c84352c21fe0ee557664ab372629eb8b9a4c1f2a5",
+                    "source_file": "resources/ai/moto/releases/moto-cinematic-3s-v24/MotoShots-8.0.0.schema.json",
+                    "dependencies": []
+                }
+            ]
+        },
+        {
+            "phase_code": "phase-8",
+            "id": "fd5cc579-5bc1-41c1-ba6a-0c8b506f632d",
+            "revision": 4,
+            "is_current": true,
+            "sha256": "a0f99a01960852cd5061f707b632a024d8ae5f513c91440caf48ea94c7a4cc3b",
+            "hash_ok": true,
+            "source_file": null,
+            "schemas": [
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "4e0b4ea7-dcb1-4194-acb3-7096d5176270",
+                    "namespace": "moto",
+                    "schema_key": "MotoReferencePrompt",
+                    "version": "1.2.1",
+                    "status": "published",
+                    "sha256": "4cabdb310151fc19c18467bbb6857676a6953749c66f73091e5118339987b844",
+                    "source_file": "release:moto-phase-8-reference-v4/MotoReferencePrompt.schema.json",
+                    "dependencies": []
+                }
+            ]
+        },
+        {
+            "phase_code": "phase-9",
+            "id": "ec5bbd46-3abf-42ad-bf01-63ae8504e7e7",
+            "revision": 9,
+            "is_current": true,
+            "sha256": "b902321fee3b6cfc93a65d7ed9711f1256c629d233dca95ef7ff1c69749f96a6",
+            "hash_ok": true,
+            "source_file": null,
+            "schemas": [
+                {
+                    "role": "output",
+                    "context_key": null,
+                    "schema_id": "d1c66641-1ff7-41ef-900d-7c08bf57b3a2",
+                    "namespace": "moto",
+                    "schema_key": "MotoKeyframePrompt",
+                    "version": "1.0.2",
+                    "status": "published",
+                    "sha256": "330712fdb90d6335818e1d83d152b5e7cc597a7c43a550bdcdd5ef54f0b33c23",
+                    "source_file": "resources/ai/moto/schemas/MotoKeyframePrompt-1.0.2.schema.json",
+                    "dependencies": []
+                }
+            ]
+        }
+    ],
+    "unique_linked_schema_count": 24,
+    "queued_jobs_count": 0,
+    "projects": [
+        {
+            "id": "a326e4aa-92b3-462b-bd6d-c9094397b3ba",
+            "title": "Harley-Davidson Deadwood Matter-of-Factly Plays the Gold Rush Card, Doesn’t Spell That Out",
+            "release": null
+        },
+        {
+            "id": "a33d62d2-4021-4e6b-9aef-5da32dd6b2b1",
+            "title": "Harley-Davidson Dark Inferno Walks a Fine Line Between Hell and Tuxedo Parties",
+            "release": "moto-cinematic-3s-v4"
+        },
+        {
+            "id": "a3508cf0-2a06-4761-9c50-a090749dbd1f",
+            "title": "Harley-Davidson Shadow Rider Carries Lord of the Rings Elvish Markings",
+            "release": "moto-cinematic-3s-v5"
+        }
+    ]
+}
