@@ -18,10 +18,14 @@ final class MotoFilmPlanBuilder
 
     public const FORMAT = 'moto-film-plan-v1';
 
-    public const SCHEMA = 'MotoFilmPlan@1.1.0';
+    /** @var array<string, string> the schema a plan is written in, by the schema of the film policy it is built from: a plan keeps a copy of its policy, so each policy version has its own plan version */
+    public const SCHEMAS = ['MotoFilmPolicy@1.0.0' => 'MotoFilmPlan@1.1.0', 'MotoFilmPolicy@1.1.0' => 'MotoFilmPlan@1.2.0'];
 
-    /** @var array<string, string> what the film does with each transition the shot plan may name */
-    public const EFFECTS = ['cut' => 'straight', 'match_cut' => 'straight', 'time_jump' => 'straight', 'dip' => 'dip'];
+    /** @var array<string, string> what the film does with each transition the shot plan may name; a continuous boundary is joined straight, its continuity is checked where the shots are made */
+    public const EFFECTS = ['cut' => 'straight', 'match_cut' => 'straight', 'time_jump' => 'straight', 'dip' => 'dip', 'continuous' => 'straight'];
+
+    /** @var string the transition the shot plan names into the shot that opens the film: there is no shot before it, so nothing is cut and no time is taken */
+    public const OPENING = 'opening';
 
     /** @var array<string, string> why a shot has no clip the film can use, as the Phase 10 manifest says it */
     private const MISSING = [
@@ -218,7 +222,7 @@ final class MotoFilmPlanBuilder
 
         $plan = [
             'format' => self::FORMAT,
-            'schema' => self::SCHEMA,
+            'schema' => self::SCHEMAS[$policy['schema']],
             'project_id' => $projectId,
             'contract' => $contract + ['builder' => self::VERSION, 'composer' => CompositionDecor::VERSION],
             'policy' => $policy,
@@ -274,14 +278,14 @@ final class MotoFilmPlanBuilder
 
     /**
      * @param  list<string>  $allowed
-     * @return array{0: ?array{kind: string, effect: string}, 1: ?array{0: string, 1: string}}
+     * @return array{0: ?array{kind: string, effect: string}, 1: ?array{0: string, 1: string}} the transition into the clip at that place of the film, or why it cannot be cut; the first clip has none, and an OPENING named into it takes no time
      */
     private static function transition(int $index, mixed $in, array $allowed): array
     {
         $kind = is_array($in) ? ($in['kind'] ?? null) : null;
 
         if ($index === 0) {
-            return $in === null ? [null, null] : [null, ['transition_on_first', 'shot đầu phim có chuyển cảnh vào '.json_encode($kind).' mà không có clip nào trước nó.']];
+            return $in === null || $kind === self::OPENING ? [null, null] : [null, ['transition_on_first', 'shot đầu phim có chuyển cảnh vào '.json_encode($kind).' mà không có clip nào trước nó.']];
         }
 
         if (! is_string($kind)) {

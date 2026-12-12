@@ -2787,7 +2787,7 @@ return [
                                     ],
                                 ],
                             ],
-                            'policy' => array_replace($motoCinematicV20Policy, [
+                            'policy' => $motoCinematicV24Policy = array_replace($motoCinematicV20Policy, [
                                 'shots' => [
                                     'format' => \App\Video\Moto\MotoContract::SHOTS_FORMAT_V8,
                                     'input_format' => \App\Video\Moto\MotoContract::SHOTS_INPUT_V17,
@@ -2795,6 +2795,32 @@ return [
                                     'camera_catalog' => ['version' => '1.0.0', 'file' => 'resources/ai/moto/releases/moto-cinematic-3s-v22/MotoCameraCatalog-1.0.0.json', 'sha256' => '8a71bc43efa9603657e804649bf4c3a55ab9c863543b3e94d908e694a2167f1b'],
                                 ],
                             ]),
+                        ],
+
+                        \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V25 => [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V24,
+                            'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4,
+                            'phases' => $motoFilmContinuousPhases = [
+                                'phase-11' => ['revisions' => [['id' => '5c0777a0-3a00-4234-b698-5241d0cdf3cf', 'sha256' => 'b2d7c272a0fe474f2f0b7e910b69526de826e8febc09107c26a188b278b9b262']]],
+                                'phase-11-edit' => ['revisions' => [['id' => 'e400f283-8414-4495-a7d2-67fc3ac96924', 'sha256' => '8495b0d66164eb20ce79cd6123d8110f6c0bfff418c2fa1e63edf11348c9b413']]],
+                            ],
+                            'actions' => $motoFilmContinuousActions = [
+                                'spec.film' => [
+                                    'phase' => 'phase-11', 'instructions' => [], 'executor' => 'none', 'model_profile' => null, 'contract_version' => '1',
+                                    'stages' => ['draft' => ['film_plan']],
+                                    'outputs' => [
+                                        'film_plan' => ['namespace' => 'moto', 'schema' => 'MotoFilmPlan', 'version' => '1.2.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 11 plan (format moto-film-plan-v1, MotoFilmPlan 1.2.0): the film PHP compiles from the phase-11 policy of revision 2 (input slot film_policy, MotoFilmPolicy 1.1.0), the approved clips and the cards of the script the shot plan pins, on one frame timeline FFmpeg cuts exactly; a clip may come in continuous, joined straight. No model writes it; release moto-cinematic-3s-v25'],
+                                    ],
+                                ],
+                                'spec.film_edit' => [
+                                    'phase' => 'phase-11-edit', 'instructions' => [], 'executor' => 'none', 'model_profile' => null, 'contract_version' => '1',
+                                    'stages' => ['draft' => ['edit_plan']],
+                                    'outputs' => [
+                                        'edit_plan' => ['namespace' => 'moto', 'schema' => 'MotoFilmEditPlan', 'version' => '1.1.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 11 edit plan (format moto-film-edit-plan-v1, MotoFilmEditPlan 1.1.0): what a film is cut for, its segments in order with the take, the interval and the transition of each — continuous among them — the shots it lacks with why, and its sound, colour and text tracks, under the edit policy of phase-11-edit revision 2 (input slot edit_policy, MotoFilmEditPolicy 1.1.0). Code writes the default plan from the approved sources; who wrote and who confirmed it are recorded by the server. No model writes it; release moto-cinematic-3s-v25'],
+                                    ],
+                                ],
+                            ],
+                            'policy' => $motoCinematicV24Policy,
                         ],
 
                         \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V18 => [
@@ -3627,7 +3653,7 @@ return [
                         // pinned anew. Each revision replaces the one sentence that stated the creative freedom too narrowly ("an origin, event or
                         // design property") by the sentence of the review; nothing else of the prompts changes in meaning. A project on
                         // story-world-v2 moves to it by the ordinary video:moto-release --to.
-                        \App\Video\Moto\MotoPipelineRelease::CURRENT_DB_STORY_WORLD_V3 => array_replace($motoStoryWorldV2Release, [
+                        \App\Video\Moto\MotoPipelineRelease::CURRENT_DB_STORY_WORLD_V3 => $motoStoryWorldV3Release = array_replace($motoStoryWorldV2Release, [
                             'extends' => \App\Video\Moto\MotoPipelineRelease::CURRENT_DB_STORY_WORLD_V2,
                             'phases' => array_replace($motoStoryWorldV2Release['phases'], [
                                 'phase-4-ideas' => [
@@ -3649,6 +3675,12 @@ return [
                                     ],
                                 ],
                             ]),
+                        ]),
+
+                        \App\Video\Moto\MotoPipelineRelease::CURRENT_DB_FILM_CONTINUOUS => array_replace($motoStoryWorldV3Release, [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CURRENT_DB_STORY_WORLD_V3,
+                            'phases' => array_replace($motoStoryWorldV3Release['phases'], $motoFilmContinuousPhases),
+                            'actions' => array_replace($motoStoryWorldV3Release['actions'], $motoFilmContinuousActions),
                         ]),
                     ],
                     'actions' => [

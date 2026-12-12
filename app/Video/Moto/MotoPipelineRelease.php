@@ -57,7 +57,7 @@ final class MotoPipelineRelease
     public const HISTORY_KEY = 'moto_pipeline_release_history';
 
     /** @var list<string> the releases of three-second takes made from references: every one runs the same eventful pipeline, each with its own catalogue of revisions and its own check policy */
-    public const CINEMATIC_RELEASES = [self::CINEMATIC, self::CINEMATIC_V2, self::CINEMATIC_V3, self::CINEMATIC_V4, self::CINEMATIC_V5, self::CINEMATIC_V7, self::CINEMATIC_V8, self::CINEMATIC_V9, self::CINEMATIC_V10, self::CINEMATIC_V11, self::CINEMATIC_V12, self::CINEMATIC_V13, self::CINEMATIC_V14, self::CINEMATIC_V15, self::CINEMATIC_V16, self::CINEMATIC_V17, self::CINEMATIC_V18, self::CINEMATIC_V19, self::CINEMATIC_V20, self::CINEMATIC_V21, self::CINEMATIC_V22, self::CINEMATIC_V24, self::CURRENT_DB, self::CURRENT_DB_CRUISER, self::CURRENT_DB_STORY_WORLD, self::CURRENT_DB_STORY_WORLD_V2, self::CURRENT_DB_STORY_WORLD_V3];
+    public const CINEMATIC_RELEASES = [self::CINEMATIC, self::CINEMATIC_V2, self::CINEMATIC_V3, self::CINEMATIC_V4, self::CINEMATIC_V5, self::CINEMATIC_V7, self::CINEMATIC_V8, self::CINEMATIC_V9, self::CINEMATIC_V10, self::CINEMATIC_V11, self::CINEMATIC_V12, self::CINEMATIC_V13, self::CINEMATIC_V14, self::CINEMATIC_V15, self::CINEMATIC_V16, self::CINEMATIC_V17, self::CINEMATIC_V18, self::CINEMATIC_V19, self::CINEMATIC_V20, self::CINEMATIC_V21, self::CINEMATIC_V22, self::CINEMATIC_V24, self::CINEMATIC_V25, self::CURRENT_DB, self::CURRENT_DB_CRUISER, self::CURRENT_DB_STORY_WORLD, self::CURRENT_DB_STORY_WORLD_V2, self::CURRENT_DB_STORY_WORLD_V3, self::CURRENT_DB_FILM_CONTINUOUS];
 
     /** @var string the release that extends the two-step release with a film of at most 20 seconds whose design and assembly take half of its actual length (script.film duration_mode maximum), Claude Haiku ideas revision 2 (MotoScriptIdeas 1.0.1) and Claude Sonnet script revision 23 (MotoScript 4.2.0); the answer formats and every other revision are those of the release it extends */
     public const CINEMATIC_V15 = 'moto-cinematic-3s-v15';
@@ -86,6 +86,9 @@ final class MotoPipelineRelease
     /** @var string the release that extends the typed camera release with a Phase 7 answered as moto-shots-v8 (phase-7 revision 29, moto-shots-input-v17, MotoShots 8.0.0): the camera choices stay typed enums and every other camera value is a string cell in a fixed order, so the schema the API compiles holds no union; PHP checks the answer by the whole pinned schema, reads its cells back to the typed camera of moto-shots-v6 (moto-shots-compact-codec-v4) under the camera catalog the release pins, checks its schedule and its camera, converts it to moto-shots-canonical-v1 and hands on moto-shots-handoff-v2; every other phase is that of the release it extends */
     public const CINEMATIC_V24 = 'moto-cinematic-3s-v24';
 
+    /** @var string the release that extends the cellular shot release with a Phase 11 that cuts the transition continuous: the film policy of phase-11 revision 2 (MotoFilmPolicy 1.1.0, plans in MotoFilmPlan 1.2.0) joins it straight, and the edit policy of phase-11-edit revision 2 (MotoFilmEditPolicy 1.1.0) writes edit plans in MotoFilmEditPlan 1.1.0, whose segments may come in continuous; the shot opens on the layout and the state the shot before ends on, which is checked where the shots are made. Its policy, its design format and every other phase are those of the release it extends */
+    public const CINEMATIC_V25 = 'moto-cinematic-3s-v25';
+
     /** @var string the release of new projects pinned to the published DB set of 2026-12-09: each of its 17 phases names its one revision by id and content hash, its actions and policy are written out in full, and it extends no release */
     public const CURRENT_DB = 'moto-current-db-20261209';
 
@@ -105,6 +108,9 @@ final class MotoPipelineRelease
 
     /** @var string the third edition of the story world: CURRENT_DB_STORY_WORLD_V2 as it is, its schemas, actions, policy and Phase 5 included, with Phase 4 ideas revision 5 and Phase 4 revision 26 pinned anew — each replaces the sentence that stated the creative freedom too narrowly. It extends CURRENT_DB_STORY_WORLD_V2 directly, so a project moves to it by the ordinary change of release (moveProblems()) */
     public const CURRENT_DB_STORY_WORLD_V3 = 'moto-current-db-20261210-story-world-v3';
+
+    /** @var string the continuous transition on the story world: CURRENT_DB_STORY_WORLD_V3 as it is, its design format, policy and every other phase and action included, with phase-11 revision 2 and phase-11-edit revision 2 and the actions spec.film (MotoFilmPlan 1.2.0) and spec.film_edit (MotoFilmEditPlan 1.1.0) that read them pinned as CINEMATIC_V25 pins them. It extends CURRENT_DB_STORY_WORLD_V3 directly, so a project that never ran the film plan nor the edit plan moves to it by the ordinary change of release (moveProblems()) */
+    public const CURRENT_DB_FILM_CONTINUOUS = 'moto-current-db-20261212-film-continuous-v1';
 
     /** @var array<string, array{to: string, phases: list<string>, actions: list<string>, policy: list<string>}> the only moves the controlled story restart (video:moto-release --restart-story) allows: from the release a project pinned, to the one release it may move to, the phases whose pinned revision, the actions whose schema and the policy steps that move may change. Every other move keeps the policy of moveProblems() */
     public const RESTART_STORY = [
@@ -923,6 +929,7 @@ final class MotoPipelineRelease
         'phase-9' => ['keyframe_prompt'],
         'phase-10' => ['clip_plan', 'clip_prompt'],
         'phase-11' => ['film_plan'],
+        'phase-11-edit' => ['film_edit_plan'],
     ];
 
     /** @return list<string> the planning stages whose runs keep a project from moving while one waits or runs */

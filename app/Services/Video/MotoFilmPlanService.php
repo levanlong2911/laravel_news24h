@@ -41,7 +41,7 @@ final class MotoFilmPlanService implements MotoFilmPlans
         'timeline' => ['interval' => 'half_open', 'quantization' => 'exact'],
         'picture' => ['order' => 'approved_plan', 'trim' => 'approved_used_interval', 'retime' => false, 'crop' => false],
         'audio' => ['policy' => 'clip_only', 'silent_clip' => 'silence', 'boundary_treatment' => 'cut', 'separate_tracks' => false],
-        'transitions' => ['cut', 'match_cut', 'time_jump', 'dip'],
+        'transitions' => ['cut', 'match_cut', 'time_jump', 'dip', 'continuous'],
         'dip' => ['colour' => 'black', 'overlap' => false],
         'cards' => ['text' => 'verbatim', 'unit' => 'words_per_second'],
     ];
@@ -86,9 +86,9 @@ final class MotoFilmPlanService implements MotoFilmPlans
 
         $policy = (array) json_decode($text, true, 64, JSON_THROW_ON_ERROR);
 
-        // The plan this code writes is the default one, in the schema this code knows; a policy that asks for another is one this code cannot serve.
-        if (($policy['edit_plan'] ?? null) !== MotoFilmEditPlan::SCHEMA || ! in_array(MotoFilmEditPlan::ORIGIN_DEFAULT, (array) ($policy['origins'] ?? []), true)) {
-            throw new RuntimeException('Chính sách phương án dựng đòi điều bản này chưa làm được: schema '.json_encode($policy['edit_plan'] ?? null).', nguồn tạo '.json_encode($policy['origins'] ?? null).' — code đang viết '.MotoFilmEditPlan::SCHEMA.' với nguồn tạo '.MotoFilmEditPlan::ORIGIN_DEFAULT.'.');
+        // The plan this code writes is the default one, in a schema this code knows; a policy that asks for another is one this code cannot serve.
+        if (! in_array($policy['edit_plan'] ?? null, MotoFilmEditPlan::SCHEMAS, true) || ! in_array(MotoFilmEditPlan::ORIGIN_DEFAULT, (array) ($policy['origins'] ?? []), true)) {
+            throw new RuntimeException('Chính sách phương án dựng đòi điều bản này chưa làm được: schema '.json_encode($policy['edit_plan'] ?? null).', nguồn tạo '.json_encode($policy['origins'] ?? null).' — code đang viết '.implode(' hoặc ', MotoFilmEditPlan::SCHEMAS).' với nguồn tạo '.MotoFilmEditPlan::ORIGIN_DEFAULT.'.');
         }
 
         return [
@@ -257,7 +257,7 @@ final class MotoFilmPlanService implements MotoFilmPlans
             $errors = PhaseOneEvidence::schemaErrors(json_decode((string) json_encode($built['plan'], JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION)), $contract['schemas']);
 
             if ($errors !== []) {
-                throw new RuntimeException('Kế hoạch phim không đạt schema '.MotoFilmPlanBuilder::SCHEMA.': '.implode('; ', array_slice($errors, 0, 3)).'.');
+                throw new RuntimeException('Kế hoạch phim không đạt schema '.$built['plan']['schema'].': '.implode('; ', array_slice($errors, 0, 3)).'.');
             }
         }
 
@@ -300,7 +300,7 @@ final class MotoFilmPlanService implements MotoFilmPlans
             $errors = PhaseOneEvidence::schemaErrors(json_decode((string) json_encode($plan, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION)), $edit['schemas']);
 
             if ($errors !== []) {
-                throw new RuntimeException('Phương án dựng mặc định không đạt schema '.MotoFilmEditPlan::SCHEMA.': '.implode('; ', array_slice($errors, 0, 3)).'.');
+                throw new RuntimeException('Phương án dựng mặc định không đạt schema '.$plan['schema'].': '.implode('; ', array_slice($errors, 0, 3)).'.');
             }
 
             $plans[$purpose] = [
@@ -373,7 +373,7 @@ final class MotoFilmPlanService implements MotoFilmPlans
             'hash' => (string) $chosen['hash'],
             'origin' => (string) $edit['origin'],
             'purpose' => $purpose,
-            'schema' => MotoFilmEditPlan::SCHEMA,
+            'schema' => (string) $chosen['plan']['schema'],
             'decision_id' => (string) $decision->id,
             'plan' => $chosen['plan'],
         ];
@@ -438,6 +438,10 @@ final class MotoFilmPlanService implements MotoFilmPlans
 
             return $a === $b;
         };
+
+        if (! isset(MotoFilmPlanBuilder::SCHEMAS[$policy['schema'] ?? ''])) {
+            return 'schema '.json_encode($policy['schema'] ?? null).' (code viết kế hoạch phim cho '.implode(', ', array_keys(MotoFilmPlanBuilder::SCHEMAS)).')';
+        }
 
         foreach (['timeline', 'picture', 'audio'] as $group) {
             if (! $same((array) $policy[$group], $implemented[$group])) {
