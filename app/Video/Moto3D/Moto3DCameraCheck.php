@@ -198,25 +198,34 @@ final class Moto3DCameraCheck
      */
     public static function cameraPlanMissing(array $plan): array
     {
-        if (($plan['schema_version'] ?? null) !== Moto3DShotDraft::SCHEMA_VERSION_CAMERA || self::cameraPlan($plan) !== null) {
+        if (! in_array($plan['schema_version'] ?? null, Moto3DShotDraft::CAMERA_PLAN_VERSIONS, true) || self::cameraPlan($plan) !== null) {
             return [];
         }
 
-        return [self::problem($plan, ['code' => 'camera.plan_missing', 'path' => '/camera/plan', 'expected' => ['version' => Moto3DCameraCompiler::FORMAT], 'actual' => null, 'message' => 'Kế hoạch 3D của shot có camera theo kỹ thuật (Moto3DShotPlan 1.1.0) nhưng chưa có camera biên dịch — lập lại kế hoạch 3D.'])];
+        return [self::problem($plan, ['code' => 'camera.plan_missing', 'path' => '/camera/plan', 'expected' => ['version' => Moto3DCameraCompiler::FORMAT], 'actual' => null, 'message' => 'Kế hoạch 3D của shot có camera theo kỹ thuật (Moto3DShotPlan '.$plan['schema_version'].') nhưng chưa có camera biên dịch — lập lại kế hoạch 3D.'])];
     }
 
     /**
      * @param  array<string, mixed>  $plan
      * @param  array<string, mixed>  $cameraPlan  cameraPlan() of it
      * @param  array<string, mixed>  $context  check()
-     * @return list<array<string, mixed>> what stops the compiled camera from being the camera of this plan: it does not hold to its schema, it was compiled for another frame rate or number of frames than the plan exports, or for another camera intent than the approved shot states (camera.intent_hash, sourceContext()); then the camera is compiled again from the typed camera of the approved shot (sourceContext() camera.source), the bindings the plan pinned (its tracks), the camera catalog it pinned and the seed of the plan — an error of that compile is a problem of the plan (camera.motion_limit, camera.join_incompatible…), and a compiled camera that differs from it in any value is camera.source_changed at the first value that differs, whatever label it carries
+     * @return list<array<string, mixed>> what stops the compiled camera from being the camera of this plan: it does not hold to the schema of the contract it states (Moto3DCameraCompiler::SCHEMA_FILES), it was compiled by another compiler than the current one (camera.source_changed at pins.compiler: an earlier build stays readable and is planned again before it is approved or exported), it was compiled for another frame rate or number of frames than the plan exports, or for another camera intent than the approved shot states (camera.intent_hash, sourceContext()); then the camera is compiled again from the typed camera of the approved shot (sourceContext() camera.source), the bindings the plan pinned (its tracks), the camera catalog it pinned and the seed of the plan — an error of that compile is a problem of the plan (camera.motion_limit, camera.join_incompatible…), and a compiled camera that differs from it in any value is camera.source_changed at the first value that differs, whatever label it carries
      */
     private static function cameraPlanProblems(array $plan, array $cameraPlan, array $context): array
     {
         $problems = [];
+        $contract = is_string($cameraPlan['contract'] ?? null) ? $cameraPlan['contract'] : '';
+        $schemaFile = Moto3DCameraCompiler::SCHEMA_FILES[$contract] ?? Moto3DCameraCompiler::SCHEMA_FILE;
 
-        foreach (array_slice(Moto3DStructure::schemaErrors($cameraPlan, Moto3DCameraCompiler::SCHEMA_FILE, Moto3DCameraCompiler::SCHEMA_ID), 0, 5) as $error) {
-            $problems[] = self::problem($plan, ['code' => 'camera.plan_invalid', 'path' => '/camera/plan', 'message' => 'Camera biên dịch không đúng schema '.Moto3DCameraCompiler::CONTRACT.': '.$error]);
+        foreach (array_slice(Moto3DStructure::schemaErrors($cameraPlan, $schemaFile, Moto3DCameraCompiler::SCHEMA_ID), 0, 5) as $error) {
+            $problems[] = self::problem($plan, ['code' => 'camera.plan_invalid', 'path' => '/camera/plan', 'message' => 'Camera biên dịch không đúng schema '.(isset(Moto3DCameraCompiler::SCHEMA_FILES[$contract]) ? $contract : Moto3DCameraCompiler::CONTRACT).': '.$error]);
+        }
+
+        $compiler = $cameraPlan['pins']['compiler'] ?? null;
+
+        if ($problems === [] && $compiler !== Moto3DCameraCompiler::VERSION) {
+            return [self::problem($plan, ['code' => 'camera.source_changed', 't_ms' => 0, 'frame' => 0, 'path' => '/camera/plan/pins/compiler', 'expected' => ['field' => 'pins.compiler', 'value' => Moto3DCameraCompiler::VERSION], 'actual' => ['value' => $compiler],
+                'message' => 'Camera biên dịch bằng bộ biên dịch '.json_encode($compiler).', bản hiện hành là '.Moto3DCameraCompiler::VERSION.' — đây là bản dựng cũ, vẫn đọc được nhưng không dùng để duyệt hay xuất; lập lại kế hoạch 3D.'])];
         }
 
         $fps = (int) ($plan['output']['fps'] ?? Moto3DShotDraft::FPS);

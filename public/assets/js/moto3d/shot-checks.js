@@ -390,7 +390,7 @@ export function runShotChecks(stage, input, options = {}) {
         if (!perFrame.has(problem.frame)) perFrame.set(problem.frame, []);
         perFrame.get(problem.frame).push(problem);
     };
-    const reading = { tolerances: input.tolerances || null, props: input.props || null, behaviors: input.behaviors || null, stateAt: (t) => stateOf(t) };
+    const reading = { tolerances: input.tolerances || null, props: input.props || null, catalog: input.catalog || null, behaviors: input.behaviors || null, stateAt: (t) => stateOf(t) };
     let cutaway = null;
     if (policy.relaxed) {
         cutaway = isObject(options.cutaway) && Array.isArray(options.cutaway.hidden) ? options.cutaway : cutawayOf(model, plan, execution, reading);

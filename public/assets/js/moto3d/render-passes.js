@@ -193,9 +193,12 @@ export const MASK_THRESHOLD = 127;
  * effector:CHnn.hand_x) the hand mesh of the person's skin (character-skin.js, posed, gloved or not) or else the hand
  * bone of that mannequin with its fingers, gloves and what it wears (the whole mannequin when it has no such bone),
  * another effector CHnn.<effector> the person (mannequin root, with its skin and clothes), surface:<id> the mark of
- * that surface event (stage.visuals.marks, execution-runtime.js buildExecutionVisuals).
+ * that surface event (stage.visuals.marks, execution-runtime.js buildExecutionVisuals). A part measured on its lens (a
+ * lit point, `lit_point`, or a requirement on the lens region of the part regions contract, `region.kind` lens) is its
+ * lens faces alone (`userData.lamp_lens`), none when the lamp has no lens.
  * @param {object} stage
  * @param {string} ref
+ * @param {{lit_point?:boolean, region?:{kind:string}|null}} options
  * @return {THREE.Object3D[]}
  */
 export function subjectObjects(stage, ref, options = {}) {
@@ -214,7 +217,7 @@ export function subjectObjects(stage, ref, options = {}) {
     if (mannequin && mannequin.bones && mannequin.bones[hand[2]] && mannequin.bones[hand[2]].isObject3D) return [mannequin.bones[hand[2]]];
     if (ref === 'vehicle') add(stage.model && stage.model.root);
     const part = /^part:(P\d+)$/.exec(ref);
-    if (part && options.lit_point && stage.model && stage.model.parts) {
+    if (part && (options.lit_point || (options.region && options.region.kind === 'lens')) && stage.model && stage.model.parts) {
         const group = stage.model.parts.get(part[1]);
         if (group) group.traverse((node) => { if (node.isMesh && node.userData.lamp_lens === true) found.push(node); });
         return found;
@@ -413,9 +416,11 @@ export class SubjectMaskPass {
             const materials = Array.isArray(node.material) ? node.material : [node.material];
             const mine = subject.has(node);
             const region = node.userData && node.userData.mask_region === true;
+            const cover = node.userData && node.userData.mask_cover === true;
             const clear = !node.isMesh || (!region && materials.some((material) => material.transparent && material.opacity < 0.5));
             let replacement;
-            if (clear || (alone && !mine && !selfOccluders.has(node)) || (region && !mine)) replacement = this.hidden;
+            if (cover) replacement = this.flat('black', materials[0]);
+            else if (clear || (alone && !mine && !selfOccluders.has(node)) || (region && !mine)) replacement = this.hidden;
             else replacement = this.flat(mine ? 'white' : 'black', materials[0], node.isSkinnedMesh === true);
             swapped.push([node, node.material]);
             node.material = Array.isArray(node.material) ? node.material.map(() => replacement) : replacement;
@@ -428,16 +433,42 @@ export class SubjectMaskPass {
     }
 
     /**
+     * The meshes of the contact patches of a subject (camera-check.js contactCovers(), coverCorners()): a quad on each
+     * list of four world corners, seen from both sides, pulled a little toward the camera so it stays in front of the
+     * face it lies on. They are in the scene only while the subject is measured.
+     * @param {Array<Array<number[]>>|undefined} covers
+     * @return {THREE.Mesh[]}
+     */
+    patches(covers) {
+        return (Array.isArray(covers) ? covers : []).filter((corners) => Array.isArray(corners) && corners.length === 4).map((corners) => {
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(corners.flat(), 3));
+            geometry.setIndex([0, 1, 2, 0, 2, 3]);
+            const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }));
+            mesh.userData.mask_cover = true;
+            mesh.frustumCulled = false;
+            return mesh;
+        });
+    }
+
+    /**
      * Measures the subjects on the frame the scene and the camera hold now, each on the real scene. A subject with
      * `clear_of` objects (the vehicle a person is read clear of) also gets the box of their outline drawn alone
      * (`other_bbox_px`, null when they show nothing) and how many pixels of the subject's own outline, drawn alone, lie
      * inside that box (`overlap_px`): what hides the person is not what makes them stand beside it.
-     * A lens can supply `self_occluders`: its own opaque housing remains in the baseline, so the lens's hidden rear
-     * surface is not counted as external obstruction. The seen pass still includes every external occluder. Such a
-     * subject (a lit point) counts only the lens faces (`userData.lamp_lens`) that glow on this frame (litLens): a lens
-     * that is dark then has no pixel, so a lamp that should be lit but is not never reads as lit.
-     * @param {Array<{ref:string, objects:THREE.Object3D[], scale?:number, clear_of?:THREE.Object3D[], self_occluders?:THREE.Object3D[]}>} subjects scale: the scale this subject is measured at (default the pass scale)
-     * @return {Array<{ref:string, visible_px:number, total_px:number, occluded_frac:number|null, bbox_px:{x0:number, y0:number, x1:number, y1:number}|null, overlap_px?:number, other_bbox_px?:{x0:number, y0:number, x1:number, y1:number}|null}>} pixels of the output frame (the pass counts scaled back), bbox with y from the top
+     * A subject can supply `self_occluders`, opaque objects that remain in the baseline drawing of the subject alone, so
+     * what of the subject they hide is neither seen nor hidden: the own housing of a lens (its hidden rear surface is not
+     * external obstruction), or the other parts of the vehicle around an exposed structure (the assembly). The seen pass
+     * still includes every occluder. A lit point (`lit`) counts only the lens faces (`userData.lamp_lens`) that glow on
+     * this frame (litLens): a lens that is dark then has no pixel, so a lamp that should be lit but is not never reads as
+     * lit. With `seen_box` the row also gives the box of the pixels seen (`seen_bbox_px`, null when none): the size of
+     * what shows, never of the whole subject.
+     * A subject with `covers` (the contact patches that lie on it: a cloth on the face it wipes) is measured on its pixels
+     * outside them: each patch is drawn black in both renders, occluded_frac = 1 - A / B on what the patches leave, the
+     * pixels under them (`covered_px`) neither seen nor hidden; a subject every pixel of which lies under a patch is
+     * hidden whole. total_px and bbox_px stay those of the subject drawn alone without patches.
+     * @param {Array<{ref:string, objects:THREE.Object3D[], scale?:number, clear_of?:THREE.Object3D[], self_occluders?:THREE.Object3D[], lit?:boolean, seen_box?:boolean, covers?:Array<Array<number[]>>}>} subjects scale: the scale this subject is measured at (default the pass scale); covers: four world corners per patch
+     * @return {Array<{ref:string, visible_px:number, total_px:number, occluded_frac:number|null, bbox_px:{x0:number, y0:number, x1:number, y1:number}|null, seen_bbox_px?:{x0:number, y0:number, x1:number, y1:number}|null, covered_px?:number, overlap_px?:number, other_bbox_px?:{x0:number, y0:number, x1:number, y1:number}|null}>} pixels of the output frame (the pass counts scaled back), bbox with y from the top
      */
     measure(subjects) {
         const renderer = this.renderer;
@@ -456,12 +487,26 @@ export class SubjectMaskPass {
             for (const subject of subjects) {
                 const meshes = new Set();
                 for (const object of subject.objects || []) object.traverse((node) => { if (node.material) meshes.add(node); });
-                if (Array.isArray(subject.self_occluders)) for (const node of [...meshes]) if (node.userData.lamp_lens === true && !litLens(node)) meshes.delete(node);
+                if (subject.lit === true) for (const node of [...meshes]) if (node.userData.lamp_lens === true && !litLens(node)) meshes.delete(node);
                 const selfOccluders = new Set();
                 for (const object of subject.self_occluders || []) object.traverse((node) => { if (node.material && !meshes.has(node)) selfOccluders.add(node); });
                 const slot = this.slot(Number(subject.scale) > 0 ? Number(subject.scale) : this.scale);
-                const seen = this.draw(meshes, false, slot);
-                const whole = this.draw(meshes, true, slot, selfOccluders);
+                const patches = this.patches(subject.covers);
+                let seen;
+                let whole;
+                let open;
+                try {
+                    whole = this.draw(meshes, true, slot, selfOccluders);
+                    for (const patch of patches) this.scene.add(patch);
+                    seen = this.draw(meshes, false, slot);
+                    open = patches.length > 0 ? this.draw(meshes, true, slot, selfOccluders) : whole;
+                } finally {
+                    for (const patch of patches) {
+                        this.scene.remove(patch);
+                        patch.geometry.dispose();
+                        patch.material.dispose();
+                    }
+                }
                 const visible = seen.count;
                 const total = whole.count;
                 const factor = 1 / (slot.scale * slot.scale);
@@ -473,8 +518,10 @@ export class SubjectMaskPass {
                     ref: subject.ref,
                     visible_px: Math.round(visible * factor),
                     total_px: Math.round(total * factor),
-                    occluded_frac: total > 0 ? Math.max(0, 1 - visible / total) : null,
+                    occluded_frac: open.count > 0 ? Math.max(0, 1 - visible / open.count) : (total > 0 ? 1 : null),
                     bbox_px: frameBox(whole.bbox),
+                    ...(subject.seen_box === true ? { seen_bbox_px: frameBox(seen.bbox) } : {}),
+                    ...(patches.length > 0 ? { covered_px: Math.round(Math.max(0, total - open.count) * factor) } : {}),
                 };
                 if (Array.isArray(subject.clear_of)) {
                     const others = new Set();

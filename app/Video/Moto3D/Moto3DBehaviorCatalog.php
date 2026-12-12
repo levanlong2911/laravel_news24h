@@ -33,6 +33,12 @@ final class Moto3DBehaviorCatalog
     /** Studio 1.10.0: the refined holds (canonical hold points, receive_object 3, carry_place 3, fasten 5; execution 1.7.0). */
     public const HOLD_POINT_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.5.0.json';
 
+    /** The shots of the film handoff before ride_through 2: 1.0.0 unchanged plus mill_recess, fit_material and ride_through (props 1.1.0). */
+    public const PREVIOUS_FILM_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.6.0.json';
+
+    /** The shots of the film handoff: 1.6.0 with ride_through 2, a ride that eases its speed over a range of its action clock (props 1.1.0). */
+    public const FILM_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.7.0.json';
+
     /** @var array<string, array{json: string, document: array<string, mixed>, sha256: string, by_id: array<string, array<string, mixed>>}> libraries a saved revision froze, by the hash it pinned */
     private static array $frozen = [];
 
@@ -113,9 +119,16 @@ final class Moto3DBehaviorCatalog
         return array_keys(self::load($sha256)['by_id']);
     }
 
-    /** @return ?array<string, mixed> the entry of a behavior, null when the catalogue has none of that id */
+    /**
+     * @return ?array<string, mixed> the entry of a behavior in the pinned release; with no pin, the entry of 1.0.0, else of
+     *                               the film release (1.0.0 unchanged plus the behaviors only a film shot plays); null when none has that id
+     */
     public static function behavior(string $id, ?string $sha256 = null): ?array
     {
+        if ($sha256 === null && ! isset(self::load()['by_id'][$id])) {
+            return self::loadFile(self::FILM_FILE)['by_id'][$id] ?? null;
+        }
+
         return self::load($sha256)['by_id'][$id] ?? null;
     }
 
@@ -172,6 +185,23 @@ final class Moto3DBehaviorCatalog
     public static function studioHash(): string
     {
         return self::loadFile(self::STUDIO_FILE)['sha256'];
+    }
+
+    /** @return string the pin of the release the shots of the film handoff are planned and compiled with */
+    public static function filmSha256(): string
+    {
+        return self::loadFile(self::FILM_FILE)['sha256'];
+    }
+
+    /**
+     * @param  mixed  $execution  an execution document
+     * @return ?string the behavior release the execution pins when this process can read it, null for 1.0.0 (no pin, or one unknown here)
+     */
+    public static function pinOf(mixed $execution): ?string
+    {
+        $sha256 = is_array($execution) ? ($execution['pins']['behaviors']['sha256'] ?? null) : null;
+
+        return is_string($sha256) && self::known($sha256) ? $sha256 : null;
     }
 
     /**
@@ -696,7 +726,7 @@ final class Moto3DBehaviorCatalog
         }
 
         $seen = [];
-        $props = Moto3DPropCatalog::ids();
+        $props = Moto3DPropCatalog::ids(in_array($document['version'] ?? null, [self::loadFile(self::PREVIOUS_FILM_FILE)['document']['version'], self::loadFile(self::FILM_FILE)['document']['version']], true) ? Moto3DPropCatalog::filmSha256() : null);
         $tolerances = Moto3DTolerances::keys();
 
         foreach ((array) ($document['behaviors'] ?? []) as $index => $entry) {
@@ -964,7 +994,7 @@ final class Moto3DBehaviorCatalog
         // A release file that is missing or unreadable does not stop the lookup: the other releases, then the library a
         // revision froze under this hash, are still tried; only when none of them has the hash is the pin refused.
         $unreadable = [];
-        foreach (array_unique([self::FILE, self::PREVIOUS_STUDIO_FILE, self::TOOL_STUDIO_FILE, self::STUDIO_FILE, self::KEY_STROKE_FILE, self::HOLD_FIT_FILE, self::HOLD_POINT_FILE]) as $file) {
+        foreach (array_unique([self::FILE, self::PREVIOUS_STUDIO_FILE, self::TOOL_STUDIO_FILE, self::STUDIO_FILE, self::KEY_STROKE_FILE, self::HOLD_FIT_FILE, self::HOLD_POINT_FILE, self::PREVIOUS_FILM_FILE, self::FILM_FILE]) as $file) {
             try {
                 $released = self::loadFile($file);
             } catch (Throwable) {

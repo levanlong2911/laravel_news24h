@@ -237,6 +237,38 @@ export const COMPONENT_BUILDERS = Object.freeze({
             block(sx * 0.6, (sy - base) * 0.3, sz * 0.6, setMaterial('#8a949b', 0.5, 0.3), [0, base + (sy - base) * 0.7, 0]));
         return { object: group };
     },
+    mill(spec) {
+        const [sx, sy, sz] = spec.size;
+        const group = new THREE.Group();
+        const paint = setMaterial('#5f7380', 0.5, 0.3);
+        const iron = setMaterial('#4a5057', 0.6, 0.4);
+        const base = Math.min(0.1, sy * 0.06);
+        const armHeight = Math.min(0.16, sy * 0.1);
+        const armBottom = sy * 0.84;
+        const front = sz / 2 + 0.3 + 0.14;
+        const back = -sz * 0.3;
+        group.add(block(sx, base, sz, iron, [0, 0, 0]),
+            block(sx * 0.7, sy * 0.45 - base, sz * 0.8, paint, [0, base, 0]),
+            block(sx * 0.45, armBottom + armHeight - sy * 0.45, sz * 0.45, paint, [0, sy * 0.45, -sz * 0.2]),
+            block(sx * 0.4, armHeight, front - back, paint, [0, armBottom, (front + back) / 2]));
+        const lamp = block(0.06, 0.06, 0.06, setMaterial('#d9d2b5', 0.4), [sx * 0.35, sy * 0.55, sz * 0.4]);
+        lamp.name = 'switch';
+        group.add(lamp);
+        return { object: group };
+    },
+    cradle(spec) {
+        const [sx, sy, sz] = spec.size;
+        const group = new THREE.Group();
+        const wood = setMaterial('#a7804f', 0.8);
+        const felt = setMaterial('#4c5a4a', 1.0);
+        const plate = Math.min(0.02, sy * 0.25);
+        group.add(block(sx, plate, sz, wood, [0, 0, 0]));
+        for (const x of [-0.32, 0.32]) {
+            group.add(block(sx * 0.12, sy - plate, sz * 0.9, wood, [x * sx, plate, 0]),
+                block(sx * 0.14, Math.min(0.012, sy * 0.2), sz * 0.92, felt, [x * sx, sy - Math.min(0.012, sy * 0.2), 0]));
+        }
+        return { object: group };
+    },
     tool(spec) {
         const [sx, sy, sz] = spec.size;
         const group = new THREE.Group();
@@ -454,4 +486,60 @@ export function buildEnvironment(environment, options = {}) {
             });
         },
     };
+}
+
+/** @var {Map<string, {parts:Array<{min:number[], max:number[]}>, bounds:{min:number[], max:number[]}|null}>} */
+const GEOMETRY_CACHE = new Map();
+
+/**
+ * The geometry of a component of the set as buildEnvironment() builds it: the box of each mesh it draws, in the frame of
+ * the component (the frame its size box [-x/2, 0, -z/2]..[x/2, y, z/2] is given in), with the joints of its mechanism at
+ * the values given (the joint default without one), and the bounds of those boxes. Lines, points, sprites and see-through
+ * meshes (opacity below 0.5) are left out, as the ID pass of render-passes.js draws nothing for them. With `props` (the
+ * prop catalogue) the component is built with its mechanism, as the stage builds it (a jig with its clamp blocks). One
+ * component at one set of joint values is built once.
+ * @param {{id?:string, type:string, size:number[], params?:object, heading_deg?:number}} spec a component of environmentLayout()
+ * @param {{catalog?:object|null, props?:object|null, joints?:Object<string, number>}} options catalog = the environment catalogue (param defaults); joints = values by joint name
+ * @return {{parts:Array<{min:number[], max:number[]}>, bounds:{min:number[], max:number[]}|null}} no part for a type without a builder
+ */
+export function componentGeometry(spec, options = {}) {
+    const propCatalog = options.props || null;
+    const mechanism = propCatalog && propCatalog.components ? propCatalog.components[spec.type] || null : null;
+    const joints = Object.entries(options.joints || {}).filter(([, value]) => Number.isFinite(value)).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+    const key = JSON.stringify([spec.type, spec.size, spec.params || {}, Boolean(propCatalog), mechanism, options.catalog ? options.catalog.version || null : null, joints]);
+    if (GEOMETRY_CACHE.has(key)) return GEOMETRY_CACHE.get(key);
+    const builder = COMPONENT_TYPES.includes(spec.type) ? COMPONENT_BUILDERS[spec.type] : null;
+    if (!builder) {
+        const empty = { parts: [], bounds: null };
+        GEOMETRY_CACHE.set(key, empty);
+        return empty;
+    }
+    const context = { catalog: options.catalog || null, mechanical: Boolean(propCatalog), jointed: propCatalog && propCatalog.components ? propCatalog.components : {} };
+    const { object, follow = {} } = builder(spec, context);
+    if (mechanism) {
+        const attached = attachComponentMechanism(object, spec, mechanism, follow);
+        for (const [name, value] of joints) if (attached.joints.has(name)) attached.joints.get(name).set(value);
+    }
+    object.updateMatrixWorld(true);
+    const parts = [];
+    const bounds = new THREE.Box3();
+    object.traverse((node) => {
+        if (!node.isMesh || !node.geometry || (node.userData && node.userData.mask_region === true)) return;
+        const materials = Array.isArray(node.material) ? node.material : [node.material];
+        if (materials.some((material) => material && material.transparent && material.opacity < 0.5)) return;
+        if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+        const box = node.geometry.boundingBox.clone().applyMatrix4(node.matrixWorld);
+        if (box.isEmpty()) return;
+        parts.push({ min: box.min.toArray(), max: box.max.toArray() });
+        bounds.union(box);
+    });
+    object.traverse((node) => {
+        if (node.isMesh || node.isLine || node.isPoints) {
+            if (node.geometry) node.geometry.dispose();
+            for (const material of Array.isArray(node.material) ? node.material : [node.material]) if (material && material.dispose) material.dispose();
+        }
+    });
+    const geometry = { parts, bounds: parts.length ? { min: bounds.min.toArray(), max: bounds.max.toArray() } : null };
+    GEOMETRY_CACHE.set(key, geometry);
+    return geometry;
 }

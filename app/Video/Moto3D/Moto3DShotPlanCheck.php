@@ -188,6 +188,48 @@ final class Moto3DShotPlanCheck
     }
 
     /**
+     * @param  array<string, mixed>  $required  a requirement of visibility of a plan of REQUIREMENT_VERSIONS
+     * @param  array<string, mixed>  $ids
+     * @return list<array{code: string, path: string, message: string}> what of the requirement the plan cannot hold: a frame window outside the frames the shot exports or empty, a runtime reference or a part of its region the plan does not have (a mandatory requirement only: one the shot may lack is measured and warned by the camera check), a step it names that the plan does not play, an anchor of a span region the part lacks in the model
+     */
+    private static function requirement(array $document, array $required, int $index, array $ids): array
+    {
+        $at = "/composition/required/{$index}";
+        $frames = Moto3DShotDraft::frameCount((int) $document['output']['duration_ms'], (int) $document['output']['fps']);
+        $problems = [];
+
+        if ((int) $required['from_frame'] >= (int) $required['to_frame_exclusive'] || (int) $required['to_frame_exclusive'] > $frames) {
+            $problems[] = Moto3DStructure::problem('time.out_of_range', $at, "khung {$required['from_frame']}–{$required['to_frame_exclusive']} của {$required['id']} phải là khoảng không rỗng trong 0–{$frames} khung của shot.");
+        }
+
+        if ((bool) $required['mandatory']) {
+            foreach ([is_string($required['runtime_ref'] ?? null) ? [$required['runtime_ref'], "{$at}/runtime_ref"] : null, ...array_map(static fn (int $k, mixed $part): array => [(string) $part, "{$at}/region/parts/{$k}"], array_keys((array) ($required['region']['parts'] ?? [])), (array) ($required['region']['parts'] ?? []))] as $ref) {
+                if ($ref !== null) {
+                    $problems = [...$problems, ...array_filter([self::unknown($ref[0], $ref[1], $ids)])];
+                }
+            }
+        }
+
+        $steps = array_column((array) $document['actions'], 'id');
+
+        foreach ((array) ($required['region']['step_ids'] ?? []) as $k => $step) {
+            if ($steps !== [] && ! in_array($step, $steps, true)) {
+                $problems[] = Moto3DStructure::problem('ref.step_unknown', "{$at}/region/step_ids/{$k}", "{$required['id']} nhắm bước {$step} mà kế hoạch không có.");
+            }
+        }
+
+        if (($required['region']['kind'] ?? null) === 'span' && is_string($required['runtime_ref'] ?? null) && str_starts_with($required['runtime_ref'], 'part:')) {
+            foreach ((array) ($required['region']['anchors'] ?? []) as $k => $anchor) {
+                if (! isset($ids['anchors'][substr($required['runtime_ref'], 5).'.'.$anchor])) {
+                    $problems[] = Moto3DStructure::problem('ref.anchor_unknown', "{$at}/region/anchors/{$k}", "{$required['id']} đo vùng ống của binding {$required['region']['binding_id']} giữa anchor {$anchor} mà model không có cho {$required['runtime_ref']} — không đo được, không thay bằng cả part.");
+                }
+            }
+        }
+
+        return $problems;
+    }
+
+    /**
      * @param  array<string, mixed>  $ids
      * @return list<array{code: string, path: string, message: string}> everything of the runtime contract a plan that passes the schema can still break
      */
@@ -210,13 +252,23 @@ final class Moto3DShotPlanCheck
         ];
 
         foreach ((array) $document['composition']['required'] as $index => $required) {
-            $problems = [...$problems, ...array_filter([self::unknown((string) $required['target'], "/composition/required/{$index}/target", $ids)])];
+            $problems = in_array($document['schema_version'] ?? null, Moto3DShotDraft::REQUIREMENT_VERSIONS, true)
+                ? [...$problems, ...self::requirement($document, (array) $required, $index, $ids)]
+                : [...$problems, ...array_filter([self::unknown((string) $required['target'], "/composition/required/{$index}/target", $ids)])];
+        }
+
+        $seen = array_count_values(array_map(static fn (mixed $required): string => is_array($required) ? (string) ($required['id'] ?? '') : '', (array) $document['composition']['required']));
+
+        foreach (array_keys(array_filter($seen, static fn (int $count, string $id): bool => $id !== '' && $count > 1, ARRAY_FILTER_USE_BOTH)) as $id) {
+            $problems[] = Moto3DStructure::problem('plan.requirement_duplicate', '/composition/required', "yêu cầu nhìn thấy {$id} ghi hơn một lần.");
         }
 
         foreach ((array) $document['camera']['functions'] as $index => $function) {
+            $params = (array) ($function['params'] ?? []);
+
             foreach (['target', 'rig'] as $key) {
-                if (is_string($function['params'][$key] ?? null)) {
-                    $problems = [...$problems, ...array_filter([self::unknown($function['params'][$key], "/camera/functions/{$index}/params/{$key}", $ids)])];
+                if (is_string($params[$key] ?? null)) {
+                    $problems = [...$problems, ...array_filter([self::unknown($params[$key], "/camera/functions/{$index}/params/{$key}", $ids)])];
                 }
             }
         }
@@ -562,7 +614,7 @@ final class Moto3DShotPlanCheck
 
     /**
      * @param  array<string, mixed>  $ids
-     * @return list<array{code: string, path: string, message: string}> a part of the model without exactly one state at the start or the end, a state on a parent that does not exist, the people of the shot not placed once each
+     * @return list<array{code: string, path: string, message: string}> a part of the model without exactly one state at the start or the end, a state on a parent that does not exist, the people of the shot not placed once each, a light or a carried row (initial_state.carried) on a part, a person or a component the shot does not have
      */
     private static function states(array $document, array $ids): array
     {
@@ -610,6 +662,24 @@ final class Moto3DShotPlanCheck
         foreach ((array) ($document['initial_state']['operating']['lights'] ?? []) as $index => $light) {
             if (! isset($ids['parts'][$light['part_id'] ?? ''])) {
                 $problems[] = Moto3DStructure::problem('ref.part_unknown', "/initial_state/operating/lights/{$index}/part_id", 'mô hình 3D đang dùng không có part '.json_encode($light['part_id'] ?? null).' (hoặc part vắng mặt).');
+            }
+        }
+
+        foreach (['worn', 'held'] as $list) {
+            foreach ((array) ($document['initial_state']['carried'][$list] ?? []) as $index => $row) {
+                if (! isset($ids['characters'][$row['character'] ?? ''])) {
+                    $problems[] = Moto3DStructure::problem('ref.character_unknown', "/initial_state/carried/{$list}/{$index}/character", json_encode($row['character'] ?? null).' không phải người của shot.');
+                }
+            }
+        }
+
+        foreach ((array) ($document['initial_state']['carried']['surfaces'] ?? []) as $index => $row) {
+            $target = (string) ($row['target'] ?? '');
+
+            if (str_starts_with($target, 'part:') && ! isset($ids['parts'][substr($target, 5)])) {
+                $problems[] = Moto3DStructure::problem('ref.part_unknown', "/initial_state/carried/surfaces/{$index}/target", "mô hình 3D đang dùng không có part {$target} (hoặc part vắng mặt) để mang dấu {$row['id']}.");
+            } elseif (str_starts_with($target, 'object:') && ! isset($ids['objects'][substr($target, 7)])) {
+                $problems[] = Moto3DStructure::problem('ref.object_unknown', "/initial_state/carried/surfaces/{$index}/target", "bối cảnh không có thành phần {$target} để mang dấu {$row['id']}.");
             }
         }
 
@@ -995,8 +1065,18 @@ final class Moto3DShotPlanCheck
             }
         }
 
+        $parents = array_column(array_values(array_filter((array) $document['initial_state']['parts'], 'is_array')), 'parent', 'part_id');
+
         foreach ((array) $document['initial_state']['parts'] as $index => $row) {
-            $onVehicle = $row['parent'] === 'vehicle' || str_starts_with((string) $row['parent'], 'part:');
+            $root = (string) $row['parent'];
+            $walked = [];
+
+            while (str_starts_with($root, 'part:') && isset($parents[substr($root, 5)]) && ! isset($walked[$root])) {
+                $walked[$root] = true;
+                $root = (string) $parents[substr($root, 5)];
+            }
+
+            $onVehicle = $root === 'vehicle' || str_starts_with($root, 'part:');
 
             if (in_array($row['part_id'], (array) $context['off_vehicle'], true) && $onVehicle && $row['visible'] === true) {
                 $problems[] = Moto3DStructure::problem('state.location_contradiction', "/initial_state/parts/{$index}/parent", "công việc của shot giữ {$row['part_id']} ngoài xe ở khung đầu — cha không thể là xe.");
@@ -1167,6 +1247,20 @@ final class Moto3DShotPlanCheck
 
     /**
      * @param  array<string, mixed>  $document  a plan
+     * @param  array<string, mixed>  $context  the draft context; native_source is the typed shot a film shot was adapted from
+     * @return ?list<float> the target_ref of a compiled typed camera on the first frame, as its camera plan tracks it; null for any other camera
+     */
+    private static function openingTarget(array $document, array $context): ?array
+    {
+        $ref = $context['native_source']['camera']['target_ref'] ?? null;
+        $samples = is_string($ref) && is_array($document['camera']['plan'] ?? null) ? ($document['camera']['plan']['tracks'][$ref]['samples'] ?? null) : null;
+        $position = is_array($samples) && is_array($samples[0] ?? null) ? ($samples[0]['position'] ?? null) : null;
+
+        return is_array($position) && count($position) === 3 ? array_map('floatval', array_values($position)) : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $document  a plan
      * @return float the heading of the vehicle at 0 ms, as the runtime gives it: the first key of its heading track, else the direction its path leaves in when the path moves it, else vehicle.heading_deg
      */
     private static function openingHeading(array $document): float
@@ -1200,11 +1294,12 @@ final class Moto3DShotPlanCheck
         return (float) $document['vehicle']['heading_deg'];
     }
 
-    /** @return list<array{code: string, path: string, message: string}> an opening camera off the approved height, distance, azimuth or elevation of the shot without a conflict that names it, a function on a segment the path does not have, a segment without its function. The azimuth is where the camera stands around the point it looks at, counted from the front of the vehicle at 0 ms (0 front, 90 the rider's left; world azimuth minus the heading of the vehicle); the elevation is how far it stands above the level of that point (0 level, 90 straight above, looking down). An angle the shot does not give is not compared */
+    /** @return list<array{code: string, path: string, message: string}> an opening camera off the approved height, distance, azimuth or elevation of the shot without a conflict that names it, a function on a segment the path does not have, a segment without its function. The distance, azimuth and elevation are measured around the point it looks at — for a compiled typed camera, around its target_ref (openingTarget()), the point its approved numbers place the lens from, whatever its first segment aims at; the azimuth is counted from the front of the vehicle at 0 ms (0 front, 90 the rider's left; world azimuth minus the heading of the vehicle); the elevation is how far it stands above the level of that point (0 level, 90 straight above, looking down). An angle the shot does not give is not compared */
     private static function camera(array $document, array $context): array
     {
         $problems = [];
         $start = (array) $document['camera']['start'];
+        $around = self::openingTarget($document, $context) ?? array_values((array) $start['look_at']);
         $conflicts = array_merge([], ...array_map(static fn (array $issue): array => $issue['kind'] === 'conflict' ? (array) $issue['paths'] : [], (array) $document['issues']));
         $named = static fn (string $prefix): bool => array_filter($conflicts, static fn (string $path): bool => str_starts_with(ltrim(str_replace('/', '.', $path), '.'), $prefix)) !== [];
         $height = $context['camera']['height_m'] ?? null;
@@ -1217,7 +1312,7 @@ final class Moto3DShotPlanCheck
         }
 
         if ($distance !== null) {
-            $span = sqrt(array_sum(array_map(static fn (float|int $a, float|int $b): float => ((float) $a - (float) $b) ** 2, $start['position'], $start['look_at'])));
+            $span = sqrt(array_sum(array_map(static fn (float|int $a, float|int $b): float => ((float) $a - (float) $b) ** 2, array_values((array) $start['position']), $around)));
 
             if (abs($span - $distance) > self::DISTANCE_SLACK_SHARE * $distance && ! $named('camera.start')) {
                 $problems[] = Moto3DStructure::problem('camera.distance', '/camera/start', 'camera cách điểm nhìn '.round($span, 3)." m, shot duyệt {$distance} m — giữ số đã duyệt hoặc ghi conflict có cơ sở.");
@@ -1225,7 +1320,7 @@ final class Moto3DShotPlanCheck
         }
 
         if (($azimuth !== null || $elevation !== null) && ! $named('camera.start')) {
-            $offset = array_map(static fn (float|int $a, float|int $b): float => (float) $a - (float) $b, array_values($start['position']), array_values($start['look_at']));
+            $offset = array_map(static fn (float|int $a, float|int $b): float => (float) $a - (float) $b, array_values($start['position']), $around);
             $flat = hypot($offset[0], $offset[2]);
             $tilt = $flat <= self::SAME && abs($offset[1]) <= self::SAME ? null : rad2deg(atan2($offset[1], $flat));
             $slack = self::ANGLE_SLACK_DEG;

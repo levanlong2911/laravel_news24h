@@ -21,6 +21,9 @@ final class Moto3DEnvironmentCatalog
 
     public const EXTENDED_FILE = 'resources/ai/moto/3d/Moto3DEnvironmentCatalog-1.1.0.json';
 
+    /** @var string the release of the sets Moto3DFilmSet lays out from a location of the film handoff: 1.1.0 with the cradle and mill types */
+    public const FILM_FILE = 'resources/ai/moto/3d/Moto3DEnvironmentCatalog-1.2.0.json';
+
     public const FLOOR = 'FLOOR';
 
     /** @var array<string, array{0: float, 1: float, 2: float, 3: bool}> by wall id: the share of the length its centre stands at along X, the share of the width against Z, its heading, whether it runs along the length */
@@ -66,10 +69,18 @@ final class Moto3DEnvironmentCatalog
         $legacy = self::load();
         if ($hash === null || $hash === $legacy['sha256']) return $legacy;
         $extended = self::load(self::EXTENDED_FILE);
-        if ($hash !== $extended['sha256']) {
+        if ($hash === $extended['sha256']) return $extended;
+        $film = self::load(self::FILM_FILE);
+        if ($hash !== $film['sha256']) {
             throw new RuntimeException('Thư viện bối cảnh 3D đã đổi hoặc bản đã ghim không còn được hỗ trợ ('.$hash.') — lập lại kế hoạch từ nguồn hiện hành.');
         }
-        return $extended;
+        return $film;
+    }
+
+    /** @return list<string> every component type some release builds */
+    public static function componentTypes(): array
+    {
+        return array_values(array_unique([...array_keys((array) self::load()['document']['components']), ...array_keys((array) self::load(self::EXTENDED_FILE)['document']['components']), ...array_keys((array) self::load(self::FILM_FILE)['document']['components'])]));
     }
 
     /**
@@ -91,10 +102,14 @@ final class Moto3DEnvironmentCatalog
 
     /**
      * @param  ?array<string, mixed>  $location  the approved location of a shot
-     * @return array{json: string, document: array<string, mixed>, sha256: string} the release an instance of the location is built with: 1.1.0 when a present object with a footprint is one of its named_objects (a seat, a hinged door), else 1.0.0, so a location without them keeps the plans it has
+     * @return array{json: string, document: array<string, mixed>, sha256: string} the release an instance of the location is built with: 1.2.0 for a location Moto3DFilmSet laid out (film_set), 1.1.0 when a present object with a footprint is one of its named_objects (a seat, a hinged door), else 1.0.0, so a location without them keeps the plans it has
      */
     public static function releaseFor(?array $location): array
     {
+        if (is_array($location['film_set'] ?? null)) {
+            return self::load(self::FILM_FILE);
+        }
+
         $extended = self::load(self::EXTENDED_FILE);
 
         foreach ((array) ($location['set_design']['objects'] ?? []) as $object) {
@@ -262,8 +277,12 @@ final class Moto3DEnvironmentCatalog
             $objectHeight = $object['height_m']['value'] ?? null;
             $known = Moto3DCoordinates::finite($objectHeight) && $objectHeight > 0;
             $rule = self::namedRule($named, $object);
-            $type = $rule['type'] ?? $kinds[(string) ($object['kind'] ?? '')] ?? 'obstacle';
+            $type = is_string($object['component_type'] ?? null) ? $object['component_type'] : ($rule['type'] ?? $kinds[(string) ($object['kind'] ?? '')] ?? 'obstacle');
             $name = (string) ($object['name'] ?? '');
+
+            if (Moto3DCoordinates::finite($object['elevation_m'] ?? null)) {
+                $world['center'][1] = (float) $object['elevation_m'];
+            }
 
             if (! in_array($type, (array) $template['supports'], true)) {
                 if ($rule !== null) {
@@ -278,7 +297,12 @@ final class Moto3DEnvironmentCatalog
             $params = [];
             $fields = $known ? ['id', 'type', 'position', 'size', 'heading_deg', 'source'] : ['id', 'type', 'position', 'heading_deg', 'source'];
 
-            if ($rule !== null) {
+            if (Moto3DCoordinates::finite($object['heading_deg'] ?? null)) {
+                $heading = (float) $object['heading_deg'];
+                $size = in_array($heading, [90.0, 270.0], true) ? [$size[2], $size[1], $size[0]] : $size;
+                $params = (array) ($object['component_params'] ?? []);
+                $fields[] = 'params';
+            } elseif ($rule !== null) {
                 $facing = json_encode($object['facing'] ?? null, JSON_UNESCAPED_UNICODE);
                 $heading = Moto3DCoordinates::compassDeg($object['facing'] ?? null);
 
@@ -306,7 +330,7 @@ final class Moto3DEnvironmentCatalog
                 $fields[] = 'params';
             }
 
-            $row = self::component($object['id'], $type, $world['center'], $size, $heading, 'object', "locations/{$id}/set_design/objects/{$object['id']}");
+            $row = self::component($object['id'], $type, $world['center'], $size, $heading, 'object', "locations/{$id}/set_design/objects/".(is_string($object['source_id'] ?? null) ? $object['source_id'] : $object['id']));
             $row['params'] = $params === [] ? $row['params'] : $params;
             $components[] = $row;
             $items[] = ['list' => '/environment/instance/components', 'key' => 'id', 'value' => $row, 'fields' => $fields];

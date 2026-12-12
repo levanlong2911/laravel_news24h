@@ -368,6 +368,10 @@ class Video3DSourceService
         ];
     }
 
+    /**
+     * @param  array<string, mixed>  $shot  a shot of the film handoff
+     * @return array<string, mixed> the sources of a film shot; its environment_fingerprint names the set the 3D stage builds (the location and its place, Moto3DFilmSet::forShot()), so two shots that look at one place through different backgrounds stand in the same set, while the semantic fingerprint keeps every field of the shot
+     */
     private function filmShotSources(string $projectId, array $shot, array $approved, array &$read): array
     {
         $plan = $approved['plan'];
@@ -414,17 +418,26 @@ class Video3DSourceService
         $missing = array_values(array_column(array_filter($open, static fn (array $row): bool => in_array($row['code'], ['film_profile', 'model'], true)), 'message'));
         $gaps = array_values(array_column(array_filter($open, static fn (array $row): bool => ! in_array($row['code'], ['film_profile', 'model'], true)), 'message'));
         $scene = collect($plan['content']['scene_plan']['scenes'])->firstWhere('id', $shot['scene']);
-        $environment = CanonicalJson::hash($shot['environment']);
+        $environment = CanonicalJson::hash(['location' => $shot['location'], 'place' => $shot['environment']['place'] ?? null]);
         $characters = array_values(array_map(static fn (array $asset): array => ['id' => substr($asset['semantic_ref'], 10), 'artifact_id' => $asset['artifact_id'], 'sha256' => $asset['sha256'], 'code' => $asset['image_code']], $people));
         $text = ['shot_token' => $approved['token'], 'scene_token' => $plan['sources']['scenes'] ?? null, 'environment_fingerprint' => $environment, 'location_id' => $shot['location']];
         $sources = $text + ['characters' => array_map(static fn (array $row): array => array_diff_key($row, ['code' => true]), $characters)];
         $prints = $source::fingerprints($shot, $text, $assets, is_array($model) ? $model : null);
         $opening = $shot['uses'][0]['background'] ?? null;
         $plate = collect($plates)->firstWhere('semantic_ref', $opening);
+        $shot['inherited_state'] = $source::inheritedState($shot, $plan);
+        $shot['results_policy'] = $source::resultsPolicy($plan);
+        $location = $shot['environment']['place'];
+
+        if (is_array($model) && ! $stale) {
+            $filmSet = \App\Video\Moto3D\Moto3DFilmSet::forShot($shot, $model, (array) ($plan['shots'] ?? []));
+            $location = $filmSet['location'];
+            $shot['film_set'] = array_diff_key($filmSet, ['location' => true]);
+        }
 
         return [
             'ready' => $missing === [], 'missing' => $missing, 'gaps' => $gaps, 'shot' => $shot, 'shot_token' => $approved['token'],
-            'scene' => $scene, 'scene_token' => $plan['sources']['scenes'] ?? null, 'location' => $shot['environment']['place'], 'location_id' => $shot['location'],
+            'scene' => $scene, 'scene_token' => $plan['sources']['scenes'] ?? null, 'location' => $location, 'location_id' => $shot['location'],
             'environment_fingerprint' => $environment,
             'plate' => is_array($plate) ? ['background' => (string) $plate['semantic_ref'], 'image_id' => (string) $plate['image_id'], 'artifact_id' => (string) $plate['artifact_id'], 'sha256' => (string) $plate['sha256'], 'code' => (string) $plate['image_code']] : null,
             'characters' => $characters, 'script' => $plan['content']['beats'], 'script_characters' => $plan['content']['characters'],

@@ -15,6 +15,8 @@ use Throwable;
  * without a browser (scripts/moto3d/camera-bindings.mjs, the pure stateAt runtime on the compiled plan and execution),
  * the way Moto3DRuntimeCheck reads a candidate: a person the point of view is taken from is read at the head, every
  * other reference at the point a camera aims at, and a reference the runtime has no geometry for comes back missing.
+ * A semantic reference of a film shot (prop, set object, zone, feature) is handed with what the film set registry of the
+ * shot says the runtime built for it (Moto3DFilmSet::runtimeTarget()).
  * When node cannot run or answers what is not a set of bindings, the answer is one problem of our capability, never a
  * plan.
  */
@@ -39,7 +41,7 @@ final class Moto3DCameraBindings
      * @param  ?array<string, mixed>  $execution  its compiled execution; null for a plan that has none, which the runtime plays from the plan alone
      * @param  array<string, mixed>  $manifest  the manifest of the 3D model the plan pins
      * @param  array<string, mixed>  $context  the render policy and the bodies of the shot, as the runtime check takes them
-     * @return array{plan: ?array<string, mixed>, problems: list<array<string, mixed>>} the camera plan of the shot (moto-3d-camera-plan-v1), or why there is none: the errors of Moto3DCameraCompiler as problems of the 3D plan, each with its code, the segment or effect, what was expected, what was found and its source
+     * @return array{plan: ?array<string, mixed>, problems: list<array<string, mixed>>, warnings?: list<array<string, mixed>>} the camera plan of the shot (moto-3d-camera-plan-v1), or why there is none: the errors of Moto3DCameraCompiler as problems of the 3D plan, each with its code, the segment or effect, what was expected, what was found and its source; warnings, the warnings of the compiler in the same form, severity warning
      */
     public function plan(array $shot, array $pin, array $plan, ?array $execution, array $manifest, array $context = []): array
     {
@@ -57,14 +59,19 @@ final class Moto3DCameraBindings
         }
 
         $compiled = Moto3DCameraCompiler::compile($shot, $read['bindings'], $catalog, (int) ($plan['output']['seed'] ?? 0));
-
-        return ['plan' => $compiled['plan'], 'problems' => array_map(static fn (array $error): array => self::problem(
+        $problem = static fn (array $error, string $severity): array => ['severity' => $severity] + self::problem(
             $shotId,
             (string) $error['code'],
             '/camera/plan/'.str_replace('.', '/', (string) $error['path']),
             'Camera '.$error['subject'].' ('.$error['code'].'): cần '.self::text($error['expected']).'; đang có '.self::text($error['actual']).($error['source'] === [] ? '' : '; nguồn '.self::text($error['source'])).'.',
             ['expected' => $error['expected'], 'actual' => $error['actual']],
-        ) + ['subject' => $error['subject'], 'source' => $error['source'], 'step' => $error['step']], $compiled['errors'])];
+        ) + ['subject' => $error['subject'], 'source' => $error['source'], 'step' => $error['step']];
+
+        return [
+            'plan' => $compiled['plan'],
+            'problems' => array_map(static fn (array $error): array => $problem($error, 'error'), $compiled['errors']),
+            'warnings' => array_map(static fn (array $warning): array => $problem($warning, 'warning'), (array) ($compiled['warnings'] ?? [])),
+        ];
     }
 
     /**
@@ -77,9 +84,11 @@ final class Moto3DCameraBindings
      */
     public function read(array $shot, array $plan, ?array $execution, array $manifest, array $context = []): array
     {
+        $registry = array_values(array_filter((array) ($shot['film_set']['registry'] ?? []), 'is_array'));
         $refs = array_values(array_map(static fn (array $binding): array => [
             'ref' => (string) $binding['ref'],
             'node' => ($binding['kind'] ?? null) === 'character' && in_array('rig_transform', (array) $binding['needs'], true) ? 'head' : null,
+            'runtime' => Moto3DFilmSet::runtimeTarget($registry, (string) $binding['ref']),
         ], (array) ($shot['camera']['bindings'] ?? [])));
         $file = tempnam(sys_get_temp_dir(), 'm3dcb');
 

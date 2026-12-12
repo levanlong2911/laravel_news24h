@@ -5,11 +5,12 @@ import { blendPoseTargets, characterDimensions, contactWeight, crouchDepth, lean
 import { compileCamera, evaluateCamera, boxSamplePoints, openingDrivers, verticalFovDeg, visibleFraction } from './camera-rig.js';
 import { cameraPlanStateAt } from './camera-plan.js';
 import { directionToAzimuth, extentToThreeBox, rotateByHeading } from './coordinates.js';
-import { STATE_PROPERTIES, environmentLayout, lastFrameMs, problem, unriggedWheels } from './contract.js';
+import { STATE_PROPERTIES, environmentLayout, lastFrameMs, planFps, problem, unriggedWheels } from './contract.js';
 import { inputProblems } from './model-builder.js';
 import { applyExecutionVisuals, carrierOf, compileExecution, executionProblemsAt, executionStateAt, footLocksAt, heldOf, gripAt, mechanismValue, pointLocalAt, resultFrames, resultShown, rideMatrix, runtimeProblem, toleranceOf, twoHandAt, twoHandOffsets, wornSlotOf } from './execution-runtime.js';
 import { NEUTRAL_GRIP_PROFILE_ID, NEUTRAL_SURFACE_GRIP_PROFILE_ID } from './hand-rig.js';
 import { holdFrame, holdPrimitive } from './grip-fit.js';
+import { sourceWindows } from './execution-contract.js';
 import { deformAll } from './deformation.js';
 import { workSupport, seatedWorkTargets } from './work-posture.js';
 
@@ -74,7 +75,7 @@ export const WHEEL_ROLL_MIN_M = 0.001;
  * @param {number} fps
  * @return {number} ms (not rounded)
  */
-export function frameTimeMs(n, fps = 24) {
+export function frameTimeMs(n, fps) {
     return (n * 1000) / fps;
 }
 
@@ -83,7 +84,7 @@ export function frameTimeMs(n, fps = 24) {
  * @param {number} fps
  * @return {number}
  */
-export function frameCount(durationMs, fps = 24) {
+export function frameCount(durationMs, fps) {
     return Math.floor((durationMs * fps) / 1000);
 }
 
@@ -205,7 +206,7 @@ export function compileShot(model, plan, execution = null, props = null) {
  * @param {object} model
  * @param {object|null} plan
  * @param {object|null} exec compileExecution() of the shot, null for a legacy shot
- * @return {object}
+ * @return {object} the compiled shot; the rider sits on the seat anchor of the model, else on the seat interaction point of a part the execution gives (Moto3DInteractionPoints: the top of the seat part)
  */
 function buildCompiled(model, plan, exec = null) {
     const warnings = [];
@@ -288,7 +289,7 @@ function buildCompiled(model, plan, exec = null) {
         }
     }
     const durationMs = plan && plan.output ? plan.output.duration_ms : 0;
-    const fps = plan && plan.output && plan.output.fps ? plan.output.fps : 24;
+    const fps = plan ? planFps(plan) : null;
     const motion = (plan && plan.vehicle_motion) || {};
     const pathPoints = Array.isArray(motion.path) && motion.path.length >= 2 ? motion.path : null;
     const curve = pathPoints ? new THREE.CatmullRomCurve3(pathPoints.map((p) => new THREE.Vector3(p[0], p[1], p[2])), false, 'centripetal') : null;
@@ -296,6 +297,7 @@ function buildCompiled(model, plan, exec = null) {
         presentation: plan && plan.vehicle ? plan.vehicle.presentation : 'physical',
         position0: plan && plan.vehicle && plan.vehicle.position ? plan.vehicle.position : [0, 0, 0],
         heading0: plan && plan.vehicle && typeof plan.vehicle.heading_deg === 'number' ? plan.vehicle.heading_deg : 0,
+        distance0: plan && plan.vehicle && Number.isFinite(plan.vehicle.distance_m) ? plan.vehicle.distance_m : 0,
         curve,
         curveLength: curve ? curve.getLength() : 0,
         speedKeys: [...(motion.speed_keys || [])].sort((a, b) => a.t_ms - b.t_ms),
@@ -352,10 +354,10 @@ function buildCompiled(model, plan, exec = null) {
         engineInitial: operating.engine === 'on',
         duration_ms: durationMs,
         fps,
-        last_frame_ms: lastFrameMs(durationMs, fps),
+        last_frame_ms: fps === null ? 0 : lastFrameMs(durationMs, fps),
         seed: plan && plan.output && Number.isInteger(plan.output.seed) ? plan.output.seed : 0,
         rider: {
-            seat: seats[0] ? seats[0].ref : null,
+            seat: seats[0] ? seats[0].ref : ([...(exec ? exec.points.values() : [])].find((point) => point.kind === 'seat' && /^part:P\d+$/.test(String(point.frame)))?.id ?? null),
             grips: { l: (grips.find((g) => g.side === 'l') || {}).ref || null, r: (grips.find((g) => g.side === 'r') || {}).ref || null },
             pegs: { l: (pegs.find((g) => g.side === 'l') || {}).ref || null, r: (pegs.find((g) => g.side === 'r') || {}).ref || null },
         },
@@ -642,7 +644,7 @@ function vehicleHeading(compiled, t) {
 }
 
 /**
- * Vehicle frame at t (world): position, heading, lean, travelled distance, speed, engine state.
+ * Vehicle frame at t (world): position, heading, lean, travelled distance (from the distance plan.vehicle.distance_m says it has rolled at 0 ms, which turns the wheels), speed, engine state.
  * @param {object} compiled
  * @param {number} t
  * @return {{matrix:THREE.Matrix4, position:number[], heading_deg:number, lean_deg:number, distance_m:number, speed_mps:number, engine:string, vibration_m:number[]}}
@@ -657,10 +659,12 @@ export function vehicleFrame(compiled, t) {
     if (positionTrack) {
         pos = interpolateSorted(positionTrack.keys, t, positionTrack.interpolation);
         distance = odometer(compiled, 'vehicle|position', (time) => rotateByHeading([0, 0, 1], vehicleHeading(compiled, time)), t);
-        const before = interpolateSorted(positionTrack.keys, Math.max(0, t - ODOMETRY_STEP_MS), positionTrack.interpolation);
+        const from = Math.max(0, t - ODOMETRY_STEP_MS);
+        const to = from === t ? t + ODOMETRY_STEP_MS : t;
+        const before = interpolateSorted(positionTrack.keys, from, positionTrack.interpolation);
+        const after = to === t ? pos : interpolateSorted(positionTrack.keys, to, positionTrack.interpolation);
         const dir = rotateByHeading([0, 0, 1], heading);
-        const span = t - Math.max(0, t - ODOMETRY_STEP_MS);
-        speed = span > 0 ? ((pos[0] - before[0]) * dir[0] + (pos[1] - before[1]) * dir[1] + (pos[2] - before[2]) * dir[2]) / (span / 1000) : 0;
+        speed = ((after[0] - before[0]) * dir[0] + (after[1] - before[1]) * dir[1] + (after[2] - before[2]) * dir[2]) / ((to - from) / 1000);
     } else if (v.curve) {
         const along = pathDistance(compiled, t);
         distance = along.distance;
@@ -682,7 +686,7 @@ export function vehicleFrame(compiled, t) {
         .multiply(new THREE.Matrix4().makeRotationY((heading * Math.PI) / 180))
         .multiply(new THREE.Matrix4().makeRotationZ((lean * Math.PI) / 180))
         .multiply(new THREE.Matrix4().makeTranslation(vibration[0], vibration[1], vibration[2]));
-    return { matrix, position: pos, heading_deg: heading, lean_deg: lean, distance_m: distance, speed_mps: speed, engine, vibration_m: vibration };
+    return { matrix, position: pos, heading_deg: heading, lean_deg: lean, distance_m: v.distance0 + distance, speed_mps: speed, engine, vibration_m: vibration };
 }
 
 /**
@@ -1557,7 +1561,7 @@ class EvalContext {
         let rootOut = rootPosition;
         let headingOut = heading;
         if (seated > 0 && compiled.rider.seat) {
-            const seat = this.anchorWorld(compiled.rider.seat);
+            const seat = compiled.rider.seat.startsWith('point:') ? this.execPoint(compiled.rider.seat) : this.anchorWorld(compiled.rider.seat);
             if (seat) {
                 const vehicle = this.vehicle();
                 const seatRoot = rootMatrix([seat[0], seat[1] - dims.hip_height, seat[2]], vehicle.heading_deg);
@@ -1688,9 +1692,10 @@ class EvalContext {
      * vehicle: centre of the rest box, frame = vehicle space; part: centre of its extent, frame = part frame;
      * character: chest, frame = root (ground under the pelvis, heading), head = the head bone (what a point of view of
      * that character is taken from: a camera plan never reads the root under the feet for it); effector: its position,
-     * frame = character root; object: centre of its box, frame = object frame.
+     * frame = character root; object: centre of its box, frame = object frame; tool (a prop of the execution): centre
+     * of its prop box where it is now (held, worn or set down), frame = its node, size = its box.
      * @param {string} ref
-     * @return {{position:number[], heading_deg:number, frame:number[], head?:number[]}|null}
+     * @return {{position:number[], heading_deg:number, frame:number[], head?:number[], size?:number[]}|null}
      */
     target(ref) {
         const value = String(ref || '');
@@ -1717,6 +1722,14 @@ class EvalContext {
         if (this.compiled.objects.has(objectId)) {
             const world = this.nodeWorld(`object:${objectId}`) || this.compiled.objects.get(objectId).placement;
             return { position: this.objectPoint(value), heading_deg: this.compiled.objects.get(objectId).def.heading_deg || 0, frame: world.toArray() };
+        }
+        const tool = value.startsWith('tool:') && this.compiled.exec ? this.compiled.exec.resources.get(value) : null;
+        const toolWorld = tool ? this.execFrame(value) : null;
+        if (toolWorld) {
+            const box = tool.box || { min: [0, 0, 0], max: [0, 0, 0] };
+            const centre = new THREE.Vector3((box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, (box.min[2] + box.max[2]) / 2).applyMatrix4(toolWorld).toArray();
+            const e = toolWorld.elements;
+            return { position: centre, heading_deg: directionToAzimuth([e[8], 0, e[10]]), frame: toolWorld.toArray(), size: box.max.map((v, k) => v - box.min[k]) };
         }
         return null;
     }
@@ -1770,27 +1783,66 @@ export function planCamera(cameraPlan, timeMs, aspect) {
 /**
  * Where the references a camera binds are at a time, as this runtime places them: the bindings Moto3DCameraCompiler
  * compiles a camera plan from. node "head" reads a character at its head (the point of view of a person), any other
- * node at the point a camera aims at; a location is the frame of the set. A reference the runtime has no geometry for
- * is null: it is reported missing, never replaced by another point.
+ * node at the point a camera aims at; a location is the frame of the set. A semantic reference of a film shot is read
+ * through what its registry says the runtime built for it (runtime): a tool or set object it names (ref), the union of
+ * the boxes of its member parts carried to where they are at that time (parts: a feature), or the box the set solved
+ * for it (box: a zone). A reference the runtime has no geometry for is null: it is reported missing, never replaced by
+ * another point. A reference with a volume — a zone, a feature, a part, the vehicle, a set object, a tool — also gives
+ * the box it fills in the world at that time (axis-aligned, around the shape where it then is), which the camera
+ * compiler frames it by; a person and a location give none.
  * @param {number} timeMs
  * @param {object} model frozen Moto3DModel
  * @param {object} plan frozen Moto3DShotPlan
  * @param {object|null} execution
  * @param {{props?:object|null, characterAnimations?:object|null}} options
- * @param {{ref:string, node:string|null}[]} refs
- * @return {Object<string, {position:number[], heading_deg:number, forward:number[], radius_m:number|null}|null>}
+ * @param {{ref:string, node:string|null, runtime?:{ref?:string, parts?:string[], box?:{min:number[], max:number[]}}|null}[]} refs
+ * @return {Object<string, {position:number[], heading_deg:number, forward:number[], radius_m:number|null, box?:{min:number[], max:number[]}}|null>}
  */
 export function cameraBindingsAt(timeMs, model, plan, execution, options, refs) {
     const compiled = withAnimations(compileShot(model, plan, execution, execution && options ? options.props || null : null), options ? options.characterAnimations : null);
     const ctx = new EvalContext(compiled, Number(timeMs), null, options ? options.characterAnimations || null : null);
     const forwardOf = (elements) => new THREE.Vector3(elements[8], elements[9], elements[10]).normalize().toArray();
+    const spread = (points) => {
+        const min = [0, 1, 2].map((k) => Math.min(...points.map((p) => p[k])));
+        const max = [0, 1, 2].map((k) => Math.max(...points.map((p) => p[k])));
+        return { centre: min.map((v, k) => (v + max[k]) / 2), radius: Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2, box: { min, max } };
+    };
+    const carried = (matrix, min, max) => spread(boxSamplePoints(min, max, 1).map((p) => new THREE.Vector3().fromArray(p).applyMatrix4(matrix).toArray())).box;
     const out = {};
-    for (const { ref, node } of refs) {
+    for (const { ref, node, runtime } of refs) {
         if (/^location:/.test(ref)) {
             out[ref] = { position: [0, 0, 0], heading_deg: 0, forward: [0, 0, 1], radius_m: null };
             continue;
         }
-        const target = ctx.target(ref);
+        const resolved = runtime && typeof runtime === 'object' ? runtime : null;
+        if (resolved && resolved.box && Array.isArray(resolved.box.min) && Array.isArray(resolved.box.max)) {
+            const { centre, radius, box } = spread([resolved.box.min, resolved.box.max]);
+            out[ref] = { position: centre, heading_deg: 0, forward: [0, 0, 1], radius_m: radius, box };
+            continue;
+        }
+        if (resolved && Array.isArray(resolved.parts)) {
+            const points = [];
+            for (const id of resolved.parts) {
+                const member = compiled.parts.get(String(id).replace(/^part:/, ''));
+                const world = member ? ctx.nodeWorld(`part:${member.id}`) : null;
+                if (!world) {
+                    points.length = 0;
+                    break;
+                }
+                const carried = world.clone().multiply(member.restInv);
+                for (const p of boxSamplePoints(member.boxVehicle.min, member.boxVehicle.max, 2)) points.push(new THREE.Vector3().fromArray(p).applyMatrix4(carried).toArray());
+            }
+            if (points.length === 0) {
+                out[ref] = null;
+                continue;
+            }
+            const { centre, radius, box } = spread(points);
+            const vehicle = ctx.vehicle();
+            out[ref] = { position: centre, heading_deg: vehicle.heading_deg, forward: forwardOf(vehicle.matrix.elements), radius_m: radius, box };
+            continue;
+        }
+        const runtimeRef = resolved && typeof resolved.ref === 'string' ? resolved.ref : ref;
+        const target = ctx.target(runtimeRef);
         if (!target || !Array.isArray(target.position)) {
             out[ref] = null;
             continue;
@@ -1798,9 +1850,14 @@ export function cameraBindingsAt(timeMs, model, plan, execution, options, refs) 
         let position = target.position;
         let forward = forwardOf(target.frame);
         let radius = null;
-        const character = /^character:(CH\d+)$/.exec(ref);
-        const part = /^part:(P\d+)$/.exec(ref);
-        if (character) {
+        let box = null;
+        const character = /^character:(CH\d+)$/.exec(runtimeRef);
+        const part = /^part:(P\d+)$/.exec(runtimeRef);
+        if (Array.isArray(target.size)) {
+            radius = Math.hypot(target.size[0], target.size[1], target.size[2]) / 2;
+            const tool = compiled.exec ? compiled.exec.resources.get(runtimeRef) : null;
+            box = tool && tool.box ? carried(new THREE.Matrix4().fromArray(target.frame), tool.box.min, tool.box.max) : null;
+        } else if (character) {
             const pose = ctx.character(character[1]);
             const height = Number.isFinite(pose.height_m) ? pose.height_m : 1.75;
             radius = height / 2;
@@ -1809,16 +1866,20 @@ export function cameraBindingsAt(timeMs, model, plan, execution, options, refs) 
                 forward = forwardOf(target.head);
             }
         } else if (part && compiled.parts.has(part[1])) {
-            const box = compiled.parts.get(part[1]).boxVehicle;
-            radius = box ? Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]) / 2 : null;
-        } else if (ref === 'vehicle') {
-            const box = vehicleRestBox(compiled);
-            radius = Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]) / 2;
+            const member = compiled.parts.get(part[1]);
+            const rest = member.boxVehicle;
+            radius = rest ? Math.hypot(rest.max[0] - rest.min[0], rest.max[1] - rest.min[1], rest.max[2] - rest.min[2]) / 2 : null;
+            box = rest ? carried(new THREE.Matrix4().fromArray(target.frame).multiply(member.restInv), rest.min, rest.max) : null;
+        } else if (runtimeRef === 'vehicle') {
+            const rest = vehicleRestBox(compiled);
+            radius = Math.hypot(rest.max[0] - rest.min[0], rest.max[1] - rest.min[1], rest.max[2] - rest.min[2]) / 2;
+            box = carried(new THREE.Matrix4().fromArray(target.frame), rest.min, rest.max);
         } else {
-            const object = compiled.objects.get(ref.replace(/^object:/, ''));
+            const object = compiled.objects.get(runtimeRef.replace(/^object:/, ''));
             radius = object ? Math.hypot(object.size[0], object.size[1], object.size[2]) / 2 : null;
+            box = object ? carried(new THREE.Matrix4().fromArray(target.frame), [-object.size[0] / 2, 0, -object.size[2] / 2], [object.size[0] / 2, object.size[1], object.size[2] / 2]) : null;
         }
-        out[ref] = { position, heading_deg: target.heading_deg, forward, radius_m: radius };
+        out[ref] = { position, heading_deg: target.heading_deg, forward, radius_m: radius, ...(box ? { box } : {}) };
     }
     return out;
 }
@@ -2343,7 +2404,11 @@ export function checkPlan(model, plan, options = {}) {
     const safe = (plan.composition && plan.composition.safe_area) || { x: 0, y: 0, w: 1, h: 1 };
     const tolerance = options.contactToleranceM ?? 0.05;
     const issues = [];
-    const composition = ((plan.composition && plan.composition.required) || []).map((r) => ({ ...r, min_seen: 1, worst_ms: null }));
+    const composition = ((plan.composition && plan.composition.required) || [])
+        .filter((r) => !sourceWindows(plan) || (r.scope === 'whole' && typeof r.runtime_ref === 'string'))
+        .map((r) => (sourceWindows(plan)
+            ? { ...r, target: r.runtime_ref, from_ms: frameTimeMs(r.from_frame, fps), to_ms: frameTimeMs(r.to_frame_exclusive - 1, fps), source_target: r.target, min_seen: 1, worst_ms: null }
+            : { ...r, min_seen: 1, worst_ms: null }));
     const step = options.stepMs ? Math.max(1, Math.round((options.stepMs * fps) / 1000)) : 1;
     const clamps = new Set();
     for (let n = 0; n < count; n += step) {
@@ -2438,7 +2503,7 @@ export function executionFrameReport(model, plan, execution, options = {}) {
     const floor = toleranceOf(tolerances, 'result').min_frames || 1;
     for (const window of windows) {
         const row = window.row;
-        const needed = Math.max(Number(row.min_frames) || 0, floor);
+        const needed = sourceWindows(plan) ? (row.check === 'state+render' ? Math.max(1, Number(row.min_frames) || 0) : 1) : Math.max(Number(row.min_frames) || 0, floor);
         results[row.id] = { frames: window.frames.size, shown: window.shown, needed };
         if (window.shown >= needed) continue;
         const binding = exec.bindingById.get(row.binding_id) || null;

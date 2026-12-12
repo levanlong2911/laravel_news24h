@@ -9,6 +9,7 @@ use App\Repositories\Interfaces\Video3DModelRepositoryInterface;
 use App\Repositories\Interfaces\Video3DShotPlanRepositoryInterface;
 use App\Video\Moto3D\Moto3DModelCheck;
 use App\Video\Moto3D\Moto3DModelDraft;
+use App\Video\Moto3D\Moto3DPartGeometryBindings;
 use App\Video\Moto3D\Moto3DProceduralModelBuilder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -27,6 +28,7 @@ final class Video3DModelService
         private readonly Video3DShotPlanRepositoryInterface $plans,
         private readonly Video3DSourceService $sources,
         private readonly Video3DTaskSupport $support,
+        private readonly Moto3DPartGeometryBindings $geometryBindings,
     ) {}
 
     /**
@@ -54,7 +56,8 @@ final class Video3DModelService
         if ($sources['ready']) {
             try {
                 $draft = Moto3DModelDraft::build($projectId, 1, $sources['design']['data'], $sources['sources'], $sources['source_fingerprint']);
-                $preview = Moto3DProceduralModelBuilder::build($draft, $sources['design']['data']);
+                $bindingCatalog = $this->geometryBindings->catalog();
+                $preview = Moto3DProceduralModelBuilder::build($draft, $sources['design']['data'], $bindingCatalog);
                 $buildProblems = $preview['check']['errors'];
             } catch (RuntimeException|\InvalidArgumentException $e) {
                 $buildProblems[] = $e->getMessage();
@@ -91,16 +94,20 @@ final class Video3DModelService
         $sources = $this->sources->forModel($projectId);
         if (! $sources['ready']) { throw new RuntimeException(implode(' ', $sources['missing'])); }
         $draft = Moto3DModelDraft::build($projectId, 1, $sources['design']['data'], $sources['sources'], $sources['source_fingerprint']);
-        $built = Moto3DProceduralModelBuilder::build($draft, $sources['design']['data']);
+        $bindingCatalog = $this->geometryBindings->catalog();
+        $built = Moto3DProceduralModelBuilder::build($draft, $sources['design']['data'], $bindingCatalog);
         if (! $built['check']['ok']) {
             throw new RuntimeException('Chưa dựng được model: '.implode(' | ', $built['check']['errors']));
         }
 
-        return DB::transaction(function () use ($projectId, $operationId, $actorId, $sources, $draft, $built): Video3DModel {
+        return DB::transaction(function () use ($projectId, $operationId, $actorId, $sources, $draft, $built, $bindingCatalog): Video3DModel {
             $revision = $this->models->nextRevision($projectId); // Holds the project FOR UPDATE through commit.
             $current = $this->sources->forModel($projectId);
             if (! $current['ready'] || ! hash_equals($sources['source_fingerprint'], (string) $current['source_fingerprint'])) {
                 throw new RuntimeException('Nguồn đã đổi trong lúc dựng — tải lại khối và dựng từ nguồn hiện hành.', 409);
+            }
+            if (! hash_equals($bindingCatalog['sha256'], $this->geometryBindings->catalog()['sha256'])) {
+                throw new RuntimeException('Danh mục binding hình học 3D đã đổi trong lúc dựng — tải lại khối và dựng từ danh mục hiện hành.', 409);
             }
             $previous = $this->models->proceduralOperation($projectId, $operationId);
             if ($previous !== null && ($previous->validation_json['build']['build_key'] ?? null) !== $built['build']['build_key']) {

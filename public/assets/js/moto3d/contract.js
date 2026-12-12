@@ -47,15 +47,26 @@ export const TRACK_PAIRS = Object.freeze({
  * @param {number} fps
  * @return {number} ms (not rounded); 0 for a shot shorter than one frame
  */
-export function lastFrameMs(durationMs, fps = 24) {
+export function lastFrameMs(durationMs, fps) {
     return (Math.max(0, Math.floor((durationMs * fps) / 1000) - 1) * 1000) / fps;
+}
+
+/**
+ * @param {object} plan Moto3DShotPlan
+ * @return {number} the frame rate the plan pins in output.fps, the rate of the approved film it was planned on
+ * @throws {TypeError} when the plan pins none: a shot is never timed at a guessed rate
+ */
+export function planFps(plan) {
+    const fps = plan && plan.output ? plan.output.fps : undefined;
+    if (!Number.isFinite(fps) || fps <= 0) throw new TypeError(`plan ${plan && plan.shot_id ? plan.shot_id : ''} has no output.fps: a shot is never timed at a guessed rate`);
+    return fps;
 }
 
 /** @var {Object<string, number[]>} inclusive range of a camera number; a lower bound of 0 is exclusive */
 export const CAMERA_RANGES = Object.freeze({ focal_mm: [4, 1200], focus_m: [0, 1000], aperture: [0.7, 64] });
 
 /** @var {string[]} the component types of the environment catalogue; environment-builder.js has one builder for each */
-export const COMPONENT_TYPES = ['floor', 'wall', 'door', 'window', 'table', 'jig', 'lift', 'lamp', 'shelf', 'screen', 'machine', 'tool', 'obstacle'];
+export const COMPONENT_TYPES = ['floor', 'wall', 'door', 'window', 'table', 'jig', 'lift', 'lamp', 'shelf', 'screen', 'machine', 'tool', 'obstacle', 'mill', 'cradle'];
 
 /** @var {Object<string, Object<string, object>>} the params the builders read, used when no catalogue is given */
 export const COMPONENT_PARAMS = Object.freeze({
@@ -256,6 +267,25 @@ const ZONE = { id: 'string', kind: 'string', center: 'vec2', size: 'vec2' };
 /** @var {object} */
 const TIMED_DEG = [{ t_ms: 'number', deg: 'number' }];
 
+/** @var {object} where a carried row comes from (plan 1.3.0) */
+const CARRIED_FROM = { source: 'enum:first_frame|shot_before', shot_id: 'string', binding_id: 'string|null', item_id: 'string|null', at_ms: 'number', pointer: 'string' };
+
+/** @var {object} what a shot opens with that no binding of it makes (initial_state.carried, plan 1.3.0) */
+const CARRIED = {
+    worn: [{ character: 'string', slot: 'enum:head|hand_l|hand_r', item: 'string', from: CARRIED_FROM }],
+    held: [{ character: 'string', hand: 'enum:l|r', item: 'string', from: CARRIED_FROM }],
+    surfaces: [{ id: 'string', target: 'string', kind: 'string', path: ['vec3'], width_m: 'number', depth_m: 'number|null', color: 'string', params: 'any', normal: 'vec3|null', from: CARRIED_FROM }],
+};
+
+/** @var {string[]} the plan versions whose composition.required holds the requirements of visibility of the source (Moto3DShotDraft::REQUIREMENT_VERSIONS): the target is the semantic reference of the source, runtime_ref what the runtime builds for it, the window is from_frame–to_frame_exclusive */
+export const REQUIREMENT_VERSIONS = ['1.4.0', '1.5.0', '1.6.0'];
+
+/** @var {string[]} the plan versions whose every requirement is met on min_frames frames really measured, by the camera check and the ID pass alike, never on fewer (visibility rules v3, Moto3DShotDraft::SCHEMA_VERSION_FILM) */
+export const COUNTED_VERSIONS = ['1.6.0'];
+
+/** @var {string} the part regions contract of the visibility rules v3: the region of a part requirement (span, lens, exposed) */
+export const PART_REGION_CONTRACT = 'moto-3d-part-regions-v1';
+
 /** @var {object} */
 const PLAN_SHAPE = {
     format: 'enum:moto-3d-shot-plan-v1',
@@ -274,11 +304,12 @@ const PLAN_SHAPE = {
             lights: [{ kind: 'enum:directional|hemisphere|point', position: 'vec3|null', intensity: 'number', color: 'string' }],
         },
     },
-    vehicle: { presentation: 'enum:physical|screen_model|drawing|absent', position: 'vec3', heading_deg: 'number' },
+    vehicle: { presentation: 'enum:physical|screen_model|drawing|absent', position: 'vec3', heading_deg: 'number', 'distance_m?': 'number' },
     initial_state: {
         parts: [PART_STATE],
         characters: [CHARACTER_STATE],
         operating: { engine: 'enum:off|on', lights: [{ part_id: 'string', on: 'boolean' }] },
+        'carried?': CARRIED,
     },
     tracks: [{ target: 'string', property: 'string', interpolation: 'string', keys: [{ t_ms: 'number', value: 'any' }] }],
     actions: [{
@@ -956,6 +987,16 @@ export function validatePlan(model, plan, options = {}) {
     plan.initial_state.operating.lights.forEach((light, index) => {
         if (!ids.parts.has(light.part_id)) out.push(problem('ref.part_unknown', `/initial_state/operating/lights/${index}/part_id`, `part ${light.part_id} không có mặt trong mô hình 3D`));
     });
+    const carried = plan.initial_state.carried;
+    if (carried) {
+        for (const list of ['worn', 'held']) {
+            carried[list].forEach((row, index) => {
+                if (!characters.has(row.character)) out.push(problem('ref.character_unknown', `/initial_state/carried/${list}/${index}/character`, `người ${row.character} không có trong initial_state.characters`));
+                resolve(row.item, ['tool'], `/initial_state/carried/${list}/${index}/item`);
+            });
+        }
+        carried.surfaces.forEach((row, index) => resolve(row.target, ['part', 'tool', 'object'], `/initial_state/carried/surfaces/${index}/target`));
+    }
 
     const parents = new Map(plan.initial_state.parts.map((entry) => [`part:${entry.part_id}`, entry.parent]));
     for (const id of ids.parts.keys()) if (!parents.has(`part:${id}`)) parents.set(`part:${id}`, 'vehicle');
@@ -1025,12 +1066,21 @@ export function validatePlan(model, plan, options = {}) {
         if (fn.params.target !== undefined) resolve(fn.params.target, ['vehicle', 'part', 'character', 'effector'], `${at}/params/target`);
         if (fn.params.rig !== undefined) resolve(fn.params.rig, ['vehicle', 'part', 'character'], `${at}/params/rig`);
     });
+    const frames = Math.floor((Number(plan.output.duration_ms) * Number(plan.output.fps)) / 1000);
     plan.composition.required.forEach((item, index) => {
         const at = `/composition/required/${index}`;
         inside(item.from_ms, `${at}/from_ms`);
         inside(item.to_ms, `${at}/to_ms`);
         if (item.from_ms > item.to_ms) out.push(problem('time.order', at, 'khoảng bố cục kết thúc trước khi bắt đầu'));
-        resolve(item.target, ['vehicle', 'part', 'character', 'object'], `${at}/target`);
+        if (!REQUIREMENT_VERSIONS.includes(plan.schema_version)) {
+            resolve(item.target, ['vehicle', 'part', 'character', 'object'], `${at}/target`);
+            return;
+        }
+        if (!(Number.isInteger(item.from_frame) && Number.isInteger(item.to_frame_exclusive) && item.from_frame >= 0 && item.from_frame < item.to_frame_exclusive && item.to_frame_exclusive <= frames)) {
+            out.push(problem('time.out_of_range', at, `khung ${show(item.from_frame)}–${show(item.to_frame_exclusive)} của ${show(item.id)} phải là khoảng không rỗng trong 0–${frames} khung của shot`));
+        }
+        if (item.mandatory === true && typeof item.runtime_ref === 'string') resolve(item.runtime_ref, ['vehicle', 'part', 'character', 'object', 'tool'], `${at}/runtime_ref`);
+        if (item.mandatory === true && item.region && Array.isArray(item.region.parts)) item.region.parts.forEach((part, k) => resolve(part, ['part'], `${at}/region/parts/${k}`));
     });
     return out;
 }

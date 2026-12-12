@@ -40,6 +40,9 @@ export const CONTINUITY_DEFAULTS = Object.freeze({ position_m: 0.01, angle_deg: 
 /** @var {string[]} */
 export const EFFECTS = ['straight', 'dip'];
 
+/** @var {string[]} the transition kinds whose boundary keeps the layout and the state of the shot before (Moto3DFilmShotSource::CONTINUOUS) */
+export const CONTINUOUS_TRANSITIONS = ['continuous'];
+
 /**
  * @param {*} value
  * @return {boolean}
@@ -59,19 +62,20 @@ function isObject(value) {
 /**
  * @param {object|null|undefined} transition
  * @param {string} shotId
- * @return {{kind:string|null, effect:string, each_side_ms:number, colour:string|null}}
+ * @return {{kind:string|null, effect:string, each_side_ms:number, colour:string|null, opens_moving:boolean}} opens_moving: the source opens the shot on the vehicle still moving on from the shot before (Moto3DFilmShotSource::opensMoving(), in one set)
  */
 function transitionOf(transition, shotId) {
-    if (transition === null || transition === undefined) return { kind: null, effect: 'straight', each_side_ms: 0, colour: null };
+    if (transition === null || transition === undefined) return { kind: null, effect: 'straight', each_side_ms: 0, colour: null, opens_moving: false };
     const effect = transition.effect;
+    const opensMoving = transition.opens_moving === true;
     if (!EFFECTS.includes(effect)) throw new RangeError(`${shotId}: transition effect ${JSON.stringify(effect)} is not one the film cuts (${EFFECTS.join(', ')})`);
-    if (effect === 'straight') return { kind: transition.kind ?? null, effect, each_side_ms: 0, colour: null };
+    if (effect === 'straight') return { kind: transition.kind ?? null, effect, each_side_ms: 0, colour: null, opens_moving: opensMoving };
     if (!finite(transition.each_side_ms) || transition.each_side_ms <= 0) throw new RangeError(`${shotId}: a dip needs each_side_ms > 0`);
-    return { kind: transition.kind ?? null, effect, each_side_ms: transition.each_side_ms, colour: transition.colour || 'black' };
+    return { kind: transition.kind ?? null, effect, each_side_ms: transition.each_side_ms, colour: transition.colour || 'black', opens_moving: opensMoving };
 }
 
 /**
- * @param {Array<{shot_id:string, plan:object, model?:object|null, model_id?:string, execution?:object|null, render_id?:string|null, start_ms?:number, duration_ms?:number, transition_in?:object|null}>} entries the shots in film order
+ * @param {Array<{shot_id:string, plan:object, model?:object|null, model_id?:string, execution?:object|null, render_id?:string|null, start_ms?:number, duration_ms?:number, fps?:number, transition_in?:object|null}>} entries the shots in film order; fps the rate of the approved film, read when the plan pins none
  * @return {{format:string, total_ms:number, fps:number, shots:Array<object>, boundaries:Array<object>}}
  */
 export function sequenceOf(entries) {
@@ -85,7 +89,8 @@ export function sequenceOf(entries) {
         const shotId = String((entry && entry.shot_id) || (plan && plan.shot_id) || `#${index + 1}`);
         const output = plan && plan.output;
         if (!output || !finite(output.duration_ms) || output.duration_ms <= 0) throw new TypeError(`${shotId}: the plan has no output.duration_ms`);
-        const planFps = finite(output.fps) ? output.fps : 24;
+        const planFps = finite(output.fps) && output.fps > 0 ? output.fps : (finite(entry.fps) && entry.fps > 0 ? entry.fps : null);
+        if (planFps === null) throw new TypeError(`${shotId}: neither the plan (output.fps) nor the approved film (fps) gives a frame rate; a shot is never timed at a guessed rate`);
         if (fps === null) fps = planFps;
         if (planFps !== fps) throw new RangeError(`${shotId}: ${planFps} fps on a timeline of ${fps} fps`);
         const start = entry.start_ms === undefined || entry.start_ms === null ? 0 : entry.start_ms;
@@ -322,12 +327,42 @@ export function toleranceEntry(tolerances, key) {
 
 /**
  * @param {object|null|undefined} tolerances
- * @return {{position_m:number, angle_deg:number, progress:number}} the continuity tolerance of the document, CONTINUITY_DEFAULTS for a number it does not give
+ * @return {{position_m:number, angle_deg:number, progress:number, speed_mps:number|null}} the continuity tolerance of the document, CONTINUITY_DEFAULTS for a number it does not give; speed_mps null when the release has none (1.0.0): the speed is then not compared
  */
 export function continuityTolerance(tolerances) {
     const entry = toleranceEntry(tolerances, 'continuity') || {};
     const pick = (name) => (finite(entry[name]) && entry[name] >= 0 ? entry[name] : CONTINUITY_DEFAULTS[name]);
-    return { position_m: pick('position_m'), angle_deg: pick('angle_deg'), progress: pick('progress') };
+    return { position_m: pick('position_m'), angle_deg: pick('angle_deg'), progress: pick('progress'), speed_mps: finite(entry.speed_mps) && entry.speed_mps >= 0 ? entry.speed_mps : null };
+}
+
+/** @var {number} the step the speed of the vehicle is measured over at a boundary, as the odometer steps (Video3DShotService::speedAt()) */
+const SPEED_STEP_MS = 5;
+
+/**
+ * @param {object} shot a shot of the sequence
+ * @param {number} localMs a time of its plan
+ * @param {function(object, number):object} read the state of a shot at a local time
+ * @return {number|null} the speed of the vehicle there, in m/s, as Video3DShotService::speedAt() measures it: over SPEED_STEP_MS after that time while the plan lasts that long, else over the one before it; null with no vehicle position
+ */
+function vehicleSpeed(shot, localMs, read) {
+    const [from, to] = localMs + SPEED_STEP_MS <= shot.plan_duration_ms ? [localMs, localMs + SPEED_STEP_MS] : [Math.max(0, localMs - SPEED_STEP_MS), localMs];
+    if (to <= from) return 0;
+    const p = read(shot, from).vehicle;
+    const q = read(shot, to).vehicle;
+    if (!p || !q || !Array.isArray(p.position) || !Array.isArray(q.position)) return null;
+    return Math.hypot(q.position[0] - p.position[0], q.position[1] - p.position[1], q.position[2] - p.position[2]) * 1000 / (to - from);
+}
+
+/**
+ * @param {{end:number|null, start:number|null}} speeds the speed of the vehicle at the end of the outgoing used range and at the start of the incoming one
+ * @param {object} tolerance continuityTolerance()
+ * @param {function(string, *, *, string):void} say
+ * @param {string} where the boundary, in words
+ */
+function compareSpeed(speeds, tolerance, say, where) {
+    if (tolerance.speed_mps === null || !finite(speeds.end) || !finite(speeds.start)) return;
+    const gap = Math.abs(speeds.end - speeds.start);
+    if (gap > tolerance.speed_mps) say('/vehicle/speed_mps', speeds.end, speeds.start, `Xe chạy ${speeds.end.toFixed(4)} m/s ${where.leaving} nhưng ${speeds.start.toFixed(4)} m/s ${where.entering} (lệch ${gap.toFixed(4)} m/s, quá dung sai ${tolerance.speed_mps} m/s): cắt cảnh không làm xe dừng lại, chạy nhanh lên hay nhảy thời gian.`);
 }
 
 /**
@@ -501,7 +536,7 @@ function continuityProblem(fields) {
  * @param {object} context
  * @return {Array<object>}
  */
-function compareLink({ link, index, before, after, end, start, transform, tolerance, frame }) {
+function compareLink({ link, index, before, after, end, start, transform, tolerance, frame, speeds, moving }) {
     const fromBinding = bindingsOf(before.execution).find((b) => b.binding_id === link.from_binding) || null;
     const toBinding = bindingsOf(after.execution).find((b) => b.binding_id === link.to_binding) || null;
     const at = `/shots/${index}/continuity/${link.from_binding}->${link.to_binding}`;
@@ -533,6 +568,7 @@ function compareLink({ link, index, before, after, end, start, transform, tolera
             const offset = transform.kind === 'vehicle' ? [end.vehicle.heading_deg, start.vehicle.heading_deg] : [0, 0];
             const turn = Math.abs(wrapDeg((leaving.heading_deg - offset[0]) - (entering.heading_deg - offset[1])));
             if (turn > tolerance.angle_deg) say('/heading_deg', leaving.heading_deg - offset[0], entering.heading_deg - offset[1], `Hướng của ${link.actor} lệch ${turn.toFixed(2)}° qua ranh giới, quá dung sai ${tolerance.angle_deg}°.`);
+            if (leaving.pose !== entering.pose) say('/pose', leaving.pose ?? null, entering.pose ?? null, `Tư thế của ${link.actor} là ${leaving.pose} ở cuối khoảng dùng của ${before.shot_id} nhưng ${entering.pose} ở đầu khoảng dùng của ${after.shot_id}: không khởi động lại tư thế qua ranh giới.`);
         }
         const heldEnd = holdsOf(end, link.actor);
         const heldStart = holdsOf(start, link.actor);
@@ -546,10 +582,25 @@ function compareLink({ link, index, before, after, end, start, transform, tolera
                 say(`/${link.actor}.${side}/grip`, gripEnd, gripStart, `Cách cầm của tay ${side === 'hand_l' ? 'trái' : 'phải'} ${link.actor} đổi từ ${gripEnd} sang ${gripStart} qua ranh giới trong khi vẫn cầm vật.`);
             }
         }
-    } else if (link.actor === 'vehicle' && transform.kind === 'identity') {
+    }
+    const writesVehicle = (binding) => Array.isArray(binding.writes) && binding.writes.some((write) => typeof write === 'string' && write.startsWith('vehicle.'));
+    if ((link.actor === 'vehicle' || writesVehicle(fromBinding) || writesVehicle(toBinding)) && transform.kind === 'identity' && !moving) {
         position('/vehicle/position', end.vehicle.position, start.vehicle.position, 'Vị trí xe');
         const turn = Math.abs(wrapDeg(end.vehicle.heading_deg - start.vehicle.heading_deg));
         if (turn > tolerance.angle_deg) say('/vehicle/heading_deg', end.vehicle.heading_deg, start.vehicle.heading_deg, `Hướng xe lệch ${turn.toFixed(2)}° qua ranh giới, quá dung sai ${tolerance.angle_deg}°.`);
+        if (finite(end.vehicle.distance_m) && finite(start.vehicle.distance_m) && Math.abs(end.vehicle.distance_m - start.vehicle.distance_m) > tolerance.position_m) {
+            say('/vehicle/distance_m', end.vehicle.distance_m, start.vehicle.distance_m, `Xe đã lăn ${end.vehicle.distance_m.toFixed(4)} m ở cuối khoảng dùng của ${before.shot_id} nhưng ${start.vehicle.distance_m.toFixed(4)} m ở đầu khoảng dùng của ${after.shot_id}: góc bánh không được quay lại từ đầu qua ranh giới.`);
+        }
+        compareSpeed(speeds, tolerance, say, { leaving: `ở cuối khoảng dùng của ${before.shot_id}`, entering: `ở đầu khoảng dùng của ${after.shot_id}` });
+    }
+    const clock = (binding) => (isObject(binding.parameters) && finite(binding.parameters.duration_ms) && finite(binding.parameters.progress_from_ms) && finite(binding.parameters.progress_to_ms) ? binding.parameters : null);
+    const was = clock(fromBinding);
+    const is = clock(toBinding);
+    if (was && is && (was.duration_ms !== is.duration_ms || was.progress_to_ms !== is.progress_from_ms)) {
+        say('/progress_ms', [was.progress_to_ms, was.duration_ms], [is.progress_from_ms, is.duration_ms], `Đồng hồ action dừng ở ${was.progress_to_ms}/${was.duration_ms} ms trong ${before.shot_id} nhưng tiếp ở ${is.progress_from_ms}/${is.duration_ms} ms trong ${after.shot_id}: hai shot phải lấy hai khoảng liền nhau của cùng một action.`);
+    }
+    if (is && link.progress_from !== null && Math.abs(link.progress_from - is.progress_from_ms / Math.max(1, is.duration_ms)) > tolerance.progress) {
+        say('/progress_from', link.progress_from, is.progress_from_ms / Math.max(1, is.duration_ms), `Liên kết nói action đã chạy ${link.progress_from} nhưng ${link.to_binding} tiếp từ ${is.progress_from_ms}/${is.duration_ms} ms.`);
     }
     const refs = [...new Set([...Object.values(fromBinding.objects || {}), ...Object.values(toBinding.objects || {})].filter((ref) => typeof ref === 'string' && !ref.startsWith('point:')))].sort();
     for (const ref of refs) {
@@ -579,15 +630,98 @@ function compareLink({ link, index, before, after, end, start, transform, tolera
 }
 
 /**
- * The continuity of a sequence on its used ranges. A boundary is compared only when the sources link an action across it
- * (continuityLinks); there the outgoing shot at the end of its used range and the incoming shot at the start of its used
- * range must agree, within the continuity tolerance, on: the place and heading of the actor, what each hand holds and how,
+ * Compares a boundary the source opens continuous (a transition of CONTINUOUS_TRANSITIONS), whether or not an action goes on
+ * across it: both shots in one set; every person of both shots at the same place, heading and pose, holding the same in each
+ * hand; the vehicle at the same place, heading and rolled distance; every part of both shots at the same place, on the same
+ * parent, with the same variant and visibility.
+ * @param {object} context
+ * @return {Array<object>}
+ */
+function compareContinuous({ index, before, after, end, start, transform, tolerance, frame, speeds }) {
+    const at = `/shots/${index}/continuity/continuous`;
+    const where = `giữa cuối khoảng dùng của ${before.shot_id} (${before.local_end_ms} ms) và đầu khoảng dùng của ${after.shot_id} (${after.local_start_ms} ms)`;
+    const found = [];
+    const say = (path, expected, actual, message) => found.push(continuityProblem({ shot_id: after.shot_id, t_ms: after.local_start_ms, frame, path: `${at}${path}`, expected, actual, message }));
+    if (transform.kind !== 'identity') {
+        say('/set', (before.plan.sources || {}).location_id ?? null, (after.plan.sources || {}).location_id ?? null, `Chuyển continuous ${before.shot_id} → ${after.shot_id} giữ nguyên bố cục và trạng thái, nhưng hai shot không đứng trong cùng một bối cảnh (${transform.basis}).`);
+        return found;
+    }
+    const near = (path, a, b, label) => {
+        const gap = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+        if (gap > tolerance.position_m) say(path, a, b, `${label} lệch ${gap.toFixed(4)} m ${where}, quá dung sai ${tolerance.position_m} m.`);
+    };
+    const turned = (path, a, b, label) => {
+        const turn = Math.abs(wrapDeg(a - b));
+        if (turn > tolerance.angle_deg) say(path, a, b, `${label} lệch ${turn.toFixed(2)}° ${where}, quá dung sai ${tolerance.angle_deg}°.`);
+    };
+    const people = Object.keys(end.characters || {}).filter((id) => isObject(start.characters) && isObject(start.characters[id])).sort();
+    for (const id of people) {
+        const leaving = end.characters[id];
+        const entering = start.characters[id];
+        near(`/${id}/position`, leaving.position, entering.position, `Vị trí ${id}`);
+        turned(`/${id}/heading_deg`, leaving.heading_deg, entering.heading_deg, `Hướng của ${id}`);
+        if (leaving.pose !== entering.pose) say(`/${id}/pose`, leaving.pose ?? null, entering.pose ?? null, `Tư thế của ${id} là ${leaving.pose} ở cuối khoảng dùng của ${before.shot_id} nhưng ${entering.pose} ở đầu khoảng dùng của ${after.shot_id}.`);
+        const heldEnd = holdsOf(end, id);
+        const heldStart = holdsOf(start, id);
+        for (const side of ['hand_l', 'hand_r']) {
+            if (JSON.stringify(heldEnd[side]) !== JSON.stringify(heldStart[side])) say(`/${id}.${side}/holds`, heldEnd[side], heldStart[side], `Tay ${side === 'hand_l' ? 'trái' : 'phải'} của ${id} cầm ${JSON.stringify(heldEnd[side])} ở cuối khoảng dùng của ${before.shot_id} nhưng ${JSON.stringify(heldStart[side])} ở đầu khoảng dùng của ${after.shot_id}.`);
+        }
+    }
+    near('/vehicle/position', end.vehicle.position, start.vehicle.position, 'Vị trí xe');
+    turned('/vehicle/heading_deg', end.vehicle.heading_deg, start.vehicle.heading_deg, 'Hướng xe');
+    if (finite(end.vehicle.distance_m) && finite(start.vehicle.distance_m) && Math.abs(end.vehicle.distance_m - start.vehicle.distance_m) > tolerance.position_m) {
+        say('/vehicle/distance_m', end.vehicle.distance_m, start.vehicle.distance_m, `Xe đã lăn ${end.vehicle.distance_m.toFixed(4)} m ở cuối khoảng dùng của ${before.shot_id} nhưng ${start.vehicle.distance_m.toFixed(4)} m ở đầu khoảng dùng của ${after.shot_id}.`);
+    }
+    compareSpeed(speeds, tolerance, say, { leaving: `ở cuối khoảng dùng của ${before.shot_id}`, entering: `ở đầu khoảng dùng của ${after.shot_id}` });
+    const parts = Object.keys(end.parts || {}).filter((id) => isObject(start.parts) && isObject(start.parts[id])).sort();
+    for (const id of parts) {
+        const a = referenceState(end, `part:${id}`);
+        const b = referenceState(start, `part:${id}`);
+        near(`/parts/${id}/position`, a.position, b.position, `Vị trí part ${id}`);
+        for (const field of Object.keys(a.discrete)) {
+            if (a.discrete[field] !== b.discrete[field]) say(`/parts/${id}/${field}`, a.discrete[field], b.discrete[field], `part ${id} · ${field}: ${JSON.stringify(a.discrete[field])} ở cuối khoảng dùng của ${before.shot_id}, ${JSON.stringify(b.discrete[field])} ở đầu khoảng dùng của ${after.shot_id}.`);
+        }
+    }
+    return found;
+}
+
+/**
+ * Compares a boundary the source opens on the vehicle still moving on (transition_in.opens_moving, Moto3DFilmShotSource::opensMoving()),
+ * in one set, whatever the transition: the vehicle at the same place, heading, rolled distance and speed. A cut neither
+ * stops it nor moves it on in time.
+ * @param {object} context
+ * @return {Array<object>}
+ */
+function compareMoving({ index, before, after, end, start, tolerance, frame, speeds }) {
+    const at = `/shots/${index}/continuity/moving`;
+    const where = `giữa cuối khoảng dùng của ${before.shot_id} (${before.local_end_ms} ms) và đầu khoảng dùng của ${after.shot_id} (${after.local_start_ms} ms)`;
+    const found = [];
+    const say = (path, expected, actual, message) => found.push(continuityProblem({ shot_id: after.shot_id, t_ms: after.local_start_ms, frame, path: `${at}${path}`, expected, actual, message }));
+    const gap = Math.hypot(end.vehicle.position[0] - start.vehicle.position[0], end.vehicle.position[1] - start.vehicle.position[1], end.vehicle.position[2] - start.vehicle.position[2]);
+    if (gap > tolerance.position_m) say('/vehicle/position', end.vehicle.position, start.vehicle.position, `Vị trí xe lệch ${gap.toFixed(4)} m ${where}, quá dung sai ${tolerance.position_m} m: nguồn mở ${after.shot_id} khi xe vẫn đang chạy tiếp.`);
+    const turn = Math.abs(wrapDeg(end.vehicle.heading_deg - start.vehicle.heading_deg));
+    if (turn > tolerance.angle_deg) say('/vehicle/heading_deg', end.vehicle.heading_deg, start.vehicle.heading_deg, `Hướng xe lệch ${turn.toFixed(2)}° ${where}, quá dung sai ${tolerance.angle_deg}°.`);
+    if (finite(end.vehicle.distance_m) && finite(start.vehicle.distance_m) && Math.abs(end.vehicle.distance_m - start.vehicle.distance_m) > tolerance.position_m) {
+        say('/vehicle/distance_m', end.vehicle.distance_m, start.vehicle.distance_m, `Xe đã lăn ${end.vehicle.distance_m.toFixed(4)} m ở cuối khoảng dùng của ${before.shot_id} nhưng ${start.vehicle.distance_m.toFixed(4)} m ở đầu khoảng dùng của ${after.shot_id}.`);
+    }
+    compareSpeed(speeds, tolerance, say, { leaving: `ở cuối khoảng dùng của ${before.shot_id}`, entering: `ở đầu khoảng dùng của ${after.shot_id}` });
+    return found;
+}
+
+/**
+ * The continuity of a sequence on its used ranges. A boundary is compared when the sources link an action across it
+ * (continuityLinks), whatever its transition, open it continuous (compareContinuous()) or open it on the vehicle still
+ * moving on in one set (compareMoving(); the vehicle of a link is then compared there once); the speed of the vehicle is
+ * compared wherever it is, when the tolerance release has continuity.speed_mps; for a link the outgoing shot at the end of its used range and the incoming shot at the start of its used
+ * range must agree, within the continuity tolerance, on: the place, heading and pose of the actor, what each hand holds and how,
+ * the place, heading and rolled distance (the turn of the wheels) of the vehicle when it acts or a binding of the link
+ * writes it, the action clock both bindings carry (progress_from_ms, progress_to_ms, duration_ms),
  * the place, attachment, variant and visibility of every object of the two bindings, and the progress of their work
  * (deformations and surface marks). Positions are compared in the frame of transformBetween().
  * @param {object} sequence sequenceOf()
  * @param {object|null} models see modelOfShot()
  * @param {{tolerances?:object|null, stateOf?:function(object, number):object}} options stateOf(shot, localMs) = the state of a shot at a local time when the caller reads it from the stage it renders with; shotStateAt() otherwise
- * @return {{format:string, ok:boolean, tolerance:object, boundaries:Array<{index:number, from:string, to:string, at_ms:number, frame:number, from_local_ms:number, to_local_ms:number, required:boolean, transform:object, links:Array<object>, problems:Array<object>}>, problems:Array<object>}}
+ * @return {{format:string, ok:boolean, tolerance:object, boundaries:Array<{index:number, from:string, to:string, at_ms:number, frame:number, from_local_ms:number, to_local_ms:number, required:boolean, continuous:boolean, moving:boolean, transform:object, links:Array<object>, problems:Array<object>}>, problems:Array<object>}}
  */
 export function sequenceContinuity(sequence, models, options = {}) {
     const read = typeof options.stateOf === 'function' ? options.stateOf : (shot, localMs) => shotStateAt(models, shot, localMs);
@@ -599,15 +733,20 @@ export function sequenceContinuity(sequence, models, options = {}) {
         const before = sequence.shots[index - 1];
         const after = sequence.shots[index];
         const links = continuityLinks(sequence, index);
+        const continuous = CONTINUOUS_TRANSITIONS.includes(after.transition_in ? after.transition_in.kind : null);
         const transform = transformBetween(before.plan, after.plan);
+        const moving = Boolean(after.transition_in && after.transition_in.opens_moving) && transform.kind === 'identity';
         const row = {
             index, from: before.shot_id, to: after.shot_id, at_ms: after.offset_ms, frame: ranges[index].first_frame,
-            from_local_ms: before.local_end_ms, to_local_ms: after.local_start_ms, required: links.length > 0, transform, links, problems: [],
+            from_local_ms: before.local_end_ms, to_local_ms: after.local_start_ms, required: links.length > 0 || continuous || moving, continuous, moving, transform, links, problems: [],
         };
-        if (links.length > 0) {
+        if (row.required) {
             const end = read(before, before.local_end_ms);
             const start = read(after, after.local_start_ms);
-            for (const link of links) row.problems.push(...compareLink({ link, index, before, after, end, start, transform, tolerance, frame: row.frame }));
+            const speeds = { end: vehicleSpeed(before, before.local_end_ms, read), start: vehicleSpeed(after, after.local_start_ms, read) };
+            if (continuous) row.problems.push(...compareContinuous({ index, before, after, end, start, transform, tolerance, frame: row.frame, speeds }));
+            if (moving && !continuous) row.problems.push(...compareMoving({ index, before, after, end, start, tolerance, frame: row.frame, speeds }));
+            for (const link of links) row.problems.push(...compareLink({ link, index, before, after, end, start, transform, tolerance, frame: row.frame, speeds, moving }));
         }
         boundaries.push(row);
         problems.push(...row.problems);

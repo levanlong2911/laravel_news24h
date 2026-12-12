@@ -16,6 +16,7 @@ use App\Video\Moto3D\Moto3DAssetCatalog;
 use App\Video\Moto3D\Moto3DBehaviorCatalog;
 use App\Video\Moto3D\Moto3DEnvironmentCatalog;
 use App\Video\Moto3D\Moto3DExportRunner;
+use App\Video\Moto3D\Moto3DFilmShotSource;
 use App\Video\Moto3D\Moto3DPropCatalog;
 use App\Video\Moto3D\Moto3DShotDraft;
 use App\Video\Moto3D\Moto3DShotSource;
@@ -63,7 +64,7 @@ final class Video3DTimelineService
     public const FILM_FORMAT = 'moto-3d-timeline-film-v1';
 
     /** @var string the version of compose(): what a composed file is made by */
-    public const COMPOSER = 'moto-3d-timeline-composer-v1';
+    public const COMPOSER = 'moto-3d-timeline-composer-v2';
 
     /** @var string the format of the pinned input of the sequence capture page */
     public const SEQUENCE_INPUT_FORMAT = 'moto-3d-sequence-input-v1';
@@ -114,7 +115,7 @@ final class Video3DTimelineService
      * @return array<string, mixed> what the block "Xem trước toàn timeline 3D" shows: supported, error, format, source {stage_id, revision, content_hash},
      *                              total_ms, plan_total_ms, ready, missing list<{shot_id, code, message}>, problems list<{code, subject, message}>,
      *                              shots list<{order, shot_id, scene_id, purpose (verbatim from the approved shot plan, null when it gives none), offset_ms, tl_in_ms, tl_out_ms, render_duration_ms, used_start_ms, used_duration_ms,
-     *                              transition_in ?{kind, effect, each_side_ms, colour, problem}, plan ?{id, revision, sha256, status, duration_ms, fps, approved_at},
+     *                              transition_in ?{kind, effect, each_side_ms, colour, problem, opens_moving? (true when the source opens the shot in the same set on the vehicle still moving on: Moto3DFilmShotSource::opensMoving())}, plan ?{id, revision, sha256, status, duration_ms, fps, approved_at},
      *                              latest_status (the status of the newest plan of a shot with no plan in use, else null), warnings (how many reference warnings the plan in use, else that newest plan, was accepted with: Video3DShotService::referenceWarnings()),
      *                              ready, reason ?{code, message}, model ?{id, revision, sha256, status}, export ?{render_id, path, sha256, bytes, duration_ms, frames, fps, width, height, created_at},
      *                              finished (the render ids of every finished export of the plan in use, newest first), job ?{render_id, status, message} (an export of it asked after the newest finished one, waiting, running or failed)}>,
@@ -167,21 +168,57 @@ final class Video3DTimelineService
             'continuity' => $timeline['continuity'],
             'catalog' => Moto3DEnvironmentCatalog::document(),
             'catalog_sha256' => Moto3DEnvironmentCatalog::sha256(),
-        ] + (array_filter($executions, static fn (mixed $document): bool => $document !== null) === [] ? [] : self::libraries());
+        ] + (array_filter($executions, static fn (mixed $document): bool => $document !== null) === [] ? [] : self::libraries(self::propsRelease(array_values(array_filter($executions, 'is_array'))), self::behaviorsRelease(array_values(array_filter($executions, 'is_array'))), self::tolerancesRelease(array_values(array_filter($executions, 'is_array')))));
     }
 
     /**
-     * @return array{props: \stdClass, props_sha256: string, tolerances: \stdClass, tolerances_sha256: string} the prop catalogue and the tolerances as released, decoded as objects (Moto3DStructure::runtime() does not type them, so an empty object of theirs stays {}), with their hashes
+     * @param  list<array<string, mixed>>  $executions  the executions of the timeline
+     * @return ?string the behavior release every execution pins, else the film release, which holds every entry of 1.0.0 unchanged; null for 1.0.0
      */
-    private static function libraries(): array
+    private static function behaviorsRelease(array $executions): ?string
+    {
+        $pins = array_values(array_unique(array_map(static fn (array $execution): string => (string) Moto3DBehaviorCatalog::pinOf($execution), $executions)));
+
+        return count($pins) === 1 ? ($pins[0] === '' ? null : $pins[0]) : Moto3DBehaviorCatalog::filmSha256();
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $executions  the executions of the timeline
+     * @return ?string the prop catalogue release every execution pins, else the newest release, which holds every entry of the others unchanged; null for the current release
+     */
+    private static function propsRelease(array $executions): ?string
+    {
+        $pins = array_values(array_unique(array_map(static fn (array $execution): string => (string) Moto3DPropCatalog::pinOf($execution), $executions)));
+
+        return count($pins) === 1 ? ($pins[0] === '' ? null : $pins[0]) : Moto3DPropCatalog::filmSha256();
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $executions  the executions of the timeline
+     * @return ?string the tolerance release every execution pins, else the film release, which holds every entry of 1.0.0 unchanged; null for 1.0.0
+     */
+    private static function tolerancesRelease(array $executions): ?string
+    {
+        $pins = array_values(array_unique(array_map(static fn (array $execution): string => (string) Moto3DTolerances::pinOf($execution), $executions)));
+
+        return count($pins) === 1 ? ($pins[0] === '' ? null : $pins[0]) : Moto3DTolerances::filmSha256();
+    }
+
+    /**
+     * @param  ?string  $props  the release of the prop catalogue, null for the current one
+     * @param  ?string  $behaviors  the release of the behavior library, null for 1.0.0
+     * @param  ?string  $tolerances  the release of the tolerances, null for 1.0.0
+     * @return array{props: \stdClass, props_sha256: string, tolerances: \stdClass, tolerances_sha256: string, behaviors: \stdClass, behaviors_sha256: string} the prop catalogue, the tolerances and the behavior library as released, decoded as objects (Moto3DStructure::runtime() does not type them, so an empty object of theirs stays {}), with their hashes
+     */
+    private static function libraries(?string $props, ?string $behaviors = null, ?string $tolerances = null): array
     {
         return [
-            'props' => Moto3DPropCatalog::runtime(),
-            'props_sha256' => Moto3DPropCatalog::sha256(),
-            'tolerances' => json_decode(Moto3DTolerances::json(), false, 512, JSON_THROW_ON_ERROR),
-            'tolerances_sha256' => Moto3DTolerances::sha256(),
-            'behaviors' => Moto3DBehaviorCatalog::runtime(),
-            'behaviors_sha256' => Moto3DBehaviorCatalog::sha256(),
+            'props' => Moto3DPropCatalog::runtime($props),
+            'props_sha256' => Moto3DPropCatalog::sha256($props),
+            'tolerances' => json_decode(Moto3DTolerances::json($tolerances), false, 512, JSON_THROW_ON_ERROR),
+            'tolerances_sha256' => Moto3DTolerances::sha256($tolerances),
+            'behaviors' => Moto3DBehaviorCatalog::runtime($behaviors),
+            'behaviors_sha256' => Moto3DBehaviorCatalog::sha256($behaviors),
         ];
     }
 
@@ -351,7 +388,7 @@ final class Video3DTimelineService
                 continue;
             }
 
-            $libraries ??= self::libraries();
+            $libraries ??= self::libraries(Moto3DPropCatalog::knows($document->props_sha256 ?? null) ? (string) $document->props_sha256 : null, is_string($document->behaviors_sha256 ?? null) && Moto3DBehaviorCatalog::known('sha256:'.self::bare($document->behaviors_sha256)) ? 'sha256:'.self::bare($document->behaviors_sha256) : null, is_string($document->tolerances_sha256 ?? null) && Moto3DTolerances::known((string) $document->tolerances_sha256) ? 'sha256:'.self::bare($document->tolerances_sha256) : null);
 
             if (self::bare($libraries[$name.'_sha256']) !== self::bare($pinned)) {
                 throw new RuntimeException($label.' 3D đã đổi từ lúc ghim đầu vào dựng toàn timeline.');
@@ -653,7 +690,7 @@ final class Video3DTimelineService
                 'execution' => $execution,
                 'used_start_ms' => (int) $shot['used_start_ms'],
                 'used_duration_ms' => (int) $shot['used_duration_ms'],
-                'transition_in' => $in === null ? null : ['kind' => $in['kind'], 'effect' => $in['effect'], 'each_side_ms' => $in['each_side_ms'], 'colour' => $in['colour']],
+                'transition_in' => $in === null ? null : ['kind' => $in['kind'], 'effect' => $in['effect'], 'each_side_ms' => $in['each_side_ms'], 'colour' => $in['colour']] + (($in['opens_moving'] ?? false) === true ? ['opens_moving' => true] : []),
             ] + (isset($frozen->assets) ? ['assets' => $frozen->assets] : []) + (isset($frozen->people) ? ['people' => $frozen->people] : [])
                 + (isset($frozen->policy) ? ['policy' => $frozen->policy, 'policy_document' => $frozen->policy_document ?? null] : []));
         }
@@ -1084,6 +1121,8 @@ final class Video3DTimelineService
         $missing = [];
         $problems = [];
         $cursor = 0;
+        $frameCursor = 0;
+        $policyFps = $film && is_int($approved['plan']['frame_policy']['fps'] ?? null) ? $approved['plan']['frame_policy']['fps'] : null;
 
         foreach ($rows as $index => $row) {
             $shotId = (string) ($row['id'] ?? '');
@@ -1098,6 +1137,14 @@ final class Video3DTimelineService
             } elseif (($in !== null && $in !== $cursor) || ($out !== null && $out !== ($in ?? $cursor) + $used)) {
                 $problems[] = self::problem('timeline_mismatch', $shotId, "Shot {$shotId} nằm ".json_encode($in).'–'.json_encode($out)." ms trên timeline của kế hoạch shot, nhưng sau các shot trước nó phải bắt đầu ở {$cursor} ms và dài {$used} ms.");
             }
+
+            $frames = $film ? self::frameProblem($shotId, (array) $row['timeline'], $frameCursor, $cursor, $used, $policyFps) : null;
+
+            if (is_string($frames['problem'] ?? null)) {
+                $problems[] = self::problem('timeline_mismatch', $shotId, $frames['problem']);
+            }
+
+            $frameCursor = $film ? (int) $row['timeline']['end_frame'] : $frameCursor;
 
             $transition = $index === 0 ? null : self::transition($row['transition_in'] ?? null, $policy);
 
@@ -1143,6 +1190,7 @@ final class Video3DTimelineService
                 'render_duration_ms' => $render,
                 'used_start_ms' => $usedStart,
                 'used_duration_ms' => $used,
+                'frames' => $frames === null ? null : array_diff_key($frames, ['problem' => true]),
                 'transition_in' => $transition,
                 'plan' => $plan === null ? null : [
                     'id' => (string) $plan->id,
@@ -1190,6 +1238,19 @@ final class Video3DTimelineService
             $endMs = (int) $before['used_start_ms'] + max(0, (int) $before['used_duration_ms']);
             $startMs = (int) $shot['used_start_ms'];
             $links = self::links((string) $before['shot_id'], (string) $shot['shot_id'], $executions[$before['shot_id']] ?? null, $executions[$shot['shot_id']] ?? null);
+            $continuous = $film && in_array($shot['transition_in']['kind'] ?? null, Moto3DFilmShotSource::CONTINUOUS, true);
+            $sameSet = $first !== null && $second !== null && self::transform($first, $second)['kind'] === 'identity';
+            $moving = $film && $sameSet && Moto3DFilmShotSource::opensMoving((array) $rows[$index], (string) $before['shot_id']);
+            $inPlace = $film && $sameSet && Moto3DFilmShotSource::opensInPlace((array) $rows[$index], ['id' => (string) $before['shot_id'], 'scene' => $rows[$index - 1]['scene'] ?? null] + Moto3DFilmShotSource::opening((array) $rows[$index - 1]));
+
+            if ($moving && is_array($shots[$index]['transition_in'])) {
+                $shots[$index]['transition_in']['opens_moving'] = true;
+            }
+
+            $broken = $film && ($links !== [] || $continuous || $moving || $inPlace) && $first !== null && $second !== null
+                ? self::linkProblems((string) $before['shot_id'], (string) $shot['shot_id'], $links, ['plan' => $first, 'execution' => (array) ($executions[$before['shot_id']] ?? []), 'at_ms' => $endMs], ['plan' => $second, 'execution' => (array) ($executions[$shot['shot_id']] ?? []), 'at_ms' => $startMs], $sameSet, $continuous, $moving, $inPlace)
+                : [];
+            $problems = [...$problems, ...$broken];
             $continuity[] = [
                 'from' => $before['shot_id'],
                 'to' => $shot['shot_id'],
@@ -1201,10 +1262,19 @@ final class Video3DTimelineService
                 'compared' => $first !== null && $second !== null,
                 'used' => ['from_ms' => $endMs, 'to_ms' => $startMs],
                 'transform' => $first !== null && $second !== null ? self::transform($first, $second) : null,
-                'required' => $links !== [],
+                'required' => $links !== [] || $continuous || $moving,
+                'continuous' => $continuous,
+                'moving' => $moving,
                 'links' => $links,
                 'differences' => $first !== null && $second !== null ? self::differences($first, $second, $endMs, $startMs) : [],
+                'problems' => $broken,
             ];
+        }
+
+        $planFrames = $film && is_int($approved['plan']['film']['total_frames'] ?? null) ? $approved['plan']['film']['total_frames'] : null;
+
+        if ($planFrames !== null && $rows !== [] && $planFrames !== $frameCursor) {
+            $problems[] = self::problem('total_mismatch', 'timeline', "Các shot cộng lại {$frameCursor} khung, phim đã duyệt ghi {$planFrames} khung.");
         }
 
         $ready = $missing === [] && $problems === [];
@@ -1215,7 +1285,7 @@ final class Video3DTimelineService
             $ready = false;
         }
 
-        $reference = self::referenceState($projectId, $token, $shots, $ready, $tolerance);
+        $reference = self::referenceState($projectId, $token, $shots, $ready, $tolerance, array_column(array_filter($problems, static fn (array $row): bool => $row['code'] === 'continuity_mismatch'), 'message'));
 
         return [
             'supported' => true,
@@ -1357,16 +1427,17 @@ final class Video3DTimelineService
     /**
      * @param  array<string, mixed>  $token  the token of the approved shot plan
      * @param  list<array<string, mixed>>  $shots
+     * @param  list<string>  $broken  the continuity problems of the timeline (linkProblems()), which block it as well
      * @return array{ready: bool, reasons: list<string>, key: ?string} whether the whole-timeline reference can be joined by stream copy now, every reason it cannot, and the key of the exports it would join
      */
-    private static function referenceState(string $projectId, array $token, array $shots, bool $ready, int $tolerance): array
+    private static function referenceState(string $projectId, array $token, array $shots, bool $ready, int $tolerance, array $broken = []): array
     {
         $reasons = [];
         $without = [];
         $pins = [];
 
         if (! $ready) {
-            $reasons[] = 'Timeline chưa đủ kế hoạch 3D đã duyệt.';
+            $reasons = $broken === [] ? ['Timeline chưa đủ kế hoạch 3D đã duyệt.'] : ['Hành động nối qua ranh giới shot không liên tục: '.implode(' ', $broken)];
         }
 
         if (count($shots) < 2) {
@@ -1534,6 +1605,39 @@ final class Video3DTimelineService
     }
 
     /**
+     * The pinned frames of a shot of the film handoff against the frames the whole timeline shows it on: the half-open interval
+     * [start_frame, end_frame) of frame_count frames at the rate of the frame policy, starting where the shot before it ends, and
+     * the frames the sequence gives it from its milliseconds on the timeline (timeline-sequence.js sequenceRanges(): first frame
+     * ceil(offset × fps / 1000), last ceil(end × fps / 1000) − 1) are the same frames, so no layer that times in milliseconds
+     * moves a frame to the shot beside it.
+     *
+     * @param  array<string, mixed>  $timeline  the timeline of the shot in the handoff
+     * @param  int  $frameCursor  the frame the shots before it end at
+     * @param  int  $offsetMs  where the timeline places the shot, in ms
+     * @param  ?int  $usedMs  how long the timeline keeps it, in ms
+     * @param  ?int  $policyFps  the rate of the frame policy of the handoff, null when it carries none
+     * @return array{start_frame: int, end_frame: int, frame_count: int, fps: int, problem: ?string}
+     */
+    private static function frameProblem(string $shotId, array $timeline, int $frameCursor, int $offsetMs, ?int $usedMs, ?int $policyFps): array
+    {
+        $start = (int) ($timeline['start_frame'] ?? -1);
+        $end = (int) ($timeline['end_frame'] ?? -1);
+        $count = (int) ($timeline['frame_count'] ?? -1);
+        $fps = (int) ($timeline['fps'] ?? 0);
+        $frames = ['start_frame' => $start, 'end_frame' => $end, 'frame_count' => $count, 'fps' => $fps];
+        $shown = $usedMs === null || $fps <= 0 ? null : [intdiv($offsetMs * $fps + 999, 1000), intdiv(($offsetMs + $usedMs) * $fps + 999, 1000)];
+
+        $problem = match (true) {
+            $fps <= 0 || ($policyFps !== null && $fps !== $policyFps) => "Shot {$shotId} ghim {$fps} fps, chính sách khung của phim đã duyệt là ".json_encode($policyFps).' fps.',
+            $start !== $frameCursor || $end - $start !== $count || $count <= 0 => "Shot {$shotId} ghim khung [{$start}, {$end}) ({$count} khung), nhưng sau các shot trước nó phải bắt đầu ở khung {$frameCursor} và kéo dài đúng số khung đã ghim.",
+            $shown !== null && $shown !== [$start, $end] => "Shot {$shotId} ghim khung [{$start}, {$end}) nhưng timeline đặt nó ở {$offsetMs}–".($offsetMs + (int) $usedMs)." ms, tức khung [{$shown[0]}, {$shown[1]}) — các tầng tính theo ms lệch khung đã ghim.",
+            default => null,
+        };
+
+        return $frames + ['problem' => $problem];
+    }
+
+    /**
      * @param  mixed  $before  the execution stored with the plan of the outgoing shot, or null
      * @param  mixed  $after  the execution stored with the plan of the incoming shot, or null
      * @return list<array{from_binding: string, to_binding: string, actor: string, progress_from: int|float|null, declared_in: string}> the links of continuous action across the boundary the sources establish: a binding of the incoming shot that continues a binding of the outgoing one, or one of the outgoing shot that continues into the incoming one (timeline-sequence.js continuityLinks())
@@ -1565,6 +1669,278 @@ final class Video3DTimelineService
         ksort($found);
 
         return array_values($found);
+    }
+
+    /**
+     * The continuity of the actions the sources carry across a boundary of a film, whatever its transition (a cut as
+     * well): the outgoing shot at the end of its used range against the incoming one at the start of its used range
+     * (Video3DShotService::continuityState(), in the frame transform() declares), for each link — the place, heading and
+     * pose of the person who acts; the place, heading and rolled distance (the turn of the wheels) of the vehicle when it
+     * acts or a binding of the link writes it, in one set; the action clock both bindings carry (the outgoing one ends
+     * where the incoming one starts, at the share the link names) — within the continuity tolerance (Moto3DTolerances).
+     *
+     * At a boundary the source opens continuous (Moto3DFilmShotSource::opensContinuous()), whether or not an action goes on
+     * across it, the incoming shot opens on the layout and the state the outgoing one ends on: both in one set; every person
+     * of both shots at the same place, heading and pose; the vehicle at the same place, heading and rolled distance; every
+     * part of both shots on the same parent, with the same variant and visibility; every person wearing and holding the
+     * same items on the same slots and hands, and every target of both shots keeping the same marks (carriedGaps()).
+     *
+     * At a boundary the source opens on the vehicle still moving on (Moto3DFilmShotSource::opensMoving()), in one set, the
+     * vehicle opens at the place, heading, rolled distance and speed the outgoing shot leaves it at, whatever the
+     * transition: a cut neither stops it nor moves it on in time. The vehicle of a link is then compared once, there.
+     * The speed is compared when the tolerance release the incoming execution pins has continuity.speed_mps.
+     *
+     * At a boundary the source opens in place (Moto3DFilmShotSource::opensInPlace()), in one set, the vehicle opens at the
+     * place and heading the outgoing shot leaves it at: only the camera changes.
+     *
+     * At any of these boundaries in one set, every prop both shots stand where they opened them opens the incoming shot on
+     * the parent, at the place and turned as the outgoing one leaves it (placedGaps()).
+     *
+     * @param  list<array<string, mixed>>  $links  links()
+     * @param  array{plan: array<string, mixed>, execution: array<string, mixed>, at_ms: int}  $leaving  the outgoing shot at the end of its used range
+     * @param  array{plan: array<string, mixed>, execution: array<string, mixed>, at_ms: int}  $entering  the incoming shot at the start of its used range
+     * @param  bool  $continuous  whether the source opens the incoming shot continuous
+     * @param  bool  $moving  whether the source opens the incoming shot on the vehicle still moving on from the outgoing one (Moto3DFilmShotSource::opensMoving()): in one set, the vehicle opens at the place, heading, rolled distance and speed it leaves at, whatever the transition
+     * @param  bool  $inPlace  whether the source opens the incoming shot in place after the outgoing one (Moto3DFilmShotSource::opensInPlace())
+     * @return list<array{code: string, subject: string, message: string}>
+     */
+    private static function linkProblems(string $from, string $to, array $links, array $leaving, array $entering, bool $sameSet, bool $continuous = false, bool $moving = false, bool $inPlace = false): array
+    {
+        $tolerance = Moto3DTolerances::get('continuity', Moto3DTolerances::pinOf($entering['execution']));
+        $end = Video3DShotService::continuityState($leaving['plan'], $leaving['at_ms'], $sameSet, $leaving['execution']);
+        $start = Video3DShotService::continuityState($entering['plan'], $entering['at_ms'], $sameSet, $entering['execution']);
+        $bindings = static fn (array $execution): array => array_column(array_values(array_filter((array) ($execution['bindings'] ?? []), static fn (mixed $row): bool => is_array($row) && is_string($row['binding_id'] ?? null))), null, 'binding_id');
+        $clock = static fn (array $binding): ?array => is_numeric($binding['parameters']['duration_ms'] ?? null) && is_numeric($binding['parameters']['progress_from_ms'] ?? null) && is_numeric($binding['parameters']['progress_to_ms'] ?? null) ? array_map('intval', array_intersect_key($binding['parameters'], array_flip(['duration_ms', 'progress_from_ms', 'progress_to_ms']))) : null;
+        [$outgoing, $incoming] = [$bindings($leaving['execution']), $bindings($entering['execution'])];
+        $found = [];
+
+        if ($continuous) {
+            $label = "Ranh giới continuous {$from} ({$leaving['at_ms']} ms) → {$to} ({$entering['at_ms']} ms)";
+            $said = $sameSet ? self::stateGaps($end, $start, array_values(array_intersect(array_column($end['characters'], 'id'), array_column($start['characters'], 'id'))), true, $tolerance)
+                : ['hai shot không đứng trong cùng một bối cảnh (địa điểm '.json_encode($leaving['plan']['sources']['location_id'] ?? null).' và '.json_encode($entering['plan']['sources']['location_id'] ?? null).'): chuyển continuous giữ nguyên bố cục và trạng thái.'];
+            $parts = [array_column($end['parts'], null, 'part_id'), array_column($start['parts'], null, 'part_id')];
+
+            foreach (array_intersect_key(...$parts) as $id => $row) {
+                foreach (['parent', 'variant', 'visible'] as $field) {
+                    if (($row[$field] ?? null) !== ($parts[1][$id][$field] ?? null)) {
+                        $said[] = "part {$id}: {$field} là ".json_encode($row[$field] ?? null).' ở cuối nhưng '.json_encode($parts[1][$id][$field] ?? null).' ở đầu.';
+                    }
+                }
+            }
+
+            $said = [...$said, ...self::carriedGaps($end, $start, array_values(array_intersect(array_column($end['characters'], 'id'), array_column($start['characters'], 'id'))), $leaving, $entering)];
+
+            foreach ($said as $message) {
+                $found[] = self::problem('continuity_mismatch', $to, "{$label}: {$message}");
+            }
+        }
+
+        if ($moving && $sameSet && ! $continuous) {
+            foreach (self::stateGaps($end, $start, [], true, $tolerance) as $message) {
+                $found[] = self::problem('continuity_mismatch', $to, "Ranh giới {$from} ({$leaving['at_ms']} ms) → {$to} ({$entering['at_ms']} ms), nguồn mở {$to} khi xe vẫn đang chạy tiếp: {$message}");
+            }
+        }
+
+        if ($inPlace && $sameSet && ! $continuous && ! $moving) {
+            foreach (self::stateGaps($end, $start, [], true, $tolerance) as $message) {
+                $found[] = self::problem('continuity_mismatch', $to, "Ranh giới {$from} ({$leaving['at_ms']} ms) → {$to} ({$entering['at_ms']} ms), nguồn mở {$to} tại chỗ sau shot trước (cùng cảnh, địa điểm và zone; chỉ camera đổi): {$message}");
+            }
+        }
+
+        foreach ($links as $link) {
+            $first = $outgoing[$link['from_binding']] ?? null;
+            $second = $incoming[$link['to_binding']] ?? null;
+            $label = "Ranh giới {$from} ({$leaving['at_ms']} ms) → {$to} ({$entering['at_ms']} ms), {$link['from_binding']} → {$link['to_binding']}";
+            $say = static function (string $message) use (&$found, $to, $label): void {
+                $found[] = self::problem('continuity_mismatch', $to, "{$label}: {$message}");
+            };
+
+            if ($first === null || $second === null) {
+                $say(($first === null ? $from : $to).' không có binding mà liên kết tiếp nối nói tới.');
+
+                continue;
+            }
+
+            $actor = (string) $link['actor'];
+            $writesVehicle = static fn (array $binding): bool => array_filter((array) ($binding['writes'] ?? []), static fn (mixed $write): bool => is_string($write) && str_starts_with($write, 'vehicle.')) !== [];
+
+            foreach ($continuous && $sameSet ? [] : self::stateGaps($end, $start, preg_match('/^CH\d+$/', $actor) === 1 ? [$actor] : [], $sameSet && ! $moving && ($actor === 'vehicle' || $writesVehicle($first) || $writesVehicle($second)), $tolerance) as $message) {
+                $say($message);
+            }
+
+            [$p, $q] = [$clock($first), $clock($second)];
+
+            if ($p !== null && $q !== null && ($p['duration_ms'] !== $q['duration_ms'] || $p['progress_to_ms'] !== $q['progress_from_ms'])) {
+                $say("đồng hồ action dừng ở {$p['progress_to_ms']}/{$p['duration_ms']} ms nhưng tiếp ở {$q['progress_from_ms']}/{$q['duration_ms']} ms: hai shot phải lấy hai khoảng liền nhau của cùng một action.");
+            }
+
+            if ($q !== null && is_numeric($link['progress_from'] ?? null) && abs((float) $link['progress_from'] - $q['progress_from_ms'] / max(1, $q['duration_ms'])) > (float) $tolerance['progress']) {
+                $say("liên kết nói action đã chạy {$link['progress_from']} nhưng {$link['to_binding']} tiếp từ {$q['progress_from_ms']}/{$q['duration_ms']} ms.");
+            }
+        }
+
+        if ($sameSet && ($continuous || $moving || $inPlace || $links !== [])) {
+            foreach (self::placedGaps($end, $start, $tolerance) as $message) {
+                $found[] = self::problem('continuity_mismatch', $to, "Ranh giới {$from} ({$leaving['at_ms']} ms) → {$to} ({$entering['at_ms']} ms): {$message}");
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * @param  array<string, mixed>  $end  Video3DShotService::continuityState() of the outgoing shot at the end of its used range
+     * @param  array<string, mixed>  $start  Video3DShotService::continuityState() of the incoming shot at the start of its used range
+     * @param  array<string, mixed>  $tolerance  the continuity tolerances of the incoming execution (position_m, angle_deg)
+     * @return list<string> the props both shots stand where they opened them (placed, Video3DShotService::placedAt()) that the incoming shot opens otherwise than the outgoing one leaves them: on another parent, or at a place or a turn about an axis past the tolerance
+     */
+    private static function placedGaps(array $end, array $start, array $tolerance): array
+    {
+        $was = array_column(array_values(array_filter((array) ($end['placed'] ?? []), 'is_array')), null, 'item');
+        $turn = static fn (mixed $a, mixed $b): float => abs(fmod(fmod((float) $a - (float) $b, 360.0) + 540.0, 360.0) - 180.0);
+        $said = [];
+
+        foreach (array_filter((array) ($start['placed'] ?? []), 'is_array') as $row) {
+            $before = $was[$row['item'] ?? ''] ?? null;
+
+            if ($before === null) {
+                continue;
+            }
+
+            if ($before['parent'] !== $row['parent']) {
+                $said[] = "đạo cụ {$row['item']} ở {$before['parent']} lúc cuối nhưng ở {$row['parent']} lúc đầu.";
+
+                continue;
+            }
+
+            $distance = sqrt(array_sum(array_map(static fn (int $i): float => ((float) $before['position'][$i] - (float) $row['position'][$i]) ** 2, [0, 1, 2])));
+            $angle = max(array_map(static fn (int $i): float => $turn($before['rotation_deg'][$i], $row['rotation_deg'][$i]), [0, 1, 2]));
+
+            if ($distance > (float) $tolerance['position_m']) {
+                $said[] = "chỗ đặt {$row['item']} trên {$row['parent']} lệch ".round($distance, 4)." m, quá dung sai {$tolerance['position_m']} m.";
+            }
+
+            if ($angle > (float) $tolerance['angle_deg']) {
+                $said[] = "hướng {$row['item']} trên {$row['parent']} lệch ".round($angle, 2)."°, quá dung sai {$tolerance['angle_deg']}°: không động tác nào xoay nó giữa hai shot.";
+            }
+        }
+
+        return $said;
+    }
+
+    /**
+     * @param  array<string, mixed>  $end  Video3DShotService::continuityState() of the outgoing shot at the end of its used range
+     * @param  array<string, mixed>  $start  Video3DShotService::continuityState() of the incoming shot at the start of its used range
+     * @param  list<string>  $people  the people of both shots
+     * @param  array{plan: array<string, mixed>, execution: array<string, mixed>, at_ms: int}  $leaving  the outgoing shot
+     * @param  array{plan: array<string, mixed>, execution: array<string, mixed>, at_ms: int}  $entering  the incoming shot
+     * @return list<string> what the people of both shots wear and hold and the marks kept on a target both shots have (carried, Video3DShotService::carriedAt()) that the incoming shot does not open with as the outgoing one ends: an item on another slot or hand, or on none; a mark lost or one that was not there. An item the first frame of the incoming shot itself puts on a person whom the outgoing shot ends without it at all (initial_state.carried, from first_frame of that shot) is not a gap of the carry: the sources stage it anew, and its plan carries the planner.continuity_conflict the render policy rules on
+     */
+    private static function carriedGaps(array $end, array $start, array $people, array $leaving, array $entering): array
+    {
+        $said = [];
+        $items = static fn (array $state, string $list, string $place): array => array_column(array_map(static fn (array $row): array => ['key' => $row['character'].'.'.$row[$place], 'item' => $row['item']], array_values(array_filter((array) ($state['carried'][$list] ?? []), static fn (mixed $row): bool => is_array($row) && in_array($row['character'] ?? null, $people, true)))), 'item', 'key');
+        $shotId = (string) ($entering['plan']['shot_id'] ?? '');
+        $ended = array_map(static fn (array $row): string => $row['character'].'|'.$row['item'], array_values(array_filter([...(array) ($end['carried']['worn'] ?? []), ...(array) ($end['carried']['held'] ?? [])], 'is_array')));
+
+        foreach (['worn' => 'slot', 'held' => 'hand'] as $list => $place) {
+            [$was, $is] = [$items($end, $list, $place), $items($start, $list, $place)];
+            $staged = array_column(array_map(static fn (array $row): array => ['key' => $row['character'].'.'.$row[$place], 'item' => $row['item']], array_values(array_filter((array) ($entering['plan']['initial_state']['carried'][$list] ?? []), static fn (mixed $row): bool => is_array($row) && ($row['from']['source'] ?? null) === 'first_frame' && ($row['from']['shot_id'] ?? null) === $shotId && ! in_array($row['character'].'|'.$row['item'], $ended, true)))), 'item', 'key');
+
+            foreach (array_unique([...array_keys($was), ...array_keys($is)]) as $key) {
+                if (! isset($was[$key]) && isset($is[$key]) && ($staged[$key] ?? null) === $is[$key]) {
+                    continue;
+                }
+
+                if (($was[$key] ?? null) !== ($is[$key] ?? null)) {
+                    $said[] = ($list === 'worn' ? 'đồ đeo' : 'vật cầm')." ở {$key} là ".json_encode($was[$key] ?? null).' ở cuối nhưng '.json_encode($is[$key] ?? null).' ở đầu.';
+                }
+            }
+        }
+
+        $targets = static fn (array $shot): array => [
+            ...array_map(static fn (mixed $row): string => 'part:'.($row['part_id'] ?? ''), (array) ($shot['plan']['initial_state']['parts'] ?? [])),
+            ...array_map(static fn (mixed $row): string => (string) ($row['id'] ?? ''), (array) ($shot['execution']['resources'] ?? [])),
+            ...array_map(static fn (mixed $row): string => 'object:'.($row['id'] ?? ''), (array) ($shot['plan']['environment']['instance']['components'] ?? [])),
+        ];
+        $both = array_intersect($targets($leaving), $targets($entering));
+        $marks = static fn (array $state): array => array_column(array_values(array_filter((array) ($state['carried']['surfaces'] ?? []), static fn (mixed $row): bool => is_array($row) && in_array($row['target'] ?? null, $both, true))), 'target', 'id');
+        [$was, $is] = [$marks($end), $marks($start)];
+
+        foreach (array_diff_key($was, $is) as $id => $target) {
+            $said[] = "dấu {$id} trên {$target} có ở cuối nhưng không có ở đầu.";
+        }
+
+        foreach (array_diff_key($is, $was) as $id => $target) {
+            $said[] = "dấu {$id} trên {$target} có ở đầu nhưng không có ở cuối.";
+        }
+
+        return $said;
+    }
+
+    /**
+     * @param  array<string, mixed>  $end  Video3DShotService::continuityState() of the outgoing shot at the end of its used range
+     * @param  array<string, mixed>  $start  Video3DShotService::continuityState() of the incoming shot at the start of its used range
+     * @param  list<string>  $people  the people compared
+     * @param  bool  $vehicle  whether the vehicle is compared
+     * @param  array<string, mixed>  $tolerance  the continuity tolerance (Moto3DTolerances)
+     * @return list<string> what differs beyond the tolerance: a person in one shot only, the place, heading and pose of a person; the place, heading, rolled distance and speed (continuity.speed_mps, when the tolerance release has it) of the vehicle
+     */
+    private static function stateGaps(array $end, array $start, array $people, bool $vehicle, array $tolerance): array
+    {
+        $byId = static fn (array $state): array => array_column(array_values(array_filter((array) $state['characters'], 'is_array')), null, 'id');
+        $gap = static fn (mixed $p, mixed $q): float => sqrt(array_sum(array_map(static fn (int $i): float => ((float) ($p[$i] ?? 0) - (float) ($q[$i] ?? 0)) ** 2, [0, 1, 2])));
+        $turn = static fn (mixed $a, mixed $b): float => abs(fmod(fmod((float) $a - (float) $b, 360.0) + 540.0, 360.0) - 180.0);
+        [$was, $is] = [$byId($end), $byId($start)];
+        $said = [];
+
+        foreach ($people as $actor) {
+            [$a, $b] = [$was[$actor] ?? null, $is[$actor] ?? null];
+
+            if ($a === null || $b === null) {
+                $said[] = "{$actor} chỉ có ở một trong hai shot.";
+
+                continue;
+            }
+
+            if (($distance = $gap($a['position'], $b['position'])) > (float) $tolerance['position_m']) {
+                $said[] = "vị trí {$actor} lệch ".round($distance, 4)." m, quá dung sai {$tolerance['position_m']} m.";
+            }
+
+            if (($angle = $turn($a['heading_deg'], $b['heading_deg'])) > (float) $tolerance['angle_deg']) {
+                $said[] = "hướng {$actor} lệch ".round($angle, 2)."°, quá dung sai {$tolerance['angle_deg']}°.";
+            }
+
+            if (($a['pose'] ?? null) !== ($b['pose'] ?? null)) {
+                $said[] = "tư thế {$actor} là ".json_encode($a['pose'] ?? null).' ở cuối nhưng '.json_encode($b['pose'] ?? null).' ở đầu: không khởi động lại tư thế qua ranh giới.';
+            }
+        }
+
+        if (! $vehicle) {
+            return $said;
+        }
+
+        if (($distance = $gap($end['vehicle']['position'] ?? null, $start['vehicle']['position'] ?? null)) > (float) $tolerance['position_m']) {
+            $said[] = 'vị trí xe lệch '.round($distance, 4)." m, quá dung sai {$tolerance['position_m']} m.";
+        }
+
+        if (($angle = $turn($end['vehicle']['heading_deg'] ?? 0, $start['vehicle']['heading_deg'] ?? 0)) > (float) $tolerance['angle_deg']) {
+            $said[] = 'hướng xe lệch '.round($angle, 2)."°, quá dung sai {$tolerance['angle_deg']}°.";
+        }
+
+        [$rolledEnd, $rolledStart] = [$end['vehicle']['distance_m'] ?? null, $start['vehicle']['distance_m'] ?? null];
+
+        if (is_numeric($rolledEnd) && is_numeric($rolledStart) && abs((float) $rolledEnd - (float) $rolledStart) > (float) $tolerance['position_m']) {
+            $said[] = "xe đã lăn {$rolledEnd} m ở cuối nhưng {$rolledStart} m ở đầu: góc bánh không được quay lại từ đầu qua ranh giới.";
+        }
+
+        [$speedEnd, $speedStart] = [$end['vehicle']['speed_mps'] ?? null, $start['vehicle']['speed_mps'] ?? null];
+
+        if (is_numeric($speedEnd) && is_numeric($speedStart) && is_numeric($tolerance['speed_mps'] ?? null) && abs((float) $speedEnd - (float) $speedStart) > (float) $tolerance['speed_mps']) {
+            $said[] = "xe chạy {$speedEnd} m/s ở cuối nhưng {$speedStart} m/s ở đầu (lệch ".round(abs((float) $speedEnd - (float) $speedStart), 4)." m/s, quá dung sai {$tolerance['speed_mps']} m/s): cắt cảnh không làm xe dừng lại, chạy nhanh lên hay nhảy thời gian.";
+        }
+
+        return $said;
     }
 
     /**

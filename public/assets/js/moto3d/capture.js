@@ -3,8 +3,8 @@ import { createStage, createStageWithAssets, checkViewState } from './stage.js';
 import { loadPinnedAssets } from './asset-loader.js';
 import { createRenderer, createEnvironmentMap, FramePipeline, SubjectMaskPass, actionHands, subjectObjects, wornObjects } from './render-passes.js';
 import { applyCameraState } from './camera-rig.js';
-import { cutawayOf, cutawayProblems, maskSubjectsAt, renderLayerProblems } from './camera-check.js';
-import { applyPolicy, inputPolicy, policyWarning } from './execution-contract.js';
+import { contactCovers, coverCorners, cutawayOf, cutawayProblems, maskSubjectsAt, renderLayerProblems, requirementFrames } from './camera-check.js';
+import { applyPolicy, inputPolicy, policyContent, policyWarning } from './execution-contract.js';
 import { checkPlan, discreteState, frameCount, frameTimeMs, stateAt } from './timeline-evaluator.js';
 import { MESH_UNBUILDABLE, buildModel, inputProblems } from './model-builder.js';
 import { problemText } from './contract.js';
@@ -55,7 +55,10 @@ import { SEQUENCE_INVALID, blendAt, locate, sequenceContinuity, sequenceFrameCou
  * layers, and those the planner handed in as `planner_warnings`), `frame_warnings` (the warnings of each frame),
  * `conformance` (the time-coded lines of the approved prompt, `prompt_lines`, against what plays in their range),
  * `cutaway` and `stills` (the first, the middle and the last frame, kept as key frames). A relaxed mode pinned
- * without its policy document refuses the input (`execution.pin_mismatch` at /policy).
+ * without its policy document refuses the input (`execution.pin_mismatch` at /policy). An error of the block class
+ * content (contentFailures(): a mandatory requirement of the source the frames do not meet) fails its layer but, when it
+ * is all that fails, never refuses the export: the frames are rendered as the diagnostic of a shot (or a film) that has not
+ * passed its content and the report adds `content` {ok: false, problems}.
  */
 
 /** @var {string} */
@@ -294,6 +297,22 @@ export function failingProblems(layers) {
 }
 
 /**
+ * @param {{data:object, executable:object, performance:object}} layers
+ * @param {function(object): object} policyOf the render policy (inputPolicy of execution-contract.js) a problem is held to
+ * @return {Array<object>} every error of the failing layers when each is of the block classes content or action_contact of its policy
+ * (the error of a mandatory requirement of the source: requirement_id, mandatory true; a contact an action needs: contact_required
+ * true — under a policy that keeps those, policyContent(), Moto3DRenderPolicy::contentSplit())
+ * and no layer fails without an error: the frames are rendered and kept as the diagnostic of a shot that has not passed its content,
+ * its layers still fail and it is never a pass; empty when nothing fails or anything else does, which refuses the export
+ */
+export function contentFailures(layers, policyOf) {
+    const failing = failingProblems(layers);
+    const silent = ['data', 'executable', 'performance'].some((name) => layers[name] && !layers[name].ok && !layers[name].problems.some(isError));
+    if (failing.length === 0 || silent) return [];
+    return failing.every((problem) => isObject(problem) && policyContent(policyOf(problem), problem)) ? failing : [];
+}
+
+/**
  * @param {string} message
  * @param {object} fields
  * @return {object} the problem of an execution this runtime cannot run (CONTRACT §4)
@@ -382,6 +401,33 @@ export function engineOf(input, execution) {
 }
 
 /**
+ * @param {object|null} model the model of the shot (Moto3DModel)
+ * @param {{ref:string, region:{kind:string, anchors:string[]}}} item a requirement on a region of the part regions contract
+ * @return {boolean} whether the model gives the region: for span, the part carries both anchors of its binding (its geometry then runs from the one to the other, so the ID pass draws the part); any other region is told by the objects the stage has for it
+ */
+function regionBuilt(model, item) {
+    if (item.region.kind !== 'span') return true;
+    const id = /^part:(P\d+)$/.exec(item.ref);
+    const part = id && model && Array.isArray(model.parts) ? model.parts.find((row) => row.part_id === id[1]) : null;
+    const anchors = new Set((part && Array.isArray(part.anchors) ? part.anchors : []).map((anchor) => anchor.id));
+    return item.region.anchors.length === 2 && item.region.anchors.every((anchor) => anchors.has(anchor));
+}
+
+/**
+ * What the ID pass keeps beside a part measured on a region of the part regions contract in the drawing of the part
+ * alone (render-passes.js self_occluders): lens, the lamp itself (its own housing, the lens faces being the subject);
+ * exposed, every other part of the vehicle (the assembly, neither seen nor hidden); span, nothing (every solid hides it).
+ * @param {object} stage
+ * @param {{ref:string, region:{kind:string}}} item
+ * @return {THREE.Object3D[]}
+ */
+function regionOccluders(stage, item) {
+    if (item.region.kind === 'lens') return subjectObjects(stage, item.ref);
+    if (item.region.kind !== 'exposed' || !stage.model || !stage.model.parts) return [];
+    return [...stage.model.parts.entries()].filter(([id]) => `part:${id}` !== item.ref).map(([, group]) => group);
+}
+
+/**
  * The render layer of a shot that pins an execution: every frame of `frames` that has something to measure is put on the
  * stage from its state (`apply`), rendered by the ID pass for each subject and detail maskSubjectsAt() names (on the
  * objects of the stage that bear it: subjectObjects, its `fallback` when the stage has none, a person with what the
@@ -392,7 +438,12 @@ export function engineOf(input, execution) {
  * shows (its number on the film) at a time of the shot. With the library (the model and the behavior catalogue the
  * execution pins) a result is read the way its template says (camera-check.js requiredDetails: each part it is read
  * on alone, a process over its stage, a person clear of the vehicle — measured with the vehicle's objects and whether
- * the state shows the person).
+ * the state shows the person). A requirement of the source (`checks`) is measured outside the contact patches that lie on
+ * its subject on that frame (camera-check.js contactCovers(): a cloth on the face it wipes; `contact_covers` names their
+ * contacts); a result never is. A part a requirement reads on a region of the part regions contract (`region`) is drawn
+ * on that region — its lens faces with the lamp kept beside them, or the part with the rest of the vehicle kept beside
+ * it (regionOccluders()) —, with the box of what is seen (`seen_box`); a region the model does not give (regionBuilt())
+ * or the stage has nothing for is measured as showing nothing, never left unjudged.
  * @param {{renderer:object, stage:object, plan:object, execution:object, frames:Array<number|{frame:number, t_ms:number}>, width:number, height:number, tolerances?:object|null, library?:{model?:object|null, behaviors?:object|null}|null, apply:function(object, number):void, Pass?:Function}} options Pass = the ID pass class (SubjectMaskPass)
  * @return {{rows:Array<{frame:number, t_ms:number, measured:Array<object>}>, problems:Array<object>, summary:{pass:string, frames:number[], measured:number}}}
  */
@@ -411,10 +462,10 @@ export function measureRenderLayer(options) {
             const exact = (t * fps) / 1000;
             const local = Math.abs(exact - Math.round(exact)) < 1e-6 ? Math.round(exact) : exact;
             const wanted = maskSubjectsAt(plan, execution, local, options.library || null).map((item) => {
-                const own = subjectObjects(stage, item.ref, item);
+                const own = item.region && !regionBuilt(options.library && options.library.model, item) ? [] : subjectObjects(stage, item.ref, item);
                 return { item, objects: own.length === 0 && item.fallback ? subjectObjects(stage, item.fallback) : own };
             });
-            const measurable = wanted.filter((found) => found.objects.length > 0 || found.item.lit_point === true);
+            const measurable = wanted.filter((found) => found.objects.length > 0 || found.item.lit_point === true || Boolean(found.item.region));
             if (measurable.length === 0) continue;
             const state = stage.stateAt(t);
             options.apply(state, t);
@@ -426,12 +477,16 @@ export function measureRenderLayer(options) {
                 const person = /^character:(CH\d+)$/.exec(found.item.ref);
                 if (person) found.objects = [...found.objects, ...wornObjects(stage, state, person[1])];
                 if (found.item.clear_of) found.item = { ...found.item, shown: !person || !state.characters[person[1]] || state.characters[person[1]].visible !== false };
+                found.covers = Array.isArray(found.item.checks) ? contactCovers(stage.compiled || null, state, execution, stage.props || null, options.tolerances || stage.tolerances || null, [found.item.ref]) : [];
+                if (found.covers.length > 0) found.item = { ...found.item, contact_covers: found.covers.map((cover) => cover.constraint_id).sort() };
             }
             const hands = measurable.map((found) => (found.item.held ? actionHands(stage, state, found.item.held, execution && execution.constraints).hands : []));
             const measured = pass.measure(measurable.map((found) => ({
                 ref: found.item.ref, objects: found.objects,
-                ...(found.item.lit_point ? { self_occluders: subjectObjects(stage, found.item.ref) } : {}),
+                ...(found.item.lit_point ? { self_occluders: subjectObjects(stage, found.item.ref), lit: true } : {}),
+                ...(found.item.region ? { self_occluders: regionOccluders(stage, found.item), seen_box: true } : {}),
                 ...(found.item.scale ? { scale: found.item.scale } : {}), ...(found.item.clear_of ? { clear_of: subjectObjects(stage, found.item.clear_of) } : {}),
+                ...(found.covers.length > 0 ? { covers: found.covers.map(coverCorners) } : {}),
             })));
             measuredCount += measured.length;
             rows.push({ frame: n, t_ms: t, measured: measured.map((value, k) => ({ ...measurable[k].item, ...value, objects: measurable[k].objects.length, hands: hands[k] })) });
@@ -441,7 +496,7 @@ export function measureRenderLayer(options) {
     }
     return {
         rows,
-        problems: renderLayerProblems(rows, { plan, tolerances: options.tolerances || null, width, height }),
+        problems: renderLayerProblems(rows, { plan, execution, library: options.library || null, tolerances: options.tolerances || null, width, height }),
         summary: { pass: RENDER_PASS, frames: rows.map((row) => row.frame), measured: measuredCount,
             ...(cameraRays.length ? { geometry: { engine: 'three-mesh-bvh', diagnostic_only: true, camera_rays: cameraRays } } : {}) },
     };
@@ -450,20 +505,24 @@ export function measureRenderLayer(options) {
 /**
  * The frames of the film the render layer of a sequence measures for one of its shots: the film frames that show the
  * frames a shot export of it samples (sampleFrames of its keyframeMoments: one in six, the last, the end of every
- * segment, the first frame of every result), each at or after the time it shows, kept only inside the used range, plus
- * the first and the last frame the shot fills; each with the local time of the shot it shows and the dip over it.
+ * segment, the first frame of every result) and, for a plan of COUNTED_VERSIONS, every frame of the window of each
+ * requirement of the source it measures (camera-check.js requirementFrames()), each at or after the time it shows, kept
+ * only inside the used range, plus the first and the last frame the shot fills; each with the local time of the shot it
+ * shows and the dip over it.
  * @param {object} sequence sequenceOf()
  * @param {number} index a shot of the sequence
+ * @param {object|null} behaviors the behavior catalogue (read with the model of the shot: requirementFrames library)
  * @return {Array<{frame:number, t_ms:number, film_ms:number, blend:object|null}>} frame = the frame of the film, t_ms = the time of the shot it shows
  */
-export function sequenceRenderFrames(sequence, index) {
+export function sequenceRenderFrames(sequence, index, behaviors = null) {
     const shot = sequence.shots[index];
     const range = shot ? shotFrameRanges(sequence)[index] : null;
     if (!range || range.frames < 1) return [];
     const fps = sequence.fps;
     const count = frameCount(shot.plan_duration_ms, fps);
     const film = new Set([range.first_frame, range.last_frame]);
-    for (const k of sampleFrames(count, keyframeMoments(shot.execution, fps, count))) {
+    const library = { model: shot.model || null, behaviors };
+    for (const k of new Set([...sampleFrames(count, keyframeMoments(shot.execution, fps, count)), ...requirementFrames(shot.plan, shot.execution, library)])) {
         const n = Math.ceil(((shot.offset_ms + frameTimeMs(k, fps) - shot.local_start_ms) * fps) / 1000 - 1e-9);
         if (n >= range.first_frame && n <= range.last_frame) film.add(n);
     }
@@ -491,7 +550,7 @@ export async function measureSequenceRenderLayer(options) {
     for (const shot of sequence.shots) {
         if (!shot.execution) continue;
         const shown = [];
-        for (const row of sequenceRenderFrames(sequence, shot.index)) {
+        for (const row of sequenceRenderFrames(sequence, shot.index, options.behaviors || null)) {
             if (row.blend && row.blend.alpha > 0) summary.dips.push({ frame: row.frame, shot_id: shot.shot_id, alpha: row.blend.alpha });
             else shown.push({ frame: row.frame, t_ms: row.t_ms });
         }
@@ -848,7 +907,7 @@ export class CaptureSession {
                 const result = await checks.runShotChecks(this.stage, this.input.raw, { frames, fps, keyframes, ...(this.cutaway ? { cutaway: this.cutaway } : {}) });
                 answered = isObject(result) ? result : null;
                 layers = { data: layerOf(result && result.data), executable: layerOf(result && result.executable), performance: layerOf(result && result.performance) };
-                if (!layers.performance.skipped) layers.performance = this.withRenderLayer(layers.performance, frames, shotId);
+                if (!layers.performance.skipped) layers.performance = this.withRenderLayer(layers.performance, [...new Set([...frames, ...requirementFrames(this.input.plan, execution, { model: this.input.model, behaviors: this.input.raw.behaviors || null })])].sort((a, b) => a - b), shotId);
                 if (!layers.performance.skipped && this.cutaway && typeof this.cutaway.error === 'string') {
                     layers.performance = { ...layers.performance, problems: [...layers.performance.problems, policyWarning('camera.cutaway', this.policy, {
                         shot_id: shotId, path: '/camera', actual: { hidden: [], error: this.cutaway.error },
@@ -867,17 +926,20 @@ export class CaptureSession {
         }
         this.layers = layers;
         const failing = failingProblems(layers);
+        const content = contentFailures(layers, () => this.policy);
         const unsupportedRun = failing.some((problem) => problem.code === RUNTIME_UNSUPPORTED);
-        this.failure = failing.length === 0 ? null : { code: unsupportedRun ? EXECUTION_RUNTIME_UNSUPPORTED : EXECUTION_CHECK_FAILED, problems: failing };
+        this.failure = failing.length === 0 || content.length > 0 ? null : { code: unsupportedRun ? EXECUTION_RUNTIME_UNSUPPORTED : EXECUTION_CHECK_FAILED, problems: failing };
         this.reportValue = shotReport({
             input: this.input.raw, plan: this.input.plan, execution, layers, frames, keyframes, fps, count, layout,
             policy: pinned ? this.policy : null,
             checks: { samples: answered ? answered.samples : [], conformance: answered ? answered.conformance ?? null : null, cutaway: this.cutaway },
         });
+        if (content.length > 0) this.reportValue = { ...this.reportValue, content: { ok: false, problems: content } };
     }
 
     /**
-     * The performance layer with the render layer of the loaded shot added (measureRenderLayer on the sampled frames);
+     * The performance layer with the render layer of the loaded shot added (measureRenderLayer on the sampled frames, and
+     * for a plan of COUNTED_VERSIONS every frame of the windows of its requirements: camera-check.js requirementFrames());
      * without a renderer nothing can be measured, which fails the layer (execution.runtime_unsupported).
      * @param {{ok:boolean, problems:Array<object>}} performance
      * @param {number[]} frames
@@ -1003,8 +1065,8 @@ export class CaptureSession {
                 return { stage: slot.stage, apply: (state, t) => { slot.stage.apply(state, aspect); slot.stage.environment.update(this.renderer, t); } };
             },
         });
+        const policyFor = (problem) => inputPolicy(sequence.shots.find((shot) => shot.shot_id === problem.shot_id) || null, input);
         if (render) {
-            const policyFor = (problem) => inputPolicy(sequence.shots.find((shot) => shot.shot_id === problem.shot_id) || null, input);
             render.problems = render.problems.map((problem) => applyPolicy([problem], policyFor(problem))[0]);
             continuity.problems = continuity.problems.map((problem) => applyPolicy([problem], policyFor(problem))[0]);
             continuity.ok = !continuity.problems.some(isError);
@@ -1019,8 +1081,10 @@ export class CaptureSession {
             performance,
         };
         const failing = failingProblems(this.layers);
-        this.failure = failing.length === 0 ? null : { code: executable.length > 0 ? EXECUTION_RUNTIME_UNSUPPORTED : EXECUTION_CHECK_FAILED, problems: failing };
+        const content = contentFailures(this.layers, policyFor);
+        this.failure = failing.length === 0 || content.length > 0 ? null : { code: executable.length > 0 ? EXECUTION_RUNTIME_UNSUPPORTED : EXECUTION_CHECK_FAILED, problems: failing };
         this.reportValue = sequenceReport({ input, sequence, layers: this.layers, continuity });
+        if (content.length > 0) this.reportValue = { ...this.reportValue, content: { ok: false, problems: content } };
         await this.slotReady(0);
         await this.renderFrame(0);
         await nextFrame();

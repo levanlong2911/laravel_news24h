@@ -10,25 +10,37 @@ use RuntimeException;
 /** Pure builder: no DB, image decoding, provider, queue or mutable global state. */
 final class Moto3DProceduralModelBuilder
 {
-    public const VERSION = 'moto-procedural-builder-v1';
+    public const VERSION = 'moto-procedural-builder-v3';
 
-    public static function identity(): array
+    /**
+     * @param  ?array<string, mixed>  $bindingCatalog  the catalog Moto3DPartGeometryBindings read: its format, version, file hash and resolver hash enter the identity; null for a build without geometry bindings
+     * @return array<string, string> what the build is made by
+     */
+    public static function identity(?array $bindingCatalog = null): array
     {
-        return ['mode' => 'procedural', 'builder_version' => self::VERSION, 'builder_sha256' => 'sha256:'.hash_file('sha256', __FILE__), 'template_version' => Moto3DProceduralTemplates::VERSION, 'template_sha256' => Moto3DProceduralTemplates::hash(), 'draft_version' => Moto3DModelDraft::DRAFT_VERSION];
+        return ['mode' => 'procedural', 'builder_version' => self::VERSION, 'builder_sha256' => 'sha256:'.hash_file('sha256', __FILE__), 'template_version' => Moto3DProceduralTemplates::VERSION, 'template_sha256' => Moto3DProceduralTemplates::hash(), 'draft_version' => Moto3DModelDraft::DRAFT_VERSION]
+            + ($bindingCatalog === null ? [] : ['binding_format' => $bindingCatalog['format'], 'binding_catalog_version' => $bindingCatalog['version'], 'binding_catalog_sha256' => $bindingCatalog['sha256'], 'binding_resolver_sha256' => $bindingCatalog['resolver_sha256']]);
     }
 
-    public static function buildKey(string $fingerprint): string
+    /**
+     * @param  ?array<string, mixed>  $bindingCatalog  see identity()
+     */
+    public static function buildKey(string $fingerprint, ?array $bindingCatalog = null): string
     {
-        return CanonicalJson::hash(['source_fingerprint' => $fingerprint, 'builder' => self::identity()]);
+        return CanonicalJson::hash(['source_fingerprint' => $fingerprint, 'builder' => self::identity($bindingCatalog)]);
     }
 
-    /** @return array{document: array, check: array, build: array} */
-    public static function build(array $draft, array $design): array
+    /**
+     * @param  ?array<string, mixed>  $bindingCatalog  the catalog Moto3DPartGeometryBindings read, whose binding of a present part decides its profile; null builds every part by its kind alone
+     * @return array{document: array, check: array, build: array} build holds the identity, the build key, the assumptions and, with a catalog, geometry_bindings: every binding a part was built by, with the design it was checked against and the source of its diameter
+     */
+    public static function build(array $draft, array $design, ?array $bindingCatalog = null): array
     {
         $document = $draft['document'];
         $sourceParts = array_column($design['parts'], null, 'id');
         $fills = array_column($draft['fill'], null, 'part_id');
         $assumptions = [];
+        $bindings = [];
         foreach ($document['parts'] as &$part) {
             if (! $part['present']) {
                 continue;
@@ -38,7 +50,11 @@ final class Moto3DProceduralModelBuilder
                 throw new RuntimeException("Part {$part['part_id']}: chưa có extent để dựng hình.");
             }
             $source = $sourceParts[$part['part_id']];
-            $recipe = Moto3DProceduralTemplates::build($part, $source, $design);
+            $binding = $bindingCatalog === null ? null : Moto3DPartGeometryBindings::resolve($bindingCatalog, $document, $part, $design);
+            $recipe = Moto3DProceduralTemplates::build($part, $source, $design, $binding);
+            if ($binding !== null) {
+                $bindings[] = $binding;
+            }
             $part['generator'] = $recipe['generator'];
             $part['material'] = self::material($source, $design);
             foreach ($part['variants'] as &$variant) {
@@ -62,7 +78,7 @@ final class Moto3DProceduralModelBuilder
             unset($joint);
             foreach ($fill['fields'] as $field) {
                 $path = $field === 'joints.steer' ? $field.'.min' : $field;
-                $part['provenance'][] = ['path' => $path, 'kind' => 'derived', 'basis' => self::VERSION.' / '.Moto3DProceduralTemplates::VERSION.' / '.Moto3DProceduralTemplates::RECIPES[$part['kind']].'; design dimensions retained; template assumptions recorded in validation.build.assumptions'];
+                $part['provenance'][] = ['path' => $path, 'kind' => 'derived', 'basis' => self::VERSION.' / '.Moto3DProceduralTemplates::VERSION.' / '.$recipe['recipe'].($binding === null ? '' : ' / binding '.self::bindingBasis($binding)).'; design dimensions retained; template assumptions recorded in validation.build.assumptions'];
             }
             foreach ($recipe['assumptions'] as $basis) {
                 $assumptions[] = ['part_id' => $part['part_id'], 'path' => 'generator', 'basis' => $basis];
@@ -73,7 +89,7 @@ final class Moto3DProceduralModelBuilder
         $document = Moto3DModelDraft::rigged($document, $draft['fixed']);
         $check = Moto3DModelCheck::procedural($document, self::context($draft));
 
-        return ['document' => $document, 'check' => $check, 'build' => self::identity() + ['build_key' => self::buildKey($document['source_fingerprint']), 'assumptions' => $assumptions]];
+        return ['document' => $document, 'check' => $check, 'build' => self::identity($bindingCatalog) + ['build_key' => self::buildKey($document['source_fingerprint'], $bindingCatalog), 'assumptions' => $assumptions] + ($bindingCatalog === null ? [] : ['geometry_bindings' => $bindings])];
     }
 
     /**
@@ -110,6 +126,21 @@ final class Moto3DProceduralModelBuilder
         }
 
         return [round($axis[0] / $length, 9) + 0.0, 0.0, round($axis[2] / $length, 9) + 0.0];
+    }
+
+    /**
+     * @param  array<string, mixed>  $binding  a binding Moto3DPartGeometryBindings::resolve() gave a part
+     * @return string what the binding builds the part from: the two anchors and the diameter of a straight tube; the relation of the design and the tube of a crest under a tube
+     */
+    private static function bindingBasis(array $binding): string
+    {
+        $tube = $binding['profile'] === 'crest_under_tube' ? $binding['tube'] : $binding;
+        $diameter = $tube['diameter'];
+        $line = "{$tube['start_anchor']} → {$tube['end_anchor']}; diameter {$diameter['feature_id']}.measures.{$diameter['measure_key']} {$diameter['value']} {$diameter['unit']}, basis ".($diameter['basis'] ?? 'not given');
+
+        return $binding['profile'] === 'crest_under_tube'
+            ? "{$binding['binding_id']} (crest under tube {$tube['part_id']}, relation {$binding['relation']['type']} → {$binding['relation']['target']}; tube of binding {$tube['binding_id']}: {$line})"
+            : "{$binding['binding_id']} ({$line})";
     }
 
     public static function context(array $draft): array

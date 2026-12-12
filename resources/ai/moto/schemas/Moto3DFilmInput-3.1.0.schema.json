@@ -1,0 +1,594 @@
+{
+  "title": "Moto3DFilmInput 3.1.0 (moto-3d-film-input-v3)",
+  "description": "The input of the 3D module for one shot of moto-shots-handoff-v2. In shot.camera the SOURCE fields are the camera decisions of the approved answer, handed on unchanged; the DERIVED fields are what PHP computed from them (ids, starts, film times, frames, the focal length and focus in force, the frames valid at the opening, the bindings and the intent hash); RUNTIME data — world positions, transforms, the solved camera path — is never in this document: it belongs to Moto3DCameraPlan, compiled where a 3D build has the transforms. Since 3.0.0: a row of timeline_index may carry the source action ids of its shot (action_ids) and the location and zone its first use opens in (location, zone); an input of 3.0.0 holds to 3.1.0.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "shot_id", "source_fingerprint", "film", "frame_policy", "shot", "timeline_index", "action_ledger", "resources", "execution_bindings", "camera_bindings", "assets", "capabilities", "pins"],
+  "properties": {
+    "version": {"type": "string", "const": "moto-3d-film-input-v3"},
+    "shot_id": {"$ref": "#/$defs/shotId"},
+    "source_fingerprint": {"type": "string", "minLength": 1},
+    "film": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["aspect_ratio", "fps", "total_ms", "total_frames", "music_brief"],
+      "properties": {
+        "aspect_ratio": {"type": "string", "minLength": 1},
+        "fps": {"type": "integer", "minimum": 1},
+        "total_ms": {"type": "integer", "minimum": 1},
+        "total_frames": {"type": "integer", "minimum": 1},
+        "music_brief": {"type": ["string", "null"]}
+      }
+    },
+    "frame_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "fps", "boundary", "interval"],
+      "properties": {
+        "version": {"type": "string", "const": "moto-shots-frames-v1"},
+        "fps": {"type": "integer", "minimum": 1},
+        "boundary": {"type": "string"},
+        "interval": {"type": "string"}
+      }
+    },
+    "shot": {"$ref": "#/$defs/shot"},
+    "timeline_index": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "scene", "order", "previous_shot", "film_start_ms", "film_end_ms", "start_frame", "end_frame", "frame_count"],
+        "properties": {
+          "id": {"$ref": "#/$defs/shotId"},
+          "scene": {"type": "string", "minLength": 1},
+          "order": {"type": "integer", "minimum": 1},
+          "previous_shot": {"type": ["string", "null"]},
+          "film_start_ms": {"$ref": "#/$defs/ms"},
+          "film_end_ms": {"$ref": "#/$defs/ms"},
+          "start_frame": {"$ref": "#/$defs/frame"},
+          "end_frame": {"$ref": "#/$defs/frame"},
+          "frame_count": {"type": "integer", "minimum": 1},
+          "action_ids": {"type": "array", "items": {"type": "string", "minLength": 1}},
+          "location": {"type": ["string", "null"]},
+          "zone": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "action_ledger": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["action_id", "source_action_id", "scene", "operation", "film_start_ms", "film_end_ms", "start_shot", "end_shot", "segments", "duration_ms", "start_frame", "end_frame", "frame_count", "clock", "quantization", "before", "after"],
+        "properties": {
+          "action_id": {"type": "string", "minLength": 1},
+          "source_action_id": {"type": "string", "minLength": 1},
+          "scene": {"type": "string", "minLength": 1},
+          "operation": {"type": ["string", "null"]},
+          "film_start_ms": {"$ref": "#/$defs/ms"},
+          "film_end_ms": {"$ref": "#/$defs/ms"},
+          "start_shot": {"$ref": "#/$defs/shotId"},
+          "end_shot": {"$ref": "#/$defs/shotId"},
+          "duration_ms": {"type": "integer", "minimum": 1},
+          "start_frame": {"$ref": "#/$defs/frame"},
+          "end_frame": {"$ref": "#/$defs/frame"},
+          "frame_count": {"type": "integer", "minimum": 0},
+          "clock": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["start_ms", "end_ms", "timebase", "unit"],
+            "properties": {
+              "start_ms": {"type": "integer", "const": 0},
+              "end_ms": {"type": "integer", "minimum": 1},
+              "timebase": {"type": "string", "const": "action"},
+              "unit": {"type": "string", "const": "ms"}
+            }
+          },
+          "quantization": {"$ref": "#/$defs/quantization"},
+          "segments": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["shot", "phase", "start_ms", "end_ms", "use_ids", "progress_start_ms", "progress_end_ms", "film_start_ms", "film_end_ms", "start_frame", "end_frame", "frame_count"],
+              "properties": {
+                "shot": {"$ref": "#/$defs/shotId"},
+                "phase": {"$ref": "#/$defs/phase"},
+                "start_ms": {"$ref": "#/$defs/ms"},
+                "end_ms": {"$ref": "#/$defs/ms"},
+                "use_ids": {"$ref": "#/$defs/strings"},
+                "progress_start_ms": {"$ref": "#/$defs/ms"},
+                "progress_end_ms": {"$ref": "#/$defs/ms"},
+                "film_start_ms": {"$ref": "#/$defs/ms"},
+                "film_end_ms": {"$ref": "#/$defs/ms"},
+                "start_frame": {"$ref": "#/$defs/frame"},
+                "end_frame": {"$ref": "#/$defs/frame"},
+                "frame_count": {"type": "integer", "minimum": 0}
+              }
+            }
+          },
+          "before": {"type": "object", "required": ["placements", "states"]},
+          "after": {"type": "object", "required": ["placements", "states", "connections"]}
+        }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parts", "connections"],
+      "properties": {
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "kind", "name", "present", "parent", "points"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "kind": {"type": ["string", "null"]},
+              "name": {"type": ["string", "null"]},
+              "present": {"type": ["boolean", "null"]},
+              "parent": {"type": ["string", "null"]},
+              "points": {"type": ["object", "array", "null"]}
+            }
+          }
+        },
+        "connections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "kind", "between", "point"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "kind": {"type": ["string", "null"]},
+              "between": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+              "description": {"type": ["string", "null"]},
+              "point": {"type": ["object", "null"]}
+            }
+          }
+        }
+      }
+    },
+    "execution_bindings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["catalog_version", "actions", "operations"],
+      "properties": {
+        "catalog_version": {"type": ["string", "null"]},
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["action_id", "operation", "phase", "execution", "execution_gap"],
+            "properties": {
+              "action_id": {"type": "string", "minLength": 1},
+              "operation": {"type": ["string", "null"]},
+              "phase": {"$ref": "#/$defs/phase"},
+              "execution": {"type": ["object", "null"]},
+              "execution_gap": {"type": "boolean"}
+            }
+          }
+        },
+        "operations": {
+          "type": "array",
+          "items": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string", "minLength": 1}}}
+        }
+      }
+    },
+    "camera_bindings": {
+      "description": "The binding contract of the camera: for every reference the camera is bound to (target, framing, frame, focus, look_at, rig, focus_from, focus_to — the whole dependency closure, not in_frame alone) the source that gives its geometry, the node, zone or transform it is read from, its state and the hash of that source. A binding that is not ready names its reference; it is never replaced by the centre of the vehicle or of the location.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ref", "kind", "roles", "needs", "by", "source", "node", "state", "sha256", "message"],
+        "properties": {
+          "ref": {"$ref": "#/$defs/ref"},
+          "kind": {"type": ["string", "null"], "enum": ["vehicle", "character", "part", "prop", "object", "location", "zone", "feature", null]},
+          "roles": {"type": "array", "minItems": 1, "items": {"type": "string", "enum": ["target", "framing", "frame", "focus", "look_at", "rig", "focus_from", "focus_to"]}},
+          "needs": {"type": "array", "minItems": 1, "items": {"type": "string", "enum": ["position", "bounds", "transform", "focus_distance", "trajectory", "heading", "rig_transform"]}},
+          "by": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^(camera|SEG[0-9]{2,}|EFF[0-9]{2,})$"}},
+          "source": {"type": "string", "enum": ["model", "model_part", "character_rig", "environment", "none"]},
+          "node": {"type": ["string", "null"]},
+          "state": {"type": "string", "enum": ["ready", "missing", "unsupported", "stale"]},
+          "sha256": {"type": ["string", "null"]},
+          "message": {"type": "string"}
+        }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "semantic_ref", "sha256", "pin", "role"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["model", "part_node", "background", "character"]},
+          "semantic_ref": {"type": "string", "minLength": 1},
+          "model_id": {"type": "string", "minLength": 1},
+          "node": {"type": "string", "minLength": 1},
+          "image_id": {"type": "string"},
+          "artifact_id": {"type": "string", "minLength": 1},
+          "image_code": {"type": "string"},
+          "use_ids": {"$ref": "#/$defs/strings"},
+          "sha256": {"type": "string", "minLength": 1},
+          "pin": {"type": "object"},
+          "role": {"type": "string", "enum": ["vehicle_geometry", "part_geometry", "environment_plate", "character_reference"]}
+        }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "requirements"],
+      "properties": {
+        "level": {"type": "string", "enum": ["full", "layout_only", "blocked"]},
+        "requirements": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "ref", "required_for", "state", "message"],
+            "properties": {
+              "code": {"type": "string", "enum": ["film_profile", "model", "part_node", "geometry_profile", "camera_binding", "behavior", "action_continuation", "background_plate", "character_reference"]},
+              "ref": {"type": "string", "minLength": 1},
+              "required_for": {"type": "string", "enum": ["layout", "full"]},
+              "state": {"type": "string", "enum": ["ready", "missing", "unsupported", "stale"]},
+              "message": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "pins": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sources", "versions", "execution_gaps", "camera_intent_hash", "camera_catalog"],
+      "properties": {
+        "camera_intent_hash": {"type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$"},
+        "camera_catalog": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["format", "version", "sha256"],
+          "properties": {"format": {"type": "string", "const": "moto-camera-catalog-v1"}, "version": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}}
+        },
+        "semantic_fingerprint": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "asset_fingerprint": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "sources": {"type": ["object", "array"]},
+        "versions": {"type": ["object", "null"]},
+        "execution_gaps": {"type": "array", "items": {"type": "object", "required": ["source_action_id"]}}
+      }
+    }
+  },
+  "$defs": {
+    "shotId": {"type": "string", "pattern": "^SC[0-9]{2,}_SH[0-9]{2,}$"},
+    "ms": {"type": "integer", "minimum": 0},
+    "frame": {"type": "integer", "minimum": 0},
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "ref": {"type": "string", "minLength": 1},
+    "refs": {"type": "array", "items": {"$ref": "#/$defs/ref"}},
+    "phase": {"type": "string", "enum": ["whole", "start", "continue", "finish"]},
+    "number": {"type": ["number", "null"]},
+    "scale": {"type": "string", "enum": ["extreme_wide", "wide", "medium", "close", "macro"]},
+    "direction": {"type": "string", "enum": ["none", "left", "right", "in", "out", "up", "down", "clockwise", "counterclockwise", "forward", "backward"]},
+    "easing": {"type": "string", "enum": ["linear", "smooth"]},
+    "cameraParams": {
+      "type": "array",
+      "items": {"type": "object", "additionalProperties": false, "required": ["key", "value"], "properties": {"key": {"type": "string", "enum": ["travel_m", "angle_deg", "end_height_m", "curve_bulge_m", "end_lens_mm", "amplitude_m", "amplitude_deg", "frequency_hz"]}, "value": {"type": "number"}}}
+    },
+    "cameraRefs": {
+      "type": "array",
+      "items": {"type": "object", "additionalProperties": false, "required": ["role", "ref"], "properties": {"role": {"type": "string", "enum": ["rig", "focus_from", "focus_to"]}, "ref": {"$ref": "#/$defs/ref"}}}
+    },
+    "map": {"type": ["object", "array"]},
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["numerator", "denominator"],
+      "properties": {"numerator": {"type": "integer"}, "denominator": {"type": "integer", "minimum": 1}}
+    },
+    "quantization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start_error_ms", "end_error_ms"],
+      "properties": {"start_error_ms": {"$ref": "#/$defs/error"}, "end_error_ms": {"$ref": "#/$defs/error"}}
+    },
+    "span": {
+      "type": "object",
+      "required": ["film_start_ms", "film_end_ms", "quantization", "start_frame", "end_frame", "frame_count"],
+      "properties": {
+        "start_ms": {"$ref": "#/$defs/ms"},
+        "end_ms": {"$ref": "#/$defs/ms"},
+        "film_start_ms": {"$ref": "#/$defs/ms"},
+        "film_end_ms": {"$ref": "#/$defs/ms"},
+        "quantization": {"$ref": "#/$defs/quantization"},
+        "start_frame": {"$ref": "#/$defs/frame"},
+        "end_frame": {"$ref": "#/$defs/frame"},
+        "frame_count": {"type": "integer", "minimum": 0}
+      }
+    },
+    "state": {
+      "type": "object",
+      "required": ["placements", "states", "connections", "cursors"],
+      "properties": {
+        "frame": {"$ref": "#/$defs/frame"},
+        "placements": {"$ref": "#/$defs/map"},
+        "states": {"$ref": "#/$defs/map"},
+        "connections": {"$ref": "#/$defs/map"},
+        "cursors": {"type": "array", "items": {"type": "object", "required": ["action_id"], "properties": {"action_id": {"type": "string", "minLength": 1}}}}
+      }
+    },
+    "shot": {
+      "type": "object",
+      "required": ["format", "id", "scene", "order", "timeline", "purpose", "location", "uses", "actions", "in_frame", "off_frame", "must_show", "camera", "composition", "first_frame", "end_frame", "results", "transition_in", "states", "appearance", "environment", "sound", "overlay", "evidence", "assumptions"],
+      "properties": {
+        "format": {"type": "string", "const": "moto-shots-canonical-v1"},
+        "id": {"$ref": "#/$defs/shotId"},
+        "scene": {"type": "string", "minLength": 1},
+        "order": {"type": "integer", "minimum": 1},
+        "timeline": {
+          "allOf": [{"$ref": "#/$defs/span"}],
+          "required": ["start_ms", "end_ms", "duration_ms", "fps"],
+          "properties": {"duration_ms": {"type": "integer", "minimum": 1}, "frame_count": {"type": "integer", "minimum": 1}, "fps": {"description": "the frame rate of the pinned film profile, carried to the adapter, the evaluators and the capture", "type": "integer", "enum": [24, 30]}}
+        },
+        "purpose": {"type": "string"},
+        "location": {"type": ["string", "null"]},
+        "uses": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "allOf": [{"$ref": "#/$defs/span"}],
+            "required": ["use_id", "beat", "background", "location", "zone", "start_ms", "end_ms"],
+            "properties": {
+              "use_id": {"type": "string", "minLength": 1},
+              "beat": {"type": ["string", "null"]},
+              "portion": {"type": ["string", "null"]},
+              "background": {"type": ["string", "null"]},
+              "location": {"type": ["string", "null"]},
+              "zone": {"type": ["string", "null"]}
+            }
+          }
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "allOf": [{"$ref": "#/$defs/span"}],
+            "required": ["action_id", "source_action_id", "operation", "actor_refs", "subject_refs", "roles", "hand", "start_condition", "end_condition", "result", "execution", "phase", "start_ms", "end_ms", "use_ids", "progress_start_ms", "progress_end_ms", "duration_ms", "starts", "completes", "execution_gap"],
+            "properties": {
+              "action_id": {"type": "string", "minLength": 1},
+              "source_action_id": {"type": "string", "minLength": 1},
+              "operation": {"type": ["string", "null"]},
+              "actor_refs": {"$ref": "#/$defs/refs"},
+              "subject_refs": {"$ref": "#/$defs/refs"},
+              "roles": {"type": "array", "items": {"type": "object", "required": ["role", "ref"], "properties": {"role": {"type": "string"}, "ref": {"type": "string"}}}},
+              "hand": {"type": ["string", "null"]},
+              "start_condition": {"type": ["string", "null"]},
+              "end_condition": {"type": ["string", "null"]},
+              "result": {"type": ["string", "null"]},
+              "execution": {"type": ["object", "null"]},
+              "phase": {"$ref": "#/$defs/phase"},
+              "use_ids": {"$ref": "#/$defs/strings"},
+              "progress_start_ms": {"$ref": "#/$defs/ms"},
+              "progress_end_ms": {"$ref": "#/$defs/ms"},
+              "duration_ms": {"type": "integer", "minimum": 1},
+              "starts": {"type": "boolean"},
+              "completes": {"type": "boolean"},
+              "execution_gap": {"type": "boolean"}
+            }
+          }
+        },
+        "in_frame": {"$ref": "#/$defs/refs"},
+        "off_frame": {
+          "type": "array",
+          "items": {"type": "object", "additionalProperties": false, "required": ["ref", "effect"], "properties": {"ref": {"$ref": "#/$defs/ref"}, "effect": {"type": "string"}}}
+        },
+        "must_show": {
+          "type": "array",
+          "items": {
+            "allOf": [{"$ref": "#/$defs/span"}],
+            "required": ["ref", "start_ms", "end_ms", "detail"],
+            "properties": {"ref": {"$ref": "#/$defs/ref"}, "detail": {"type": "string"}}
+          }
+        },
+        "camera": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["pose_mode", "target_ref", "framing_ref", "frame_ref", "scale", "lens_mm", "distance_m", "azimuth_deg", "vertical_mode", "vertical_value", "focus_ref", "aperture_f", "path", "effects", "derived", "bindings", "intent_hash"],
+          "properties": {
+            "pose_mode": {"description": "SOURCE", "type": "string", "enum": ["spherical", "rig"]},
+            "target_ref": {"description": "SOURCE", "$ref": "#/$defs/ref"},
+            "framing_ref": {"description": "SOURCE", "$ref": "#/$defs/ref"},
+            "frame_ref": {"description": "SOURCE; null for pose_mode rig", "type": ["string", "null"]},
+            "scale": {"description": "SOURCE", "$ref": "#/$defs/scale"},
+            "lens_mm": {"description": "SOURCE", "type": "number"},
+            "distance_m": {"description": "SOURCE; null for pose_mode rig", "$ref": "#/$defs/number"},
+            "azimuth_deg": {"description": "SOURCE; null for pose_mode rig", "$ref": "#/$defs/number"},
+            "vertical_mode": {"description": "SOURCE; null for pose_mode rig", "type": ["string", "null"], "enum": ["height", "elevation", null]},
+            "vertical_value": {"description": "SOURCE; null for pose_mode rig", "$ref": "#/$defs/number"},
+            "focus_ref": {"description": "SOURCE; null with aperture_f when no depth of field is asked", "type": ["string", "null"]},
+            "aperture_f": {"description": "SOURCE", "$ref": "#/$defs/number"},
+            "path": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "allOf": [{"$ref": "#/$defs/span"}],
+                "required": ["id", "start_ms", "end_ms", "technique", "framing", "framing_ref", "look_mode", "look_at_ref", "direction", "path_shape", "easing", "join", "params", "refs", "description"],
+                "properties": {
+                  "id": {"description": "DERIVED", "type": "string", "pattern": "^SEG[0-9]{2,}$"},
+                  "start_ms": {"description": "DERIVED: the end of the segment before, from the start of the shot", "$ref": "#/$defs/ms"},
+                  "end_ms": {"description": "SOURCE, from the start of the shot", "$ref": "#/$defs/ms"},
+                  "technique": {"description": "SOURCE", "type": "string", "enum": ["static", "pan", "tilt", "dolly", "truck", "pedestal", "orbit", "tracking", "crane", "follow", "pov", "macro_slide", "rack_focus", "handheld", "zoom", "drone"]},
+                  "framing": {"description": "SOURCE", "$ref": "#/$defs/scale"},
+                  "framing_ref": {"description": "SOURCE", "$ref": "#/$defs/ref"},
+                  "look_mode": {"description": "SOURCE", "type": "string", "enum": ["fixed", "lock", "transition", "rig"]},
+                  "look_at_ref": {"description": "SOURCE; null for look_mode fixed and rig", "type": ["string", "null"]},
+                  "direction": {"description": "SOURCE", "$ref": "#/$defs/direction"},
+                  "path_shape": {"description": "SOURCE", "type": "string", "enum": ["hold", "line", "curve", "orbit", "rig"]},
+                  "easing": {"description": "SOURCE", "$ref": "#/$defs/easing"},
+                  "join": {"description": "SOURCE", "type": "string", "enum": ["continue", "settle", "cut"]},
+                  "params": {"description": "SOURCE", "$ref": "#/$defs/cameraParams"},
+                  "refs": {"description": "SOURCE", "$ref": "#/$defs/cameraRefs"},
+                  "description": {"description": "SOURCE", "type": "string", "minLength": 1}
+                }
+              }
+            },
+            "effects": {
+              "type": "array",
+              "items": {
+                "allOf": [{"$ref": "#/$defs/span"}],
+                "required": ["id", "start_ms", "end_ms", "technique", "direction", "easing", "params", "refs", "description"],
+                "properties": {
+                  "id": {"description": "DERIVED", "type": "string", "pattern": "^EFF[0-9]{2,}$"},
+                  "start_ms": {"description": "SOURCE, from the start of the shot", "$ref": "#/$defs/ms"},
+                  "end_ms": {"description": "SOURCE, from the start of the shot", "$ref": "#/$defs/ms"},
+                  "technique": {"description": "SOURCE", "type": "string", "enum": ["rack_focus", "zoom", "handheld"]},
+                  "direction": {"description": "SOURCE", "$ref": "#/$defs/direction"},
+                  "easing": {"description": "SOURCE", "$ref": "#/$defs/easing"},
+                  "params": {"description": "SOURCE", "$ref": "#/$defs/cameraParams"},
+                  "refs": {"description": "SOURCE", "$ref": "#/$defs/cameraRefs"},
+                  "description": {"description": "SOURCE", "type": "string", "minLength": 1}
+                }
+              }
+            },
+            "derived": {
+              "description": "DERIVED by PHP from the source fields, never asked of the model",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["fields", "frames_at_open", "lens", "focus"],
+              "properties": {
+                "fields": {"$ref": "#/$defs/strings"},
+                "frames_at_open": {"$ref": "#/$defs/refs"},
+                "lens": {
+                  "type": "array",
+                  "items": {"type": "object", "additionalProperties": false, "required": ["by", "start_ms", "end_ms", "from_mm", "to_mm"], "properties": {"by": {"type": "string"}, "start_ms": {"$ref": "#/$defs/ms"}, "end_ms": {"$ref": "#/$defs/ms"}, "from_mm": {"type": "number"}, "to_mm": {"type": "number"}}}
+                },
+                "focus": {
+                  "type": "array",
+                  "items": {"type": "object", "additionalProperties": false, "required": ["by", "start_ms", "end_ms", "from_ref", "to_ref"], "properties": {"by": {"type": "string"}, "start_ms": {"$ref": "#/$defs/ms"}, "end_ms": {"$ref": "#/$defs/ms"}, "from_ref": {"type": ["string", "null"]}, "to_ref": {"type": ["string", "null"]}}}
+                }
+              }
+            },
+            "bindings": {
+              "description": "DERIVED: what the camera must be bound to in a 3D build",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["ref", "kind", "roles", "needs", "by"],
+                "properties": {"ref": {"$ref": "#/$defs/ref"}, "kind": {"type": ["string", "null"]}, "roles": {"$ref": "#/$defs/strings"}, "needs": {"$ref": "#/$defs/strings"}, "by": {"$ref": "#/$defs/strings"}}
+              }
+            },
+            "intent_hash": {"description": "DERIVED: the hash of the opening camera, the path, the effects, their times and the versioned camera rules", "type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+          }
+        },
+        "composition": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["primary_focus", "foreground", "background", "spatial_relationship", "depth_and_framing"],
+          "properties": {
+            "primary_focus": {"type": "string"},
+            "foreground": {"type": "string"},
+            "background": {"type": "string"},
+            "spatial_relationship": {"type": "string"},
+            "depth_and_framing": {"type": "string"}
+          }
+        },
+        "first_frame": {"type": "string"},
+        "end_frame": {"type": "string"},
+        "results": {
+          "type": "array",
+          "items": {
+            "allOf": [{"$ref": "#/$defs/span"}],
+            "required": ["source_refs", "texts", "at_ms", "until_ms", "must_show_refs"],
+            "properties": {
+              "source_refs": {"$ref": "#/$defs/refs"},
+              "texts": {"type": "array", "items": {"type": "object", "required": ["ref", "text"], "properties": {"ref": {"type": "string"}}}},
+              "at_ms": {"$ref": "#/$defs/ms"},
+              "until_ms": {"$ref": "#/$defs/ms"},
+              "must_show_refs": {"$ref": "#/$defs/refs"}
+            }
+          }
+        },
+        "transition_in": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["from_shot", "kind", "intent"],
+          "properties": {"from_shot": {"type": "string"}, "kind": {"type": "string", "minLength": 1}, "intent": {"type": "string"}}
+        },
+        "states": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["before", "after", "changes"],
+          "properties": {
+            "before": {"$ref": "#/$defs/state"},
+            "after": {"$ref": "#/$defs/state"},
+            "changes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["moment", "action_id", "at_ms", "film_ms", "frame"],
+                "properties": {
+                  "moment": {"type": "string", "minLength": 1},
+                  "action_id": {"type": ["string", "null"]},
+                  "at_ms": {"$ref": "#/$defs/ms"},
+                  "film_ms": {"$ref": "#/$defs/ms"},
+                  "frame": {"$ref": "#/$defs/frame"}
+                }
+              }
+            },
+            "frames": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["policy", "first", "last"],
+              "properties": {
+                "policy": {"type": "string", "const": "moto-shots-frame-state-v1"},
+                "first": {"allOf": [{"$ref": "#/$defs/state"}], "required": ["frame"]},
+                "last": {"allOf": [{"$ref": "#/$defs/state"}], "required": ["frame"]}
+              }
+            }
+          }
+        },
+        "appearance": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["ref", "via", "relation", "data"],
+            "properties": {
+              "ref": {"$ref": "#/$defs/ref"},
+              "via": {"type": ["string", "null"]},
+              "relation": {"type": "string", "minLength": 1},
+              "data": {"type": ["object", "array", "null"]}
+            }
+          }
+        },
+        "environment": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["location", "place", "backgrounds", "continuity"],
+          "properties": {
+            "location": {"type": ["string", "null"]},
+            "place": {"type": ["object", "null"]},
+            "backgrounds": {"type": "array", "items": {"type": "object", "required": ["id", "objects"], "properties": {"id": {"type": "string", "minLength": 1}, "objects": {"type": "array"}}}},
+            "continuity": {}
+          }
+        },
+        "sound": {"type": "array", "items": {"type": "object", "required": ["beat", "use_id", "start_ms", "end_ms", "sound_intent"]}},
+        "overlay": {"type": "array", "items": {"type": "object", "required": ["beat", "use_id", "start_ms", "end_ms", "overlay_text"]}},
+        "evidence": {"type": "array", "items": {"type": "object", "required": ["id", "source", "path", "value"]}},
+        "source_provenance": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["ref", "source_ids", "about", "path", "value"],
+            "properties": {"ref": {"$ref": "#/$defs/ref"}, "source_ids": {"$ref": "#/$defs/strings"}, "about": {"$ref": "#/$defs/strings"}, "path": {"type": ["string", "null"]}, "value": {}}
+          }
+        },
+        "assumptions": {"$ref": "#/$defs/strings"}
+      }
+    }
+  }
+}

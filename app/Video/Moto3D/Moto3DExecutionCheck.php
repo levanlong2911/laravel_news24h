@@ -59,11 +59,45 @@ final class Moto3DExecutionCheck
         'execution.continuity_mismatch', 'execution.source_changed', 'execution.runtime_unsupported',
         'execution.step_mismatch', 'execution.time_order', 'execution.id_duplicate', 'execution.writes_mismatch', 'execution.result_missing',
         'camera.zone_exit', 'camera.obstructed', 'camera.subject_unreadable', 'camera.detail_unreadable', 'camera.speed', 'camera.jerk', 'camera.source_changed',
-        'props.catalog_invalid', 'environment.mechanism_missing',
+        'camera.evidence_missing', 'props.catalog_invalid', 'environment.mechanism_missing',
+    ];
+
+    /** @var string the version of the sorting of a problem into CATEGORIES */
+    public const CATEGORY_VERSION = 'moto-3d-problem-categories-v2';
+
+    /** @var array<string, string> the four kinds a problem of a shot is, by what has to change for it to go away: source (the approved sources are not valid or changed since they were pinned), capability (the code has no profile, recipe, binding, behavior or part for it), layout (no layout solves it within the limits in force), runtime (the runtime, a check or writing the file failed) */
+    public const CATEGORIES = [
+        'source' => 'Nguồn chưa hợp lệ hoặc đã thay đổi',
+        'capability' => 'Code chưa có profile/recipe/binding',
+        'layout' => 'Bố cục không giải được trong giới hạn hiện hành',
+        'runtime' => 'Runtime hoặc quá trình xuất file bị lỗi',
+    ];
+
+    /** @var array<string, string> the category of a code that is not the category of its prefix (CATEGORY_PREFIXES) */
+    public const CATEGORY_CODES = [
+        'planner.sources_not_ready' => 'source', 'planner.source_conflict' => 'source', 'planner.first_frame_conflict' => 'source', 'planner.continuity_conflict' => 'source',
+        'camera.source' => 'source', 'camera.source_changed' => 'source', 'camera.intent_hash' => 'source', 'execution.source_changed' => 'source', 'execution.pin_mismatch' => 'source',
+        'asset.hash_mismatch' => 'source', 'asset.pins_invalid' => 'source', 'environment.catalog_changed' => 'source', 'state.location_contradiction' => 'source',
+        'camera.binding_missing' => 'capability', 'camera.plan_missing' => 'capability', 'execution.binding_missing' => 'capability', 'execution.ref_missing' => 'capability',
+        'execution.unsupported_behavior' => 'capability', 'execution.runtime_unsupported' => 'capability', 'execution.effect_unsupported' => 'capability', 'execution.motion_missing' => 'capability',
+        'execution.result_missing' => 'capability', 'execution.resource_unfounded' => 'capability',
+        'planner.solver_limit' => 'layout', 'planner.no_room' => 'layout', 'planner.policy_limit' => 'layout', 'planner.best_effort' => 'layout', 'batch.layout_only' => 'layout',
+        'execution.contact_lost' => 'layout', 'execution.clearance_lost' => 'layout', 'execution.joint_limit' => 'layout', 'execution.duration_conflict' => 'layout',
+        'execution.light_spill' => 'layout', 'execution.result_not_visible' => 'layout', 'execution.continuity_mismatch' => 'layout', 'environment.zone_outside' => 'layout',
+        'planner.engine_error' => 'runtime', 'planner.check_failed' => 'runtime', 'planner.blocked' => 'runtime', 'camera.plan_invalid' => 'runtime', 'asset.check_failed' => 'runtime',
+        'model.glb' => 'runtime', 'model.mesh_unbuildable' => 'runtime', 'camera.evidence_missing' => 'runtime',
+    ];
+
+    /** @var array<string, string> the category of a code by its prefix, the longest prefix first; a code no prefix holds is runtime */
+    public const CATEGORY_PREFIXES = [
+        'planner.' => 'capability', 'source.' => 'source', 'fixed.' => 'source', 'asset.' => 'capability', 'model.' => 'capability', 'props.' => 'capability',
+        'environment.' => 'capability', 'state.' => 'capability', 'camera.' => 'layout', 'timing.' => 'layout', 'execution.' => 'runtime', 'schema.' => 'runtime',
+        'plan.' => 'runtime', 'result.' => 'runtime', 'timeline.' => 'runtime', 'export.' => 'runtime', 'batch.' => 'runtime', 'render.' => 'runtime',
+        'encode.' => 'runtime', 'capture.' => 'runtime',
     ];
 
     /** @var list<string> the lists whose items carry an id written once in the list */
-    public const ID_LISTS = ['resources', 'interaction_points', 'deformations', 'surface_events', 'hand_actions', 'mechanisms', 'constraints', 'expected_results'];
+    public const ID_LISTS =['resources', 'interaction_points', 'deformations', 'surface_events', 'hand_actions', 'mechanisms', 'constraints', 'expected_results'];
 
     /** @var array<string, string> the lists whose items belong to a binding, with what an item is called in a message */
     public const ITEM_LISTS = ['deformations' => 'biến dạng', 'surface_events' => 'dấu bề mặt', 'hand_actions' => 'dáng tay', 'mechanisms' => 'cơ cấu', 'constraints' => 'ràng buộc', 'expected_results' => 'kết quả'];
@@ -78,13 +112,35 @@ final class Moto3DExecutionCheck
     private const OBJECT = '/^[A-Z]{2}[0-9]{2,3}$/';
 
     /**
-     * @param  array<string, mixed>  $fields  any of code, severity, shot_id, step_id, actor, event_ids, binding_id, t_ms, frame, path, expected, actual, message; policy (what Moto3DRenderPolicy::apply() did to it) is kept when given
-     * @return array{code: string, severity: string, shot_id: ?string, step_id: ?string, actor: ?string, event_ids: list<string>, binding_id: ?string, t_ms: int|float|null, frame: ?int, path: string, expected: mixed, actual: mixed, message: string, policy?: array<string, mixed>} one problem with every field of the format, in its order, then policy for a problem the render policy turned into a warning
+     * @return string the category of a problem code (CATEGORIES): CATEGORY_CODES, else the longest of CATEGORY_PREFIXES it starts with, else runtime; a problem the render policy turned into a warning under another code keeps the category of the code it was raised with
+     */
+    public static function category(string $code): string
+    {
+        if (isset(self::CATEGORY_CODES[$code])) {
+            return self::CATEGORY_CODES[$code];
+        }
+
+        $found = null;
+
+        foreach (self::CATEGORY_PREFIXES as $prefix => $category) {
+            if (str_starts_with($code, $prefix) && ($found === null || strlen($prefix) > strlen($found[0]))) {
+                $found = [$prefix, $category];
+            }
+        }
+
+        return $found[1] ?? 'runtime';
+    }
+
+    /**
+     * @param  array<string, mixed>  $fields  any of code, severity, shot_id, step_id, actor, event_ids, binding_id, t_ms, frame, path, expected, actual, message; policy (what Moto3DRenderPolicy::apply() did to it) is kept when given; requirement_id (a requirement of composition.required the problem fails) with mandatory; contact_required true (a contact an action needs to be performed, Moto3DRenderPolicy::requiredContact()) with constraint_id (the constraint or the stroke it measures, null when none) and tolerance (the name of its entry in Moto3DTolerances)
+     * @return array{code: string, severity: string, shot_id: ?string, step_id: ?string, actor: ?string, event_ids: list<string>, binding_id: ?string, t_ms: int|float|null, frame: ?int, path: string, expected: mixed, actual: mixed, message: string, category: string, policy?: array<string, mixed>, requirement_id?: string, mandatory?: bool, contact_required?: bool, constraint_id?: ?string, tolerance?: ?string} one problem with every field of the format, in its order, its category (category() of the code it was raised with), then policy for a problem the render policy turned into a warning, then the requirement it fails, then the contact an action needs that it misses
      */
     public static function problem(array $fields): array
     {
+        $code = (string) ($fields['code'] ?? '');
+
         return [
-            'code' => (string) ($fields['code'] ?? ''),
+            'code' => $code,
             'severity' => ($fields['severity'] ?? 'error') === 'warning' ? 'warning' : 'error',
             'shot_id' => isset($fields['shot_id']) ? (string) $fields['shot_id'] : null,
             'step_id' => isset($fields['step_id']) ? (string) $fields['step_id'] : null,
@@ -97,7 +153,12 @@ final class Moto3DExecutionCheck
             'expected' => $fields['expected'] ?? null,
             'actual' => $fields['actual'] ?? null,
             'message' => (string) ($fields['message'] ?? ''),
-        ] + (is_array($fields['policy'] ?? null) ? ['policy' => $fields['policy']] : []);
+            'category' => self::category(is_string($fields['policy']['was'] ?? null) ? $fields['policy']['was'] : $code),
+        ] + (is_array($fields['policy'] ?? null) ? ['policy' => $fields['policy']] : [])
+            + (is_string($fields['source_action_id'] ?? null) ? ['source_action_id' => $fields['source_action_id']] : [])
+            + (is_string($fields['semantic_ref'] ?? null) ? ['semantic_ref' => $fields['semantic_ref']] : [])
+            + (is_string($fields['requirement_id'] ?? null) ? ['requirement_id' => $fields['requirement_id'], 'mandatory' => ($fields['mandatory'] ?? null) === true] : [])
+            + (($fields['contact_required'] ?? null) === true ? ['contact_required' => true, 'constraint_id' => isset($fields['constraint_id']) ? (string) $fields['constraint_id'] : null, 'tolerance' => isset($fields['tolerance']) ? (string) $fields['tolerance'] : null] : []);
     }
 
     /**
@@ -150,7 +211,7 @@ final class Moto3DExecutionCheck
     }
 
     /**
-     * @return array{component_types: array<string, string>, shot_id: ?string, fps: int, duration_ms: int, frame_count: int, last_frame_ms: float, steps: list<array{step_id: string, start_ms: int, end_ms: int, event_ids: list<string>, actor_ids: list<string>}>, parts: array<string, true>, tools: list<string>, objects: array<string, true>, characters: array<string, true>, draft: bool, plan_id: ?string, plan_sha256: ?string, source_fingerprint: ?string, compiler: string, behaviors: array<string, mixed>, props: array<string, mixed>, tolerances: array<string, mixed>}
+     * @return array{component_types: array<string, string>, shot_id: ?string, fps: int, duration_ms: int, frame_count: int, last_frame_ms: float, steps: list<array{step_id: string, start_ms: int, end_ms: int, event_ids: list<string>, actor_ids: list<string>}>, parts: array<string, true>, tools: list<string>, held: list<array<string, mixed>>, objects: array<string, true>, characters: array<string, true>, draft: bool, plan_id: ?string, plan_sha256: ?string, source_fingerprint: ?string, compiler: string, behaviors: array<string, mixed>, props: array<string, mixed>, tolerances: array<string, mixed>}
      */
     private static function world(array $execution, array $plan, array $model, array $context): array
     {
@@ -163,7 +224,17 @@ final class Moto3DExecutionCheck
                 // The ordinary pin check reports unknown releases against the default library.
             }
         }
-        $fps = (int) ($context['fps'] ?? $plan['output']['fps'] ?? Moto3DShotDraft::FPS);
+
+        if (! isset($context['props']) && Moto3DPropCatalog::pinOf($execution) !== null) {
+            $context['props'] = Moto3DPropCatalog::document(Moto3DPropCatalog::pinOf($execution));
+            $context['props_sha256'] = Moto3DPropCatalog::sha256(Moto3DPropCatalog::pinOf($execution));
+        }
+
+        if (! isset($context['tolerances']) && Moto3DTolerances::pinOf($execution) !== null) {
+            $context['tolerances'] = Moto3DTolerances::document(Moto3DTolerances::pinOf($execution));
+            $context['tolerances_sha256'] = Moto3DTolerances::sha256(Moto3DTolerances::pinOf($execution));
+        }
+        $fps =(int) ($context['fps'] ?? $plan['output']['fps'] ?? Moto3DShotDraft::FPS);
         $duration = (int) ($context['duration_ms'] ?? $plan['output']['duration_ms'] ?? 0);
         $parts = [];
         $objects = [];
@@ -196,6 +267,8 @@ final class Moto3DExecutionCheck
 
         return [
             'component_types' => $types,
+            'source_windows' => in_array($plan['schema_version'] ?? null, Moto3DShotDraft::REQUIREMENT_VERSIONS, true),
+            'result_requirements' => self::resultRequirements($plan),
             'shot_id' => is_string($execution['shot_id'] ?? null) ? $execution['shot_id'] : null,
             'fps' => $fps,
             'duration_ms' => $duration,
@@ -204,6 +277,7 @@ final class Moto3DExecutionCheck
             'steps' => is_array($context['approved_steps'] ?? null) ? self::steps($context['approved_steps']) : self::planSteps($plan),
             'parts' => $parts,
             'tools' => array_values(array_unique(array_map(static fn (mixed $tool): string => str_starts_with((string) $tool, 'tool:') ? (string) $tool : 'tool:'.$tool, $tools))),
+            'held' => array_values(array_filter((array) ($plan['initial_state']['carried']['held'] ?? []), static fn (mixed $row): bool => is_array($row) && is_string($row['item'] ?? null) && is_string($row['character'] ?? null) && is_string($row['hand'] ?? null))),
             'objects' => $objects,
             'characters' => $characters,
             'draft' => ($context['draft'] ?? false) === true,
@@ -231,10 +305,18 @@ final class Moto3DExecutionCheck
         return $parts;
     }
 
-    /** @return list<string> every tool:<id> the plan names in its actions and attachments */
-    private static function planTools(array $plan): array
+    /** @return list<string> every tool:<id> the plan names in its actions and attachments, and the gear and props its people wear and hold from the start (initial_state.carried) */
+    public static function planTools(array $plan): array
     {
         $tools = [];
+
+        foreach (['worn', 'held'] as $list) {
+            foreach ((array) ($plan['initial_state']['carried'][$list] ?? []) as $row) {
+                if (is_array($row) && is_string($row['item'] ?? null)) {
+                    $tools[] = $row['item'];
+                }
+            }
+        }
 
         foreach ((array) ($plan['actions'] ?? []) as $action) {
             if (is_array($action) && is_string($action['object'] ?? null) && str_starts_with($action['object'], 'tool:')) {
@@ -594,7 +676,7 @@ final class Moto3DExecutionCheck
 
     /**
      * @param  array<string, mixed>  $index
-     * @return list<array<string, mixed>> every reference that names nothing of the model, the shot, the set, the execution or the tolerances; a plan prop without its resource; an item whose actor or events are not its binding's
+     * @return list<array<string, mixed>> every reference that names nothing of the model, the shot, the set, the execution or the tolerances; a plan prop without its resource; a prop the plan opens held in a hand (initial_state.carried.held) whose resource starts elsewhere; an item whose actor or events are not its binding's
      */
     private static function references(array $execution, array $world, array $index): array
     {
@@ -675,6 +757,15 @@ final class Moto3DExecutionCheck
         foreach ($world['tools'] as $tool) {
             if (! isset($index['resources'][$tool])) {
                 $problems[] = self::problem(['code' => 'execution.ref_missing', 'shot_id' => $world['shot_id'], 'path' => '/resources', 'expected' => $tool, 'message' => "kế hoạch dùng {$tool} nhưng execution không có resource dựng nó."]);
+            }
+        }
+
+        foreach ($world['held'] as $k => $row) {
+            $resource = $index['resources'][$row['item']] ?? null;
+            $hand = "hand:{$row['character']}.{$row['hand']}";
+
+            if ($resource !== null && ($resource['parent_at_start'] ?? null) !== $hand) {
+                $problems[] = self::problem(['code' => 'execution.continuity_mismatch', 'shot_id' => $world['shot_id'], 'path' => "/initial_state/carried/held/{$k}", 'expected' => $hand, 'actual' => $resource['parent_at_start'] ?? null, 't_ms' => 0, 'message' => "kế hoạch mở shot với {$row['character']} cầm {$row['item']} ở {$hand}, nhưng resource của nó bắt đầu ở ".json_encode($resource['parent_at_start'] ?? null).'.']);
             }
         }
 
@@ -1096,6 +1187,12 @@ final class Moto3DExecutionCheck
                 }
             }
 
+            if ($world['source_windows']) {
+                $problems = [...$problems, ...self::sourceWindowResult($result, $binding, $about, $at, $world)];
+
+                continue;
+            }
+
             if ($result['min_frames'] < $required) {
                 $problems[] = self::problem($about + ['code' => 'execution.parameter_invalid', 'path' => "{$at}/min_frames", 'expected' => $required, 'actual' => $result['min_frames'], 'message' => "kết quả {$result['id']} phải hiện ít nhất {$required} khung (dung sai result và động tác), không được nới."]);
             }
@@ -1108,6 +1205,58 @@ final class Moto3DExecutionCheck
         }
 
         return [...$problems, ...self::resources($execution, $world)];
+    }
+
+    /**
+     * An expected result of an execution whose plan holds the requirements of visibility of the source
+     * (Moto3DShotDraft::REQUIREMENT_VERSIONS): a result a requirement links ('state+render', visible_until_ms set) is counted
+     * over the window of the source from visible_from_ms to visible_until_ms — never cut at the end of its step — and must
+     * show on its min_frames, at least one (the problem names the first requirement that links it, with mandatory); a state
+     * check ('state') must be reached on an exported frame before its step ends.
+     *
+     * @param  array<string, mixed>  $result
+     * @param  array<string, mixed>  $binding  the binding of the result
+     * @param  array<string, mixed>  $about
+     * @param  array<string, mixed>  $world
+     * @return list<array<string, mixed>>
+     */
+    private static function sourceWindowResult(array $result, array $binding, array $about, string $at, array $world): array
+    {
+        $linked = ($result['check'] ?? null) === 'state+render' && $result['visible_until_ms'] !== null;
+        $end = $linked ? (float) $world['duration_ms'] + 1000 : (float) $binding['end_ms'];
+        [$count, $first] = self::framesInside((float) $result['visible_from_ms'], $end, $linked ? (float) $result['visible_until_ms'] : null, $world['fps'], $world['frame_count']);
+        $needed = $linked ? max(1, (int) $result['min_frames']) : 1;
+
+        if ($count >= $needed) {
+            return [];
+        }
+
+        $requirement = $linked ? ($world['result_requirements'][(string) $result['id']] ?? null) : null;
+
+        return [self::problem($about + (is_array($requirement) ? $requirement : []) + ['code' => 'execution.duration_conflict', 'path' => "{$at}/visible_from_ms", 't_ms' => $result['visible_from_ms'], 'frame' => $count > 0 ? $first : null, 'expected' => $needed, 'actual' => $count, 'message' => $linked
+            ? "kết quả {$result['id']} chỉ hiện {$count} khung xuất trong cửa sổ nguồn {$result['visible_from_ms']}–{$result['visible_until_ms']} ms (khung n ở n × 1000 / {$world['fps']} ms), cần {$needed} — không cắt cửa sổ nguồn tại cuối bước, không tăng tốc."
+            : "kết quả {$result['id']} chưa đạt trên khung xuất nào trước khi bước {$binding['step_id']} kết thúc ({$result['visible_from_ms']} ms, bước tới {$binding['end_ms']} ms) — trạng thái của bước không đạt trong video."])];
+    }
+
+    /**
+     * @param  array<string, mixed>  $plan
+     * @return array<string, array{requirement_id: string, mandatory: bool}> for each expected result a requirement of composition.required links (links.expected_results), the first such requirement in the order of the plan
+     */
+    private static function resultRequirements(array $plan): array
+    {
+        $found = [];
+
+        foreach ((array) ($plan['composition']['required'] ?? []) as $requirement) {
+            if (! is_array($requirement) || ! is_string($requirement['id'] ?? null)) {
+                continue;
+            }
+
+            foreach ((array) ($requirement['links']['expected_results'] ?? []) as $resultId) {
+                $found[(string) $resultId] ??= ['requirement_id' => $requirement['id'], 'mandatory' => ($requirement['mandatory'] ?? null) === true];
+            }
+        }
+
+        return $found;
     }
 
     /**

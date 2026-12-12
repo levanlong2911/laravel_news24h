@@ -1,0 +1,1345 @@
+{
+  "format": "moto-3d-behavior-catalog-v1",
+  "version": "1.6.0",
+  "description": "Release 1.6.0 is the library of the shots of the film handoff (moto-shots-handoff): every behavior of 1.0.0 unchanged, and the behaviors a film shot needs that 1.0.0 lacks: mill_recess (a recess cut by the head of a vertical mill along a toolpath on a workpiece clamped under it), fit_material (a strip of material held in a hand laid into a recess of a part and left there, attached to the part, the strip staying a prop) and ride_through (a ride along a straight path at speed through the frame, without a stop, whose progress over the whole action is shared by every shot the action runs through). The behaviors an execution binds to each (step, actor) of an approved action timeline: who may play it (actor_kinds), the objects it acts on by role (each a REF of the execution: vehicle | part:Pnn | object:XXnn | tool:<id> | character:CHnn | point:<id>; prop_ids name entries of the prop catalogue a tool role must be built from), its parameters (a JSON Schema subset: type, properties, required, enum, minimum, maximum, items, minItems, maxItems, additionalProperties false, default; units in the name: _m metres, _deg degrees, _ms milliseconds, _mps metres per second; positions are [x, y, z] in the frame the parameter names), its stages in the only order they play (a binding plays every stage; segments are written by the compiler), the share of the step each stage may take, the shortest and longest step it can be played in (duration_ms; the minimum is the shortest step in which the compiler gives every stage its own minimum, docs/video/moto-3d-behaviors.md gives the basis of each), the property keys it writes (templates with {actor} and {objects.<role>} only; a template naming a role the binding does not give is not written; binding.writes is exactly the expansion of the templates), how two writers of one key combine (blend), what it compiles to in the plan (core; plan_keys: plan properties it drives that have no property key of the execution, checked by the compiler against the plan) and in the execution, the tolerance keys its checks read, the results it always leaves in the exported frames (results) and the ones it leaves only when the binding gives some roles or parameter values (results_when, with when: {roles: [...]} or {parameters: {name: [values]}}); from: <stage>.start or <stage>.end is the latest instant the result shows, value placeholders ({item:<name>} an item id of the binding, {parent:<role>} the parent a part gets at the role, {actor.hand} the hand that holds the object, {parameters.<name>}, {stop}, {vehicle_position}, {pose:portion}; {actor} and {objects.<role>} also inside a longer value) are filled by the compiler; the problem codes it can raise and the work it fits (data that ranks candidates, never decisive). Stage allocation: each stage takes share_min / sum(share_min) of the step; when the stages after the stage a result shows from are shorter than the reading time (tolerances result.min_frames frames), time moves to them, up to their share_max, from that stage and then the stages before it, down to their share_min; the step itself never moves. Optional held: {roles, skip, stage_min_ms, unheld_min_ms}: when every object of roles the binding gives is already in a hand of its actor at the start of the step, the skip stages keep only their share_min and have no motion of their own (the next stage moves from the step start), each other stage gets at least its stage_min_ms (less the skipped time just before it) and the read stages the reading time, and the rest is shared in proportion to share_min; duration_ms.min is then the shortest step of such a binding, unheld_min_ms the shortest step of one that has to reach and grasp them. compiles_to.carry_speed {light_max_extent_m, light_mps, bulky_mps}: the carry speed limit by load, a load whose largest extent is at most light_max_extent_m is light (a brisk walk), any other bulky; max_carry_speed_mps may only lower it.",
+  "behaviors": [
+    {
+      "id": "draw_stroke",
+      "version": 1,
+      "title_vi": "Vẽ nét bút hoặc ký tên trên bề mặt",
+      "actor_kinds": ["person"],
+      "objects": {
+        "surface": {"kinds": ["object", "part", "tool"], "required": true},
+        "tool": {"kinds": ["tool"], "required": true, "prop_ids": ["pencil", "pen", "paint_pen"]}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path"],
+        "properties": {
+          "mark": {"type": "string", "enum": ["stroke", "signature"], "default": "stroke"},
+          "path": {"type": "array", "minItems": 2, "maxItems": 256, "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}},
+          "width_m": {"type": "number", "minimum": 0.0003, "maximum": 0.01, "default": 0.0012},
+          "color": {"type": "string", "enum": ["#1E1E1E", "#2B3A67", "#4A4A4A", "#8A1C1C"], "default": "#1E1E1E"},
+          "hand": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_r"},
+          "lift_m": {"type": "number", "minimum": 0.005, "maximum": 0.1, "default": 0.03},
+          "normal": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "default": [0, 1, 0]},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0.25, "maximum": 1.2, "default": 0.45},
+          "tip_max_speed_mps": {"type": "number", "minimum": 0.02, "maximum": 0.6, "default": 0.6},
+          "underlay": {"type": "array", "maxItems": 64, "default": [], "items": {"type": "array", "minItems": 2, "maxItems": 256, "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}}}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.18, "share_max": 0.35},
+        {"stage": "operate", "share_min": 0.5, "share_max": 0.8},
+        {"stage": "finish", "share_min": 0.1, "share_max": 0.4}
+      ],
+      "duration_ms": {"min": 800, "max": 20000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "surface:{objects.surface}"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "contacts"], "execution": ["segments", "writes", "hand_actions", "surface_events", "constraints", "expected_results"], "action": {"default": "use_tool"}},
+      "tolerances": ["tool_tip", "hand_grip", "result"],
+      "results": [
+        {"kind": "surface_visible", "subject": "{objects.surface}", "value": "{item:mark}", "from": "operate.end", "check": "state+render"}
+      ],
+      "results_when": [],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "screen_gesture",
+      "version": 1,
+      "policy_version": 2,
+      "person_gap_m": {"value": 0.38, "basis": "engine_limit: two people working one screen stand shoulder to shoulder; the torso capsules of the rig (radius 0.09 x 1.75 m) need 0.315 m between roots, plus 0.065 m for the upper arms between them. Below the 0.45 m default of the solver, which assumes square shoulders side by side (2 x 0.13 x 1.75 m)."},
+      "title_vi": "Chạm, kéo, xoay hoặc chỉ trên màn hình",
+      "actor_kinds": ["person"],
+      "objects": {
+        "screen": {"kinds": ["object", "tool"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["touch_at"],
+        "properties": {
+          "gesture": {"type": "string", "enum": ["rotate_model", "drag_measure", "tap"], "default": "rotate_model"},
+          "touch_at": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}},
+          "trace": {"type": "array", "minItems": 2, "maxItems": 64, "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}},
+          "yaw_from_deg": {"type": "number", "minimum": -720, "maximum": 720, "default": 0},
+          "yaw_to_deg": {"type": "number", "minimum": -720, "maximum": 720, "default": 0},
+          "show_centres": {"type": "boolean", "default": false},
+          "measure_from": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}},
+          "measure_to": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}},
+          "hand": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_r"},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0.3, "maximum": 1.0, "default": 0.5},
+          "finger_max_speed_mps": {"type": "number", "minimum": 0.05, "maximum": 1.0, "default": 1.0}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.2, "share_max": 0.4},
+        {"stage": "operate", "share_min": 0.4, "share_max": 0.65},
+        {"stage": "finish", "share_min": 0.15, "share_max": 0.4}
+      ],
+      "duration_ms": {"min": 750, "max": 20000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "surface:{objects.screen}"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "contacts"], "execution": ["segments", "writes", "hand_actions", "surface_events", "constraints", "expected_results"], "action": {"default": "tap"}},
+      "tolerances": ["tool_tip", "result"],
+      "results": [
+        {"kind": "surface_visible", "subject": "{objects.screen}", "value": "{item:screen}", "from": "operate.end", "check": "state+render"}
+      ],
+      "results_when": [
+        {"kind": "surface_visible", "subject": "{objects.screen}", "value": "{item:measure}", "from": "operate.end", "check": "state+render", "when": {"parameters": {"gesture": ["drag_measure"]}}}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "walk_to",
+      "version": 1,
+      "title_vi": "Đi tới một vị trí",
+      "actor_kinds": ["person"],
+      "objects": {
+        "destination": {"kinds": ["object", "point", "part", "vehicle", "character", "tool"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0, "maximum": 3, "default": 0.6},
+          "face": {"type": "string", "enum": ["target", "keep"], "default": "target"},
+          "max_speed_mps": {"type": "number", "minimum": 0.3, "maximum": 1.8, "default": 1.8}
+        }
+      },
+      "stages": [
+        {"stage": "travel", "share_min": 0.4, "share_max": 0.92},
+        {"stage": "finish", "share_min": 0.1, "share_max": 0.6}
+      ],
+      "duration_ms": {"min": 550, "max": 30000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks"], "execution": ["segments", "writes", "expected_results"], "action": {"default": "walk"}},
+      "tolerances": ["foot_support", "result"],
+      "results": [
+        {"kind": "actor_pose", "subject": "character:{actor}", "value": "stand", "from": "travel.end", "check": "state"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "observe",
+      "version": 1,
+      "title_vi": "Quan sát một đối tượng",
+      "actor_kinds": ["person"],
+      "objects": {
+        "target": {"kinds": ["object", "part", "vehicle", "point", "character", "tool"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "look_offset": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "default": [0, 0, 0]},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0.3, "maximum": 6, "default": 1.2}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.15, "share_max": 0.4},
+        {"stage": "hold", "share_min": 0.5, "share_max": 0.85}
+      ],
+      "duration_ms": {"min": 650, "max": 60000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.head.look_at"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks"], "execution": ["segments", "writes", "expected_results"], "action": {"default": "observe"}},
+      "tolerances": ["result"],
+      "results": [
+        {"kind": "actor_pose", "subject": "{actor}.head", "value": "{objects.target}", "from": "approach.end", "check": "state"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "slide_object",
+      "version": 1,
+      "title_vi": "Đẩy một vật trượt trên mặt đỡ",
+      "actor_kinds": ["person"],
+      "objects": {
+        "object": {"kinds": ["tool"], "required": true, "prop_ids": ["document_folder", "paper_sheet"]},
+        "support": {"kinds": ["object"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["to"],
+        "properties": {
+          "to": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}},
+          "hand": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_r"},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0.25, "maximum": 1.2, "default": 0.45},
+          "max_speed_mps": {"type": "number", "minimum": 0.1, "maximum": 1.0, "default": 1.0}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.18, "share_max": 0.35},
+        {"stage": "grasp", "share_min": 0.08, "share_max": 0.2},
+        {"stage": "operate", "share_min": 0.45, "share_max": 0.65},
+        {"stage": "release", "share_min": 0.1, "share_max": 0.3}
+      ],
+      "duration_ms": {"min": 1100, "max": 20000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "{objects.object}.parent", "{objects.object}.position"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "attachments"], "execution": ["segments", "writes", "hand_actions", "mechanisms", "constraints", "expected_results"], "action": {"default": "reach"}},
+      "tolerances": ["hand_grip", "mechanical_contact", "result"],
+      "results": [
+        {"kind": "part_at", "subject": "{objects.object}", "value": "{objects.support}", "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "receive_object",
+      "version": 1,
+      "title_vi": "Nhận và giữ một vật",
+      "actor_kinds": ["person"],
+      "objects": {
+        "object": {"kinds": ["tool", "part"], "required": true},
+        "from": {"kinds": ["object", "character"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "hands": {"type": "string", "enum": ["one", "two"], "default": "two"},
+          "hand": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_r"},
+          "hold_at": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "default": [0, 1.05, 0.35]},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0.25, "maximum": 1.2, "default": 0.5}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.3, "share_max": 0.5},
+        {"stage": "grasp", "share_min": 0.12, "share_max": 0.3},
+        {"stage": "hold", "share_min": 0.2, "share_max": 0.55}
+      ],
+      "duration_ms": {"min": 750, "max": 20000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "{objects.object}.parent"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "attachments"], "execution": ["segments", "writes", "hand_actions", "constraints", "expected_results"], "action": {"default": "grasp"}},
+      "tolerances": ["hand_grip", "two_hand_hold", "result"],
+      "results": [
+        {"kind": "held_by", "subject": "{objects.object}", "value": "{actor.hand}", "from": "grasp.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "roll_sheet",
+      "version": 1,
+      "title_vi": "Đưa tấm kim loại qua máy lăn tạo độ cong",
+      "actor_kinds": ["person"],
+      "objects": {
+        "sheet": {"kinds": ["tool"], "required": true, "prop_ids": ["sheet_metal_blank"]},
+        "rollers": {"kinds": ["tool"], "required": true, "prop_ids": ["roller_set"]},
+        "machine": {"kinds": ["object"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "passes": {"type": "integer", "minimum": 1, "maximum": 12, "default": 3},
+          "travel_m": {"type": "number", "minimum": 0.05, "maximum": 0.6, "default": 0.25},
+          "radius_m": {"type": "number", "minimum": 0.1, "maximum": 5, "default": 0.6},
+          "axis": {"type": "string", "enum": ["x", "z"], "default": "x"},
+          "direction": {"type": "integer", "enum": [1, -1], "default": 1},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0.25, "maximum": 1.2, "default": 0.5},
+          "feed_max_speed_mps": {"type": "number", "minimum": 0.1, "maximum": 1.5, "default": 1.5}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.07, "share_max": 0.2},
+        {"stage": "grasp", "share_min": 0.07, "share_max": 0.15},
+        {"stage": "operate", "share_min": 0.55, "share_max": 0.8},
+        {"stage": "finish", "share_min": 0.1, "share_max": 0.35}
+      ],
+      "duration_ms": {"min": 1150, "max": 30000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "deformation:{objects.sheet}", "{objects.sheet}.position", "{objects.rollers}.joint:upper_spin", "{objects.rollers}.joint:lower_spin"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "contacts"], "execution": ["segments", "writes", "hand_actions", "deformations", "mechanisms", "constraints", "expected_results"], "action": {"default": "use_tool"}},
+      "tolerances": ["hand_grip", "two_hand_hold", "mechanical_contact", "result"],
+      "results": [
+        {"kind": "deformation_reached", "subject": "{objects.sheet}", "value": 1, "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": ["make"], "part_kinds": ["fuel_tank", "tail", "front_fender", "rear_fender", "cover"], "start_status": ["being_made"], "end_status": ["being_made", "finished", "awaiting_install"]}
+    },
+    {
+      "id": "machine_groove",
+      "version": 1,
+      "title_vi": "Gia công rãnh vòng bằng đầu dao trên một hoặc hai chi tiết",
+      "actor_kinds": ["person"],
+      "objects": {
+        "machine": {"kinds": ["object"], "required": true},
+        "tool": {"kinds": ["tool"], "required": true, "prop_ids": ["lathe_tool"]},
+        "chuck": {"kinds": ["tool"], "required": false, "prop_ids": ["lathe_chuck"]},
+        "target_1": {"kinds": ["part", "tool"], "required": true},
+        "target_2": {"kinds": ["part", "tool"], "required": false}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "rings_1": {"type": "integer", "minimum": 1, "maximum": 64, "default": 6},
+          "rings_2": {"type": "integer", "minimum": 1, "maximum": 64, "default": 6},
+          "radius_from_1_m": {"type": "number", "minimum": 0, "maximum": 0.5, "default": 0.03},
+          "radius_to_1_m": {"type": "number", "minimum": 0.005, "maximum": 0.6, "default": 0.12},
+          "radius_from_2_m": {"type": "number", "minimum": 0, "maximum": 0.5, "default": 0.03},
+          "radius_to_2_m": {"type": "number", "minimum": 0.005, "maximum": 0.6, "default": 0.12},
+          "face_normal_1": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "default": [1, 0, 0]},
+          "face_normal_2": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "default": [1, 0, 0]},
+          "depth_m": {"type": "number", "minimum": 0, "maximum": 0.005, "default": 0.0005},
+          "hand": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_r"},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0.25, "maximum": 1.2, "default": 0.55},
+          "feed_max_speed_mps": {"type": "number", "minimum": 0.01, "maximum": 0.5, "default": 0.5}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.12, "share_max": 0.25},
+        {"stage": "operate", "share_min": 0.55, "share_max": 0.75},
+        {"stage": "finish", "share_min": 0.1, "share_max": 0.35}
+      ],
+      "duration_ms": {"min": 1000, "max": 30000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "surface:{objects.target_1}", "surface:{objects.target_2}", "{objects.tool}.joint:carriage", "{objects.tool}.joint:cross", "{objects.tool}.joint:handwheel", "{objects.chuck}.joint:spin"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "contacts"], "execution": ["segments", "writes", "hand_actions", "surface_events", "mechanisms", "constraints", "expected_results"], "action": {"default": "use_tool"}},
+      "tolerances": ["tool_tip", "hand_grip", "result"],
+      "results": [
+        {"kind": "surface_visible", "subject": "{objects.target_1}", "value": "{item:groove_1}", "from": "operate.end", "check": "state+render"},
+        {"kind": "surface_visible", "subject": "{objects.target_2}", "value": "{item:groove_2}", "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": ["make", "finish"], "part_kinds": ["front_wheel", "rear_wheel", "primary_drive", "intake", "cover", "front_brake", "rear_brake"], "start_status": ["being_made"], "end_status": ["being_made", "finished", "awaiting_install"]}
+    },
+    {
+      "id": "bend_tube",
+      "version": 1,
+      "title_vi": "Uốn ống theo khuôn",
+      "actor_kinds": ["person"],
+      "objects": {
+        "tube": {"kinds": ["tool"], "required": true, "prop_ids": ["tube_stock"]},
+        "die": {"kinds": ["tool"], "required": true, "prop_ids": ["bending_die"]},
+        "former": {"kinds": ["object"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "angle_deg": {"type": "number", "minimum": 5, "maximum": 200, "default": 90},
+          "radius_m": {"type": "number", "minimum": 0.03, "maximum": 1, "default": 0.109},
+          "bend_start_m": {"type": "number", "minimum": 0, "maximum": 3, "default": 0.12},
+          "plane_normal": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "default": [0, 1, 0]},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0.25, "maximum": 1.2, "default": 0.5}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.1, "share_max": 0.2},
+        {"stage": "grasp", "share_min": 0.1, "share_max": 0.15},
+        {"stage": "operate", "share_min": 0.45, "share_max": 0.75},
+        {"stage": "finish", "share_min": 0.1, "share_max": 0.35}
+      ],
+      "duration_ms": {"min": 900, "max": 30000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "deformation:{objects.tube}", "{objects.die}.joint:die_angle"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks"], "execution": ["segments", "writes", "hand_actions", "deformations", "mechanisms", "constraints", "expected_results"], "action": {"default": "use_tool"}},
+      "tolerances": ["hand_grip", "mechanical_contact", "result"],
+      "results": [
+        {"kind": "deformation_reached", "subject": "{objects.tube}", "value": 1, "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": ["make"], "part_kinds": ["exhaust", "handlebar", "frame"], "start_status": ["being_made"], "end_status": ["being_made", "finished", "awaiting_install"]}
+    },
+    {
+      "id": "lift_transfer",
+      "version": 1,
+      "title_vi": "Nhấc bằng hai tay từ mặt đỡ này sang mặt đỡ khác",
+      "actor_kinds": ["person"],
+      "objects": {
+        "load": {"kinds": ["vehicle", "part", "tool"], "required": true},
+        "from": {"kinds": ["object"], "required": true},
+        "to": {"kinds": ["object"], "required": true},
+        "grip_1": {"kinds": ["point"], "required": true},
+        "grip_2": {"kinds": ["point"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "lift_m": {"type": "number", "minimum": 0.02, "maximum": 0.5, "default": 0.08},
+          "to_at": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "default": [0, 0, 0]},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 90},
+          "stand_distance_m": {"type": "number", "minimum": 0.25, "maximum": 1.2, "default": 0.45},
+          "max_carry_speed_mps": {"type": "number", "minimum": 0.2, "maximum": 1.2, "default": 1.2}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.15, "share_max": 0.3},
+        {"stage": "grasp", "share_min": 0.1, "share_max": 0.2},
+        {"stage": "operate", "share_min": 0.45, "share_max": 0.7},
+        {"stage": "release", "share_min": 0.1, "share_max": 0.3}
+      ],
+      "duration_ms": {"min": 1250, "max": 30000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "{objects.load}.position"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "attachments", "contacts"], "execution": ["segments", "writes", "hand_actions", "constraints", "expected_results"], "action": {"default": "carry"}},
+      "tolerances": ["hand_grip", "two_hand_hold", "foot_support", "mechanical_contact", "result"],
+      "results": [
+        {"kind": "part_at", "subject": "{objects.load}", "value": "{objects.to}", "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": ["assemble", "install", "make"], "part_kinds": ["frame", "engine", "fuel_tank", "swingarm"], "start_status": null, "end_status": null}
+    },
+    {
+      "id": "fasten",
+      "version": 1,
+      "title_vi": "Siết bu-lông hoặc kẹp bằng dụng cụ, có thể tạo dấu kiểm",
+      "actor_kinds": ["person"],
+      "objects": {
+        "target": {"kinds": ["point", "part"], "required": true},
+        "tool": {"kinds": ["tool"], "required": true, "prop_ids": ["hex_key", "bolt_driver", "torque_wrench"]},
+        "marker": {"kinds": ["tool"], "required": false, "prop_ids": ["paint_pen"]},
+        "mark_surface": {"kinds": ["part"], "required": false},
+        "fastener": {"kinds": ["tool"], "required": false, "prop_ids": ["hex_bolt", "hex_nut"]}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "turns": {"type": "number", "minimum": 0.25, "maximum": 10, "default": 1.5},
+          "axis": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "default": [1, 0, 0]},
+          "mark_length_m": {"type": "number", "minimum": 0.005, "maximum": 0.05, "default": 0.015},
+          "hand": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_r"},
+          "mark_hand": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_l"},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0.25, "maximum": 1.2, "default": 0.5}
+        }
+      },
+      "stages": [
+        {"stage": "grasp", "share_min": 0.05, "share_max": 0.35},
+        {"stage": "approach", "share_min": 0.07, "share_max": 0.3},
+        {"stage": "operate", "share_min": 0.3, "share_max": 0.55},
+        {"stage": "finish", "share_min": 0.17, "share_max": 0.35},
+        {"stage": "hold", "share_min": 0.12, "share_max": 0.45}
+      ],
+      "duration_ms": {"min": 750, "max": 20000},
+      "held": {"roles": ["tool", "marker"], "skip": ["grasp"], "stage_min_ms": {"approach": 100, "operate": 250, "finish": 150}, "unheld_min_ms": 979, "unheld_stage_min_ms": {"grasp": 300, "approach": 100, "operate": 250, "finish": 150}},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "surface:{objects.mark_surface}", "{objects.fastener}.joint:turn"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "contacts"], "execution": ["segments", "writes", "hand_actions", "surface_events", "mechanisms", "constraints", "expected_results"], "action": {"default": "use_tool", "low": {"below_m": 0.55, "kind": "crouch_inspect"}}},
+      "tolerances": ["tool_tip", "hand_grip", "mechanical_contact", "result"],
+      "results": [
+        {"kind": "object_state", "subject": "{objects.target}", "value": "fastened", "from": "operate.end", "check": "state"}
+      ],
+      "results_when": [
+        {"kind": "surface_visible", "subject": "{objects.mark_surface}", "value": "{item:torque_mark}", "from": "finish.end", "check": "state+render", "when": {"roles": ["marker", "mark_surface"]}}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": ["assemble", "install", "test_fit", "test"], "part_kinds": null, "start_status": ["installed", "awaiting_install"], "end_status": ["installed"]}
+    },
+    {
+      "id": "fit_part",
+      "version": 1,
+      "title_vi": "Đưa chi tiết tới điểm lắp, căn và gắn",
+      "actor_kinds": ["person"],
+      "objects": {
+        "part": {"kinds": ["part"], "required": true},
+        "mount": {"kinds": ["point", "part"], "required": true},
+        "part_2": {"kinds": ["part"], "required": false},
+        "mount_2": {"kinds": ["point", "part"], "required": false}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "hand": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_r"},
+          "hand_2": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_l"},
+          "approach_offset_m": {"type": "number", "minimum": 0.01, "maximum": 0.3, "default": 0.06},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0.25, "maximum": 1.2, "default": 0.5},
+          "max_carry_speed_mps": {"type": "number", "minimum": 0.2, "maximum": 1.5, "default": 1.5}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.2, "share_max": 0.4},
+        {"stage": "grasp", "share_min": 0.1, "share_max": 0.2},
+        {"stage": "travel", "share_min": 0.15, "share_max": 0.4},
+        {"stage": "operate", "share_min": 0.3, "share_max": 0.4},
+        {"stage": "release", "share_min": 0.1, "share_max": 0.3}
+      ],
+      "duration_ms": {"min": 1000, "max": 20000},
+      "held": {"roles": ["part", "part_2"], "skip": ["approach", "grasp"], "stage_min_ms": {"travel": 150, "operate": 300}, "unheld_min_ms": 1000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "{objects.part}.parent", "{objects.part_2}.parent"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "attachments", "contacts"], "execution": ["segments", "writes", "hand_actions", "constraints", "expected_results"], "action": {"default": "attach", "low": {"below_m": 0.55, "kind": "crouch_inspect"}}},
+      "tolerances": ["hand_grip", "mechanical_contact", "result"],
+      "results": [
+        {"kind": "part_attached", "subject": "{objects.part}", "value": "{parent:mount}", "from": "operate.end", "check": "state+render"},
+        {"kind": "part_attached", "subject": "{objects.part_2}", "value": "{parent:mount_2}", "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": ["install", "assemble", "test_fit"], "part_kinds": ["headlight", "taillight", "turn_signal", "mirror", "instruments", "license_plate", "front_fender", "cover", "seat", "hand_controls"], "start_status": ["awaiting_install", "removed"], "end_status": ["installed"]}
+    },
+    {
+      "id": "wipe_surface",
+      "version": 1,
+      "title_vi": "Lau hoặc đánh bóng dọc một bề mặt",
+      "actor_kinds": ["person"],
+      "objects": {
+        "surface": {"kinds": ["part", "object", "tool"], "required": true},
+        "tool": {"kinds": ["tool"], "required": true, "prop_ids": ["buffing_cloth"]}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path"],
+        "properties": {
+          "path": {"type": "array", "minItems": 2, "maxItems": 256, "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}},
+          "passes": {"type": "integer", "minimum": 1, "maximum": 10, "default": 1},
+          "normal": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "default": [0, 1, 0]},
+          "width_m": {"type": "number", "minimum": 0.01, "maximum": 0.2, "default": 0.05},
+          "hand": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_r"},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0.25, "maximum": 1.2, "default": 0.5},
+          "max_speed_mps": {"type": "number", "minimum": 0.1, "maximum": 1.5, "default": 1.2}
+        }
+      },
+      "stages": [
+        {"stage": "grasp", "share_min": 0.05, "share_max": 0.35},
+        {"stage": "approach", "share_min": 0.1, "share_max": 0.3},
+        {"stage": "operate", "share_min": 0.5, "share_max": 0.75},
+        {"stage": "finish", "share_min": 0.1, "share_max": 0.35}
+      ],
+      "duration_ms": {"min": 800, "max": 20000},
+      "held": {"roles": ["tool"], "skip": ["grasp"], "stage_min_ms": {"approach": 150, "operate": 300}, "unheld_min_ms": 1400, "unheld_stage_min_ms": {"grasp": 300, "approach": 150, "operate": 300}},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "surface:{objects.surface}"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "contacts"], "execution": ["segments", "writes", "hand_actions", "surface_events", "constraints", "expected_results"], "action": {"default": "use_tool", "low": {"below_m": 0.55, "kind": "crouch_inspect"}}},
+      "tolerances": ["tool_tip", "hand_grip", "result"],
+      "results": [
+        {"kind": "surface_visible", "subject": "{objects.surface}", "value": "{item:sheen}", "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": ["finish"], "part_kinds": null, "start_status": ["installed", "being_made"], "end_status": ["installed", "finished"]}
+    },
+    {
+      "id": "sew_stitch",
+      "version": 1,
+      "title_vi": "Kéo kim chỉ dọc đường khâu",
+      "actor_kinds": ["person"],
+      "objects": {
+        "target": {"kinds": ["part", "tool"], "required": true},
+        "tool": {"kinds": ["tool"], "required": true, "prop_ids": ["needle_thread"]},
+        "support": {"kinds": ["object"], "required": false}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path"],
+        "properties": {
+          "path": {"type": "array", "minItems": 2, "maxItems": 256, "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}},
+          "spacing_m": {"type": "number", "minimum": 0.003, "maximum": 0.05, "default": 0.012},
+          "pulls": {"type": "integer", "minimum": 1, "maximum": 40, "default": 3},
+          "normal": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "default": [0, 1, 0]},
+          "pull_length_m": {"type": "number", "minimum": 0.05, "maximum": 0.5, "default": 0.22},
+          "width_m": {"type": "number", "minimum": 0.0005, "maximum": 0.006, "default": 0.0015},
+          "color": {"type": "string", "enum": ["#3B2A1A", "#1E1E1E", "#C8A96A"], "default": "#3B2A1A"},
+          "hand": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_r"},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0.25, "maximum": 1.2, "default": 0.45}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.12, "share_max": 0.25},
+        {"stage": "operate", "share_min": 0.55, "share_max": 0.75},
+        {"stage": "finish", "share_min": 0.1, "share_max": 0.3}
+      ],
+      "duration_ms": {"min": 850, "max": 30000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "surface:{objects.target}"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "contacts"], "execution": ["segments", "writes", "hand_actions", "surface_events", "constraints", "expected_results"], "action": {"default": "use_tool"}},
+      "tolerances": ["tool_tip", "hand_grip", "result"],
+      "results": [
+        {"kind": "surface_visible", "subject": "{objects.target}", "value": "{item:stitch}", "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": ["make", "finish"], "part_kinds": ["seat"], "start_status": ["being_made"], "end_status": ["being_made", "finished", "awaiting_install"]}
+    },
+    {
+      "id": "plug_connector",
+      "version": 1,
+      "title_vi": "Cắm giắc nối vào ổ",
+      "actor_kinds": ["person"],
+      "objects": {
+        "connector": {"kinds": ["tool"], "required": true, "prop_ids": ["harness_connector", "test_lead"]},
+        "socket": {"kinds": ["point", "part"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "insert_m": {"type": "number", "minimum": 0.003, "maximum": 0.05, "default": 0.015},
+          "insert_axis": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "default": [0, -1, 0]},
+          "hand": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_r"},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0.25, "maximum": 1.2, "default": 0.5},
+          "max_speed_mps": {"type": "number", "minimum": 0.3, "maximum": 1.8, "default": 1.8}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.25, "share_max": 0.5},
+        {"stage": "grasp", "share_min": 0.1, "share_max": 0.2},
+        {"stage": "operate", "share_min": 0.2, "share_max": 0.35},
+        {"stage": "release", "share_min": 0.1, "share_max": 0.3}
+      ],
+      "duration_ms": {"min": 1000, "max": 20000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "{objects.connector}.parent"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "attachments", "contacts"], "execution": ["segments", "writes", "hand_actions", "constraints", "expected_results"], "action": {"default": "attach", "low": {"below_m": 0.55, "kind": "crouch_inspect"}}},
+      "tolerances": ["hand_grip", "mechanical_contact", "result"],
+      "results": [
+        {"kind": "part_attached", "subject": "{objects.connector}", "value": "{parent:socket}", "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": ["make", "install", "assemble"], "part_kinds": ["electrics", "instruments", "headlight", "taillight"], "start_status": null, "end_status": null}
+    },
+    {
+      "id": "carry_place",
+      "version": 1,
+      "policy_version": 2,
+      "title_vi": "Mang vật rồi hạ vào hốc hoặc điểm lắp",
+      "actor_kinds": ["person"],
+      "objects": {
+        "part": {"kinds": ["part", "tool"], "required": true},
+        "mount": {"kinds": ["point", "part", "object"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "hands": {"type": "string", "enum": ["one", "two"], "default": "two"},
+          "hand": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_r"},
+          "lower_m": {"type": "number", "minimum": 0.02, "maximum": 0.4, "default": 0.1},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0.25, "maximum": 1.2, "default": 0.5},
+          "max_carry_speed_mps": {"type": "number", "minimum": 0.2, "maximum": 1.8, "default": 1.8},
+          "attach": {"type": "string", "enum": ["mount", "rest"], "default": "mount"}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.15, "share_max": 0.3},
+        {"stage": "grasp", "share_min": 0.1, "share_max": 0.2},
+        {"stage": "travel", "share_min": 0.25, "share_max": 0.6},
+        {"stage": "operate", "share_min": 0.15, "share_max": 0.3},
+        {"stage": "release", "share_min": 0.1, "share_max": 0.25},
+        {"stage": "hold", "share_min": 0.1, "share_max": 0.35}
+      ],
+      "duration_ms": {"min": 1255, "max": 30000},
+      "held": {"roles": ["part"], "skip": ["approach", "grasp"], "stage_min_ms": {"travel": 300, "operate": 250}, "unheld_min_ms": 1400},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "{objects.part}.parent"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "attachments", "contacts"], "execution": ["segments", "writes", "hand_actions", "constraints", "expected_results"], "action": {"default": "place"}, "carry_speed": {"light_max_extent_m": 0.6, "light_mps": 1.8, "bulky_mps": 1.2}},
+      "tolerances": ["hand_grip", "two_hand_hold", "mechanical_contact", "result"],
+      "results": [
+        {"kind": "part_at", "subject": "{objects.part}", "value": "{parent:mount}", "from": "release.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": ["install", "test_fit", "assemble"], "part_kinds": ["seat", "fuel_tank", "tail", "cover", "front_fender"], "start_status": ["awaiting_install", "being_made"], "end_status": ["installed", "awaiting_install"]}
+    },
+    {
+      "id": "press_switch",
+      "version": 1,
+      "title_vi": "Bấm nút hoặc gạt công tắc (đèn, động cơ)",
+      "actor_kinds": ["person"],
+      "objects": {
+        "switch": {"kinds": ["point", "part", "object", "tool"], "required": true},
+        "panel": {"kinds": ["tool"], "required": false, "prop_ids": ["switch_panel"]},
+        "rest": {"kinds": ["point"], "required": false},
+        "engine": {"kinds": ["vehicle"], "required": false},
+        "light_1": {"kinds": ["part"], "required": false},
+        "light_2": {"kinds": ["part"], "required": false},
+        "light_3": {"kinds": ["part"], "required": false},
+        "light_4": {"kinds": ["part"], "required": false},
+        "light_5": {"kinds": ["part"], "required": false},
+        "light_6": {"kinds": ["part"], "required": false}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "engine": {"type": "string", "enum": ["on", "off"], "default": "on"},
+          "lights_on": {"type": "boolean", "default": true},
+          "finger": {"type": "string", "enum": ["index", "thumb"], "default": "index"},
+          "seated": {"type": "boolean", "default": false},
+          "hand": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_r"},
+          "press_m": {"type": "number", "minimum": 0.002, "maximum": 0.03, "default": 0.008},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0.25, "maximum": 1.2, "default": 0.5}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.3, "share_max": 0.5},
+        {"stage": "operate", "share_min": 0.15, "share_max": 0.3},
+        {"stage": "finish", "share_min": 0.25, "share_max": 0.55}
+      ],
+      "duration_ms": {"min": 650, "max": 20000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "{objects.light_1}.light", "{objects.light_2}.light", "{objects.light_3}.light", "{objects.light_4}.light", "{objects.light_5}.light", "{objects.light_6}.light", "{objects.engine}.engine", "{objects.panel}.joint:toggle"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "contacts"], "execution": ["segments", "writes", "hand_actions", "mechanisms", "constraints", "expected_results"], "action": {"default": "tap", "by_role": {"engine": "start"}}},
+      "tolerances": ["tool_tip", "result"],
+      "results": [],
+      "results_when": [
+        {"kind": "light_state", "subject": "{objects.light_1}", "value": "{parameters.lights_on}", "from": "operate.end", "check": "state+render", "when": {"roles": ["light_1"]}},
+        {"kind": "light_state", "subject": "{objects.light_2}", "value": "{parameters.lights_on}", "from": "operate.end", "check": "state+render", "when": {"roles": ["light_2"]}},
+        {"kind": "light_state", "subject": "{objects.light_3}", "value": "{parameters.lights_on}", "from": "operate.end", "check": "state+render", "when": {"roles": ["light_3"]}},
+        {"kind": "light_state", "subject": "{objects.light_4}", "value": "{parameters.lights_on}", "from": "operate.end", "check": "state+render", "when": {"roles": ["light_4"]}},
+        {"kind": "light_state", "subject": "{objects.light_5}", "value": "{parameters.lights_on}", "from": "operate.end", "check": "state+render", "when": {"roles": ["light_5"]}},
+        {"kind": "light_state", "subject": "{objects.light_6}", "value": "{parameters.lights_on}", "from": "operate.end", "check": "state+render", "when": {"roles": ["light_6"]}},
+        {"kind": "engine_state", "subject": "{objects.engine}", "value": "{parameters.engine}", "from": "operate.end", "check": "state", "when": {"roles": ["engine"]}}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.result_not_visible"],
+      "fits": {"operations": ["test"], "part_kinds": ["electrics", "hand_controls", "headlight", "taillight", "turn_signal"], "start_status": null, "end_status": null}
+    },
+    {
+      "id": "mount_vehicle",
+      "version": 1,
+      "title_vi": "Lên xe, đặt tay lên tay lái và chân lên gác chân",
+      "actor_kinds": ["person"],
+      "objects": {
+        "seat": {"kinds": ["point"], "required": true},
+        "grip_l": {"kinds": ["point"], "required": true},
+        "grip_r": {"kinds": ["point"], "required": true},
+        "peg_l": {"kinds": ["point"], "required": false},
+        "peg_r": {"kinds": ["point"], "required": false}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "side": {"type": "string", "enum": ["left", "right"], "default": "left"},
+          "stand_distance_m": {"type": "number", "minimum": 0.2, "maximum": 1.0, "default": 0.45},
+          "max_speed_mps": {"type": "number", "minimum": 0.3, "maximum": 1.8, "default": 1.8}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.2, "share_max": 0.35},
+        {"stage": "operate", "share_min": 0.4, "share_max": 0.6},
+        {"stage": "finish", "share_min": 0.15, "share_max": 0.4}
+      ],
+      "duration_ms": {"min": 900, "max": 20000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "effector:{actor}.foot_l.position", "effector:{actor}.foot_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "contacts"], "execution": ["segments", "writes", "hand_actions", "constraints", "expected_results"], "action": {"default": "mount"}},
+      "tolerances": ["hand_grip", "foot_support", "result"],
+      "results": [
+        {"kind": "actor_pose", "subject": "character:{actor}", "value": "sit_vehicle", "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "hold_upright",
+      "version": 1,
+      "title_vi": "Giữ xe thẳng đứng: chân chống sàn, tay trên tay lái",
+      "actor_kinds": ["person"],
+      "objects": {
+        "grip_l": {"kinds": ["point"], "required": true},
+        "grip_r": {"kinds": ["point"], "required": true},
+        "seat": {"kinds": ["point"], "required": true},
+        "peg_l": {"kinds": ["point"], "required": false},
+        "peg_r": {"kinds": ["point"], "required": false}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "feet": {"type": "string", "enum": ["both", "left", "right"], "default": "both"},
+          "foot_spread_m": {"type": "number", "minimum": 0.25, "maximum": 0.7, "default": 0.42},
+          "foot_forward_m": {"type": "number", "minimum": -0.5, "maximum": 0.5, "default": 0.05}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.2, "share_max": 0.4},
+        {"stage": "hold", "share_min": 0.6, "share_max": 0.8}
+      ],
+      "duration_ms": {"min": 800, "max": 60000},
+      "writes": ["effector:{actor}.foot_l.position", "effector:{actor}.foot_r.position", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "contacts"], "execution": ["segments", "writes", "hand_actions", "constraints", "expected_results"], "action": {"default": "stand"}},
+      "tolerances": ["hand_grip", "foot_support", "result"],
+      "results": [
+        {"kind": "held_by", "subject": "vehicle", "value": "{actor}.hand_l", "from": "approach.end", "check": "state"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "pull_stand",
+      "version": 1,
+      "title_vi": "Kéo giá chống ra khỏi xe",
+      "actor_kinds": ["person"],
+      "objects": {
+        "stand": {"kinds": ["object", "tool"], "required": true},
+        "load": {"kinds": ["vehicle"], "required": false}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["to"],
+        "properties": {
+          "to": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}},
+          "hands": {"type": "string", "enum": ["one", "two"], "default": "two"},
+          "handle": {"type": "string", "enum": ["end", "nearest"], "default": "end"},
+          "stand_distance_m": {"type": "number", "minimum": 0.2, "maximum": 1.0, "default": 0.35},
+          "max_speed_mps": {"type": "number", "minimum": 0.2, "maximum": 1.2, "default": 1.0}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.25, "share_max": 0.4},
+        {"stage": "grasp", "share_min": 0.1, "share_max": 0.2},
+        {"stage": "operate", "share_min": 0.3, "share_max": 0.55},
+        {"stage": "release", "share_min": 0.1, "share_max": 0.3}
+      ],
+      "duration_ms": {"min": 1000, "max": 20000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "{objects.stand}.position", "{objects.load}.position"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks"], "execution": ["segments", "writes", "hand_actions", "mechanisms", "constraints", "expected_results"], "action": {"default": "detach", "low": {"below_m": 0.55, "kind": "crouch_inspect"}}},
+      "tolerances": ["hand_grip", "mechanical_contact", "result"],
+      "results": [
+        {"kind": "object_state", "subject": "{objects.stand}", "value": "{parameters.to}", "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "don_gear",
+      "version": 1,
+      "title_vi": "Đội mũ, đeo găng rồi đặt tay lên tay lái",
+      "actor_kinds": ["person"],
+      "objects": {
+        "helmet": {"kinds": ["tool"], "required": true, "prop_ids": ["helmet"]},
+        "glove_l": {"kinds": ["tool"], "required": false, "prop_ids": ["riding_glove_left"]},
+        "glove_r": {"kinds": ["tool"], "required": false, "prop_ids": ["riding_glove_right"]},
+        "grip_l": {"kinds": ["point"], "required": true},
+        "grip_r": {"kinds": ["point"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "stages": [
+        {"stage": "grasp", "share_min": 0.1, "share_max": 0.2},
+        {"stage": "operate", "share_min": 0.55, "share_max": 0.7},
+        {"stage": "finish", "share_min": 0.12, "share_max": 0.25},
+        {"stage": "hold", "share_min": 0.1, "share_max": 0.3}
+      ],
+      "duration_ms": {"min": 1350, "max": 20000},
+      "held": {"roles": ["helmet", "glove_l", "glove_r"], "skip": ["grasp"], "stage_min_ms": {"operate": 900, "finish": 200}, "unheld_min_ms": 1700},
+      "writes": ["effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "wear:{actor}.head", "wear:{actor}.hand_l", "wear:{actor}.hand_r", "{objects.helmet}.parent", "{objects.glove_l}.parent", "{objects.glove_r}.parent"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "attachments", "contacts"], "execution": ["segments", "writes", "hand_actions", "constraints", "expected_results"], "action": {"default": "grasp"}},
+      "tolerances": ["hand_grip", "mechanical_contact", "result"],
+      "results": [
+        {"kind": "worn", "subject": "{actor}.head", "value": "{objects.helmet}", "from": "finish.end", "check": "state+render"},
+        {"kind": "worn", "subject": "{actor}.hand_l", "value": "{objects.glove_l}", "from": "finish.end", "check": "state+render"},
+        {"kind": "worn", "subject": "{actor}.hand_r", "value": "{objects.glove_r}", "from": "finish.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "ride_off",
+      "version": 1,
+      "title_vi": "Vặn ga và chạy đi",
+      "actor_kinds": ["person"],
+      "objects": {
+        "grip_l": {"kinds": ["point"], "required": true},
+        "grip_r": {"kinds": ["point"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "accel_mps2": {"type": "number", "minimum": 0.3, "maximum": 4, "default": 2}
+        }
+      },
+      "stages": [
+        {"stage": "operate", "share_min": 0.15, "share_max": 0.35},
+        {"stage": "travel", "share_min": 0.65, "share_max": 0.85}
+      ],
+      "duration_ms": {"min": 800, "max": 60000},
+      "writes": ["vehicle.position", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "contacts"], "execution": ["segments", "writes", "hand_actions", "constraints", "expected_results"], "action": {"default": "ride"}},
+      "tolerances": ["hand_grip", "result"],
+      "results": [
+        {"kind": "actor_pose", "subject": "character:{actor}", "value": "ride", "from": "operate.end", "check": "state"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "ride_in_stop",
+      "version": 1,
+      "title_vi": "Chạy vào, giảm tốc, phanh và chống chân",
+      "actor_kinds": ["person"],
+      "objects": {
+        "grip_l": {"kinds": ["point"], "required": true},
+        "grip_r": {"kinds": ["point"], "required": true},
+        "seat": {"kinds": ["point"], "required": true},
+        "peg_l": {"kinds": ["point"], "required": false},
+        "peg_r": {"kinds": ["point"], "required": false},
+        "worn_head": {"kinds": ["tool"], "required": false, "prop_ids": ["helmet"]},
+        "worn_glove_l": {"kinds": ["tool"], "required": false, "prop_ids": ["riding_glove_left"]},
+        "worn_glove_r": {"kinds": ["tool"], "required": false, "prop_ids": ["riding_glove_right"]}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["speed_from_mps"],
+        "properties": {
+          "portion": {"type": "string", "enum": ["whole", "ride_in", "stop"], "default": "whole"},
+          "speed_from_mps": {"type": "number", "minimum": 0, "maximum": 30},
+          "speed_to_mps": {"type": "number", "minimum": 0, "maximum": 30, "default": 0},
+          "stop_at": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}},
+          "foot_spread_m": {"type": "number", "minimum": 0.25, "maximum": 0.7, "default": 0.42}
+        }
+      },
+      "stages": [
+        {"stage": "travel", "share_min": 0.3, "share_max": 0.6},
+        {"stage": "operate", "share_min": 0.25, "share_max": 0.5},
+        {"stage": "finish", "share_min": 0.15, "share_max": 0.45}
+      ],
+      "duration_ms": {"min": 1000, "max": 60000},
+      "writes": ["vehicle.position", "effector:{actor}.foot_l.position", "effector:{actor}.foot_r.position", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "wear:{actor}.head", "wear:{actor}.hand_l", "wear:{actor}.hand_r"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "contacts"], "execution": ["segments", "writes", "constraints", "expected_results"], "action": {"default": "stop", "by_parameter": {"portion": {"ride_in": "ride"}}}},
+      "tolerances": ["hand_grip", "foot_support", "result"],
+      "results": [
+        {"kind": "actor_pose", "subject": "character:{actor}", "value": "{pose:portion}", "from": "operate.end", "check": "state"}
+      ],
+      "results_when": [
+        {"kind": "part_at", "subject": "vehicle", "value": "{stop}", "from": "operate.end", "check": "state+render", "when": {"parameters": {"portion": ["whole", "stop"]}}}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "deploy_sidestand",
+      "version": 1,
+      "title_vi": "Hạ chân chống nghiêng và nghiêng xe lên chống",
+      "actor_kinds": ["person"],
+      "objects": {
+        "stand": {"kinds": ["part"], "required": true},
+        "pivot": {"kinds": ["point"], "required": true},
+        "grip_l": {"kinds": ["point"], "required": false},
+        "grip_r": {"kinds": ["point"], "required": false},
+        "worn_head": {"kinds": ["tool"], "required": false, "prop_ids": ["helmet"]},
+        "worn_glove_l": {"kinds": ["tool"], "required": false, "prop_ids": ["riding_glove_left"]},
+        "worn_glove_r": {"kinds": ["tool"], "required": false, "prop_ids": ["riding_glove_right"]}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["joint", "to_deg"],
+        "properties": {
+          "joint": {"type": "string"},
+          "to_deg": {"type": "number", "minimum": -180, "maximum": 180},
+          "lean_deg": {"type": "number", "minimum": 0, "maximum": 15, "default": 4},
+          "foot": {"type": "string", "enum": ["foot_l", "foot_r"], "default": "foot_l"},
+          "foot_spread_m": {"type": "number", "minimum": 0.25, "maximum": 0.7, "default": 0.42}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.2, "share_max": 0.35},
+        {"stage": "operate", "share_min": 0.3, "share_max": 0.5},
+        {"stage": "finish", "share_min": 0.2, "share_max": 0.5}
+      ],
+      "duration_ms": {"min": 700, "max": 20000},
+      "writes": ["effector:{actor}.foot_l.position", "effector:{actor}.foot_r.position", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "wear:{actor}.head", "wear:{actor}.hand_l", "wear:{actor}.hand_r"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "vehicle_motion"], "execution": ["segments", "writes", "constraints", "expected_results"], "action": {"default": "stand"}, "plan_keys": ["joint:{objects.stand#id}.{parameters.joint}.value", "vehicle_motion.lean_keys"]},
+      "tolerances": ["foot_support", "mechanical_contact", "result"],
+      "results": [
+        {"kind": "joint_value", "subject": "{objects.stand}", "value": "{parameters.to_deg}", "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": ["side_stand"], "start_status": null, "end_status": null}
+    },
+    {
+      "id": "turn_bars",
+      "version": 1,
+      "title_vi": "Quay ghi đông và cụm lái",
+      "actor_kinds": ["person"],
+      "objects": {
+        "steering": {"kinds": ["part"], "required": true},
+        "grip_l": {"kinds": ["point"], "required": true},
+        "grip_r": {"kinds": ["point"], "required": true},
+        "worn_head": {"kinds": ["tool"], "required": false, "prop_ids": ["helmet"]},
+        "worn_glove_l": {"kinds": ["tool"], "required": false, "prop_ids": ["riding_glove_left"]},
+        "worn_glove_r": {"kinds": ["tool"], "required": false, "prop_ids": ["riding_glove_right"]}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["joint", "to_deg"],
+        "properties": {
+          "joint": {"type": "string"},
+          "to_deg": {"type": "number", "minimum": -90, "maximum": 90}
+        }
+      },
+      "stages": [
+        {"stage": "operate", "share_min": 0.5, "share_max": 0.75},
+        {"stage": "finish", "share_min": 0.25, "share_max": 0.5}
+      ],
+      "duration_ms": {"min": 550, "max": 20000},
+      "writes": ["effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "wear:{actor}.head", "wear:{actor}.hand_l", "wear:{actor}.hand_r"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks", "contacts"], "execution": ["segments", "writes", "constraints", "expected_results"], "action": {"default": "stand"}, "plan_keys": ["joint:{objects.steering#id}.{parameters.joint}.value"]},
+      "tolerances": ["hand_grip", "result"],
+      "results": [
+        {"kind": "joint_value", "subject": "{objects.steering}", "value": "{parameters.to_deg}", "from": "operate.end", "check": "state+render", "render": {"read_on": {"part_kinds": ["front_wheel", "headlight"]}}}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": ["handlebar", "front_suspension"], "start_status": null, "end_status": null}
+    },
+    {
+      "id": "dismount_walk",
+      "version": 1,
+      "title_vi": "Xuống xe rồi bước ra xa",
+      "actor_kinds": ["person"],
+      "objects": {
+        "seat": {"kinds": ["point"], "required": true},
+        "worn_head": {"kinds": ["tool"], "required": false, "prop_ids": ["helmet"]},
+        "worn_glove_l": {"kinds": ["tool"], "required": false, "prop_ids": ["riding_glove_left"]},
+        "worn_glove_r": {"kinds": ["tool"], "required": false, "prop_ids": ["riding_glove_right"]}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "side": {"type": "string", "enum": ["left", "right"], "default": "left"},
+          "step_away_m": {"type": "number", "minimum": 0.3, "maximum": 3, "default": 0.9},
+          "walk_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "description": "Direction of the walk after landing, in the vehicle frame. When absent, continue perpendicular to the dismount side as before. The landing side is unchanged."},
+          "max_speed_mps": {"type": "number", "minimum": 0.3, "maximum": 1.8, "default": 1.8}
+        }
+      },
+      "stages": [
+        {"stage": "operate", "share_min": 0.45, "share_max": 0.6},
+        {"stage": "travel", "share_min": 0.3, "share_max": 0.45},
+        {"stage": "finish", "share_min": 0.1, "share_max": 0.3}
+      ],
+      "duration_ms": {"min": 1000, "max": 20000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "wear:{actor}.head", "wear:{actor}.hand_l", "wear:{actor}.hand_r"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks"], "execution": ["segments", "writes", "constraints", "expected_results"], "action": {"default": "dismount"}},
+      "tolerances": ["foot_support", "result"],
+      "results": [
+        {"kind": "actor_pose", "subject": "character:{actor}", "value": "stand", "from": "operate.end", "check": "state+render", "render": {"during": "operate"}},
+        {"kind": "actor_pose", "subject": "character:{actor}", "value": "stand", "from": "travel.end", "check": "state+render", "render": {"clear_of": "vehicle"}}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "vehicle_hold",
+      "version": 1,
+      "title_vi": "Xe giữ nguyên trạng thái; camera thực hiện chuyển động",
+      "actor_kinds": ["vehicle"],
+      "objects": {
+        "engine": {"kinds": ["vehicle"], "required": false},
+        "light_1": {"kinds": ["part"], "required": false},
+        "light_2": {"kinds": ["part"], "required": false},
+        "light_3": {"kinds": ["part"], "required": false},
+        "light_4": {"kinds": ["part"], "required": false}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "engine": {"type": "string", "enum": ["on", "off"], "default": "on"}
+        }
+      },
+      "stages": [
+        {"stage": "hold", "share_min": 1, "share_max": 1}
+      ],
+      "duration_ms": {"min": 250, "max": 60000},
+      "writes": [],
+      "blend": {},
+      "compiles_to": {"core": ["actions"], "execution": ["segments", "writes", "expected_results"], "action": {"default": "stand"}},
+      "tolerances": ["result"],
+      "results": [
+        {"kind": "part_at", "subject": "vehicle", "value": "{vehicle_position}", "from": "hold.start", "check": "state+render"}
+      ],
+      "results_when": [
+        {"kind": "engine_state", "subject": "{objects.engine}", "value": "{parameters.engine}", "from": "hold.start", "check": "state", "when": {"roles": ["engine"]}},
+        {"kind": "light_state", "subject": "{objects.light_1}", "value": true, "from": "hold.start", "check": "state+render", "when": {"roles": ["light_1"]}},
+        {"kind": "light_state", "subject": "{objects.light_2}", "value": true, "from": "hold.start", "check": "state+render", "when": {"roles": ["light_2"]}},
+        {"kind": "light_state", "subject": "{objects.light_3}", "value": true, "from": "hold.start", "check": "state+render", "when": {"roles": ["light_3"]}},
+        {"kind": "light_state", "subject": "{objects.light_4}", "value": true, "from": "hold.start", "check": "state+render", "when": {"roles": ["light_4"]}}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "swing_joint",
+      "version": 1,
+      "title_vi": "Mở hoặc đóng bản lề (cửa, cánh tủ, nắp hộp)",
+      "actor_kinds": ["person"],
+      "objects": {
+        "target": {"kinds": ["object", "tool"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["to_deg"],
+        "properties": {
+          "to_deg": {"type": "number", "minimum": -180, "maximum": 180, "description": "The value of the swing joint of the target at the end, in degrees as its prop-catalogue entry counts them; it starts where an earlier step left it, else at its default."},
+          "hand": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_r"},
+          "stand_distance_m": {"type": "number", "minimum": 0.2, "maximum": 0.9, "default": 0.45}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.2, "share_max": 0.45},
+        {"stage": "grasp", "share_min": 0.08, "share_max": 0.2},
+        {"stage": "operate", "share_min": 0.3, "share_max": 0.6},
+        {"stage": "release", "share_min": 0.12, "share_max": 0.3}
+      ],
+      "duration_ms": {"min": 1000, "max": 20000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "{objects.target}.joint:swing"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks"], "execution": ["segments", "writes", "hand_actions", "mechanisms", "expected_results"], "action": {"default": "reach", "low": {"below_m": 0.55, "kind": "crouch_inspect"}}},
+      "tolerances": ["hand_grip", "result"],
+      "results": [
+        {"kind": "joint_value", "subject": "{objects.target}", "value": "{parameters.to_deg}", "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "slide_joint",
+      "version": 1,
+      "title_vi": "Kéo ra hoặc đẩy vào khớp trượt (ngăn kéo)",
+      "actor_kinds": ["person"],
+      "objects": {
+        "target": {"kinds": ["object", "tool"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["to_m"],
+        "properties": {
+          "to_m": {"type": "number", "minimum": -2, "maximum": 2, "description": "The value of the slide joint of the target at the end, in metres as its prop-catalogue entry counts them; it starts where an earlier step left it, else at its default."},
+          "hand": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_r"},
+          "stand_distance_m": {"type": "number", "minimum": 0.2, "maximum": 0.9, "default": 0.45}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.2, "share_max": 0.45},
+        {"stage": "grasp", "share_min": 0.08, "share_max": 0.2},
+        {"stage": "operate", "share_min": 0.3, "share_max": 0.6},
+        {"stage": "release", "share_min": 0.12, "share_max": 0.3}
+      ],
+      "duration_ms": {"min": 1000, "max": 20000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "{objects.target}.joint:slide"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks"], "execution": ["segments", "writes", "hand_actions", "mechanisms", "expected_results"], "action": {"default": "reach", "low": {"below_m": 0.55, "kind": "crouch_inspect"}}},
+      "tolerances": ["hand_grip", "result"],
+      "results": [
+        {"kind": "joint_value", "subject": "{objects.target}", "value": "{parameters.to_m}", "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "sit_down",
+      "version": 1,
+      "title_vi": "Ngồi xuống ghế",
+      "actor_kinds": ["person"],
+      "objects": {
+        "seat": {"kinds": ["point"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "heading_deg": {"type": "number", "minimum": 0, "maximum": 360, "description": "The way the person faces on a stool; absent, the way the seat faces. A chair is sat on only the way it faces (its back behind the person)."}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.1, "share_max": 0.4},
+        {"stage": "operate", "share_min": 0.4, "share_max": 0.75},
+        {"stage": "finish", "share_min": 0.12, "share_max": 0.4}
+      ],
+      "duration_ms": {"min": 1400, "max": 20000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks"], "execution": ["segments", "writes", "constraints", "expected_results"], "action": {"default": "stand"}},
+      "tolerances": ["foot_support", "result"],
+      "results": [
+        {"kind": "actor_pose", "subject": "character:{actor}", "value": "sit_chair", "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.ref_missing", "execution.parameter_invalid", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "stand_up",
+      "version": 1,
+      "title_vi": "Đứng lên khỏi ghế",
+      "actor_kinds": ["person"],
+      "objects": {
+        "seat": {"kinds": ["point"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "stages": [
+        {"stage": "operate", "share_min": 0.6, "share_max": 0.85},
+        {"stage": "finish", "share_min": 0.15, "share_max": 0.4}
+      ],
+      "duration_ms": {"min": 1400, "max": 20000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg"],
+      "blend": {},
+      "compiles_to": {"core": ["actions", "tracks"], "execution": ["segments", "writes", "constraints", "expected_results"], "action": {"default": "stand"}},
+      "tolerances": ["foot_support", "result"],
+      "results": [
+        {"kind": "actor_pose", "subject": "character:{actor}", "value": "stand", "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.ref_missing", "execution.parameter_invalid", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "mill_recess",
+      "version": 1,
+      "title_vi": "Phay rãnh trên chi tiết kẹp ở bàn gá dưới đầu phay đứng",
+      "actor_kinds": ["person"],
+      "objects": {
+        "machine": {"kinds": ["object"], "required": true},
+        "tool": {"kinds": ["tool"], "required": true, "prop_ids": ["mill_head"]},
+        "target_1": {"kinds": ["part", "tool"], "required": true},
+        "fixture": {"kinds": ["object"], "required": false}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path"],
+        "properties": {
+          "path": {"type": "array", "minItems": 2, "maxItems": 256, "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}},
+          "normal": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}, "default": [0, 1, 0]},
+          "depth_m": {"type": "number", "minimum": 0, "maximum": 0.01, "default": 0.002},
+          "width_m": {"type": "number", "minimum": 0.002, "maximum": 0.03, "default": 0.008},
+          "hand": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_r"},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0.25, "maximum": 1.2, "default": 0.55},
+          "feed_max_speed_mps": {"type": "number", "minimum": 0.01, "maximum": 0.5, "default": 0.5},
+          "spin_deg_per_s": {"type": "number", "minimum": 0, "maximum": 20000, "default": 7200}
+        }
+      },
+      "stages": [
+        {"stage": "approach", "share_min": 0.12, "share_max": 0.25},
+        {"stage": "operate", "share_min": 0.55, "share_max": 0.75},
+        {"stage": "finish", "share_min": 0.1, "share_max": 0.35}
+      ],
+      "duration_ms": {"min": 300, "max": 30000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "surface:{objects.target_1}", "{objects.tool}.joint:travel_x", "{objects.tool}.joint:travel_z", "{objects.tool}.joint:quill", "{objects.tool}.joint:spin"],
+      "blend": [],
+      "compiles_to": {"core": ["actions", "tracks", "contacts"], "execution": ["segments", "writes", "hand_actions", "surface_events", "mechanisms", "constraints", "expected_results"], "action": {"default": "use_tool"}},
+      "tolerances": ["tool_tip", "hand_grip", "result"],
+      "results": [
+        {"kind": "surface_visible", "subject": "{objects.target_1}", "value": "{item:recess}", "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": ["make", "finish"], "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "fit_material",
+      "version": 1,
+      "title_vi": "Đặt dải vật liệu cầm trên tay vào rãnh của chi tiết và để nó nằm lại đó",
+      "actor_kinds": ["person"],
+      "objects": {
+        "material": {"kinds": ["tool"], "required": true},
+        "mount": {"kinds": ["part"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["seat_from", "seat_to"],
+        "properties": {
+          "seat_from": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}},
+          "seat_to": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}},
+          "lift_m": {"type": "number", "minimum": 0.01, "maximum": 0.3, "default": 0.06},
+          "hand": {"type": "string", "enum": ["hand_l", "hand_r"], "default": "hand_r"},
+          "stand_azimuth_deg": {"type": "number", "minimum": 0, "maximum": 360, "default": 0},
+          "stand_distance_m": {"type": "number", "minimum": 0.25, "maximum": 1.2, "default": 0.5}
+        }
+      },
+      "stages": [
+        {"stage": "travel", "share_min": 0.3, "share_max": 0.5},
+        {"stage": "operate", "share_min": 0.35, "share_max": 0.55},
+        {"stage": "release", "share_min": 0.1, "share_max": 0.3}
+      ],
+      "duration_ms": {"min": 300, "max": 20000},
+      "writes": ["character:{actor}.position", "character:{actor}.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip", "{objects.material}.parent", "{objects.material}.position", "{objects.material}.heading_deg"],
+      "blend": [],
+      "compiles_to": {"core": ["actions", "tracks", "attachments", "contacts"], "execution": ["segments", "writes", "hand_actions", "surface_events", "mechanisms", "constraints", "expected_results"], "action": {"default": "attach"}},
+      "tolerances": ["hand_grip", "mechanical_contact", "result"],
+      "results": [
+        {"kind": "part_at", "subject": "{objects.material}", "value": "{parent:mount}", "from": "operate.end", "check": "state+render"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.contact_lost", "execution.result_not_visible"],
+      "fits": {"operations": ["fit", "make", "finish"], "part_kinds": null, "start_status": null, "end_status": null}
+    },
+    {
+      "id": "ride_through",
+      "version": 1,
+      "title_vi": "Chạy xe qua khung hình theo đường thẳng, không dừng",
+      "actor_kinds": ["person"],
+      "objects": {
+        "grip_l": {"kinds": ["point"], "required": true},
+        "grip_r": {"kinds": ["point"], "required": true},
+        "seat": {"kinds": ["point"], "required": true}
+      },
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["speed_mps", "duration_ms", "progress_from_ms", "progress_to_ms"],
+        "properties": {
+          "speed_mps": {"type": "number", "minimum": 0.5, "maximum": 40},
+          "duration_ms": {"type": "integer", "minimum": 1, "maximum": 600000},
+          "progress_from_ms": {"type": "integer", "minimum": 0, "maximum": 600000},
+          "progress_to_ms": {"type": "integer", "minimum": 0, "maximum": 600000},
+          "turn_deg": {"type": "number", "minimum": -180, "maximum": 180, "default": 0},
+          "continue_ms": {"type": "integer", "minimum": 0, "maximum": 600000, "default": 0}
+        }
+      },
+      "stages": [
+        {"stage": "travel", "share_min": 1, "share_max": 1}
+      ],
+      "duration_ms": {"min": 100, "max": 60000},
+      "writes": ["vehicle.position", "vehicle.heading_deg", "effector:{actor}.hand_l.position", "effector:{actor}.hand_r.position", "hand:{actor}.hand_l.grip", "hand:{actor}.hand_r.grip"],
+      "blend": [],
+      "compiles_to": {"core": ["actions", "tracks", "contacts"], "execution": ["segments", "writes", "hand_actions", "constraints", "expected_results"], "action": {"default": "ride"}},
+      "tolerances": ["hand_grip", "result"],
+      "results": [
+        {"kind": "actor_pose", "subject": "character:{actor}", "value": "ride", "from": "travel.start", "check": "state"}
+      ],
+      "conflicts": ["execution.duration_conflict", "execution.write_conflict", "execution.parameter_invalid", "execution.ref_missing", "execution.result_not_visible"],
+      "fits": {"operations": null, "part_kinds": null, "start_status": null, "end_status": null}
+    }
+  ]
+}

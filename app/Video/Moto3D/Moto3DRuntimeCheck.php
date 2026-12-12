@@ -22,7 +22,7 @@ use Throwable;
  */
 final class Moto3DRuntimeCheck
 {
-    public const VERSION = 'moto-3d-runtime-check-v1';
+    public const VERSION = 'moto-3d-runtime-check-v3';
 
     /** @var string the node script, from the base path */
     public const SCRIPT = 'scripts/moto3d/runtime-check.mjs';
@@ -42,13 +42,14 @@ final class Moto3DRuntimeCheck
      * @param  array<string, mixed>  $camera  Moto3DCameraCheck::sourceContext() of the shot: camera and segments
      * @param  array<string, mixed>  $manifest  the manifest of the 3D model in use
      * @param  int  $limit  the runtime_checks of the search budget: how many candidates node is run for
+     * @param  bool  $warnings  true to hand the solver the warnings of each check after its errors (what the render policy allows still ranks a candidate), false for its errors alone
      * @return Closure(array<string, mixed>, array<string, mixed>): list<array<string, mixed>> the problems of a candidate plan and execution as the solver fills them
      */
-    public function callback(array $steps, array $camera, array $manifest, int $limit, array $context = []): Closure
+    public function callback(array $steps, array $camera, array $manifest, int $limit, array $context = [], bool $warnings = false): Closure
     {
         $runs = 0;
 
-        return function (array $plan, array $execution) use ($steps, $camera, $manifest, $limit, $context, &$runs): array {
+        return function (array $plan, array $execution) use ($steps, $camera, $manifest, $limit, $context, $warnings, &$runs): array {
             if ($runs >= max(0, $limit)) {
                 return [Moto3DExecutionCheck::problem(['code' => 'planner.solver_limit', 'severity' => 'error', 'shot_id' => $plan['shot_id'] ?? null, 'expected' => ['runtime_checks' => $limit], 'actual' => $runs + 1, 'message' => "Hết ngân sách kiểm runtime ({$limit} lần) — phương án này chưa được kiểm runtime; đây là giới hạn của bộ giải, không phải bằng chứng nguồn sai."])];
             }
@@ -61,7 +62,7 @@ final class Moto3DRuntimeCheck
                 return [self::engineError($plan, 'bộ biên dịch lỗi khi dựng phương án để kiểm runtime: '.$e->getMessage())];
             }
 
-            return $this->check($compiledPlan, $compiledExecution, $manifest, $steps, array_values((array) ($camera['people'] ?? [])), $context);
+            return $this->check($compiledPlan, $compiledExecution, $manifest, $steps, array_values((array) ($camera['people'] ?? [])), $context, $warnings);
         };
     }
 
@@ -73,9 +74,10 @@ final class Moto3DRuntimeCheck
      * @param  array<string, mixed>  $manifest  the manifest of the 3D model the plan pins
      * @param  list<array<string, mixed>>  $steps  the approved action timeline of the shot (handed to the execution check of the page)
      * @param  list<array<string, mixed>>  $people  the people of the approved shot (Moto3DCameraCheck::sourceContext() people: framing, face visibility) the camera checks hold the frames to
-     * @return list<array<string, mixed>> the errors of the check (Moto3DExecutionCheck::problem()), or one planner.engine_error when it could not run
+     * @param  bool  $warnings  true to return the warnings of the check after its errors (what the render policy allowed, kept on record), false for its errors alone
+     * @return list<array<string, mixed>> the errors of the check (Moto3DExecutionCheck::problem()), then its warnings when asked, or one planner.engine_error when it could not run
      */
-    public function check(array $plan, array $execution, array $manifest, array $steps = [], array $people = [], array $context = []): array
+    public function check(array $plan, array $execution, array $manifest, array $steps = [], array $people = [], array $context = [], bool $warnings = false): array
     {
         $file = tempnam(sys_get_temp_dir(), 'm3drt');
 
@@ -100,14 +102,21 @@ final class Moto3DRuntimeCheck
         }
 
         $problems = [];
+        $allowed = [];
 
         foreach ($answer['problems'] as $problem) {
-            if (is_array($problem) && ($problem['severity'] ?? 'error') === 'error') {
+            if (! is_array($problem)) {
+                continue;
+            }
+
+            if (($problem['severity'] ?? 'error') === 'error') {
                 $problems[] = Moto3DExecutionCheck::problem(array_diff_key($problem, ['layer' => true]) + ['shot_id' => $plan['shot_id'] ?? null]);
+            } elseif ($warnings) {
+                $allowed[] = Moto3DExecutionCheck::problem(array_diff_key($problem, ['layer' => true]) + ['shot_id' => $plan['shot_id'] ?? null]);
             }
         }
 
-        return $problems;
+        return [...$problems, ...$allowed];
     }
 
     /**
@@ -141,10 +150,10 @@ final class Moto3DRuntimeCheck
             'execution' => $execution,
             'catalog' => Moto3DEnvironmentCatalog::forEnvironment($plan['environment'] ?? []),
             'catalog_sha256' => $plan['environment']['catalog_sha256'] ?? Moto3DEnvironmentCatalog::sha256(),
-            'props' => Moto3DPropCatalog::runtime(),
-            'props_sha256' => Moto3DPropCatalog::sha256(),
-            'tolerances' => json_decode(Moto3DTolerances::json(), false, 64, JSON_THROW_ON_ERROR),
-            'tolerances_sha256' => Moto3DTolerances::sha256(),
+            'props' => Moto3DPropCatalog::runtime(Moto3DPropCatalog::pinOf($execution)),
+            'props_sha256' => Moto3DPropCatalog::sha256(Moto3DPropCatalog::pinOf($execution)),
+            'tolerances' => json_decode(Moto3DTolerances::json(Moto3DTolerances::pinOf($execution)), false, 64, JSON_THROW_ON_ERROR),
+            'tolerances_sha256' => Moto3DTolerances::sha256(Moto3DTolerances::pinOf($execution)),
             'behaviors' => Moto3DBehaviorCatalog::runtime($execution['pins']['behaviors']['sha256'] ?? null),
             'behaviors_sha256' => Moto3DBehaviorCatalog::sha256($execution['pins']['behaviors']['sha256'] ?? null),
             'context' => ['draft' => true],

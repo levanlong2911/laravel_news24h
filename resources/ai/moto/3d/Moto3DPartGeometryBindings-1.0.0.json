@@ -1,0 +1,22 @@
+{
+  "format": "moto-3d-part-geometry-bindings-v1",
+  "version": "1.0.0",
+  "entries": [
+    {
+      "id": "stormtrooper-p14-spine-v1",
+      "project_id": "a35cf7dc-45c6-4685-b247-4453bcf7ec38",
+      "design_stage_id": "a360b5f6-f08c-4388-b526-a604f6ab7176",
+      "design_sha256": "sha256:98d851f12c46f44d7f4581415d27a0510ab463738932e58e721c7e939bf8d0ae",
+      "part_id": "P14",
+      "expected_kind": "equipment",
+      "profile": "straight_tube",
+      "start_anchor": "spine_start",
+      "end_anchor": "spine_end",
+      "diameter_source": {
+        "feature_id": "F1",
+        "measure_key": "spine_diameter",
+        "unit": "mm"
+      }
+    }
+  ]
+}

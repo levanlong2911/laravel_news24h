@@ -23,7 +23,7 @@ export const LAMP_KINDS = ['headlight', 'taillight', 'turn_signal'];
 /**
  * Marks the lens of a lamp (`userData.lamp_lens`), the only mesh of it that glows when lit and that the lit-point mask
  * measures. The lens comes from the design: a lamp built by moto-procedural-templates-v8 or later carries its lens
- * faces as flat lathes (generators.js `flat_face`, placed on the end of the lamp's axis its lens_centre lies on), and
+ * faces as flat lathes — from v12 a strip lamp as flat lofts — (generators.js `flat_face`, placed on the end of the lamp's axis its lens_centre lies on), and
  * those faces alone are the lens — nothing is split or guessed. A model built before (one lathe per lamp, no lens face)
  * falls back to separating the existing front-cap triangles and their beveled rim from the housing, without adding
  * geometry or changing its extent: headlights face +Z, taillights -Z, paired signals expose their two end caps; a
@@ -431,4 +431,47 @@ export function buildModel(manifest, options = {}) {
         highlight,
         dispose,
     };
+}
+
+/** @var {WeakMap<object, Map<string, Map<string, Array<{geometry:THREE.BufferGeometry, matrix:THREE.Matrix4, inverse:THREE.Matrix4, min:number[], max:number[], lens:boolean}>>>>} the meshes of the parts of a manifest, by manifest */
+const PART_MESHES = new WeakMap();
+
+/**
+ * The meshes of each part of a model as buildModel() builds them, in the frame of the vehicle at rest (the frame the
+ * extent of a part is given in): by Part ID, then by state ('' the default object, else the state_id of a variant), each
+ * mesh with its geometry, its rest matrix (vehicle space from its own frame), the inverse, its box in vehicle space,
+ * and whether it is a lens face of a lamp (`lens`: userData.lamp_lens of splitLampLens()). Lines, points, sprites and
+ * see-through meshes (opacity below 0.5) are left out, as the ID pass of render-passes.js draws nothing for them. A
+ * manifest is built once; its geometries are kept for the measures that read them (camera-check.js).
+ * @param {object} manifest Moto3DModel
+ * @return {Map<string, Map<string, Array<{geometry:THREE.BufferGeometry, matrix:THREE.Matrix4, inverse:THREE.Matrix4, min:number[], max:number[], lens:boolean}>>>}
+ */
+export function partMeshes(manifest) {
+    if (PART_MESHES.has(manifest)) return PART_MESHES.get(manifest);
+    const built = buildModel(manifest);
+    const out = new Map();
+    for (const [partId, group] of built.parts) {
+        const states = ['', ...(((manifest.parts || []).find((part) => part.part_id === partId) || {}).variants || []).map((variant) => variant.state_id)];
+        const byState = new Map();
+        for (const state of states) {
+            built.setVariant(partId, state || null);
+            built.root.updateMatrixWorld(true);
+            const meshes = [];
+            group.traverse((node) => {
+                if (!node.isMesh || !node.geometry || !node.geometry.attributes.position) return;
+                for (let at = node; at && at !== group; at = at.parent) if (at.visible === false) return;
+                const materials = Array.isArray(node.material) ? node.material : [node.material];
+                if (materials.some((material) => material && material.transparent && material.opacity < 0.5)) return;
+                if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+                const box = node.geometry.boundingBox.clone().applyMatrix4(node.matrixWorld);
+                if (box.isEmpty()) return;
+                meshes.push({ geometry: node.geometry, matrix: node.matrixWorld.clone(), inverse: node.matrixWorld.clone().invert(), min: box.min.toArray(), max: box.max.toArray(), lens: node.userData.lamp_lens === true });
+            });
+            byState.set(state, meshes);
+        }
+        built.setVariant(partId, null);
+        out.set(partId, byState);
+    }
+    PART_MESHES.set(manifest, out);
+    return out;
 }

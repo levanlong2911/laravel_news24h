@@ -116,11 +116,13 @@ class Video3DFilm extends Command
 
         if (is_array($report['coverage'])) {
             $coverage = $report['coverage'];
-            $this->line('Bao phủ: '.$coverage['shots'].' shot · '.$coverage['steps'].' step · '.$coverage['covered_pairs'].'/'.$coverage['pairs'].' cặp actor–step · '.$coverage['covered_events'].'/'.$coverage['events'].' event');
+            $this->line(($coverage['format'] ?? null) === Video3DBatchService::COVERAGE
+                ? 'Bao phủ: '.$coverage['covered_shots'].'/'.$coverage['shots'].' shot · '.$coverage['executed_actions'].'/'.$coverage['actions'].' action nguồn · '.$coverage['mapped_segments'].'/'.$coverage['segments'].' đoạn có ánh xạ · '.$coverage['executed_segments'].'/'.$coverage['segments'].' đoạn đã thực thi · '.$coverage['dropped_actions'].' action bị bỏ hoặc không thực hiện'
+                : 'Bao phủ: '.$coverage['shots'].' shot · '.$coverage['steps'].' step · '.$coverage['covered_pairs'].'/'.$coverage['pairs'].' cặp actor–step · '.$coverage['covered_events'].'/'.$coverage['events'].' event');
         }
 
         if (is_array($report['planning'] ?? null)) {
-            $this->line('Lập bằng code: '.$report['planning']['done'].'/'.count((array) $report['planning']['shots']).' shot xong · '.implode(', ', array_map(static fn (array $shot): string => $shot['shot_id'].' '.$shot['status'], (array) $report['planning']['shots'])));
+            $this->line('Lập bằng code: '.$report['planning']['done'].'/'.count((array) $report['planning']['shots']).' shot đã thử · '.($report['planning']['succeeded'] ?? 0).'/'.count((array) $report['planning']['shots']).' lập thành công · '.implode(', ', array_map(static fn (array $shot): string => $shot['shot_id'].' '.$shot['status'], (array) $report['planning']['shots'])));
         }
 
         $this->table(['Shot', 'Nhu cầu', 'Kế hoạch', 'Xuất', 'Lượt xuất', 'Dùng lại'], array_map(static fn (array $shot): array => [

@@ -10,7 +10,7 @@ if (($argv[2] ?? null) === '--build') {
         throw new RuntimeException(implode(' ', $source['missing']));
     }
     $draft = App\Video\Moto3D\Moto3DModelDraft::build($argv[1], 1, $source['design']['data'], $source['sources'], $source['source_fingerprint']);
-    $built = App\Video\Moto3D\Moto3DProceduralModelBuilder::build($draft, $source['design']['data']);
+    $built = App\Video\Moto3D\Moto3DProceduralModelBuilder::build($draft, $source['design']['data'], (new App\Video\Moto3D\Moto3DPartGeometryBindings)->catalog());
     $directory = storage_path('app/moto3d-procedural-preview');
     if (! is_dir($directory)) {
         mkdir($directory, 0775, true);

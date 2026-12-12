@@ -269,13 +269,17 @@
                         @if($coverage !== null)
                             <div class="line">
                                 <span class="k">Bao phủ</span>
-                                <span class="v">{{ $coverage['shots'] }} shot · {{ $coverage['steps'] }} step · {{ $coverage['covered_pairs'] }}/{{ $coverage['pairs'] }} cặp actor–step có binding · {{ $coverage['covered_events'] }}/{{ $coverage['events'] }} event được diễn đủ</span>
+                                @if(($coverage['format'] ?? null) === \App\Services\Video\Video3DBatchService::COVERAGE)
+                                    <span class="v">{{ $coverage['covered_shots'] }}/{{ $coverage['shots'] }} shot được bao phủ · {{ $coverage['executed_actions'] }}/{{ $coverage['actions'] }} action nguồn · {{ $coverage['mapped_segments'] }}/{{ $coverage['segments'] }} đoạn action trong shot có ánh xạ · {{ $coverage['executed_segments'] }}/{{ $coverage['segments'] }} đoạn đã thực thi · {{ $coverage['dropped_actions'] }} action bị bỏ hoặc không thực hiện{{ ($coverage['unread'] ?? []) !== [] ? ' · không đọc được action nguồn của '.implode(', ', $coverage['unread']) : '' }}</span>
+                                @else
+                                    <span class="v">{{ $coverage['shots'] }} shot · {{ $coverage['steps'] }} step · {{ $coverage['covered_pairs'] }}/{{ $coverage['pairs'] }} cặp actor–step có binding · {{ $coverage['covered_events'] }}/{{ $coverage['events'] }} event được diễn đủ</span>
+                                @endif
                             </div>
                         @endif
                         @if($planning !== null)
                             <div class="line">
                                 <span class="k">Lập bằng code</span>
-                                <span class="v">{{ $planning['done'] }}/{{ count($planned) }} shot xong · bắt đầu lúc {{ $at($planning['confirmed_at'] ?? null) }} · không gọi AI, không tính tiền{{ $planning['active'] ? ' — đang lập lần lượt theo timeline' : '' }}</span>
+                                <span class="v">{{ $planning['done'] }}/{{ count($planned) }} shot đã thử · {{ $planning['succeeded'] ?? 0 }}/{{ count($planned) }} lập thành công · bắt đầu lúc {{ $at($planning['confirmed_at'] ?? null) }} · không gọi AI, không tính tiền{{ $planning['active'] ? ' — đang lập lần lượt theo timeline' : '' }}</span>
                             </div>
                         @endif
                         @if(($batch['layout_only'] ?? []) !== [] || is_array($batch['completed'] ?? null))
@@ -287,6 +291,12 @@
                                     @endif
                                     {{ count($batch['layout_only'] ?? []) }} shot chỉ camera và bố cục ({{ implode(', ', (array) ($batch['layout_only'] ?? [])) }}) — tham chiếu phụ, không tính là shot đã diễn xong
                                 </span>
+                            </div>
+                        @endif
+                        @if(is_array($batch['content'] ?? null))
+                            <div class="line">
+                                <span class="k">Nội dung</span>
+                                <span class="v"><span class="va-tag dg">{{ $batch['content']['label'] }}</span> {{ implode(', ', (array) ($batch['content']['shots'] ?? [])) }} — file chẩn đoán và báo cáo được giữ; không tính bản đạt, không dùng lại</span>
                             </div>
                         @endif
                         @if($batch['layers'] !== null)
@@ -314,7 +324,13 @@
                             <div class="m3d-batch-row">
                                 <span class="o">{{ $shot['order'] }}</span>
                                 <span class="s"><b>{{ $shot['shot_id'] }}</b></span>
-                                <span class="n"><span class="va-tag {{ $needNames[$shot['state']][0] ?? 'mute' }}">{{ $needNames[$shot['state']][1] ?? $shot['state'] }}</span></span>
+                                <span class="n">
+                                    @if((array) ($shot['content'] ?? []) !== [])
+                                        <span class="va-tag dg" title="Yêu cầu bắt buộc chưa đạt: {{ implode(', ', (array) $shot['content']) }}">{{ \App\Video\Moto3D\Moto3DRenderPolicy::CONTENT_LABEL }}</span>
+                                    @else
+                                        <span class="va-tag {{ $needNames[$shot['state']][0] ?? 'mute' }}">{{ $needNames[$shot['state']][1] ?? $shot['state'] }}</span>
+                                    @endif
+                                </span>
                                 <span class="p">{{ $shot['plan'] === null ? '—' : 'bản '.$shot['plan']['revision'].' · '.$shot['plan']['status'].' · '.$short($shot['plan']['plan_sha256']).' · execution '.$short($shot['plan']['execution_sha256']) }}</span>
                                 <span class="r">
                                     @if($batch['approved'] !== null)

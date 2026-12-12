@@ -13,8 +13,11 @@ use App\Repositories\Interfaces\Video3DModelRepositoryInterface;
 use App\Repositories\Interfaces\Video3DShotPlanRepositoryInterface;
 use App\Repositories\Interfaces\VideoRenderRepositoryInterface;
 use App\Repositories\Interfaces\VideoShotRepositoryInterface;
+use App\Video\Moto\MotoShotFilmSource;
 use App\Video\Moto3D\Moto3DExecutionCheck;
+use App\Video\Moto3D\Moto3DFilmShotAdapter;
 use App\Video\Moto3D\Moto3DProcessLauncher;
+use App\Video\Moto3D\Moto3DRenderPolicy;
 use App\Video\Moto3D\Moto3DShotDraft;
 use App\Video\Moto3D\Moto3DShotSource;
 use App\Video\Queue\VideoQueues;
@@ -59,6 +62,9 @@ class Video3DBatchService
 
     /** @var string the format of the report kept in result_json */
     public const REPORT = 'moto-3d-batch-report-v1';
+
+    /** @var string the format of the coverage of a film handoff (filmCoverage()): counted from the source actions and the action map of Moto3DFilmShotAdapter::actionMap(); a coverage with no format is the one of before, counted from action_timeline */
+    public const COVERAGE = 'moto-3d-coverage-v2';
 
     /** @var string the name the screen gives a batch */
     public const LABEL = 'Lượt chạy cả phim 3D';
@@ -814,16 +820,25 @@ class Video3DBatchService
 
             $outcome = $state === self::NEED_CODE && is_array($planned[$shotId] ?? null) ? $planned[$shotId] : null;
             $blockedCode = 'batch.plan_blocked';
+            $detailed = false;
+            $content = [];
+            $diagnostic = ($outcome['status'] ?? null) === self::PLAN_APPLIED && (array) ($outcome['content'] ?? []) !== [] && is_string($outcome['plan_id'] ?? null) && Str::isUuid($outcome['plan_id'])
+                ? $this->plans->findForProject($projectId, $outcome['plan_id'])
+                : null;
 
-            if (($outcome['status'] ?? null) === self::PLAN_BLOCKED) {
+            if ($diagnostic !== null && (string) $diagnostic->shot_id === $shotId && $diagnostic->execution_sha256 !== null && $diagnostic->execution_sha256 !== '' && Video3DShotService::contentOf($diagnostic) !== []) {
+                $plan = $diagnostic;
+                $content = Video3DShotService::contentOf($diagnostic);
+                $reason = Moto3DRenderPolicy::CONTENT_LABEL.' — kế hoạch 3D bản '.$diagnostic->revision.' lập bằng code ở lượt này có '.count($content).' yêu cầu bắt buộc của nguồn chưa đạt; duyệt và xuất chỉ cho file chẩn đoán kèm báo cáo, lượt kết thúc Bị chặn, không tính bản đạt, không dùng lại.';
+            } elseif (($outcome['status'] ?? null) === self::PLAN_BLOCKED) {
                 $state = self::NEED_BLOCKED;
                 $blockedCode = (string) ($outcome['code'] ?? 'batch.plan_failed');
                 $reason = 'Lập bằng code không ra kế hoạch dùng được: '.(string) ($outcome['message'] ?? '');
+                $own = array_values(array_filter((array) ($outcome['problems'] ?? []), 'is_array'));
+                $detailed = array_filter($own, static fn (array $found): bool => ($found['severity'] ?? 'error') === 'error') !== [];
 
-                foreach ((array) ($outcome['problems'] ?? []) as $found) {
-                    if (is_array($found)) {
-                        $problems[] = self::problem(['shot_id' => $shotId] + $found);
-                    }
+                foreach ($own as $found) {
+                    $problems[] = self::problem(['shot_id' => $shotId] + $found);
                 }
             } elseif (($outcome['status'] ?? null) === self::PLAN_FAILED) {
                 $problems[] = self::problem(['code' => 'batch.retries_exhausted', 'shot_id' => $shotId, 'expected' => self::PLAN_APPLIED, 'actual' => $outcome['code'] ?? null,
@@ -837,7 +852,13 @@ class Video3DBatchService
                 $toPlan[] = $shotId;
             }
 
-            if ($state === self::NEED_REUSABLE) {
+            if ($content !== []) {
+                $records[$shotId] = $plan;
+
+                foreach ($content as $found) {
+                    $problems[] = self::problem(['shot_id' => $shotId] + $found);
+                }
+            } elseif ($state === self::NEED_REUSABLE) {
                 $records[$shotId] = $plan;
             } elseif ($state === self::NEED_LAYOUT_ONLY) {
                 $records[$shotId] = $plan;
@@ -848,7 +869,9 @@ class Video3DBatchService
                     $problems[] = self::problem(['code' => 'batch.plan_blocked', 'shot_id' => $shotId, 'message' => 'Shot '.$shotId.' chưa có kế hoạch dùng được sau lượt lập bằng code: '.(string) ($outcome['message'] ?? $reason)]);
                 }
             } else {
-                $problems[] = self::problem(['code' => $blockedCode, 'shot_id' => $shotId, 'message' => $reason === '' ? 'Shot chưa lập được kế hoạch 3D.' : $reason]);
+                if (! $detailed) {
+                    $problems[] = self::problem(['code' => $blockedCode, 'shot_id' => $shotId, 'message' => $reason === '' ? 'Shot chưa lập được kế hoạch 3D.' : $reason]);
+                }
 
                 foreach ((array) ($plan?->validation_json['execution_check']['problems'] ?? []) as $stored) {
                     if (is_array($stored)) {
@@ -872,6 +895,7 @@ class Video3DBatchService
                     'execution_sha256' => $plan->execution_sha256 === null ? null : self::bare((string) $plan->execution_sha256),
                     'model_id' => (string) $plan->model_id,
                 ],
+                'content' => array_values(array_unique(array_map(static fn (array $found): string => (string) ($found['requirement_id'] ?? ''), $content))),
                 'run' => self::freshRun(),
             ];
         }
@@ -885,11 +909,24 @@ class Video3DBatchService
         foreach ($coverage['missing'] as $pair) {
             if ($pair['planned']) {
                 $problems[] = self::problem(['code' => 'execution.binding_missing', 'shot_id' => $pair['shot_id'], 'step_id' => $pair['step_id'], 'actor' => $pair['actor'], 'event_ids' => $pair['event_ids'], 'binding_id' => $pair['step_id'].'.'.$pair['actor'], 't_ms' => $pair['start_ms'],
-                    'expected' => $pair['step_id'].'.'.$pair['actor'], 'message' => 'Kế hoạch dùng lại của '.$pair['shot_id'].' không có binding cho '.$pair['actor'].' ở '.$pair['step_id'].' ('.$pair['start_ms'].'–'.$pair['end_ms'].' ms) — lập lại kế hoạch 3D của shot.']);
+                    'expected' => $pair['step_id'].'.'.$pair['actor'], 'message' => 'Kế hoạch dùng lại của '.$pair['shot_id'].' không có binding cho '.$pair['actor'].' ở '.$pair['step_id'].(isset($pair['source_action_id']) ? ' (action '.$pair['source_action_id'].')' : '').' ('.$pair['start_ms'].'–'.$pair['end_ms'].' ms) — lập lại kế hoạch 3D của shot.']
+                    + (isset($pair['source_action_id']) ? ['source_action_id' => $pair['source_action_id']] : []));
             }
         }
 
-        $errors = array_values(array_filter($problems, static fn (array $problem): bool => $problem['severity'] === 'error'));
+        foreach ((array) ($coverage['dropped'] ?? []) as $segment) {
+            if ($segment['reason'] === 'no_effect') {
+                $problems[] = self::problem(['code' => 'execution.motion_missing', 'shot_id' => $segment['shot_id'], 'step_id' => $segment['step_id'], 'source_action_id' => $segment['source_action_id'], 'message' => $segment['message'].' — không tính là đã thực hiện; lập lại kế hoạch 3D của shot.']);
+            }
+        }
+
+        foreach ((array) ($coverage['unread'] ?? []) as $shotId) {
+            $problems[] = self::problem(['code' => 'source.actions_unread', 'shot_id' => $shotId, 'expected' => self::declaredActions((array) ($rows[$shotId] ?? [])), 'actual' => 0,
+                'message' => 'Nguồn của '.$shotId.' khai '.self::declaredActions((array) ($rows[$shotId] ?? [])).' action nhưng bộ đếm bao phủ không đọc được action nào — lỗi kiểm tra dữ liệu, không phải shot không có action.']);
+        }
+
+        $errors = array_values(array_filter(Moto3DRenderPolicy::contentSplit($problems)[0], static fn (array $problem): bool => $problem['severity'] === 'error'));
+        $diagnostics = array_values(array_map(static fn (array $shot): string => (string) $shot['shot_id'], array_filter($shots, static fn (array $shot): bool => $shot['content'] !== [])));
         $progress = [
             'format' => self::PROGRESS,
             'prepared_at' => now()->format(DATE_ATOM),
@@ -898,7 +935,7 @@ class Video3DBatchService
             'problems' => $problems,
             'approved' => null,
             'compose' => ['attempts' => 0, 'message' => null],
-        ] + $kept;
+        ] + ($diagnostics === [] ? [] : ['content' => ['ok' => false, 'label' => Moto3DRenderPolicy::CONTENT_LABEL, 'shots' => $diagnostics]]) + $kept;
 
         $technical = $errors !== [] && array_diff(array_column($errors, 'code'), ['batch.retries_exhausted']) === [];
         $to = $errors === [] ? Video3DBatch::STATUS_NEEDS_REVIEW : ($technical ? Video3DBatch::STATUS_FAILED : Video3DBatch::STATUS_BLOCKED);
@@ -1042,7 +1079,7 @@ class Video3DBatchService
             $built = $this->buildShot($projectId, $shotId, (string) $shot['operation_id'], self::requesterOf($batch));
             $planId = $built['plan'] instanceof Video3DShotPlan ? (string) $built['plan']->id : null;
             $shots[$next] = match ($built['status']) {
-                'full' => ['status' => self::PLAN_APPLIED, 'plan_id' => $planId, 'code' => null, 'problems' => [], 'message' => $built['message']] + $shot,
+                'full' => ['status' => self::PLAN_APPLIED, 'plan_id' => $planId, 'code' => null, 'problems' => [], 'content' => array_values((array) ($built['content'] ?? [])), 'message' => $built['message']] + $shot,
                 self::NEED_LAYOUT_ONLY => ['status' => self::PLAN_LAYOUT_ONLY, 'plan_id' => $planId, 'code' => 'batch.layout_only', 'unperformed' => $built['unperformed'], 'problems' => [], 'message' => $built['message']] + $shot,
                 default => ['status' => self::PLAN_BLOCKED, 'code' => 'batch.plan_blocked', 'problems' => $built['problems'], 'message' => $built['message']] + $shot,
             };
@@ -1340,8 +1377,11 @@ class Video3DBatchService
 
     /**
      * Checks what the batch held with $token made: the approved sources of every shot read again (the strict check), the report of
-     * every shot render by layer, every shot file and the timeline file against the preset. Succeeded only when all pass; blocked on
-     * a failing data, executable or performance layer; failed on a file that does not hold; stale on a changed source.
+     * every shot render by layer, every shot file and the timeline file against the preset. Succeeded only when all pass; failed on
+     * a file that does not hold (technical); with valid files, blocked on a failing data, executable or performance layer, and
+     * blocked labelled Moto3DRenderPolicy::CONTENT_LABEL when every error is of the block class content: the diagnostic files
+     * and the report stay in result_json (content: label and shots), never a pass; a shot whose plan was stored as a
+     * diagnostic (Video3DShotService::contentOf()) never passes its performance layer. Stale on a changed source.
      *
      * @return ?int null: the batch ended
      */
@@ -1379,6 +1419,7 @@ class Video3DBatchService
         $layers = array_fill_keys(self::LAYERS, ['ok' => true, 'problems' => []]);
         $shotReports = [];
         $layoutOnly = [];
+        $diagnosed = [];
 
         foreach ((array) ($progress['shots'] ?? []) as $shot) {
             $shotId = (string) $shot['shot_id'];
@@ -1412,6 +1453,18 @@ class Video3DBatchService
                 ])]];
             }
 
+            $planContent = isset($plans[$shotId]) ? Video3DShotService::contentOf($plans[$shotId]) : [];
+
+            if ($planContent !== [] && $own['performance']['ok'] === true) {
+                $own['performance'] = ['ok' => false, 'problems' => [...$own['performance']['problems'], ...self::reportProblems($shotId, $planContent)]];
+            }
+
+            $diagnostic = $planContent !== [] || (array) ($report['content']['problems'] ?? []) !== [];
+
+            if ($diagnostic) {
+                $diagnosed[] = $shotId;
+            }
+
             $file = $this->shotFileProblems($shotId, $state, $plans[$shotId] ?? null);
             $given = $report === null || ! is_array($report['layers']['file'] ?? null) ? ['ok' => true, 'problems' => []] : self::reportLayer($shotId, $report, 'file');
             $own['file'] = ['ok' => $file === [] && $given['ok'], 'problems' => [...$given['problems'], ...$file]];
@@ -1421,7 +1474,8 @@ class Video3DBatchService
             }
 
             $shotReports[] = ['shot_id' => $shotId, 'render_id' => $renderId, 'reused' => (bool) ($shot['run']['reused'] ?? false), 'layers' => array_map(static fn (array $layer): ?bool => $layer['ok'], $own)]
-                + ($reference === null ? [] : ['reference_kind' => Video3DShotService::LAYOUT_ONLY, 'unperformed' => $reference]);
+                + ($reference === null ? [] : ['reference_kind' => Video3DShotService::LAYOUT_ONLY, 'unperformed' => $reference])
+                + ($diagnostic ? ['content' => Moto3DRenderPolicy::CONTENT_LABEL] : []);
         }
 
         $result = (array) ($batch->result_json ?? []);
@@ -1430,19 +1484,22 @@ class Video3DBatchService
         $layers['acceptance'] = ['ok' => null, 'problems' => [], 'note' => 'Người duyệt xem toàn phim và nghiệm thu cách diễn, bố cục, nhịp và khả năng đọc hành động — ngoài phần kiểm tự động.'];
         $content = $layers['data']['ok'] !== true || $layers['executable']['ok'] !== true || $layers['performance']['ok'] !== true;
         $to = match (true) {
-            $content => Video3DBatch::STATUS_BLOCKED,
             ! $layers['file']['ok'] => Video3DBatch::STATUS_FAILED,
+            $content => Video3DBatch::STATUS_BLOCKED,
             default => Video3DBatch::STATUS_SUCCEEDED,
         };
         $problems = [...$layers['data']['problems'], ...$layers['executable']['problems'], ...$layers['performance']['problems'], ...$layers['file']['problems']];
         $errors = array_values(array_filter($problems, static fn (array $problem): bool => $problem['severity'] === 'error'));
+        [$otherErrors, $contentErrors] = Moto3DRenderPolicy::contentSplit($errors);
+        $labelled = $to === Video3DBatch::STATUS_BLOCKED && $contentErrors !== [] && $otherErrors === [];
 
-        $performed = count(array_filter($shotReports, static fn (array $shot): bool => ! isset($shot['reference_kind']) && array_filter($shot['layers'], static fn (?bool $ok): bool => $ok !== true) === []));
+        $performed = count(array_filter($shotReports, static fn (array $shot): bool => ! isset($shot['reference_kind']) && ! isset($shot['content']) && array_filter($shot['layers'], static fn (?bool $ok): bool => $ok !== true) === []));
 
         $this->batches->transition((string) $batch->id, $token, (int) $batch->lock_version, [Video3DBatch::STATUS_CHECKING], $to, [
             'result_json' => ['format' => self::REPORT, 'timeline' => $result['timeline'] ?? null, 'layers' => $layers, 'shots' => $shotReports, 'checked_at' => now()->format(DATE_ATOM)]
-                + ($layoutOnly === [] ? [] : ['completed' => ['performed' => $performed, 'layout_only' => $layoutOnly, 'total' => count($shotReports)]]),
-            'error_json' => $to === Video3DBatch::STATUS_SUCCEEDED ? null : ['message' => count($errors).' kiểm bắt buộc chưa đạt: '.implode(' | ', array_slice(array_column($errors, 'message'), 0, 3)), 'problems' => $errors],
+                + ($layoutOnly === [] ? [] : ['completed' => ['performed' => $performed, 'layout_only' => $layoutOnly, 'total' => count($shotReports)]])
+                + ($diagnosed === [] ? [] : ['content' => ['ok' => false, 'label' => Moto3DRenderPolicy::CONTENT_LABEL, 'shots' => $diagnosed, 'problems' => count($contentErrors)]]),
+            'error_json' => $to === Video3DBatch::STATUS_SUCCEEDED ? null : ['message' => ($labelled ? Moto3DRenderPolicy::CONTENT_LABEL.' — '.count($contentErrors).' yêu cầu bắt buộc của nguồn chưa đạt ('.implode(', ', $diagnosed).'); file chẩn đoán và báo cáo được giữ, không tính bản đạt, không dùng lại: ' : count($errors).' kiểm bắt buộc chưa đạt: ').implode(' | ', array_slice(array_column($errors, 'message'), 0, 3)), 'problems' => $errors],
         ]);
 
         return null;
@@ -1848,10 +1905,15 @@ class Video3DBatchService
      * @param  array<string, array<string, mixed>>  $rows  the approved shots by id
      * @param  array<string, Video3DShotPlan>  $plans  the plan each shot reuses, by shot
      * @param  array<string, list<string>>  $unperformed  by shot, the bindings its plan of camera and layout only does not perform
-     * @return array{shots: int, steps: int, pairs: int, events: int, covered_pairs: int, covered_events: int, missing: list<array{shot_id: string, step_id: string, actor: string, event_ids: list<string>, start_ms: ?int, end_ms: ?int, planned: bool}>, not_performed?: list<array{shot_id: string, step_id: string, actor: string, event_ids: list<string>}>} the actor–step pairs the approved action timelines name — one per actor of a step, one vehicle pair for a step with no actor — against the bindings of the executions the shots reuse; a pair of a shot with no plan to reuse is missing and not planned; a pair a plan of camera and layout only does not perform is neither covered nor missing but not performed, and its events are not performed in full
+     * @return array<string, mixed> filmCoverage() when every shot is a shot of the film handoff; else the coverage of before: {shots, steps, pairs, events, covered_pairs, covered_events, missing, not_performed?, unread?} — the actor–step pairs the approved action timelines name — one per actor of a step, one vehicle pair for a step with no actor — against the bindings of the executions the shots reuse; a pair of a shot with no plan to reuse is missing and not planned; a pair a plan of camera and layout only does not perform is neither covered nor missing but not performed, and its events are not performed in full; unread the shots whose source declares actions of which none was counted
      */
     private static function coverage(array $shotIds, array $rows, array $plans, array $unperformed = []): array
     {
+        if ($shotIds !== [] && array_filter($shotIds, static fn (string $shotId): bool => ! MotoShotFilmSource::isShot((array) ($rows[$shotId] ?? []))) === []) {
+            return self::filmCoverage($shotIds, $rows, $plans, $unperformed);
+        }
+
+        $unread = [];
         $steps = 0;
         $pairs = 0;
         $covered = 0;
@@ -1863,6 +1925,7 @@ class Video3DBatchService
         foreach ($shotIds as $shotId) {
             $bound = [];
             $plan = $plans[$shotId] ?? null;
+            $before = $steps;
 
             foreach ((array) ($plan?->execution_json['bindings'] ?? []) as $binding) {
                 if (is_array($binding) && is_string($binding['step_id'] ?? null) && is_string($binding['actor'] ?? null)) {
@@ -1911,21 +1974,162 @@ class Video3DBatchService
                     }
                 }
             }
+
+            if ($steps === $before && self::declaredActions((array) ($rows[$shotId] ?? [])) > 0) {
+                $unread[] = $shotId;
+            }
         }
 
-        return ['shots' => count($shotIds), 'steps' => $steps, 'pairs' => $pairs, 'events' => count($events), 'covered_pairs' => $covered, 'covered_events' => count($coveredEvents), 'missing' => $missing] + ($notPerformed === [] ? [] : ['not_performed' => $notPerformed]);
+        return ['shots' => count($shotIds), 'steps' => $steps, 'pairs' => $pairs, 'events' => count($events), 'covered_pairs' => $covered, 'covered_events' => count($coveredEvents), 'missing' => $missing]
+            + ($notPerformed === [] ? [] : ['not_performed' => $notPerformed])
+            + ($unread === [] ? [] : ['unread' => $unread]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $row  an approved shot
+     * @return int how many actions its source declares: the actions of a shot of the film handoff, the steps of a legacy action timeline
+     */
+    private static function declaredActions(array $row): int
+    {
+        return count(array_filter((array) ($row['actions'] ?? []), 'is_array')) + count(array_filter((array) ($row['action_timeline'] ?? []), 'is_array'));
+    }
+
+    /**
+     * The coverage of a film handoff, counted from the source actions of each shot and the table that maps them to bindings
+     * (Moto3DFilmShotAdapter::actionMap(), the same table the planner, the solver and the checks read): a segment is one source
+     * action in one shot, so an action the handoff carries over two shots is two segments of one action. A segment is executed
+     * only when the shot reuses a plan that passed its gate (Video3DShotService::planningNeeds(): stored, compiled and checked
+     * again now) and every binding the table maps it to is in its execution, performed (not kept out by a plan of camera and
+     * layout only, and performed in the build of the planner when it lists its bindings) and compiled to timed segments. Being
+     * bound is not enough. A shot with no action counts no segment and is covered by its plan alone; a shot whose source declares
+     * actions of which none is counted is unread — a failure of the check of the data, never a coverage of zero.
+     *
+     * @param  list<string>  $shotIds  the shots of the batch in timeline order
+     * @param  array<string, array<string, mixed>>  $rows  the approved shots of the film handoff by id
+     * @param  array<string, Video3DShotPlan>  $plans  the plan each shot reuses, by shot
+     * @param  array<string, list<string>>  $unperformed  by shot, the bindings its plan of camera and layout only does not perform
+     * @return array{format: string, shots: int, covered_shots: int, actions: int, executed_actions: int, segments: int, mapped_segments: int, executed_segments: int, dropped_actions: int, dropped: list<array{shot_id: string, step_id: string, source_action_id: string, actors: list<string>, reason: string, message: string}>, missing: list<array{shot_id: string, step_id: string, source_action_id: string, actor: string, event_ids: list<string>, start_ms: ?int, end_ms: ?int, planned: bool}>, not_performed?: list<array{shot_id: string, step_id: string, actor: string, event_ids: list<string>}>, unread?: list<string>}
+     */
+    private static function filmCoverage(array $shotIds, array $rows, array $plans, array $unperformed): array
+    {
+        $actions = [];
+        $dropped = [];
+        $missing = [];
+        $notPerformed = [];
+        $unread = [];
+        $segments = 0;
+        $mapped = 0;
+        $executed = 0;
+        $coveredShots = 0;
+
+        foreach ($shotIds as $shotId) {
+            $row = (array) $rows[$shotId];
+            $plan = $plans[$shotId] ?? null;
+            $map = Moto3DFilmShotAdapter::actionMap($row);
+            $bound = array_column(array_values(array_filter((array) ($plan?->execution_json['bindings'] ?? []), static fn (mixed $binding): bool => is_array($binding) && is_string($binding['binding_id'] ?? null))), null, 'binding_id');
+            $built = array_column(array_values(array_filter((array) ($plan?->validation_json['build']['bindings'] ?? []), static fn (mixed $view): bool => is_array($view) && is_string($view['binding_id'] ?? null))), 'status', 'binding_id');
+            $byStep = [];
+            $allExecuted = $plan !== null;
+
+            foreach ($map['action_map'] as $entry) {
+                $byStep[$entry['step_id']][] = $entry;
+            }
+
+            foreach ($map['action_timeline'] as $step) {
+                $segments++;
+                $actionId = (string) $step['source_action_id'];
+                $actions[$actionId] ??= true;
+                $entries = $byStep[$step['id']] ?? [];
+                $actors = array_values(array_map(static fn (array $entry): string => $entry['actor'], $entries));
+                $reason = null;
+
+                if ($entries !== []) {
+                    $mapped++;
+                }
+
+                foreach ($entries as $entry) {
+                    $binding = $bound[$entry['binding_id']] ?? null;
+
+                    if (in_array($entry['binding_id'], $unperformed[$shotId] ?? [], true) || ($binding !== null && isset($built[$entry['binding_id']]) && $built[$entry['binding_id']] !== 'performed')) {
+                        $notPerformed[] = ['shot_id' => $shotId, 'step_id' => $step['id'], 'actor' => $entry['actor'], 'event_ids' => []];
+                        $reason ??= ($built[$entry['binding_id']] ?? null) === 'contact_lost' ? 'contact_lost' : 'not_performed';
+                    } elseif ($binding === null) {
+                        $missing[] = ['shot_id' => $shotId, 'step_id' => $step['id'], 'source_action_id' => $actionId, 'actor' => $entry['actor'], 'event_ids' => [], 'start_ms' => $step['start_ms'], 'end_ms' => $step['end_ms'], 'planned' => $plan !== null];
+                        $reason ??= $plan === null ? 'no_plan' : 'unbound';
+                    } elseif (array_filter((array) ($binding['segments'] ?? []), static fn (mixed $segment): bool => is_array($segment) && is_numeric($segment['start_ms'] ?? null) && is_numeric($segment['end_ms'] ?? null) && $segment['end_ms'] > $segment['start_ms']) === []) {
+                        $reason ??= 'no_effect';
+                    }
+                }
+
+                $reason ??= match (true) {
+                    $entries === [] => 'unmapped',
+                    $plan === null => 'no_plan',
+                    default => null,
+                };
+
+                if ($reason === null) {
+                    $executed++;
+
+                    continue;
+                }
+
+                $allExecuted = false;
+                $actions[$actionId] = false;
+                $dropped[] = ['shot_id' => $shotId, 'step_id' => (string) $step['id'], 'source_action_id' => $actionId, 'actors' => $actors, 'reason' => $reason, 'message' => self::droppedText($shotId, (string) $step['id'], $actionId, $actors, $reason)];
+            }
+
+            if ($map['action_timeline'] === [] && self::declaredActions($row) > 0) {
+                $unread[] = $shotId;
+                $allExecuted = false;
+            }
+
+            $coveredShots += $allExecuted ? 1 : 0;
+        }
+
+        return [
+            'format' => self::COVERAGE,
+            'shots' => count($shotIds),
+            'covered_shots' => $coveredShots,
+            'actions' => count($actions),
+            'executed_actions' => count(array_filter($actions)),
+            'segments' => $segments,
+            'mapped_segments' => $mapped,
+            'executed_segments' => $executed,
+            'dropped_actions' => count($actions) - count(array_filter($actions)),
+            'dropped' => $dropped,
+            'missing' => $missing,
+        ] + ($notPerformed === [] ? [] : ['not_performed' => $notPerformed]) + ($unread === [] ? [] : ['unread' => $unread]);
+    }
+
+    /**
+     * @param  list<string>  $actors
+     * @param  string  $reason  filmCoverage() dropped reason
+     * @return string why a segment of a source action is not executed, in Vietnamese
+     */
+    private static function droppedText(string $shotId, string $stepId, string $actionId, array $actors, string $reason): string
+    {
+        $subject = 'Action '.$actionId.' ('.$stepId.($actors === [] ? '' : ' · '.implode(', ', $actors)).') của '.$shotId;
+
+        return $subject.match ($reason) {
+            'unmapped' => ' không ánh xạ được tới actor nào bộ dựng biết — không có binding để thực hiện.',
+            'no_plan' => ' chưa thực hiện: shot chưa có kế hoạch 3D dùng được.',
+            'unbound' => ' không có binding trong kế hoạch thực thi đã lưu.',
+            'not_performed' => ' chưa diễn: kế hoạch chỉ có camera và bố cục ở bước này.',
+            'contact_lost' => ' chưa đạt: tiếp xúc cần cho thao tác hụt quá dung sai đã ghim — không tính là đã thực hiện.',
+            default => ' có binding nhưng không biên dịch ra đoạn chuyển động hay kết quả nào.',
+        };
     }
 
     /**
      * @param  array<string, mixed>  $progress
-     * @return list<array{shot_id: string, plan_id: string, lock_version: int, plan_sha256: string, execution_sha256: string}> the revisions the batch prepared, in timeline order: what "Duyệt và xuất toàn bộ" approves — the plans each shot reuses and the plans of camera and layout only, which are rendered as auxiliary references and never counted as performed
+     * @return list<array{shot_id: string, plan_id: string, lock_version: int, plan_sha256: string, execution_sha256: string}> the revisions the batch prepared, in timeline order: what "Duyệt và xuất toàn bộ" approves — the plans each shot reuses, the plans of camera and layout only, which are rendered as auxiliary references and never counted as performed, and the plans made in its planning that have not passed their content (content), rendered as diagnostics of a batch that ends blocked
      */
     private static function refsOf(array $progress): array
     {
         $refs = [];
 
         foreach ((array) ($progress['shots'] ?? []) as $shot) {
-            if (in_array($shot['state'] ?? null, [self::NEED_REUSABLE, self::NEED_LAYOUT_ONLY], true) && is_array($shot['plan'] ?? null)) {
+            if ((in_array($shot['state'] ?? null, [self::NEED_REUSABLE, self::NEED_LAYOUT_ONLY], true) || (array) ($shot['content'] ?? []) !== []) && is_array($shot['plan'] ?? null)) {
                 $refs[] = [
                     'shot_id' => (string) $shot['shot_id'],
                     'plan_id' => (string) $shot['plan']['id'],
@@ -2010,7 +2214,7 @@ class Video3DBatchService
     }
 
     /**
-     * @return array<string, mixed> the batch as the screen and the command show it: id, short, status, label, tone, lock_version, operation_id, times, worker {held, lease_expires_at}, source (the approved shot plan it pinned), shots (each with its need, plan and run), coverage, planning (the planning by code, with active and done, null before one), refs (what "Duyệt và xuất toàn bộ" approves), approved, problems (every problem, CONTRACT §4), layers (data, executable, performance, file, acceptance) once checked, layout_only (the shots whose plan is camera and layout only), completed ({performed, layout_only, total} once checked with such shots: only shots performed in full and passing every check count), timeline (what compose() returned), message (what it means now) and actions {approve, resume, cancel}
+     * @return array<string, mixed> the batch as the screen and the command show it: id, short, status, label, tone, lock_version, operation_id, times, worker {held, lease_expires_at}, source (the approved shot plan it pinned), shots (each with its need, plan and run), coverage (filmCoverage() for a film handoff, the coverage of before otherwise), planning (the planning by code, with active, done — the shots tried — and succeeded — the shots it planned or reused —, null before one), refs (what "Duyệt và xuất toàn bộ" approves), approved, problems (every problem, CONTRACT §4), layers (data, executable, performance, file, acceptance) once checked, layout_only (the shots whose plan is camera and layout only), completed ({performed, layout_only, total} once checked with such shots: only shots performed in full and passing every check count), timeline (what compose() returned), message (what it means now) and actions {approve, resume, cancel}
      */
     private function describe(Video3DBatch $batch): array
     {
@@ -2038,7 +2242,9 @@ class Video3DBatchService
             }
         }
 
-        $errors = array_values(array_filter($problems, static fn (array $problem): bool => $problem['severity'] === 'error'));
+        $errors = array_values(array_filter(Moto3DRenderPolicy::contentSplit($problems)[0], static fn (array $problem): bool => $problem['severity'] === 'error'));
+        $diagnostics = array_values(array_map(static fn (array $shot): string => (string) $shot['shot_id'], array_filter($shots, static fn (mixed $shot): bool => is_array($shot) && (array) ($shot['content'] ?? []) !== [])));
+        $content = is_array($result['content'] ?? null) ? $result['content'] : (is_array($progress['content'] ?? null) ? $progress['content'] : null);
         $approvable = $status === Video3DBatch::STATUS_NEEDS_REVIEW && $shots !== [] && $errors === [] && count($refs) === count($shots);
         $planning = is_array($progress['planning'] ?? null) ? $progress['planning'] : null;
         $planningActive = self::planningActive($batch);
@@ -2047,13 +2253,15 @@ class Video3DBatchService
             || ($planningActive && ! $held);
         $planningShots = array_values((array) ($planning['shots'] ?? []));
         $planningDone = count(array_filter($planningShots, static fn (mixed $shot): bool => is_array($shot) && ! in_array($shot['status'] ?? null, [self::PLAN_WAITING, self::PLAN_RUNNING], true)));
+        $planningSucceeded = count(array_filter($planningShots, static fn (mixed $shot): bool => is_array($shot) && in_array($shot['status'] ?? null, [self::PLAN_APPLIED, self::PLAN_REUSED], true)));
         $layoutOnly = array_values(array_map(static fn (array $shot): string => (string) $shot['shot_id'], array_filter($shots, static fn (mixed $shot): bool => is_array($shot) && ($shot['state'] ?? null) === self::NEED_LAYOUT_ONLY)));
         $message = match ($status) {
             Video3DBatch::STATUS_PREPARING => $planningActive
-                ? 'Đang lập bằng code: '.$planningDone.'/'.count($planningShots).' shot xong — lần lượt theo thứ tự timeline, không gọi AI, không tính tiền; xong thì lượt tự chuẩn bị lại.'
+                ? 'Đang lập bằng code: '.$planningDone.'/'.count($planningShots).' shot đã thử, '.$planningSucceeded.'/'.count($planningShots).' lập thành công — lần lượt theo thứ tự timeline, không gọi AI, không tính tiền; xong thì lượt tự chuẩn bị lại.'
                 : self::statusName($status),
             Video3DBatch::STATUS_NEEDS_REVIEW => match (true) {
                 $errors !== [] => 'Còn '.count($errors).' vấn đề — xem bảng bên dưới.',
+                $diagnostics !== [] => Moto3DRenderPolicy::CONTENT_LABEL.': '.count($diagnostics).' shot ('.implode(', ', $diagnostics).') có yêu cầu bắt buộc của nguồn chưa đạt — xem bảng bên dưới. Bấm Duyệt và xuất toàn bộ chỉ để xuất file chẩn đoán kèm báo cáo; lượt sẽ kết thúc Bị chặn, không tính bản đạt, không dùng lại.',
                 $layoutOnly !== [] => 'Đủ '.count($refs).' kế hoạch 3D: '.(count($refs) - count($layoutOnly)).' shot diễn đủ, '.count($layoutOnly).' shot chỉ camera và bố cục ('.implode(', ', $layoutOnly).') — bấm Duyệt và xuất toàn bộ để duyệt đúng các bản này và xuất cả phim; shot chỉ camera và bố cục được xuất làm tham chiếu phụ, không tính là đã diễn xong.',
                 default => 'Đủ '.count($refs).' kế hoạch 3D dùng lại được — bấm Duyệt và xuất toàn bộ để duyệt đúng các bản này và xuất cả phim.',
             },
@@ -2078,12 +2286,13 @@ class Video3DBatchService
             'source' => (array) ($batch->request_json['shot_plan'] ?? []),
             'shots' => $shots,
             'coverage' => is_array($progress['coverage'] ?? null) ? $progress['coverage'] : null,
-            'planning' => $planning === null ? null : ['active' => $planningActive, 'done' => $planningDone] + $planning,
+            'planning' => $planning === null ? null : ['active' => $planningActive, 'done' => $planningDone, 'succeeded' => $planningSucceeded] + $planning,
             'refs' => $refs,
             'approved' => is_array($progress['approved'] ?? null) ? $progress['approved'] : null,
             'problems' => $problems,
             'layers' => is_array($result['layers'] ?? null) ? $result['layers'] : null,
             'layout_only' => $layoutOnly,
+            'content' => $content,
             'completed' => is_array($result['completed'] ?? null) ? $result['completed'] : null,
             'timeline' => is_array($result['timeline'] ?? null) ? $result['timeline'] : null,
             'compose' => (array) ($progress['compose'] ?? []),

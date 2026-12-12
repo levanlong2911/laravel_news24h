@@ -14,6 +14,7 @@
  * floor(d * fps / 1000) frames.
  */
 
+import { COUNTED_VERSIONS, REQUIREMENT_VERSIONS } from './contract.js';
 import { EXECUTION_SCHEMA_1_1 } from './execution-schema-1.1.js';
 import { EXECUTION_SCHEMA_1_5 } from './execution-schema-1.5.js';
 import { EXECUTION_SCHEMA_1_6 } from './execution-schema-1.6.js';
@@ -36,7 +37,7 @@ export const SCHEMA_VERSION = '1.0.0';
 export const CHECKER = 'moto-3d-execution-check-v1';
 
 /** @var {string} the compiler an execution pins unless options.compiler names another */
-export const COMPILER = 'moto-3d-behavior-compiler-v4';
+export const COMPILER = 'moto-3d-behavior-compiler-v7';
 
 /** @var {string[]} every code a problem of the execution checks can carry */
 export const CODES = [
@@ -136,8 +137,8 @@ export const EXECUTION_SCHEMA = {
 
 /**
  * One problem with every field of the format, in its order (the same as Moto3DExecutionCheck::problem()).
- * @param {object} fields any of code, severity, shot_id, step_id, actor, event_ids, binding_id, t_ms, frame, path, expected, actual, message
- * @return {{code:string, severity:string, shot_id:?string, step_id:?string, actor:?string, event_ids:string[], binding_id:?string, t_ms:?number, frame:?number, path:string, expected:*, actual:*, message:string}}
+ * @param {object} fields any of code, severity, shot_id, step_id, actor, event_ids, binding_id, t_ms, frame, path, expected, actual, message; requirement_id (a requirement of composition.required the problem fails) with mandatory; contact_required true (a contact an action needs to be performed) with constraint_id and tolerance
+ * @return {{code:string, severity:string, shot_id:?string, step_id:?string, actor:?string, event_ids:string[], binding_id:?string, t_ms:?number, frame:?number, path:string, expected:*, actual:*, message:string, requirement_id?:string, mandatory?:boolean, contact_required?:boolean, constraint_id?:?string, tolerance?:?string}}
  */
 export function executionProblem(fields = {}) {
     const text = (value) => (value === null || value === undefined ? null : String(value));
@@ -155,6 +156,8 @@ export function executionProblem(fields = {}) {
         expected: fields.expected ?? null,
         actual: fields.actual ?? null,
         message: String(fields.message ?? ''),
+        ...(typeof fields.requirement_id === 'string' ? { requirement_id: fields.requirement_id, mandatory: fields.mandatory === true } : {}),
+        ...(fields.contact_required === true ? { contact_required: true, constraint_id: text(fields.constraint_id), tolerance: text(fields.tolerance) } : {}),
     };
 }
 
@@ -507,10 +510,14 @@ function presentParts(model) {
 
 /**
  * @param {object|null} plan
- * @return {string[]} every tool:<id> the plan names in its actions and attachments
+ * @return {string[]} every tool:<id> the plan names in its actions and attachments, and the gear and props its people wear and hold from the start (initial_state.carried)
  */
 function planTools(plan) {
     const tools = [];
+    const carried = isObject(plan) && isObject(plan.initial_state) && isObject(plan.initial_state.carried) ? plan.initial_state.carried : {};
+    for (const list of ['worn', 'held']) {
+        for (const row of Array.isArray(carried[list]) ? carried[list] : []) if (isObject(row) && typeof row.item === 'string') tools.push(row.item);
+    }
     for (const action of isObject(plan) && Array.isArray(plan.actions) ? plan.actions : []) {
         if (isObject(action) && typeof action.object === 'string' && action.object.startsWith('tool:')) tools.push(action.object);
     }
@@ -564,6 +571,37 @@ function library(name, options) {
 }
 
 /**
+ * @param {object|null} plan
+ * @return {boolean} whether the expected results of the plan are read over the windows of the source (a plan of REQUIREMENT_VERSIONS): a result a requirement links over its window (visible_from_ms to visible_until_ms, never cut at the end of its step), any other result as a state reached on a frame before its step ends
+ */
+export function sourceWindows(plan) {
+    return isObject(plan) && REQUIREMENT_VERSIONS.includes(plan.schema_version);
+}
+
+/**
+ * @param {object|null} plan
+ * @return {boolean} whether every requirement of the plan is met on its min_frames frames really measured (a plan of COUNTED_VERSIONS, visibility rules v3): the camera check and the ID pass measure every frame of its window, and fewer frames measured fail it; a plan of before lowers min_frames to the frames measured, as it was checked
+ */
+export function countedFrames(plan) {
+    return isObject(plan) && COUNTED_VERSIONS.includes(plan.schema_version);
+}
+
+/**
+ * @param {object|null} plan
+ * @return {Map<string, {requirement_id:string, mandatory:boolean}>} for each expected result a requirement of composition.required links (links.expected_results), the first such requirement in the order of the plan (Moto3DExecutionCheck::resultRequirements())
+ */
+export function resultRequirements(plan) {
+    const found = new Map();
+    const required = isObject(plan) && isObject(plan.composition) && Array.isArray(plan.composition.required) ? plan.composition.required : [];
+    for (const requirement of required) {
+        if (!isObject(requirement) || typeof requirement.id !== 'string') continue;
+        const links = isObject(requirement.links) && Array.isArray(requirement.links.expected_results) ? requirement.links.expected_results : [];
+        for (const id of links) if (!found.has(String(id))) found.set(String(id), { requirement_id: requirement.id, mandatory: requirement.mandatory === true });
+    }
+    return found;
+}
+
+/**
  * @param {object} execution
  * @param {object|null} plan
  * @param {object|null} model
@@ -589,6 +627,8 @@ function world(execution, plan, model, options) {
     }
     return {
         component_types: componentTypes,
+        source_windows: sourceWindows(plan),
+        result_requirements: resultRequirements(plan),
         shot_id: typeof execution.shot_id === 'string' ? execution.shot_id : null,
         fps,
         duration_ms: duration,
@@ -1302,6 +1342,18 @@ function executableProblems(execution, w, index) {
         const binding = owner.binding;
         const fields = about(w, binding);
         const at = `/expected_results/${k}`;
+        if (w.source_windows) {
+            const linked = result.check === 'state+render' && result.visible_until_ms !== null;
+            const [shown, start] = framesInside(result.visible_from_ms, linked ? w.duration_ms + 1000 : binding.end_ms, linked ? result.visible_until_ms : null, w.fps, w.frame_count);
+            const needed = linked ? Math.max(1, result.min_frames) : 1;
+            if (shown < needed) {
+                const requirement = linked ? w.result_requirements.get(result.id) : null;
+                out.push(executionProblem({ ...fields, ...(requirement || {}), code: 'execution.duration_conflict', path: `${at}/visible_from_ms`, t_ms: result.visible_from_ms, frame: shown > 0 ? start : null, expected: needed, actual: shown, message: linked
+                    ? `kết quả ${result.id} chỉ hiện ${shown} khung xuất trong cửa sổ nguồn ${result.visible_from_ms}–${result.visible_until_ms} ms (khung n ở n × 1000 / ${w.fps} ms), cần ${needed} — không cắt cửa sổ nguồn tại cuối bước, không tăng tốc.`
+                    : `kết quả ${result.id} chưa đạt trên khung xuất nào trước khi bước ${binding.step_id} kết thúc (${result.visible_from_ms} ms, bước tới ${binding.end_ms} ms) — trạng thái của bước không đạt trong video.` }));
+            }
+            return;
+        }
         let required = floor;
         const behavior = behaviors.get(owner.index);
         for (const template of behavior && Array.isArray(behavior.results) ? behavior.results : []) {
@@ -1365,7 +1417,7 @@ export function validateExecution(model, plan, execution, options = {}) {
     return checkExecution(model, plan, execution, options).layers.data.problems;
 }
 
-/** @var {string} the format of the render policy document (Moto3DRenderPolicy-1.0.0.json) */
+/** @var {string} the format of the render policy document (Moto3DRenderPolicy-1.2.0.json, and 1.0.0 and 1.1.0 as released) */
 export const RENDER_POLICY_FORMAT = 'moto-3d-render-policy-v1';
 
 /** @var {string} the mode in which every error refuses the export: the behaviour of an input without a policy */
@@ -1395,16 +1447,20 @@ function policyMatches(patterns, code) {
  * strict: every error refuses, exactly as before policies existed. A relaxed mode without a sound document is strict
  * too and says why (`problem`): the caller refuses the input instead of guessing a policy. In a relaxed mode an error
  * whose code the document lists under warnings is a warning (policyProblem()); every other error refuses, and so does
- * every code of POLICY_ALWAYS_BLOCKED whatever the document lists.
+ * every code of POLICY_ALWAYS_BLOCKED whatever the document lists, and the problem of a mandatory requirement of the
+ * source (requirement_id, mandatory true) when the document has a block class whose requirements is "mandatory"
+ * (`mandatory`, Moto3DRenderPolicy::mandatory()), and a contact an action needs to be performed (contact_required
+ * true) when the document has a block class whose contacts is "required" (`contacts`,
+ * Moto3DRenderPolicy::requiredContact()).
  * @param {*} pin
  * @param {*} document
- * @return {{id:string|null, version:string|null, sha256:string|null, mode:string, relaxed:boolean, rules:Object<string, {code:string, as?:string, class:string, measure:string}>, problem:string|null}}
+ * @return {{id:string|null, version:string|null, sha256:string|null, mode:string, relaxed:boolean, rules:Object<string, {code:string, as?:string, class:string, measure:string}>, mandatory:boolean, contacts:boolean, problem:string|null}}
  */
 export function renderPolicy(pin, document = null) {
     const given = isObject(pin) ? pin : {};
     const mode = typeof pin === 'string' ? pin : (typeof given.mode === 'string' ? given.mode : null);
     const text = (value) => (typeof value === 'string' && value !== '' ? value : null);
-    const base = { id: text(given.id), version: text(given.version), sha256: text(given.sha256), mode: mode ?? POLICY_STRICT, relaxed: false, rules: {}, problem: null };
+    const base = { id: text(given.id), version: text(given.version), sha256: text(given.sha256), mode: mode ?? POLICY_STRICT, relaxed: false, rules: {}, mandatory: false, contacts: false, problem: null };
     if (mode === null || mode === POLICY_STRICT) return base;
     const source = isObject(document) ? document : (isObject(given.document) ? given.document : null);
     if (!source || source.format !== RENDER_POLICY_FORMAT || !isObject(source.modes) || !Array.isArray(source.warnings)) {
@@ -1420,18 +1476,33 @@ export function renderPolicy(pin, document = null) {
     for (const rule of source.modes[mode].warning_overrides || []) {
         if (isObject(rule) && rule.code === 'camera.azimuth') rules[rule.code] = rule;
     }
-    return { ...base, version: base.version ?? text(source.version), relaxed: true, rules };
+    const classes = isObject(source.block) && Array.isArray(source.block.classes) ? source.block.classes : [];
+    const mandatory = classes.some((row) => isObject(row) && row.requirements === 'mandatory');
+    const contacts = classes.some((row) => isObject(row) && row.contacts === 'required');
+    return { ...base, version: base.version ?? text(source.version), relaxed: true, rules, mandatory, contacts };
 }
 
 /**
  * @param {object} policy renderPolicy()
  * @param {object} problem a problem of CONTRACT §4
- * @return {boolean} whether the problem refuses under the policy (Moto3DRenderPolicy::blocks()): an error in a strict mode; in a relaxed mode an error whose code the policy does not list as a warning
+ * @return {boolean} whether the problem is of the block classes content or action_contact of the policy (Moto3DRenderPolicy::contentSplit()): the error of a mandatory requirement of the source when the policy keeps those (policy.mandatory), or a contact an action needs when the policy keeps those (policy.contacts); its file is rendered as the diagnostic of a blocked shot, never a pass
+ */
+export function policyContent(policy, problem) {
+    if (!isObject(policy) || !isObject(problem) || problem.severity === 'warning') return false;
+    if (policy.mandatory === true && typeof problem.requirement_id === 'string' && problem.mandatory === true) return true;
+    return policy.contacts === true && problem.contact_required === true;
+}
+
+/**
+ * @param {object} policy renderPolicy()
+ * @param {object} problem a problem of CONTRACT §4
+ * @return {boolean} whether the problem refuses under the policy (Moto3DRenderPolicy::blocks()): an error in a strict mode; in a relaxed mode an error whose code the policy does not list as a warning, or an error of the block classes content or action_contact (policyContent())
  */
 export function policyBlocks(policy, problem) {
     if (isObject(problem) && problem.severity === 'warning') return false;
     if (!isObject(policy) || policy.relaxed !== true) return true;
     const code = isObject(problem) ? problem.code : null;
+    if (policyContent(policy, problem)) return true;
     return typeof code !== 'string' || !isObject(policyRuleForProblem(policy, problem));
 }
 

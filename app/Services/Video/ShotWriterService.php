@@ -7,6 +7,7 @@ namespace App\Services\Video;
 use App\Video\Moto\MotoCheckRules;
 use App\Enums\PlanningStageName;
 use App\Enums\VideoPlanningStageStatus;
+use App\Models\Admin;
 use App\Models\AiPhase;
 use App\Models\VideoPlanningStage;
 use App\Models\VideoProject;
@@ -17,14 +18,25 @@ use App\Video\Llm\LlmClient;
 use App\Video\Moto\MotoContract;
 use App\Video\Moto\MotoPipelineRelease;
 use App\Video\Moto\MotoShotFilmPresenter;
+use App\Video\Moto\MotoShotsCameraCodec;
+use App\Video\Moto\MotoShotsCompactCodec;
+use App\Video\Moto3D\Moto3DFilmSet;
 use App\Video\Script\ScriptEvaluation;
 use App\Video\Superyacht\Spec\PhaseResolver;
+use App\Video\Superyacht\Support\CanonicalJson;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use RuntimeException;
 
 final class ShotWriterService implements QueuedStageService
 {
+    /** @var list<string> the number cells of the opening camera of a shot of moto-shots-v8 (MotoShotsCameraCodec::CELLS) a camera revision may change */
+    public const CAMERA_REVISABLE = ['lens_mm', 'distance_m', 'azimuth_deg', 'vertical_value', 'aperture_f'];
+
+    /** @var list<string> the text cells of the composition row of a shot of moto-shots-v8 (MotoShotsCompactCodec::COLUMNS) a camera revision may change with its camera: the two the view of the vehicle is read from (subject_views.fields of the film-set rules) */
+    public const COMPOSITION_REVISABLE = ['spatial_relationship', 'depth_and_framing'];
+
     public function __construct(
         private readonly PlanningStageStore $stageStore,
         private readonly ShotSourceService $sources,
@@ -213,6 +225,253 @@ final class ShotWriterService implements QueuedStageService
                 'cost_usd' => $shown->cost_usd === null ? null : (float) $shown->cost_usd,
             ],
         ];
+    }
+
+    /**
+     * @param  array{reason?: mixed, camera?: mixed, composition?: mixed}  $patch  why the camera is revised and the changes approved for it, at least one: camera, a list of {shot, field, from, to}, field a number cell of CAMERA_REVISABLE of the opening camera of a shot; composition, a list of {shot, field, from, to}, field a text cell of COMPOSITION_REVISABLE of the composition of a shot (the words the view of the vehicle is read from, revised with the camera that films it); from the cell the approved plan holds and to the cell approved
+     * @param  ?string  $expected  the patch hash of the preview that was approved; required to write
+     * @param  ?string  $actor  the id of the admin who approved the change; required to write, recorded with the revision and as the reviewer of its approval
+     * @return array{passed: bool, reason: string, source: ?array<string, mixed>, prompt: ?string, changes: list<array{path: string, before: string, after: string}>, views: list<array{shot: string, before: ?string, after: ?string, phrases: list<string>}>, derived_changes: list<array{path: string, before: string, after: string}>, check: ?array<string, mixed>, content_hash: ?string, derived_hash: ?string, patch_hash: ?string, revision_stage_id: ?string, revision: ?int, approved: bool, approval: ?string, selection_stage_id: ?string} a camera revision of the approved shot plan: the answer the approved run stored with only the approved cells changed, the view of the vehicle the texts of each shot it changes name before and after (Moto3DFilmSet::namedView()), read again by the schema, codec and checks of the contract, sources and check context that run pinned (a new content hash and derived plan), previewed with every change of the answer and of the derived plan or, with $write, the approved patch hash and an admin, stored under the project lock as a new run that names the run it revises, and approved by ShotSourceService::approve() on its content hash and the selection version of the preview. No model is called; the approved run stays as it was
+     */
+    public function reviseCamera(string $projectId, array $patch, bool $write, ?string $expected, ?string $actor): array
+    {
+        if (! $write) {
+            return $this->cameraRevision($projectId, $patch, false, null, null);
+        }
+
+        return DB::transaction(function () use ($projectId, $patch, $expected, $actor): array {
+            VideoProject::query()->whereKey($projectId)->lockForUpdate()->first();
+
+            return $this->cameraRevision($projectId, $patch, true, $expected, $actor);
+        });
+    }
+
+    /**
+     * @param  array{reason?: mixed, camera?: mixed, composition?: mixed}  $patch
+     * @return array<string, mixed> what reviseCamera() reports
+     */
+    private function cameraRevision(string $projectId, array $patch, bool $write, ?string $expected, ?string $actor): array
+    {
+        $report = ['passed' => false, 'reason' => '', 'source' => null, 'prompt' => null, 'changes' => [], 'views' => [], 'derived_changes' => [], 'check' => null, 'content_hash' => null, 'derived_hash' => null, 'patch_hash' => null, 'revision_stage_id' => null, 'revision' => null, 'approved' => false, 'approval' => null, 'selection_stage_id' => null];
+        $selection = $this->sources->selection($projectId);
+        $stage = $selection === null ? null : $this->sources->shotStage($projectId, (string) $selection['stage_id']);
+
+        if ($stage === null) {
+            return ['reason' => 'Dự án chưa có kế hoạch shot đã duyệt — bản sửa camera chỉ lập từ bản đang dùng.'] + $report;
+        }
+
+        $applied = PlanningStageStore::metadataOf(is_array($stage->input_json) ? $stage->input_json : null)['revision'] ?? null;
+
+        if (is_array($applied) && CanonicalJson::hash($applied['patch'] ?? null) === CanonicalJson::hash($patch)) {
+            return ['reason' => 'already_applied', 'revision_stage_id' => (string) $stage->id, 'revision' => (int) $stage->planning_revision, 'approved' => true, 'selection_stage_id' => (string) $stage->id] + $report;
+        }
+
+        [$evaluation, $problem] = $this->sources->inspect($projectId, $stage);
+
+        if ($problem !== null) {
+            return ['reason' => $problem] + $report;
+        }
+
+        $adapter = $this->sources->workflowFor($projectId)['adapter'];
+        $source = $this->sources->source($stage);
+
+        if (($stale = $adapter->sourceProblem($projectId, $source)) !== null) {
+            return ['reason' => 'Nguồn của kế hoạch shot đã duyệt cần cập nhật: '.$stale.' — bản sửa camera giữ nguồn của bản đang dùng, không chuyển sang nguồn khác.'] + $report;
+        }
+
+        $document = json_decode((string) $stage->raw_response, true);
+
+        if (($stage->output_json['format'] ?? null) !== MotoContract::SHOTS_FORMAT_V8 || $adapter->format() !== MotoContract::SHOTS_FORMAT_V8 || ! is_array($document) || ! is_array($document['data']['shots'] ?? null)) {
+            return ['reason' => 'Bản sửa camera chỉ áp cho kế hoạch shot '.MotoContract::SHOTS_FORMAT_V8.' (camera theo ô) khi bản phát hành của dự án vẫn ở định dạng đó.'] + $report;
+        }
+
+        $lists = ['camera' => $patch['camera'] ?? [], 'composition' => $patch['composition'] ?? []];
+
+        if (! is_string($patch['reason'] ?? null) || trim($patch['reason']) === '' || ! is_array($lists['camera']) || ! array_is_list($lists['camera']) || ! is_array($lists['composition']) || ! array_is_list($lists['composition']) || ($lists['camera'] === [] && $lists['composition'] === []) || array_diff(array_keys($patch), ['reason', 'camera', 'composition']) !== []) {
+            return ['reason' => 'Bản sửa camera cần reason và ít nhất một thay đổi: camera và/hoặc composition, mỗi danh sách gồm {shot, field, from, to}; không nhận trường nào khác.'] + $report;
+        }
+
+        $ids = array_column($document['data']['shots'], 'id');
+        $revised = $document;
+        $named = [];
+        $touched = [];
+        $kinds = [
+            'camera' => ['fields' => self::CAMERA_REVISABLE, 'cells' => array_keys(MotoShotsCameraCodec::CELLS['camera']), 'what' => 'hai ô số (chuỗi) khác nhau'],
+            'composition' => ['fields' => self::COMPOSITION_REVISABLE, 'cells' => MotoShotsCompactCodec::COLUMNS['composition'], 'what' => 'hai ô chữ khác nhau, to không rỗng'],
+        ];
+
+        foreach ($lists as $list => $changes) {
+            foreach ($changes as $k => $change) {
+                $index = is_array($change) ? array_search($change['shot'] ?? null, $ids, true) : false;
+                $field = is_array($change) ? ($change['field'] ?? null) : null;
+                $key = is_array($change) ? $list.'.'.($change['shot'] ?? '').'.'.$field : '';
+
+                if (! is_array($change) || count($change) !== 4 || array_diff(['shot', 'field', 'from', 'to'], array_keys($change)) !== [] || $index === false || ! in_array($field, $kinds[$list]['fields'], true) || ! is_string($change['from']) || ! is_string($change['to']) || $change['from'] === $change['to'] || trim($change['to']) === '' || isset($named[$key])) {
+                    return ['reason' => "Bản sửa {$list}[{$k}]: cần shot có trong kế hoạch, field là một trong ".implode(', ', $kinds[$list]['fields']).", from và to là {$kinds[$list]['what']}, mỗi trường của một shot một lần."] + $report;
+                }
+
+                $cell = (int) array_search($field, $kinds[$list]['cells'], true);
+                $current = $list === 'camera' ? ($revised['data']['shots'][$index]['camera']['cells'][$cell] ?? null) : ($revised['data']['shots'][$index]['composition'][0][$cell] ?? null);
+
+                if ($current !== $change['from']) {
+                    return ['reason' => "Bản sửa {$list}[{$k}]: {$change['shot']}.{$list}.{$field} của bản đã duyệt là ".json_encode($current, JSON_UNESCAPED_UNICODE).', không phải '.json_encode($change['from'], JSON_UNESCAPED_UNICODE).' mà thay đổi được duyệt từ đó.'] + $report;
+                }
+
+                if ($list === 'camera') {
+                    $revised['data']['shots'][$index]['camera']['cells'][$cell] = $change['to'];
+                } else {
+                    $revised['data']['shots'][$index]['composition'][0][$cell] = $change['to'];
+                }
+
+                $named[$key] = true;
+                $touched[(string) $change['shot']] = true;
+                $report['changes'][] = ['path' => "{$change['shot']}.{$list}.{$field}", 'before' => $change['from'], 'after' => $change['to']];
+            }
+        }
+
+        $run = $this->pinnedRun($projectId, $stage);
+        $report['source'] = [
+            'stage_id' => (string) $stage->id,
+            'revision' => (int) $stage->planning_revision,
+            'content_hash' => (string) $evaluation['content_hash'],
+            'source_hash' => CanonicalJson::hash($source),
+            'derived_hash' => CanonicalJson::hash($evaluation['derived']),
+            'selection_version' => (int) $selection['version'],
+        ];
+        $report['prompt'] = 'Prompt '.$run['prompt_version'].' (hợp đồng ghim của bản đã duyệt)';
+        $raw = (string) json_encode($revised, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
+        $result = $this->evaluation->of($raw, $run['metadata']['manifest'], $run['metadata']['context'], $run['metadata']['source'], $run['adapter']);
+        $report['check'] = $result['check'];
+        $report['content_hash'] = $result['content_hash'];
+        $report['derived_hash'] = $result['derived'] === null ? null : CanonicalJson::hash($result['derived']);
+        $report['derived_changes'] = $result['derived'] === null ? [] : self::differences($evaluation['derived'], $result['derived']);
+        $report['views'] = $result['derived'] === null ? [] : self::views(array_keys($touched), (array) $evaluation['derived'], (array) $result['derived']);
+        $revisionHash = CanonicalJson::hash(['of' => $report['source'], 'patch' => $patch, 'contract' => $result['contract'], 'content_hash' => $result['content_hash']]);
+        $report['patch_hash'] = CanonicalJson::hash(['revision' => $revisionHash, 'selection' => ['stage_id' => (string) $selection['stage_id'], 'version' => (int) $selection['version']]]);
+        $report['passed'] = $result['content_hash'] !== null && $result['derived'] !== null && MotoCheckRules::usable((array) $result['check']) && ($result['check']['status'] ?? null) === 'ok';
+
+        if (! $report['passed']) {
+            return ['reason' => 'Bản sửa camera chưa qua schema, codec và kiểm của hợp đồng mà bản đã duyệt ghim.'] + $report;
+        }
+
+        $input = $run['input'] + ['revision_of' => (string) $stage->id, 'revision_hash' => $revisionHash];
+        $stored = $this->stageStore->latestSucceededForInput($projectId, PlanningStageName::SHOTS, $input);
+        $report = ['revision_stage_id' => $stored === null ? null : (string) $stored->id, 'revision' => $stored === null ? null : (int) $stored->planning_revision] + $report;
+
+        if (! $write) {
+            return ['reason' => 'preview'] + $report;
+        }
+
+        if ($expected === null || ! hash_equals((string) $report['patch_hash'], $expected)) {
+            return ['reason' => 'Mã xem trước không khớp bản sửa này — bản đã duyệt, nguồn hoặc lựa chọn kế hoạch shot có thể đã đổi; xem trước lại rồi áp dụng đúng mã.'] + $report;
+        }
+
+        if ($actor === null || ! Admin::query()->whereKey($actor)->exists()) {
+            return ['reason' => 'Bản sửa camera cần người duyệt là một admin có trong hệ thống.'] + $report;
+        }
+
+        if ($stored === null) {
+            $metadata = $run['metadata'] + ['revision' => [
+                'kind' => 'camera',
+                'of' => $report['source'],
+                'reason' => trim($patch['reason']),
+                'patch' => $patch,
+                'patch_hash' => $report['patch_hash'],
+                'revision_hash' => $revisionHash,
+                'changes' => $report['changes'],
+                'derived_changes' => $report['derived_changes'],
+                'actor' => $actor,
+                'revised_at' => now()->toIso8601String(),
+            ]];
+            [$claimed, $token, $claimReason] = $this->stageStore->claimProjectStage($projectId, PlanningStageName::SHOTS, $input, false, $metadata);
+
+            if ($token === null) {
+                return ['reason' => $claimReason === 'claimed_by_other' ? 'Đang có một lượt lập kế hoạch shot chạy cho dự án này — đợi xong rồi thử lại.' : $claimReason] + $report;
+            }
+
+            try {
+                $recorded = $this->stageStore->finishSucceeded((string) $claimed->id, $token, $raw, $this->output($run, $result), ['instruction_version' => $run['prompt_version'], 'tokens_in' => 0, 'tokens_out' => 0, 'cost_usd' => 0]);
+            } catch (\Throwable $e) {
+                $this->stageStore->releaseClaim((string) $claimed->id, 'Bản sửa camera không lưu được', (string) $token);
+
+                throw $e;
+            }
+
+            $report = ['revision_stage_id' => (string) $claimed->id, 'revision' => (int) $claimed->planning_revision] + $report;
+
+            if (! $recorded) {
+                return ['reason' => 'Lượt lưu bị giành mất — tải lại rồi thử lại.'] + $report;
+            }
+        }
+
+        [$decision, $approval] = $this->sources->approve($projectId, (string) $report['revision_stage_id'], (string) $result['content_hash'], (int) $selection['version'], (string) Str::uuid(), $actor);
+        $selected = $this->sources->selection($projectId)['stage_id'] ?? null;
+
+        return ['reason' => $stored === null ? 'applied' : 'already_applied', 'approved' => $selected === $report['revision_stage_id'], 'approval' => $decision === null ? $approval : null, 'selection_stage_id' => $selected] + $report;
+    }
+
+    /**
+     * @param  list<string>  $shotIds  the shots a revision changes
+     * @param  array<string, mixed>  $before  the derived plan of the approved run
+     * @param  array<string, mixed>  $after  the derived plan of the revision
+     * @return list<array{shot: string, before: ?string, after: ?string, phrases: list<string>}> for each shot, the view of the vehicle its texts name before and after (Moto3DFilmSet::namedView(), null for none or two) and the phrases that name it after
+     */
+    private static function views(array $shotIds, array $before, array $after): array
+    {
+        $shots = static fn (array $plan): array => array_column(array_values(array_filter((array) ($plan['shots'] ?? []), 'is_array')), null, 'id');
+        $was = $shots($before);
+        $now = $shots($after);
+        $out = [];
+
+        foreach ($shotIds as $shotId) {
+            $old = isset($was[$shotId]) ? Moto3DFilmSet::namedView($was[$shotId]) : null;
+            $new = isset($now[$shotId]) ? Moto3DFilmSet::namedView($now[$shotId]) : null;
+            $out[] = ['shot' => $shotId, 'before' => $old['view'] ?? null, 'after' => $new['view'] ?? null, 'phrases' => array_values(array_unique(array_column((array) ($new['evidence'] ?? []), 'phrase')))];
+        }
+
+        return $out;
+    }
+
+    /**
+     * @return array{adapter: \App\Video\Shots\ShotWorkflow, prompt_version: string, input: array<string, mixed>, metadata: array<string, mixed>} the contract, sources and check context a shot run pinned, read from its own record: a camera revision is checked and stored on them, never on what the release names now
+     */
+    private function pinnedRun(string $projectId, VideoPlanningStage $stage): array
+    {
+        $stored = is_array($stage->input_json) ? $stage->input_json : [];
+        $metadata = PlanningStageStore::metadataOf($stored);
+
+        return [
+            'adapter' => $this->sources->workflowFor($projectId)['adapter'],
+            'prompt_version' => (string) ($metadata['context']['prompt_version'] ?? ''),
+            'input' => array_diff_key($stored, [PlanningStageStore::METADATA_KEY => true, 'revision_of' => true, 'revision_hash' => true]),
+            'metadata' => array_intersect_key($metadata, array_flip(['manifest', 'source', 'context', 'payload_bytes'])),
+        ];
+    }
+
+    /**
+     * @param  string  $path  the dot path of the values compared, a list of rows with ids keyed by their ids
+     * @return list<array{path: string, before: string, after: string}> every value of $before that $after holds otherwise, or lacks, by dot path
+     */
+    private static function differences(mixed $before, mixed $after, string $path = ''): array
+    {
+        if ($before === $after) {
+            return [];
+        }
+
+        if (! is_array($before) || ! is_array($after)) {
+            return [['path' => $path, 'before' => (string) json_encode($before, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 'after' => (string) json_encode($after, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]];
+        }
+
+        $keyed = static fn (array $rows): array => array_is_list($rows) && $rows !== [] && array_filter($rows, static fn (mixed $row): bool => ! is_array($row) || ! is_string($row['id'] ?? null)) === [] && count(array_unique(array_column($rows, 'id'))) === count($rows) ? array_column($rows, null, 'id') : $rows;
+        $before = $keyed($before);
+        $after = $keyed($after);
+        $out = [];
+
+        foreach (array_unique([...array_keys($before), ...array_keys($after)]) as $key) {
+            $out = [...$out, ...self::differences($before[$key] ?? null, $after[$key] ?? null, $path === '' ? (string) $key : "{$path}.{$key}")];
+        }
+
+        return $out;
     }
 
     /** @return array<string, mixed> */

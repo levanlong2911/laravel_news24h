@@ -1,0 +1,124 @@
+{
+  "format": "moto-3d-tolerances-v1",
+  "version": "1.1.0",
+  "description": "The tolerances of the 3D execution checks, one entry per kind of interaction, read by key (Moto3DTolerances::get(), execution-contract.js tolerance()). Each entry: version (raised whenever a limit of the entry changes; every check that reads the entry is run again), its limits in metres, degrees, frames, pixels or shares of the frame, checks (each measured value, with le: it must not be above the limit named, or ge: it must not be below it) and fixtures (samples of measured values that must pass and samples that must fail). A sample names only the measures it gives; a measure the entry does not check is an error of the sample. A limit is never loosened to let a failing sample through. 1.1.0 is 1.0.0 with the speed of the vehicle across a boundary (continuity.speed_mps); the shots of the film handoff pin it.",
+  "source_number_m": {
+    "version": 1,
+    "description": "How far a number copied from an approved source may move (a JSON round trip, a unit conversion) and still be the number given.",
+    "max_diff_m": 0.000001,
+    "checks": { "diff_m": { "le": "max_diff_m" } },
+    "fixtures": {
+      "pass": [{ "diff_m": 0 }, { "diff_m": 0.000001 }],
+      "fail": [{ "diff_m": 0.0000011 }, { "diff_m": 0.001 }]
+    }
+  },
+  "mechanical_contact": {
+    "version": 1,
+    "description": "A part against its mount point, a bolt in its socket, a connector in its port, a worn item on its slot: the gap between the two points of the contact.",
+    "max_gap_m": 0.003,
+    "checks": { "gap_m": { "le": "max_gap_m" } },
+    "fixtures": {
+      "pass": [{ "gap_m": 0 }, { "gap_m": 0.003 }],
+      "fail": [{ "gap_m": 0.0031 }, { "gap_m": 0.05 }]
+    }
+  },
+  "hand_grip": {
+    "version": 1,
+    "description": "The palm of a hand against the grip point of what it holds.",
+    "max_gap_m": 0.015,
+    "checks": { "gap_m": { "le": "max_gap_m" } },
+    "fixtures": {
+      "pass": [{ "gap_m": 0 }, { "gap_m": 0.015 }],
+      "fail": [{ "gap_m": 0.0151 }, { "gap_m": 0.05 }]
+    }
+  },
+  "tool_tip": {
+    "version": 1,
+    "description": "The tip of a pen, a needle, a cutter or a fingertip against the surface it works on, and the head of a mark it draws against that tip. The 50 mm contact threshold of the plan check never applies here.",
+    "max_gap_m": 0.002,
+    "checks": { "gap_m": { "le": "max_gap_m" } },
+    "fixtures": {
+      "pass": [{ "gap_m": 0 }, { "gap_m": 0.002 }],
+      "fail": [{ "gap_m": 0.0021 }, { "gap_m": 0.05 }]
+    }
+  },
+  "foot_support": {
+    "version": 1,
+    "description": "A foot that bears weight against the floor or the foot rest: its gap to the support and how far it slides while locked.",
+    "max_gap_m": 0.01,
+    "max_slip_m": 0.005,
+    "checks": { "gap_m": { "le": "max_gap_m" }, "slip_m": { "le": "max_slip_m" } },
+    "fixtures": {
+      "pass": [{ "gap_m": 0, "slip_m": 0 }, { "gap_m": 0.01, "slip_m": 0.005 }],
+      "fail": [{ "gap_m": 0.0101, "slip_m": 0 }, { "gap_m": 0, "slip_m": 0.0051 }]
+    }
+  },
+  "two_hand_hold": {
+    "version": 1,
+    "description": "Both hands on one held object: how far each hand drifts from its offset in the frame of the object.",
+    "max_drift_m": 0.01,
+    "checks": { "drift_m": { "le": "max_drift_m" } },
+    "fixtures": {
+      "pass": [{ "drift_m": 0 }, { "drift_m": 0.01 }],
+      "fail": [{ "drift_m": 0.0101 }, { "drift_m": 0.05 }]
+    }
+  },
+  "result": {
+    "version": 1,
+    "description": "A required result must be seen in at least this many exported frames inside its step (frame n at n × 1000 / fps ms); a behavior may ask more.",
+    "min_frames": 6,
+    "checks": { "frames": { "ge": "min_frames" } },
+    "fixtures": {
+      "pass": [{ "frames": 6 }, { "frames": 24 }],
+      "fail": [{ "frames": 5 }, { "frames": 0 }]
+    }
+  },
+  "continuity": {
+    "version": 2,
+    "description": "What an action carried over a cut must keep between the used end of one shot and the used start of the next, after the transform between their sets: position, angle and progress of the work; and, where the vehicle goes on across the boundary, its speed: a cut neither stops it nor speeds it up. The speed on each side is the finite difference of the position of the vehicle over the ODOMETRY step next to the boundary, inside the used range of that shot. speed_mps is position_m over one frame at 30 fps (0.01 m × 30): a speed kept within it across a cut leaves no jump larger than the position tolerance after one frame, while the even steps of the 40 ms keys of an easing ride stay inside it.",
+    "position_m": 0.01,
+    "angle_deg": 1.0,
+    "progress": 0.01,
+    "speed_mps": 0.3,
+    "checks": { "position_m": { "le": "position_m" }, "angle_deg": { "le": "angle_deg" }, "progress": { "le": "progress" }, "speed_mps": { "le": "speed_mps" } },
+    "fixtures": {
+      "pass": [{ "position_m": 0, "angle_deg": 0, "progress": 0, "speed_mps": 0 }, { "position_m": 0.01, "angle_deg": 1.0, "progress": 0.01, "speed_mps": 0.3 }],
+      "fail": [{ "position_m": 0.0101 }, { "angle_deg": 1.01 }, { "progress": 0.0101 }, { "speed_mps": 0.3001 }, { "speed_mps": 4.4 }]
+    }
+  },
+  "camera": {
+    "version": 1,
+    "description": "The camera of every exported frame: zone_margin_m is how far inside its allowed zone it stands (negative outside); the required subject at least min_subject_height_frac of the frame height; a required detail at least min_detail_px pixels; at most max_occluded_frac of a required subject hidden; its angular speed, linear speed and linear acceleration from finite differences on absolute times.",
+    "zone_margin_m": 0.0,
+    "min_subject_height_frac": 0.08,
+    "min_detail_px": 24,
+    "max_occluded_frac": 0.25,
+    "max_angular_speed_deg_s": 90,
+    "max_linear_speed_m_s": 3.0,
+    "max_linear_accel_m_s2": 6.0,
+    "checks": {
+      "zone_margin_m": { "ge": "zone_margin_m" },
+      "subject_height_frac": { "ge": "min_subject_height_frac" },
+      "detail_px": { "ge": "min_detail_px" },
+      "occluded_frac": { "le": "max_occluded_frac" },
+      "angular_speed_deg_s": { "le": "max_angular_speed_deg_s" },
+      "linear_speed_m_s": { "le": "max_linear_speed_m_s" },
+      "linear_accel_m_s2": { "le": "max_linear_accel_m_s2" }
+    },
+    "fixtures": {
+      "pass": [
+        { "zone_margin_m": 0, "subject_height_frac": 0.08, "detail_px": 24, "occluded_frac": 0.25, "angular_speed_deg_s": 90, "linear_speed_m_s": 3.0, "linear_accel_m_s2": 6.0 },
+        { "zone_margin_m": 0.4, "subject_height_frac": 0.5, "detail_px": 120, "occluded_frac": 0, "angular_speed_deg_s": 10, "linear_speed_m_s": 0.3, "linear_accel_m_s2": 0.5 }
+      ],
+      "fail": [
+        { "zone_margin_m": -0.01 },
+        { "subject_height_frac": 0.079 },
+        { "detail_px": 23 },
+        { "occluded_frac": 0.26 },
+        { "angular_speed_deg_s": 91 },
+        { "linear_speed_m_s": 3.1 },
+        { "linear_accel_m_s2": 6.1 }
+      ]
+    }
+  }
+}

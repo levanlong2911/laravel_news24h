@@ -42,7 +42,8 @@
         $tag = static fn (array $view): string => '<span class="va-tag '.e($statusNames[$view['status']][0] ?? 'mute').'">'.e($statusNames[$view['status']][1] ?? $view['status']).'</span>'
             .($view['stale'] && $view['status'] !== 'stale' ? ' <span class="va-tag amber">Cần cập nhật</span>' : '')
             .(($view['method'] ?? null) === 'code' ? ' <span class="va-tag blue">Lập bằng code</span>' : '')
-            .(($view['layout_only'] ?? false) ? ' <span class="va-tag amber" data-m3d-layout-only>Chỉ camera và bố cục — chưa diễn: '.e(implode(', ', (array) $view['unperformed'])).'</span>' : '');
+            .(($view['layout_only'] ?? false) ? ' <span class="va-tag amber" data-m3d-layout-only>Chỉ camera và bố cục — chưa diễn: '.e(implode(', ', (array) $view['unperformed'])).'</span>' : '')
+            .((array) ($view['content'] ?? []) !== [] ? ' <span class="va-tag dg" data-m3d-content>'.e(\App\Video\Moto3D\Moto3DRenderPolicy::CONTENT_LABEL).'</span>' : '');
         $layoutOnly = static fn (?array $reference): ?string => ($reference['kind'] ?? null) === 'layout_only' ? 'Chỉ camera và bố cục — chưa diễn: '.implode(', ', (array) ($reference['unperformed'] ?? [])) : null;
         $fileUrl = static fn (string $render): string => route('video-projects.3d-shot-file', [$id, $shotId, $render]);
         $finished = array_column(array_filter($exports, static fn (array $export): bool => $export['status'] === 'succeeded' && $export['artifact'] !== null), null, 'render_id');
@@ -59,6 +60,8 @@
         $current = $inUse ?? $latest;
         $currentPlan = (array) ($current['plan'] ?? []);
         $currentOutput = (array) ($currentPlan['output'] ?? []);
+        $filmFps = is_int($sources['shot']['timeline']['fps'] ?? null) ? $sources['shot']['timeline']['fps'] : null;
+        $cameraSegments = static fn (array $plan): int => is_array($plan['camera']['plan'] ?? null) ? count((array) ($plan['camera']['plan']['segments'] ?? [])) : count((array) ($plan['camera']['functions'] ?? []));
         $steps = array_values(array_filter((array) ($current['execution']['bindings'] ?? []), 'is_array'));
         $said = static fn (array $binding): ?string => collect((array) ($binding['evidence'] ?? []))->first(static fn (mixed $row): bool => is_array($row) && ($row['source'] ?? null) === 'shot' && is_string($row['value'] ?? null))['value'] ?? null;
         $preview = static fn (array $view, string $role, string $title): string => '<button type="button" class="vp-btn sm pri" data-m3d-show data-m3d-mode="shot" data-m3d-role="'.e($role).'" data-m3d-key="'.e($view['plan_sha256']).'" data-m3d-label="'.e($shotId.' · '.$title.' · bản '.$view['revision']).'" data-m3d-url="'.e(route('video-projects.3d-shot-data', [$id, $shotId, $view['id']])).'">▶ Xem trước 3D</button>';
@@ -91,10 +94,10 @@
                         @else
                             —
                         @endif
-                        <div class="m3d-line dim">{{ count((array) ($currentPlan['camera']['functions'] ?? [])) }} đoạn camera trong kế hoạch{{ isset($currentPlan['camera']['start']['focal_mm']) ? ' · ống kính '.$currentPlan['camera']['start']['focal_mm'].' mm' : '' }}</div>
+                        <div class="m3d-line dim">{{ $cameraSegments($currentPlan) }} đoạn camera trong kế hoạch{{ isset($currentPlan['camera']['start']['focal_mm']) ? ' · ống kính '.$currentPlan['camera']['start']['focal_mm'].' mm' : '' }}</div>
                     </dd>
                     <dt>Đầu ra</dt>
-                    <dd>{{ $currentOutput['duration_ms'] ?? '—' }} ms · {{ $currentOutput['fps'] ?? '—' }} fps · {{ $currentOutput['width'] ?? '—' }}×{{ $currentOutput['height'] ?? '—' }}</dd>
+                    <dd>{{ $currentOutput['duration_ms'] ?? '—' }} ms · {{ $currentOutput['fps'] ?? $filmFps ?? '—' }} fps · {{ $currentOutput['width'] ?? '—' }}×{{ $currentOutput['height'] ?? '—' }}</dd>
                 </dl>
                 @if(is_string($sources['shot']['purpose'] ?? null))
                     <div class="va-lbl">Ghi chú kế hoạch</div>
@@ -128,7 +131,7 @@
                     @if($featured !== null && $usable($featured))
                         <div class="m3d-line dim" data-m3d-export-same>Kế hoạch này đã có video. Cùng kế hoạch, mô hình và tài nguyên 3D thì bộ dựng cho đúng video đó: bấm sẽ dùng lại video này, chỉ xuất lượt mới khi tài nguyên hoặc bộ dựng 3D đã đổi. Muốn chuyển động khác thì lập và duyệt kế hoạch mới.</div>
                     @endif
-                    <div class="m3d-line dim">{{ $label }} 1080×1920, 24 fps, H.264, không tiếng — dựng trên máy này, không tính tiền, không gọi AI; chạy nền, đóng trang vẫn chạy tiếp.</div>
+                    <div class="m3d-line dim">{{ $label }} {{ $currentOutput['width'] ?? '—' }}×{{ $currentOutput['height'] ?? '—' }}, {{ $currentOutput['fps'] ?? $filmFps ?? '—' }} fps, H.264, không tiếng — dựng trên máy này, không tính tiền, không gọi AI; chạy nền, đóng trang vẫn chạy tiếp.</div>
                 @else
                     <div class="m3d-line dim">Xuất video sau khi kế hoạch 3D được duyệt (tab Duyệt).</div>
                 @endif
@@ -304,7 +307,7 @@
                     <b>{{ $entry['title'] }} — bản {{ $view['revision'] }}</b> {!! $tag($view) !!}
                     <span class="m3d-line dim">
                         {{ $short($view['plan_sha256']) }} · tạo lúc {{ $view['created_at'] ?? '—' }} · {{ $output['duration_ms'] ?? '—' }} ms · {{ $output['fps'] ?? '—' }} fps · {{ $frames ?? '—' }} khung · {{ $output['width'] ?? '—' }}×{{ $output['height'] ?? '—' }}
-                        · xe: {{ $plan['vehicle']['presentation'] ?? '—' }} · {{ count((array) ($plan['initial_state']['characters'] ?? [])) }} nhân vật · {{ count((array) ($plan['actions'] ?? [])) }} hành động · {{ count((array) ($plan['camera']['functions'] ?? [])) }} đoạn camera
+                        · xe: {{ $plan['vehicle']['presentation'] ?? '—' }} · {{ count((array) ($plan['initial_state']['characters'] ?? [])) }} nhân vật · {{ count((array) ($plan['actions'] ?? [])) }} hành động · {{ $cameraSegments($plan) }} đoạn camera
                     </span>
                 </div>
                 @if($view['feedback'])
@@ -312,9 +315,15 @@
                 @endif
                 <details class="vk-edit" data-m3d-open="plan-{{ $view['id'] }}">
                     <summary class="vp-btn sm">Nội dung kế hoạch</summary>
-                    @foreach((array) ($plan['camera']['functions'] ?? []) as $function)
-                        <div class="m3d-line"><b>Camera {{ $function['segment_id'] ?? '—' }} [{{ $function['start_ms'] ?? '—' }}–{{ $function['end_ms'] ?? '—' }} ms]</b> {{ $function['kind'] ?? '—' }} {{ $json($function['params'] ?? []) }}</div>
-                    @endforeach
+                    @if(is_array($plan['camera']['plan'] ?? null))
+                        @foreach((array) ($plan['camera']['plan']['segments'] ?? []) as $segment)
+                            <div class="m3d-line"><b>Camera {{ $segment['id'] ?? '—' }} [khung {{ $segment['start_frame'] ?? '—' }}–{{ $segment['end_frame'] ?? '—' }}]</b> {{ $segment['technique'] ?? '—' }}{{ is_string($segment['direction'] ?? null) ? ' '.$segment['direction'] : '' }} · nhìn {{ $segment['framing_ref'] ?? '—' }}</div>
+                        @endforeach
+                    @else
+                        @foreach((array) ($plan['camera']['functions'] ?? []) as $function)
+                            <div class="m3d-line"><b>Camera {{ $function['segment_id'] ?? '—' }} [{{ $function['start_ms'] ?? '—' }}–{{ $function['end_ms'] ?? '—' }} ms]</b> {{ $function['kind'] ?? '—' }} {{ $json($function['params'] ?? []) }}</div>
+                        @endforeach
+                    @endif
                     @if(is_array($plan['camera']['start'] ?? null))
                         <div class="m3d-line"><b>Camera mở đầu</b> {{ $json($plan['camera']['start']) }} · film gauge {{ $plan['camera']['film_gauge_mm'] ?? '—' }} mm</div>
                     @endif
@@ -389,6 +398,12 @@
                         @if(($review['not_performed'] ?? []) !== [])
                             <details><summary>{{ count($review['not_performed']) }} kiểm chưa thực hiện</summary>@foreach($review['not_performed'] as $problem)<div>[{{ $problem['code'] ?? '—' }}] {{ $problem['binding_id'] ?? '' }} — chưa thực hiện: {{ $problem['message'] ?? '' }}</div>@endforeach</details>
                         @endif
+                    </div>
+                @endif
+                @if((array) ($review['content'] ?? []) !== [])
+                    <div class="m3d-line warn" data-m3d-content>
+                        {{ \App\Video\Moto3D\Moto3DRenderPolicy::CONTENT_LABEL }}: {{ count($review['content']) }} yêu cầu bắt buộc của nguồn chưa đạt. Xuất được file chẩn đoán kèm báo cáo; bản này không tính là bản đạt và không được dùng lại cho phim.
+                        <details open><summary>{{ count($review['content']) }} yêu cầu chưa đạt</summary>@foreach($review['content'] as $problem)<div>[{{ $problem['code'] ?? '—' }}] {{ $problem['requirement_id'] ?? '' }} — {{ $problem['message'] ?? '' }}</div>@endforeach</details>
                     </div>
                 @endif
                 @if($review['warnings'] !== [])

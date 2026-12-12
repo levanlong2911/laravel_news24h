@@ -202,6 +202,23 @@ final class Moto3DCoordinates
     }
 
     /**
+     * @param  array{0: float|int, 1: float|int, 2: float|int}  $position  a world point that rides on a frame
+     * @param  array{position: array<int, float|int>, heading_deg: float|int}  $from  the frame (place and heading) when the point is there
+     * @param  array{position: array<int, float|int>, heading_deg: float|int}  $to  the frame later
+     * @return array{position: array{0: float, 1: float, 2: float}, turn_deg: float} where the frame carries the point (the same place relative to it) and how far it turns it
+     */
+    public static function carried(array $position, array $from, array $to): array
+    {
+        $local = self::rotateByHeading([(float) $position[0] - (float) $from['position'][0], (float) $position[1] - (float) $from['position'][1], (float) $position[2] - (float) $from['position'][2]], -(float) $from['heading_deg']);
+        $world = self::rotateByHeading($local, (float) $to['heading_deg']);
+
+        return [
+            'position' => [(float) $to['position'][0] + $world[0], (float) $to['position'][1] + $world[1], (float) $to['position'][2] + $world[2]],
+            'turn_deg' => (float) $to['heading_deg'] - (float) $from['heading_deg'],
+        ];
+    }
+
+    /**
      * @param  array{0: float|int, 1: float|int, 2: float|int}  $target  what the camera looks at, metres
      * @param  float  $azimuthDeg  around the target, relative to the vehicle heading
      * @param  float  $elevationDeg  above the target when positive

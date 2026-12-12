@@ -13,7 +13,8 @@ import { GENERATOR_TYPES } from './contract.js';
  * - loft: sections across `axis` at `at`; z: (u, v) -> (X, Y); x: (u, v) -> (Y, Z); y: (u, v) -> (X, Z).
  * - wheel: axle along local X, origin at the axle centre; disc on the rider's right (-X) unless `disc.offset_m` is given.
  * Every surface is oriented outward whatever the winding of the source polygon (the design map is a reflection).
- * - a lathe whose profile stays at one height is a face, not a solid (a lamp lens): its mesh carries `userData.flat_face`.
+ * - a lathe whose profile stays at one height, or a loft whose sections all stand at one station, is a face, not a solid
+ *   (a lamp lens): its mesh carries `userData.flat_face`.
  */
 
 export { GENERATOR_TYPES };
@@ -343,7 +344,53 @@ function axisVector(axis) {
 }
 
 /**
- * Loft through sections with the same point count: smooth sides, flat caps.
+ * @param {{sections?:Array<{at:number}>}} params of a loft
+ * @return {boolean} whether all its sections stand at one station: the loft is one flat face, not a solid (the lens of a Moto3DProceduralTemplates strip lamp)
+ */
+export function isFlatLoft(params) {
+    const sections = Array.isArray(params?.sections) ? params.sections : [];
+    return sections.length >= 2 && sections.every((section) => Math.abs(section.at - sections[0].at) < 1e-12);
+}
+
+/**
+ * One flat face through a ring of a loft at its station, every triangle and vertex normal facing `normal`.
+ * @param {Array<number[]>} ring (u, v) points of the loft
+ * @param {number} at the station of the ring along the axis of the loft
+ * @param {function(number, number, number): THREE.Vector3} map loftMapping() of the loft
+ * @param {THREE.Vector3} normal unit, along the axis of the loft
+ * @return {THREE.BufferGeometry}
+ */
+function planeFace(ring, at, map, normal) {
+    const triangles = THREE.ShapeUtils.triangulateShape(ring.map((p) => new THREE.Vector2(p[0], p[1])), []);
+    const positions = [];
+    const normals = [];
+    for (const p of ring) {
+        const point = map(p[0], p[1], at);
+        positions.push(point.x, point.y, point.z);
+        normals.push(normal.x, normal.y, normal.z);
+    }
+    const indices = [];
+    const pa = new THREE.Vector3();
+    const pb = new THREE.Vector3();
+    const pc = new THREE.Vector3();
+    for (const [i0, i1, i2] of triangles) {
+        pa.fromArray(positions, i0 * 3);
+        pb.fromArray(positions, i1 * 3);
+        pc.fromArray(positions, i2 * 3);
+        const n = pb.clone().sub(pa).cross(pc.clone().sub(pa));
+        if (n.dot(normal) >= 0) indices.push(i0, i1, i2); else indices.push(i0, i2, i1);
+    }
+    const face = new THREE.BufferGeometry();
+    face.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    face.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    face.setIndex(indices);
+    return face;
+}
+
+/**
+ * Loft through sections with the same point count: smooth sides, flat caps. A loft whose sections all stand at one
+ * station (isFlatLoft) and are the same is one flat face through them instead, facing the side from which its points
+ * run counter-clockwise in vehicle space (z: +Z when counter-clockwise in (u, v); x: +X; y: -Y).
  * @param {{axis?:'x'|'y'|'z', sections:Array<{at:number, points:Array<number[]>}>, cap_ends?:boolean}} params
  * @return {THREE.BufferGeometry}
  */
@@ -356,6 +403,18 @@ export function loftGeometry(params) {
     if (count < 3) throw new Error('mặt cắt loft cần ít nhất 3 điểm khác nhau (điểm cuối trùng điểm đầu không tính)');
     for (const section of sections) {
         if (section.points.length !== count) throw new Error('các mặt cắt loft phải cùng số điểm');
+    }
+    if (isFlatLoft(params)) {
+        const ring = sections[0].points;
+        if (sections.some((section) => section.points.some((p, i) => Math.abs(p[0] - ring[i][0]) > 1e-12 || Math.abs(p[1] - ring[i][1]) > 1e-12))) {
+            throw new Error('loft phẳng (mọi mặt cắt cùng at) phải có các mặt cắt trùng nhau');
+        }
+        const area = signedArea(ring);
+        if (Math.abs(area) < 1e-12) throw new Error('mặt phẳng của loft (mọi mặt cắt cùng at) phải có diện tích lớn hơn 0');
+        const map = loftMapping(axis);
+        const axisDir = axisVector(axis);
+        const handed = Math.sign(map(1, 0, 0).cross(map(0, 1, 0)).dot(axisDir));
+        return planeFace(ring, sections[0].at, map, axisDir.multiplyScalar(Math.sign(area) * handed));
     }
     const reference = sections.find((section) => Math.abs(signedArea(section.points)) > 1e-12) || sections[0];
     const reverse = signedArea(reference.points) < 0;
@@ -402,33 +461,8 @@ export function loftGeometry(params) {
     const parts = [sides];
     if (params.cap_ends !== false) {
         for (const [r, normal] of [[0, axisDir.clone().negate()], [rings.length - 1, axisDir.clone()]]) {
-            const ring = rings[r];
-            if (Math.abs(signedArea(ring)) < 1e-12) continue;
-            const contour = ring.map((p) => new THREE.Vector2(p[0], p[1]));
-            const triangles = THREE.ShapeUtils.triangulateShape(contour, []);
-            const capPositions = [];
-            const capNormals = [];
-            for (const p of ring) {
-                const point = map(p[0], p[1], sections[r].at);
-                capPositions.push(point.x, point.y, point.z);
-                capNormals.push(normal.x, normal.y, normal.z);
-            }
-            const capIndices = [];
-            const pa = new THREE.Vector3();
-            const pb = new THREE.Vector3();
-            const pc = new THREE.Vector3();
-            for (const [i0, i1, i2] of triangles) {
-                pa.fromArray(capPositions, i0 * 3);
-                pb.fromArray(capPositions, i1 * 3);
-                pc.fromArray(capPositions, i2 * 3);
-                const n = pb.clone().sub(pa).cross(pc.clone().sub(pa));
-                if (n.dot(normal) >= 0) capIndices.push(i0, i1, i2); else capIndices.push(i0, i2, i1);
-            }
-            const cap = new THREE.BufferGeometry();
-            cap.setAttribute('position', new THREE.Float32BufferAttribute(capPositions, 3));
-            cap.setAttribute('normal', new THREE.Float32BufferAttribute(capNormals, 3));
-            cap.setIndex(capIndices);
-            parts.push(cap);
+            if (Math.abs(signedArea(rings[r])) < 1e-12) continue;
+            parts.push(planeFace(rings[r], sections[r].at, map, normal));
         }
     }
     return mergeGeometries(parts);
@@ -579,6 +613,7 @@ export function buildGeneratorObject(generator, material, options = {}) {
             break;
         case 'loft':
             object = new THREE.Mesh(loftGeometry(params), material);
+            if (isFlatLoft(params)) object.userData.flat_face = true;
             break;
         case 'box':
             object = new THREE.Mesh(boxGeometry(params), material);

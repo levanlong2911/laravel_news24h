@@ -29,7 +29,7 @@ namespace App\Video\Moto3D;
  */
 final class Moto3DBehaviorCompiler
 {
-    public const VERSION = 'moto-3d-behavior-compiler-v4';
+    public const VERSION = 'moto-3d-behavior-compiler-v7';
 
     /** @var float the height of a person of a plan (character-rig.js DEFAULT_HEIGHT_M) */
     public const HEIGHT_M = 1.75;
@@ -42,6 +42,9 @@ final class Moto3DBehaviorCompiler
 
     /** @var int the sampling step of a path or a motion, in ms (about one exported frame) */
     public const SAMPLE_MS = 40;
+
+    /** @var float the longest step of the action clock, in milliseconds, the path of an easing ride is summed over (ridePoint()) */
+    private const EASE_STEP_MS = 1.0;
 
     /** @var list<float> where a carried load sits in front of the body, in heights of the person (+X left, +Z forward): between the hands of the carry pose of character-rig.js poseTargets('carry') */
     public const CARRY_AT = [0.0, 0.6, 0.2];
@@ -163,12 +166,32 @@ final class Moto3DBehaviorCompiler
         [$plan, $mergeProblems] = self::merge($plan, $generated, $previous, $execution, (array) ($context['bodies'] ?? []));
         $problems = [...$problems, ...$mergeProblems];
         $execution = self::assemble($execution, $generated);
+        $plan = self::linked($plan, (array) ($generated['links'] ?? []));
 
         if ($static) {
             $plan = Moto3DShotPlanner::finalState($plan, $model);
         }
 
         return ['plan' => $plan, 'execution' => $execution, 'problems' => Moto3DRenderPolicy::apply(array_values($problems), Moto3DRenderPolicy::of($context))];
+    }
+
+    /**
+     * @param  array<string, list<string>>  $links  the expected results each requirement of results links, by requirement id (sourceResult())
+     * @return array<string, mixed> the plan with links.expected_results of every requirement of its composition written: the ids the compiled execution holds, sorted; a plan with no requirements unchanged
+     */
+    private static function linked(array $plan, array $links): array
+    {
+        if (! in_array($plan['schema_version'] ?? null, Moto3DShotDraft::REQUIREMENT_VERSIONS, true)) {
+            return $plan;
+        }
+
+        foreach ((array) ($plan['composition']['required'] ?? []) as $index => $requirement) {
+            $ids = array_values(array_unique(array_map('strval', (array) ($links[(string) ($requirement['id'] ?? '')] ?? []))));
+            sort($ids);
+            $plan['composition']['required'][$index]['links'] = ['expected_results' => $ids];
+        }
+
+        return $plan;
     }
 
     /**
@@ -207,7 +230,7 @@ final class Moto3DBehaviorCompiler
             self::bind($w, $bindings[$index], $index);
         }
 
-        return ['tracks' => $w['gen']['tracks'], 'actions' => $w['gen']['actions'], 'attachments' => $w['gen']['attachments'], 'lean' => $w['gen']['lean'], 'items' => $w['gen']['items'], 'bindings' => $w['gen']['bindings'], 'spans' => $w['gen']['spans'], 'problems' => $w['problems']]
+        return ['tracks' => $w['gen']['tracks'], 'actions' => $w['gen']['actions'], 'attachments' => $w['gen']['attachments'], 'lean' => $w['gen']['lean'], 'items' => $w['gen']['items'], 'bindings' => $w['gen']['bindings'], 'spans' => $w['gen']['spans'], 'problems' => $w['problems'], 'links' => $w['links']]
             + (($context['return_world'] ?? false) ? ['world' => $w] : []);
     }
 
@@ -263,6 +286,10 @@ final class Moto3DBehaviorCompiler
             'execution' => $execution,
             'model' => $model,
             'off_frame' => (array) ($context['source_off_frame'] ?? []),
+            'requirements' => in_array($plan['schema_version'] ?? null, Moto3DShotDraft::REQUIREMENT_VERSIONS, true)
+                ? array_values(array_filter((array) ($plan['composition']['required'] ?? []), static fn (mixed $row): bool => is_array($row) && ($row['scope'] ?? null) === 'result'))
+                : null,
+            'links' => [],
             'bodies' => (array) ($context['bodies'] ?? []),
             'fps' => max(1, $fps),
             'duration' => $duration,
@@ -1006,7 +1033,7 @@ final class Moto3DBehaviorCompiler
             return;
         }
 
-        self::problem($w, $b['about'], 'execution.contact_lost', "cổ tay {$actor}.{$lean['hand']} ở {$lean['t']} ms phải với tới ".round($lean['distance'], 3)." m từ vai (tư thế {$pose}), tay chỉ dài ".round($arm, 3).' m — hụt '.round($lean['miss'], 3).' m; đứng gần hơn hoặc đổi tầm cao chỗ làm việc.', ['t_ms' => $lean['t'], 'expected' => ['reach_m' => round($arm, 3)], 'actual' => ['distance_m' => round($lean['distance'], 3), 'miss_m' => round($lean['miss'], 3), 'effector' => "{$actor}.{$lean['hand']}", 'pose' => $pose]]);
+        self::problem($w, $b['about'], 'execution.contact_lost', "cổ tay {$actor}.{$lean['hand']} ở {$lean['t']} ms phải với tới ".round($lean['distance'], 3)." m từ vai (tư thế {$pose}), tay chỉ dài ".round($arm, 3).' m — hụt '.round($lean['miss'], 3).' m; đứng gần hơn hoặc đổi tầm cao chỗ làm việc.', ['t_ms' => $lean['t'], 'expected' => ['reach_m' => round($arm, 3), 'slack_m' => self::REACH_SLACK_M], 'actual' => ['distance_m' => round($lean['distance'], 3), 'miss_m' => round($lean['miss'], 3), 'effector' => "{$actor}.{$lean['hand']}", 'pose' => $pose], 'contact_required' => true, 'constraint_id' => null, 'tolerance' => null]);
     }
 
     /** @return float the height of a person of the shot: the height the approved script gives (context bodies, Moto3DCharacterBody cast as the draft pins it), else HEIGHT_M */
@@ -1048,12 +1075,12 @@ final class Moto3DBehaviorCompiler
         $path = array_map(static fn (array $point): array => self::apply($frame, self::vec($point)), $p['path']);
         $normal = self::unit(self::rotate($frame['R'], self::vec($p['normal'])));
         $was = self::rootAt($w, $b['binding']['actor'], $a0)[0];
-        self::standAt($w, $b, $surface, $path[0], $a0, $a1);
+        self::standAt($w, $b, $surface, $path[0], $a0, self::arrival($w, $b, $surface, $path[0], $a0, $a1));
         $there = self::distance(self::flat($was), self::flat(self::rootAt($w, $b['binding']['actor'], $a1)[0])) <= self::SAME_M;
         self::needInHand($w, $b, $tool, $hand);
         $lift = self::scale($normal, (float) $p['lift_m']);
         $last = $path[count($path) - 1];
-        self::toolPath($w, $b, $tool, $hand, $there ? [[$a0, $path[0]], [$a1, $path[0]]] : [[$a0, null], [(int) round($a0 + 0.7 * ($a1 - $a0)), self::add($path[0], $lift)], [$a1, $path[0]]]);
+        self::toolPath($w, $b, $tool, $hand, $there ? [[$a0, $path[0]], [$a1, $path[0]]] : [[$a0, null], [self::approachAt($w, $b, $hand, self::add($path[0], $lift), $a0, $a1), self::add($path[0], $lift)], [$a1, $path[0]]]);
         self::toolAlong($w, $b, $tool, $hand, $path, $a1, $o1);
         self::toolPath($w, $b, $tool, $hand, [[(int) round($o1 + 0.3 * ($b['end'] - $o1)), self::add($last, $lift)], [$b['end'], self::add($last, $lift)]]);
         self::speed($w, $b, 'đầu bút', self::length($path), $o1 - $a1, (float) $p['tip_max_speed_mps']);
@@ -1442,7 +1469,7 @@ final class Moto3DBehaviorCompiler
                 $keys['handwheel'][] = ['t_ms' => $t, 'value' => round(-$d[2] / 0.01 * 360, 4)];
 
                 if (abs($d[1]) > (float) Moto3DTolerances::get('tool_tip')['max_gap_m'] || abs($d[0]) > 0.4 || -$d[2] < -0.05 || -$d[2] > 0.2) {
-                    self::problem($w, $b['about'], 'execution.contact_lost', "đầu dao {$tool} không tới được rãnh của {$target}: lệch cao ".round($d[1], 4).' m, bàn trượt '.round($d[0], 3).' m (−0,4…0,4), dao ngang '.round(-$d[2], 3).' m (−0,05…0,2) — đặt lại đạo cụ hoặc chi tiết trên máy.', ['t_ms' => $t, 'expected' => ['height_m' => 0, 'carriage_m' => [-0.4, 0.4], 'cross_m' => [-0.05, 0.2]], 'actual' => ['height_m' => round($d[1], 4), 'carriage_m' => round($d[0], 4), 'cross_m' => round(-$d[2], 4)]]);
+                    self::problem($w, $b['about'], 'execution.contact_lost', "đầu dao {$tool} không tới được rãnh của {$target}: lệch cao ".round($d[1], 4).' m, bàn trượt '.round($d[0], 3).' m (−0,4…0,4), dao ngang '.round(-$d[2], 3).' m (−0,05…0,2) — đặt lại đạo cụ hoặc chi tiết trên máy.', ['t_ms' => $t, 'expected' => ['height_m' => 0, 'max_gap_m' => (float) Moto3DTolerances::get('tool_tip')['max_gap_m'], 'carriage_m' => [-0.4, 0.4], 'cross_m' => [-0.05, 0.2]], 'actual' => ['height_m' => round($d[1], 4), 'carriage_m' => round($d[0], 4), 'cross_m' => round(-$d[2], 4)], 'contact_required' => true, 'constraint_id' => null, 'tolerance' => 'tool_tip']);
                 }
             }
 
@@ -1873,8 +1900,9 @@ final class Moto3DBehaviorCompiler
 
         $taken = self::needInHand($w, $b, $tool, $hand, 'tool', self::standPose($w, $surface, $path[0], (float) $p['stand_azimuth_deg'], (float) $p['stand_distance_m']));
         $a0 = $b['held'] || ! isset($b['stage']['grasp']) ? $b['start'] : $a0;
-        self::standAt($w, $b, $surface, $path[0], $a0, $a1);
-        self::toolPath($w, $b, $tool, $hand, [[$a0, $taken['tip'] ?? null], [(int) round($a0 + 0.7 * ($a1 - $a0)), self::add($path[0], self::scale($normal, 0.05))], [$a1, $path[0]]]);
+        self::standAt($w, $b, $surface, $path[0], $a0, self::arrival($w, $b, $surface, $path[0], $a0, $a1));
+        $w['gen']['actions'][$b['binding']['step_id'].'|'.$b['binding']['actor']]['kind'] = Moto3DBehaviorCatalog::actionKind($b['behavior'], $b['binding'], $path[0][1] - self::floor($w));
+        self::toolPath($w, $b, $tool, $hand, [[$a0, $taken['tip'] ?? null], [self::approachAt($w, $b, $hand, self::add($path[0], self::scale($normal, 0.05)), $a0, $a1), self::add($path[0], self::scale($normal, 0.05))], [$a1, $path[0]]]);
         self::toolAlong($w, $b, $tool, $hand, $route, $a1, $o1);
         self::toolPath($w, $b, $tool, $hand, [[(int) round($o1 + 0.3 * ($b['end'] - $o1)), self::add($route[count($route) - 1], self::scale($normal, 0.05))], [$b['end'], null]]);
         self::speed($w, $b, 'khăn lau', self::length($route), $o1 - $a1, (float) $p['max_speed_mps']);
@@ -1883,7 +1911,6 @@ final class Moto3DBehaviorCompiler
         self::grip($w, $b, $hand, self::propGrip($w, $tool, 'flat'), $taken['at'] ?? $b['start'], $b['end'], $tool);
         self::constraint($w, $b, 'face', 'contact', $a1, $o1, $tool, $surface, 'tool_tip', ['point' => 'tool_tip']);
         self::action($w, $b, $tool, $path[0]);
-        $w['gen']['actions'][$b['binding']['step_id'].'|'.$b['binding']['actor']]['kind'] = Moto3DBehaviorCatalog::actionKind($b['behavior'], $b['binding'], $path[0][1] - self::floor($w));
     }
 
     private static function compileSewStitch(array &$w, array &$b): void
@@ -2748,6 +2775,333 @@ final class Moto3DBehaviorCompiler
         self::action($w, $b, 'vehicle', $chain['start']);
     }
 
+    /**
+     * One range of a ride on the clock of its action: the vehicle leaves where it stands at the start of the binding (the
+     * point of the action it reaches at progress_from_ms) and rides at speed_mps, turning at an even rate that makes
+     * turn_deg over the whole action, so the position and the heading at any instant are a function of the progress of
+     * the action alone and the next shot continues from where this one ends; after the action, continue_ms of riding
+     * straight on when the source leaves the vehicle moving. A ride that eases (ease_from_ms, ease_to_ms, ease_to_mps of
+     * ride_through 2) changes its speed evenly over that range of the action clock, the clock running on through
+     * continue_ms, and its path is the integral of that speed along its heading (ridePoint()).
+     */
+    private static function compileRideThrough(array &$w, array &$b): void
+    {
+        $p = $b['p'];
+        $start = self::vehicleAt($w, $b['start']);
+        $heading = self::vehicleHeading($w);
+        $speed = (float) $p['speed_mps'];
+        $rate = (float) $p['turn_deg'] / max(1, (int) $p['duration_ms']);
+        $span = max(1, (int) $p['progress_to_ms'] - (int) $p['progress_from_ms']);
+        $last = $b['end'] + (int) $p['continue_ms'];
+        $samples = max(2, (int) ceil(($last - $b['start']) / self::SAMPLE_MS));
+        $arcEnd = null;
+        $eases = self::eases($p);
+
+        if (self::easeGiven($p) && ! $eases) {
+            self::problem($w, $b['about'], 'execution.parameter_invalid', 'ride_through cần đủ ease_from_ms, ease_to_ms, ease_to_mps và ease_to_ms không sớm hơn ease_from_ms.', ['path' => $b['about']['path'].'/parameters', 'actual' => array_intersect_key($p, array_flip(['ease_from_ms', 'ease_to_ms', 'ease_to_mps']))]);
+        }
+
+        for ($k = 0; $k <= $samples; $k++) {
+            $t = $b['start'] + (int) round(($last - $b['start']) * $k / $samples);
+            $ms = min($t, $b['end']) - $b['start'];
+            $ms = $ms * $span / max(1, $b['end'] - $b['start']);
+            $turned = $heading + $rate * $ms;
+
+            if ($eases) {
+                $point = self::ridePoint($start, $heading, $rate, $p, (float) $span, $t > $b['end'] ? $span + ($t - $b['end']) : $ms);
+            } else {
+                $point = self::arcPoint($start, $heading, $rate, $speed, $ms);
+
+                if ($t > $b['end']) {
+                    $arcEnd ??= self::arcPoint($start, $heading, $rate, $speed, $span);
+                    $point = self::add($arcEnd, self::scale(Moto3DCoordinates::azimuthToDirection($heading + $rate * $span), $speed * ($t - $b['end']) / 1000));
+                }
+            }
+
+            self::key($w, $b, 'vehicle', 'position', $t, $point);
+            self::key($w, $b, 'vehicle', 'heading_deg', $t, round($turned, 4));
+        }
+
+        self::riderGrips($w, $b, $b['start']);
+        $b['values']['pose:portion'] = 'ride';
+        self::action($w, $b, 'vehicle', $start);
+    }
+
+    /**
+     * How far the vehicle a binding rides travels over the range of the action clock the binding plays, as
+     * compileRideThrough() moves it: a function of the clock alone, the same wherever the vehicle starts.
+     *
+     * @param  array<string, mixed>  $binding  a binding of an execution
+     * @param  float  $heading  the heading of the vehicle at the start of the binding
+     * @return ?array{offset: list<float>, heading_deg: float} where the vehicle ends relative to where it starts and its heading there; null for a binding whose behavior does not ride the vehicle on the clock of its action
+     */
+    public static function rideTravel(array $binding, float $heading): ?array
+    {
+        $p = is_array($binding['parameters'] ?? null) ? $binding['parameters'] : [];
+
+        if (($binding['behavior_id'] ?? null) !== 'ride_through' || ! isset($p['speed_mps'], $p['duration_ms'], $p['progress_from_ms'], $p['progress_to_ms'])) {
+            return null;
+        }
+
+        $rate = (float) ($p['turn_deg'] ?? 0) / max(1, (int) $p['duration_ms']);
+        $span = max(1, (int) $p['progress_to_ms'] - (int) $p['progress_from_ms']);
+        $offset = self::eases($p) ? self::ridePoint([0.0, 0.0, 0.0], $heading, $rate, $p, (float) $span, (float) $span) : self::arcPoint([0.0, 0.0, 0.0], $heading, $rate, (float) $p['speed_mps'], (float) $span);
+
+        return ['offset' => $offset, 'heading_deg' => $heading + $rate * $span];
+    }
+
+    /**
+     * @param  array<string, mixed>  $p  the parameters of a ride_through binding
+     * @return bool whether the ride eases its speed (ride_through 2): ease_from_ms, ease_to_ms and ease_to_mps all given, ease_to_ms not before ease_from_ms
+     */
+    private static function eases(array $p): bool
+    {
+        return is_numeric($p['ease_from_ms'] ?? null) && is_numeric($p['ease_to_ms'] ?? null) && is_numeric($p['ease_to_mps'] ?? null) && (float) $p['ease_to_ms'] >= (float) $p['ease_from_ms'];
+    }
+
+    /**
+     * @param  array<string, mixed>  $p  the parameters of a ride_through binding
+     * @return bool whether the binding gives any of the ease parameters
+     */
+    private static function easeGiven(array $p): bool
+    {
+        return array_intersect_key($p, array_flip(['ease_from_ms', 'ease_to_ms', 'ease_to_mps'])) !== [];
+    }
+
+    /**
+     * @param  array<string, mixed>  $p  the parameters of a ride_through binding
+     * @param  float  $clock  an instant of the action clock (it runs on after duration_ms through continue_ms)
+     * @return float the speed of the ride then: speed_mps until ease_from_ms, changing evenly to ease_to_mps at ease_to_ms, ease_to_mps after; speed_mps throughout for a ride that does not ease
+     */
+    public static function rideSpeed(array $p, float $clock): float
+    {
+        $speed = (float) $p['speed_mps'];
+
+        if (! self::eases($p)) {
+            return $speed;
+        }
+
+        $from = (float) $p['ease_from_ms'];
+        $to = (float) $p['ease_to_ms'];
+        $eased = (float) $p['ease_to_mps'];
+
+        return match (true) {
+            $clock <= $from => $speed,
+            $clock >= $to => $eased,
+            default => $speed + ($eased - $speed) * ($clock - $from) / max(1.0, $to - $from),
+        };
+    }
+
+    /**
+     * @param  list<float>  $start  where the vehicle stands at the start of the binding
+     * @param  float  $rate  the turn in degrees per millisecond of the action clock (a rising heading turns left)
+     * @param  array<string, mixed>  $p  the parameters of the binding
+     * @param  float  $span  the range of the action clock the binding plays (progress_to_ms less progress_from_ms)
+     * @param  float  $elapsed  the time of the action clock since the start of the binding; past span the ride goes straight on along its last heading
+     * @return list<float> where an easing ride is: the midpoint sum, EASE_STEP_MS at most per step, of its speed (rideSpeed()) along its heading
+     */
+    private static function ridePoint(array $start, float $heading, float $rate, array $p, float $span, float $elapsed): array
+    {
+        $steps = max(1, (int) ceil($elapsed / self::EASE_STEP_MS));
+        $step = $elapsed / $steps;
+        $origin = (float) $p['progress_from_ms'];
+        $point = $start;
+
+        for ($k = 0; $k < $steps; $k++) {
+            $middle = ($k + 0.5) * $step;
+            $direction = Moto3DCoordinates::azimuthToDirection($heading + $rate * min($middle, $span));
+            $travel = self::rideSpeed($p, $origin + $middle) * $step / 1000;
+            $point = [$point[0] + $direction[0] * $travel, $point[1], $point[2] + $direction[2] * $travel];
+        }
+
+        return $point;
+    }
+
+    /**
+     * How far the vehicle a ride_in_stop binding rides travels from its start to its stop, as vehicleChains() moves it
+     * (rideProfile() over the stages the library allocates the binding): the same wherever it starts.
+     *
+     * @param  array<string, mixed>  $binding  a binding of an execution, with its parameters
+     * @param  int  $fps  the frame rate of the plan
+     * @param  int  $minFrames  result.min_frames of the tolerances the execution pins
+     * @param  ?string  $sha256  the behavior release the execution pins, null for 1.0.0
+     * @return ?float in metres; null for a binding of another behavior or one with no speed_from_mps
+     */
+    public static function rideInDistance(array $binding, int $fps, int $minFrames, ?string $sha256 = null): ?float
+    {
+        $behavior = ($binding['behavior_id'] ?? null) === 'ride_in_stop' ? Moto3DBehaviorCatalog::behavior('ride_in_stop', $sha256) : null;
+
+        if ($behavior === null || ! is_numeric($binding['parameters']['speed_from_mps'] ?? null)) {
+            return null;
+        }
+
+        $p = Moto3DBehaviorCatalog::parameters($behavior, (array) $binding['parameters']);
+        $segments = Moto3DBehaviorCatalog::allocate($behavior, (int) $binding['start_ms'], (int) $binding['end_ms'], 'operate', $minFrames * 1000 / max(1, $fps))['segments'];
+        $profile = self::rideProfile($p, $segments, (int) $binding['start_ms'], (int) $binding['end_ms']);
+
+        return (float) $profile[count($profile) - 1]['d'];
+    }
+
+    /**
+     * @param  list<float>  $start  where the vehicle stands at the start of the range
+     * @param  float  $rate  the turn in degrees per millisecond (a rising heading turns left)
+     * @return list<float> where a vehicle riding at a speed and turning at an even rate is after a time
+     */
+    private static function arcPoint(array $start, float $heading, float $rate, float $speed, float $ms): array
+    {
+        if (abs($rate) < 1e-9) {
+            return self::add($start, self::scale(Moto3DCoordinates::azimuthToDirection($heading), $speed * $ms / 1000));
+        }
+
+        $h0 = deg2rad($heading);
+        $h1 = deg2rad($heading + $rate * $ms);
+        $radius = $speed / 1000 / deg2rad($rate);
+
+        return [$start[0] + $radius * (cos($h0) - cos($h1)), $start[1], $start[2] + $radius * (sin($h1) - sin($h0))];
+    }
+
+    /**
+     * A recess cut by the head of a vertical mill: the person stands at the machine facing the feed lever where it rests
+     * (head at rest, quill up) and takes it; the head travels over the first point of the path and the hand feeds the
+     * cutter to the depth with the quill, then lets go: the head follows the path on the workpiece (travel_x, travel_z)
+     * under its own feed while the cutter turns (the lever travels with the head further than an arm follows it from
+     * one place), the quill lifts it clear and the head returns; the recess
+     * appears along the path behind the cutter as the line mark the cutter leaves, bare metal, at its depth (execution
+     * 1.0.0 draws a groove as lathe rings only).
+     */
+    private static function compileMillRecess(array &$w, array &$b): void
+    {
+        $p = $b['p'];
+        $objects = $b['binding']['objects'];
+        $tool = $objects['tool'];
+        $target = $objects['target_1'];
+        $hand = $p['hand'];
+        [$a0, $a1] = $b['stage']['approach'];
+        [$o0, $o1] = $b['stage']['operate'];
+        $head = self::frameAt($w, $tool, $b['start']);
+        $scale = (float) $w['tool'][$tool]['scale'];
+        $prop = (string) $w['resources'][$tool]['prop_id'];
+        $points = Moto3DPropCatalog::propPoints($prop, $scale);
+        $tipRest = self::vec($points['tip']['position'] ?? [0, 0, 0]);
+        $joints = (array) (Moto3DPropCatalog::prop($prop)['joints'] ?? []);
+        $work = self::frameAt($w, $target, $b['start']);
+        $path = array_map(static fn (array $point): array => self::apply($work, self::vec($point)), $p['path']);
+        $depth = (float) $p['depth_m'];
+        $reach = static function (array $point) use ($head, $tipRest, $depth): array {
+            $d = self::sub(self::rotate(self::transpose($head['R']), self::sub($point, $head['p'])), $tipRest);
+
+            return ['travel_x' => $d[0], 'travel_z' => $d[2], 'quill' => $depth - $d[1]];
+        };
+        $plunge = $o0 + (int) round(0.15 * ($o1 - $o0));
+        $cut = self::samples($path, $plunge, $o1);
+        $first = $reach($path[0]);
+        $clear = ['travel_x' => $first['travel_x'], 'travel_z' => $first['travel_z'], 'quill' => max(0.0, $first['quill'] - 0.02)];
+        $rows = [[$a0, ['travel_x' => 0.0, 'travel_z' => 0.0, 'quill' => 0.0]], [$o0, $clear], [$plunge, $first]];
+
+        foreach ($cut as [$t, $point]) {
+            $rows[] = [$t, $reach($point)];
+        }
+
+        $lastCut = $reach($path[count($path) - 1]);
+        $rows[] = [$o1 + (int) round(0.4 * ($b['end'] - $o1)), ['travel_x' => $lastCut['travel_x'], 'travel_z' => $lastCut['travel_z'], 'quill' => 0.0]];
+        $rows[] = [$b['end'], ['travel_x' => 0.0, 'travel_z' => 0.0, 'quill' => 0.0]];
+        $keys = ['travel_x' => [], 'travel_z' => [], 'quill' => []];
+        $reported = false;
+
+        foreach ($rows as [$t, $values]) {
+            foreach ($values as $joint => $value) {
+                $keys[$joint][$t] = ['t_ms' => $t, 'value' => round($value, 6)];
+                $range = $joints[$joint]['range'] ?? null;
+
+                if (! $reported && is_array($range) && ($value < (float) $range[0] * $scale - 1e-6 || $value > (float) $range[1] * $scale + 1e-6)) {
+                    $reported = true;
+                    self::problem($w, $b['about'], 'execution.contact_lost', "đầu phay {$tool} không tới được đường gia công trên {$target}: khớp {$joint} cần ".round($value, 4).' m, khớp chỉ đi '.$range[0].'…'.$range[1].' m — đặt lại chi tiết dưới đầu máy hoặc đổi máy.', ['t_ms' => $t, 'expected' => ['joint' => $joint, 'range' => $range], 'actual' => round($value, 4), 'contact_required' => true, 'constraint_id' => null, 'tolerance' => null]);
+                }
+            }
+        }
+
+        foreach ($keys as $joint => $list) {
+            ksort($list);
+            self::mechanism($w, $b, $joint, $tool, "joint:{$joint}", 'linear', array_values($list));
+        }
+
+        self::mechanism($w, $b, 'spin', $tool, 'joint:spin', 'linear', [['t_ms' => $b['start'], 'value' => 0], ['t_ms' => $b['end'], 'value' => round((float) $p['spin_deg_per_s'] * ($b['end'] - $b['start']) / 1000, 4)]]);
+        $grip = static fn (array $values): array => self::apply($head, self::vec(Moto3DPropCatalog::propPoints($prop, $scale, $values)['feed_grip']['position'] ?? [0, 0, 0]));
+        $rest = $grip(['travel_x' => 0.0, 'travel_z' => 0.0, 'quill' => 0.0]);
+        $held = array_values(array_filter($rows, static fn (array $row): bool => $row[0] <= $plunge));
+        $release = min(array_filter(array_column($rows, 0), static fn (int $t): bool => $t > $plunge) ?: [$b['end']]);
+        self::standAt($w, $b, $objects['machine'], $rest, $a0, $a1);
+        self::handKey($w, $b, $hand, $a0, null);
+
+        foreach ($held as [$t, $values]) {
+            self::handKey($w, $b, $hand, $t === $a0 ? $a1 : $t, $grip($values));
+        }
+
+        self::handKey($w, $b, $hand, $release, null);
+        self::handKey($w, $b, $hand, $b['end'], null);
+        self::speed($w, $b, 'đầu dao', self::length($path), $o1 - $plunge, (float) $p['feed_max_speed_mps']);
+        self::grip($w, $b, $hand, 'power', $a1, $plunge, $tool);
+        $b['values']['item:recess'] = self::item($w, $b, 'surface_events', 'recess', ['target' => $target, 'kind' => 'stroke', 'path' => self::round(array_map(static fn (array $point): array => self::vec($point), $p['path'])), 'width_m' => (float) $p['width_m'], 'depth_m' => $depth, 'color' => '#C8CCD2', 'start_ms' => $plunge, 'end_ms' => $o1, 'reveal' => 'along_path', 'drawn_by' => $tool, 'params' => []]);
+        $b['times']['item:recess'] = $o1;
+        self::constraint($w, $b, 'tip', 'contact', $plunge, $o1, $tool, $target, 'tool_tip', ['point' => 'tool_tip']);
+        self::action($w, $b, $tool, $path[0]);
+    }
+
+    /**
+     * A strip of material held in a hand laid into the recess of a part and left there: the hand brings the strip over
+     * the seat (lift_m above it), lowers it in, the strip is fastened to the part and settles to the seat line (seat_from
+     * to seat_to, in the frame of the part: its long axis along the line, its underside one strip thickness under the
+     * face, so it lies flush), and the hand lets go.
+     */
+    private static function compileFitMaterial(array &$w, array &$b): void
+    {
+        $p = $b['p'];
+        $objects = $b['binding']['objects'];
+        $material = $objects['material'];
+        $mount = $objects['mount'];
+        $actor = $b['binding']['actor'];
+        [$t0, $t1] = $b['stage']['travel'];
+        [, $o1] = $b['stage']['operate'];
+        $hand = self::holdingHand($w, $actor, $material);
+
+        if ($hand === null) {
+            self::problem($w, $b['about'], 'execution.parameter_invalid', "{$material} không nằm trong tay {$actor} ở đầu bước — fit_material đặt vật liệu đang cầm; nguồn cần khung đầu ghi người cầm nó.", ['path' => $b['about']['path'].'/objects/material', 'actual' => $w['tool'][$material]['parent'] ?? null]);
+
+            return;
+        }
+
+        $resource = $w['resources'][$material];
+        $thickness = (float) (Moto3DPropCatalog::prop((string) $resource['prop_id'])['size_m'][1] ?? 0) * (float) ($resource['scale'] ?? 1);
+        $from = self::vec($p['seat_from']);
+        $to = self::vec($p['seat_to']);
+        $along = self::sub($to, $from);
+        $local = self::add(self::scale(self::add($from, $to), 0.5), [0.0, -$thickness, 0.0]);
+        $yaw = rad2deg(atan2(-$along[2], $along[0]));
+        $frame = self::frameAt($w, $mount, $b['start']);
+        $seat = self::apply($frame, $local);
+        $above = self::add($seat, self::scale(self::rotate($frame['R'], [0.0, 1.0, 0.0]), (float) $p['lift_m']));
+        [$stand, $heading] = self::standPose($w, $mount, $seat, (float) $p['stand_azimuth_deg'], (float) $p['stand_distance_m']);
+        $heading = self::goTo($w, $b, $stand, $heading, $b['start'], $t0 + (int) round(0.5 * ($t1 - $t0)), self::WALK_MAX_MPS);
+        self::rootKey($w, $b, $b['end'], $stand, $heading);
+        self::handKey($w, $b, $hand, $b['start'], self::frameAt($w, self::handParent($b, $hand), $b['start'])['p']);
+        self::handKey($w, $b, $hand, $t1, self::holdingWrists($w, $actor, $material, $above, $t1)[0]);
+        self::handKey($w, $b, $hand, $o1, self::holdingWrists($w, $actor, $material, $seat, $o1)[0]);
+        self::attach($w, $b, $o1, $material, $mount);
+        $settle = $o1 + (int) round(0.5 * ($b['end'] - $o1));
+        $at = self::relative($frame, self::frameAt($w, $material, $o1)['p']);
+        $held = self::mul(self::transpose($frame['R']), self::frameAt($w, $material, $o1)['R']);
+        $turn = Moto3DCoordinates::normalizeDeg($yaw - rad2deg(atan2(-$held[2][0], $held[0][0])));
+        $turn = $turn > 180 ? $turn - 360 : $turn;
+        self::mechanism($w, $b, 'seat_position', $material, 'position', 'linear', [['t_ms' => $o1, 'value' => self::round($at)], ['t_ms' => $settle, 'value' => self::round($local)]]);
+        self::mechanism($w, $b, 'seat_turn', $material, 'heading_deg', 'linear', [['t_ms' => $o1, 'value' => 0.0], ['t_ms' => $settle, 'value' => round($turn, 4)]]);
+        self::handKey($w, $b, $hand, $b['end'], null);
+        self::grip($w, $b, $hand, self::propGrip($w, $material, 'pinch'), $b['start'], $o1, $material);
+        self::constraint($w, $b, 'seat', 'contact', $o1, $b['end'], $material, $mount, 'mechanical_contact', []);
+        $b['values']['parent:mount'] = $mount;
+        $b['times']['parent:mount'] = $o1;
+        self::action($w, $b, $material, $seat);
+    }
+
     private static function compileDeploySidestand(array &$w, array &$b): void
     {
         $p = $b['p'];
@@ -2984,6 +3338,47 @@ final class Moto3DBehaviorCompiler
         [$stand, $heading] = self::standPose($w, $target, $point, (float) ($b['p']['stand_azimuth_deg'] ?? 0), (float) ($b['p']['stand_distance_m'] ?? 0.5));
         $heading = self::goTo($w, $b, $stand, $heading, $t0, $t1, self::WALK_MAX_MPS);
         self::rootKey($w, $b, $b['end'], $stand, $heading);
+    }
+
+    /**
+     * @param  list<float>  $point  the world point the work starts at
+     * @return int when the walk of the person of the binding to the stance of the work (standPose() around the point in the frame of the target, the stand parameters) ends inside the approach [t0, t1]: at 0.7 of it, so the hand takes the start of the work from where the body stands (approachAt()), or later when the walk needs longer at WALK_MAX_MPS, up to t1
+     */
+    private static function arrival(array $w, array $b, string $target, array $point, int $t0, int $t1): int
+    {
+        [$stand] = self::standPose($w, $target, $point, (float) ($b['p']['stand_azimuth_deg'] ?? 0), (float) ($b['p']['stand_distance_m'] ?? 0.5));
+        $from = self::rootAt($w, (string) $b['binding']['actor'], $t0)[0];
+        $need = (int) ceil(self::distance(self::flat($from), self::flat($stand)) / self::WALK_MAX_MPS * 1000 - 1e-9);
+
+        return min($t1, max((int) round($t0 + 0.7 * ($t1 - $t0)), $t0 + $need));
+    }
+
+    /**
+     * @param  list<float>  $point  the world point the hand takes on its way to the work (the start of the work, lifted off it)
+     * @return int when the hand of a person who walks to the work in the approach [t0, t1] (standAt() up to arrival()) takes that point: at 0.7 of the stage, or later — the first SAMPLE_MS step, up to SAMPLE_MS before t1, at which the arm of the working pose of the action reaches the point from the root on the walk (rootAt(), shoulder(), REACH_SLACK_M) — so the hand never leaves for the work before the body has come near enough; at 0.7 when no step of the walk reaches it or the action has no working pose (reach() then says the numbers)
+     */
+    private static function approachAt(array $w, array $b, string $hand, array $point, int $t0, int $t1): int
+    {
+        $first = (int) round($t0 + 0.7 * ($t1 - $t0));
+        $actor = (string) $b['binding']['actor'];
+        $pose = self::KIND_POSE[$w['gen']['actions'][$b['binding']['step_id'].'|'.$actor]['kind'] ?? ''] ?? null;
+
+        if (! isset(self::POSES[$pose]) || ($w['people'][$actor]['seated'] ?? false)) {
+            return $first;
+        }
+
+        $height = self::heightOf($w, $actor);
+        $arm = (self::BODY['upper_arm'] + self::BODY['lower_arm']) * $height;
+
+        for ($t = $first; $t <= $t1 - self::SAMPLE_MS || $t === $first; $t += self::SAMPLE_MS) {
+            [$root, $heading] = self::rootAt($w, $actor, $t);
+
+            if (self::distance($point, self::shoulder($root, $heading, $pose, $hand, $height)) - $arm <= self::REACH_SLACK_M) {
+                return $t;
+            }
+        }
+
+        return $first;
     }
 
     /**
@@ -3401,33 +3796,84 @@ final class Moto3DBehaviorCompiler
 
     /**
      * @param  list<list<float>>  $path
-     * @return list<array{0: int, 1: list<float>}> the path at an even speed over [t0, t1]: one sample per SAMPLE_MS and every corner of the path
+     * @return list<array{0: int, 1: list<float>}> the path over [t0, t1] as an along_path mark drawn over it is revealed (revealShareAt()): one sample per SAMPLE_MS and every corner of the path at the whole ms it is reached, each at the point the mark has reached then, so what is keyed on them and the head of the mark are at one point at every time
      */
     private static function samples(array $path, int $t0, int $t1): array
     {
-        $length = self::length($path);
         $count = max(1, (int) ceil(($t1 - $t0) / self::SAMPLE_MS));
-        $out = [];
         $times = [];
 
         for ($k = 0; $k <= $count; $k++) {
-            $times[$t0 + (int) round(($t1 - $t0) * $k / $count)] = $k / $count;
+            $times[$t0 + (int) round(($t1 - $t0) * $k / $count)] = true;
         }
 
-        $run = 0.0;
-
-        for ($i = 1; $i < count($path) && $length > 0; $i++) {
-            $run += self::distance($path[$i - 1], $path[$i]);
-            $times[$t0 + (int) round(($t1 - $t0) * $run / $length)] = $run / $length;
+        foreach (self::vertexTimes($path, $t0, $t1) as $t) {
+            $times[$t] = true;
         }
 
         ksort($times);
+        $out = [];
 
-        foreach ($times as $t => $share) {
-            $out[] = [$t, self::pathPoint($path, $share)];
+        foreach (array_keys($times) as $t) {
+            $out[] = [$t, self::pathPoint($path, self::revealShareAt($path, $t0, $t1, $t))];
         }
 
         return $out;
+    }
+
+    /**
+     * @param  list<list<float>>  $path
+     * @return list<int> the whole ms at which an along_path mark drawn over [t0, t1] reaches each vertex of its path: t0 for the first, t0 + round((t1 − t0) × run / length) for the next ones, t1 for the last (surface-marks.js vertexTimes())
+     */
+    private static function vertexTimes(array $path, int $t0, int $t1): array
+    {
+        $length = self::length($path);
+        $last = count($path) - 1;
+        $times = [$t0];
+        $run = 0.0;
+
+        for ($i = 1; $i <= $last; $i++) {
+            $run += self::distance($path[$i - 1], $path[$i]);
+            $times[] = $i === $last ? $t1 : ($length > 0 ? $t0 + (int) round(($t1 - $t0) * $run / $length) : $t0);
+        }
+
+        return $times;
+    }
+
+    /**
+     * @param  list<list<float>>  $path
+     * @return float the share of the length of the path an along_path mark drawn over [t0, t1] has revealed at t: it reaches each vertex at its whole ms (vertexTimes()) and runs at an even speed from one vertex to the next; a vertex reached at the same ms as the next one is passed at once (surface-marks.js revealShare())
+     */
+    private static function revealShareAt(array $path, int $t0, int $t1, int $t): float
+    {
+        $length = self::length($path);
+
+        if ($t1 <= $t0) {
+            return $t >= $t0 ? 1.0 : 0.0;
+        }
+
+        if ($t <= $t0) {
+            return 0.0;
+        }
+
+        if ($t >= $t1 || $length <= 0 || count($path) < 2) {
+            return 1.0;
+        }
+
+        $times = self::vertexTimes($path, $t0, $t1);
+        $run = 0.0;
+
+        for ($i = 1; $i < count($path); $i++) {
+            $step = self::distance($path[$i - 1], $path[$i]);
+
+            if ($times[$i - 1] <= $t && $t < $times[$i]) {
+                return ($run + $step * ($t - $times[$i - 1]) / ($times[$i] - $times[$i - 1])) / $length;
+            }
+
+            $run += $step;
+        }
+
+        return 1.0;
     }
 
     /** @return list<float> the point at a share of the arc length of a path */
@@ -4451,10 +4897,70 @@ final class Moto3DBehaviorCompiler
         $minFrames = max($w['min_frames'], (int) ($template['min_frames'] ?? 0));
         $count = count(array_filter(range(0, max(0, $w['frames'] - 1)), static fn (int $n): bool => $w['frames'] > 0 && $n * 1000 / $w['fps'] >= $from - 1e-9 && $n * 1000 / $w['fps'] < $b['end'] - 1e-9));
         $name = $template['kind'].'_'.(count(array_filter($w['gen']['items']['expected_results'], static fn (array $row): bool => $row['binding_id'] === $b['id'] && $row['kind'] === $template['kind'])) + 1);
-        self::item($w, $b, 'expected_results', $name, ['event_ids' => array_values($b['binding']['event_ids']), 'kind' => $template['kind'], 'subject' => $subject, 'value' => is_array($value) && array_is_list($value) ? self::round($value) : $value, 'visible_from_ms' => $from, 'visible_until_ms' => null, 'min_frames' => $minFrames, 'check' => $template['check'], 'evidence' => array_values((array) $b['binding']['evidence'])]);
+        $fields = ['event_ids' => array_values($b['binding']['event_ids']), 'kind' => $template['kind'], 'subject' => $subject, 'value' => is_array($value) && array_is_list($value) ? self::round($value) : $value];
+
+        if ($w['requirements'] !== null) {
+            self::sourceResult($w, $b, $template, $name, $fields, $from, $count);
+
+            return;
+        }
+
+        self::item($w, $b, 'expected_results', $name, $fields + ['visible_from_ms' => $from, 'visible_until_ms' => null, 'min_frames' => $minFrames, 'check' => $template['check'], 'evidence' => array_values((array) $b['binding']['evidence'])]);
 
         if ($count < $minFrames) {
             self::problem($w, $b['about'], $from > $w['last'] ? 'execution.duration_conflict' : 'execution.duration_conflict', "kết quả {$template['kind']} của {$subject} chỉ hiện {$count} khung xuất trong bước {$b['binding']['step_id']} (từ {$from} ms tới {$b['end']} ms; khung cuối của shot ở ".round($w['last'], 3)." ms), cần {$minFrames} — thời lượng nguồn không đủ, phải sửa ShotSpec chứ không tăng tốc.", ['t_ms' => $from, 'expected' => $minFrames, 'actual' => $count]);
+        }
+    }
+
+    /**
+     * An expected result of a plan whose composition holds the requirements of visibility of the source
+     * (Moto3DShotDraft::REQUIREMENT_VERSIONS). A requirement of results links it when it names the step of the binding (its
+     * source action) and the subject of the result (its runtime reference, or a part of its region): the result is then
+     * read on the frames ('state+render') over the window of the source — from the frame the binding leaves it, no earlier
+     * than the window, to the last frame of the window (visible_until_ms), never cut at the end of its step — on the
+     * counted frames the requirement asks, its evidence the reference of results the requirement reads. Any other result is a state check ('state'): reached on at least one exported
+     * frame before its step ends; no frame count of reading is asked of it.
+     *
+     * @param  array<string, mixed>  $template
+     * @param  array<string, mixed>  $fields  event_ids, kind, subject and value of the result
+     * @param  int  $from  the instant the binding leaves the result
+     * @param  int  $count  the exported frames from that instant to the end of the step
+     */
+    private static function sourceResult(array &$w, array $b, array $template, string $name, array $fields, int $from, int $count): void
+    {
+        $step = (string) $b['binding']['step_id'];
+        $subject = (string) $fields['subject'];
+        $evidence = array_values((array) $b['binding']['evidence']);
+        $linked = array_values(array_filter($w['requirements'], static fn (array $row): bool => in_array($step, (array) ($row['region']['step_ids'] ?? []), true)
+            && (($row['runtime_ref'] ?? null) === $subject || in_array($subject, (array) ($row['region']['parts'] ?? []), true))));
+
+        if ($linked === []) {
+            $id = self::item($w, $b, 'expected_results', $name, $fields + ['visible_from_ms' => $from, 'visible_until_ms' => null, 'min_frames' => 1, 'check' => 'state', 'evidence' => $evidence]);
+
+            if ($count < 1) {
+                self::problem($w, $b['about'], 'execution.duration_conflict', "kết quả {$template['kind']} của {$subject} ({$id}) chưa đạt trên khung xuất nào trước khi bước {$step} kết thúc ({$from} ms, bước tới {$b['end']} ms; khung cuối của shot ở ".round($w['last'], 3).' ms) — trạng thái của bước không đạt trong video.', ['t_ms' => $from, 'expected' => 1, 'actual' => 0]);
+            }
+
+            return;
+        }
+
+        usort($linked, static fn (array $a, array $c): int => [(int) $a['from_frame'], (string) $a['id']] <=> [(int) $c['from_frame'], (string) $c['id']]);
+        $row = $linked[0];
+        $first = (int) $row['from_frame'];
+        $end = min((int) $row['to_frame_exclusive'], $w['frames']);
+        $start = max($from, (int) floor($first * 1000 / $w['fps']));
+        $until = (int) ceil(($end - 1) * 1000 / $w['fps'] - 1e-9);
+        $needed = (int) $row['min_frames'];
+        $shown = count(array_filter(range($first, max($first, $end - 1)), static fn (int $n): bool => $n < $end && $n * 1000 / $w['fps'] >= $start - 1e-9));
+        $pointer = (string) ($row['source_refs'][1] ?? $row['source_refs'][0]);
+        $id = self::item($w, $b, 'expected_results', $name, $fields + ['visible_from_ms' => $start, 'visible_until_ms' => $until, 'min_frames' => $needed, 'check' => 'state+render', 'evidence' => [...$evidence, ['source' => 'shot', 'pointer' => '/'.$pointer, 'value' => isset($row['source_refs'][1]) ? (string) $row['target'] : null]]]);
+
+        foreach ($linked as $requirement) {
+            $w['links'][(string) $requirement['id']][] = $id;
+        }
+
+        if ($shown < $needed) {
+            self::problem($w, $b['about'], 'execution.duration_conflict', "kết quả {$template['kind']} của {$subject} ({$id}) đạt ở {$from} ms nên chỉ còn {$shown} khung trong cửa sổ nguồn khung {$first}–".($end - 1)." của {$row['id']} ({$row['source_refs'][0]}), cần {$needed} — không cắt cửa sổ nguồn, không tăng tốc.", ['t_ms' => $start, 'expected' => $needed, 'actual' => $shown, 'requirement_id' => (string) $row['id'], 'mandatory' => (bool) $row['mandatory']]);
         }
     }
 

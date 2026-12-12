@@ -1,12 +1,14 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { cameraFromState } from './camera-rig.js';
 import { compilePlan, frameCount, frameTimeMs, stateAt, targetSamplePoints } from './timeline-evaluator.js';
-import { environmentLayout } from './contract.js';
+import { PART_REGION_CONTRACT, environmentLayout } from './contract.js';
 import { cameraPlanMotion } from './camera-plan.js';
-import { extentToThreeBox, rotateByHeading } from './coordinates.js';
-import { executionProblem, framesInside } from './execution-contract.js';
-import { markNormal, displayOf } from './execution-runtime.js';
+import { directionToAzimuth, extentToThreeBox, normalizeDeg, rotateByHeading } from './coordinates.js';
+import { countedFrames, executionProblem, framesInside, resultRequirements, sourceWindows } from './execution-contract.js';
+import { markNormal, displayOf, toleranceOf } from './execution-runtime.js';
 import { grooveRingPoints, screenContentPoints, revealProgress } from './surface-marks.js';
+import { componentGeometry } from './environment-builder.js';
+import { partMeshes } from './model-builder.js';
 
 /**
  * The camera of a shot is CHECKED here, never re-aimed: the approved numbers of the shot (height, distance, azimuth,
@@ -21,10 +23,27 @@ import { grooveRingPoints, screenContentPoints, revealProgress } from './surface
  *   set has walls) and the floor level, the camera zones of the location when it has some (the best of them), every
  *   obstacle zone, and every solid of the frame (a component of the set, a part of the vehicle, a prop, a person).
  * - `camera.obstructed` (occluded_frac): the share of the sample points of a required subject or detail in frame that a
- *   ray from the camera meets a solid before reaching (the boxes of the set components and walls, the vehicle parts and
- *   the props, capsules along the limbs and torso of each person; a point inside an occluder is not judged against it:
- *   overlapping boxes are left to the ID pass of render-passes.js, which measures real occlusion on rendered frames,
- *   see maskProblems()).
+ *   ray from the camera meets a solid before reaching (the set components and walls on the boxes of the meshes the
+ *   stage builds for them, the props on the boxes of their parts — the bounds of those boxes a first filter only —, the
+ *   vehicle parts on the triangles of their meshes (partMeshes() of model-builder.js; their bounds and the boxes of the
+ *   meshes a first filter only), capsules along the limbs and torso of each person; a point inside an occluder is not judged against
+ *   it: overlapping boxes are left to the ID pass of render-passes.js, which measures real occlusion on rendered frames,
+ *   see maskProblems()). An object of the set or a prop is sampled on that geometry (geometryPoints()), never on the
+ *   air of its bounds; a set object a detail requirement reads while actions of the shot work with it (region active)
+ *   on the props mounted on it that those actions use (activeRefs()). While a prop of a binding touches a subject of
+ *   a requirement of the source with its contact area (contactCovers(): a cloth on the face it wipes), the points of
+ *   the subject under that area are neither seen nor hidden; the rest of the prop, the hand and the person are measured
+ *   as any solid, and the results of the execution are read with no such patch. A part of the vehicle a requirement
+ *   reads on a region of the part regions contract (region.contract, visibility rules v3: regionPoints()) is sampled on
+ *   that region only — span, its surface between the two anchors of its binding; lens, the lens faces of a lamp; exposed,
+ *   the whole part, of which what another part of the vehicle hides first is the assembly, neither seen nor hidden, and
+ *   what is seen must have a screen box of at least min_detail_px (region_size). A region the model cannot give is met on
+ *   no frame. A plan of COUNTED_VERSIONS (countedFrames()) needs min_frames passing frames of every requirement, never
+ *   fewer because fewer were measured.
+ * - `camera.framing_mismatch` (view_direction, a requirement of scope view: requiredViews()): the view of the vehicle the
+ *   composition names (subject_views) not held on a frame of the shot — the camera, on the ground plane, farther than
+ *   tolerance_deg from every azimuth of the view measured from the front of the vehicle, or, while it moves, from its
+ *   direction of travel (viewOffset()); a front view is never met from the side.
  * - `camera.subject_unreadable` (subject_height_frac, and the min_visible of the plan itself): a subject of
  *   `composition.required` seen less than its `min_visible` inside the safe area, or shorter on screen than the limit,
  *   on a frame of its window.
@@ -48,8 +67,11 @@ import { grooveRingPoints, screenContentPoints, revealProgress } from './surface
  * of CONTRACT §6 apply. Pure: the same input gives the same problems.
  */
 
-/** @var {string} */
-export const CAMERA_CHECK_VERSION = 'moto-3d-camera-check-v1';
+/** @var {string} v2: occluders and subjects on the geometry of components and props (not their bounds), the active region of a set object, the contact patch of a cloth on the face it wipes, a touch sampled on the open side of the face it touches, a part of the vehicle hiding on the triangles of its meshes and sampled on its surface (its far side neither seen nor hidden), a hidden point going to the solid its sight line meets first, a part requirement measured on the region of the part regions contract (span, lens, exposed), a plan of COUNTED_VERSIONS counted on the frames really measured and the view of the vehicle a composition names held on every frame from its front and its direction of travel; v3: every tally of the render layer kept on distinct frames (a frame measured twice counts once, a pass and a failure of one frame keep the failure), a plan of COUNTED_VERSIONS never lowering min_frames of a result, of a simultaneous result or of a face to the frames measured, every result a requirement of the source reads measured on each frame of its window and a requirement measured on too few frames with none failing reported as missing evidence (camera.evidence_missing), and the far side of a subject judged on its own meshes to SELF_SURFACE_TOLERANCE_M (a grazing sight line past its own housing no longer reaches the back of a lens) */
+export const CAMERA_CHECK_VERSION = 'moto-3d-camera-check-v3';
+
+/** @var {string} a requirement of the source the layer measured on fewer frames than it needs, none of them failing: the evidence is missing, never a pass */
+export const EVIDENCE_MISSING = 'camera.evidence_missing';
 
 /** @var {{zone_margin_m:number, min_subject_height_frac:number, min_detail_px:number, max_occluded_frac:number, max_angular_speed_deg_s:number, max_linear_speed_m_s:number, max_linear_accel_m_s2:number}} the initial camera tolerances of CONTRACT §6, used only when no tolerances document is given */
 export const CAMERA_TOLERANCE_DEFAULTS = Object.freeze({
@@ -83,7 +105,7 @@ export const MOVING_FUNCTION_KINDS = ['dolly', 'truck', 'pedestal', 'crane', 'ma
 export const TURNING_FUNCTION_KINDS = ['pan', 'tilt', ...MOVING_FUNCTION_KINDS];
 
 /** @var {string[]} the codes this module reports */
-export const CAMERA_CODES = ['camera.zone_exit', 'camera.obstructed', 'camera.subject_unreadable', 'camera.detail_unreadable', 'camera.speed', 'camera.jerk'];
+export const CAMERA_CODES = ['camera.zone_exit', 'camera.obstructed', 'camera.subject_unreadable', 'camera.detail_unreadable', 'camera.speed', 'camera.jerk', EVIDENCE_MISSING];
 
 /** @var {{effector:number, point:number, tool:number}} the side of the box a detail without its own size is read with, in metres */
 export const DETAIL_BOX_M = Object.freeze({ effector: 0.08, point: 0.04, tool: 0.1 });
@@ -477,31 +499,61 @@ function placement(position, headingDeg) {
 }
 
 /**
+ * A box solid. With `parts` (the geometry of a component of the set or of a prop, in the same local frame) a sight line
+ * is measured on those boxes, their `bounds` a first filter only; min and max stay the box the camera zone is held
+ * clear of (the placement of a component, the bounds of a prop).
  * @param {string} ref
  * @param {string} owner the subject the solid belongs to (a subject is never its own occluder)
  * @param {THREE.Matrix4} matrix world from the local frame of the box
  * @param {number[]} min
  * @param {number[]} max
- * @return {{kind:'box', ref:string, owner:string, matrix:THREE.Matrix4, inverse:THREE.Matrix4, min:number[], max:number[]}}
+ * @param {Array<{min:number[], max:number[]}>} parts
+ * @return {{kind:'box', ref:string, owner:string, matrix:THREE.Matrix4, inverse:THREE.Matrix4, min:number[], max:number[], parts?:Array<{min:number[], max:number[]}>, bounds?:{min:number[], max:number[]}}}
  */
-function box(ref, owner, matrix, min, max) {
-    return { kind: 'box', ref, owner, matrix, inverse: matrix.clone().invert(), min, max };
+function box(ref, owner, matrix, min, max, parts = []) {
+    const solid = { kind: 'box', ref, owner, matrix, inverse: matrix.clone().invert(), min, max };
+    return parts.length ? { ...solid, parts, bounds: boundsOf(parts) } : solid;
 }
 
 /**
- * The box of a prop in its own frame at rest: the bounds of its parts as the prop catalogue describes them (a box of
- * `size`, a cylinder along its axis centred on its position with the larger of its radii, a sphere, a tube through its
- * path), each turned by its rotation_deg (Euler XYZ) and placed at its position; a prop without parts is its size_m
- * centred on its origin. With joint values, a part on a prismatic joint is moved along the axis of every prismatic
- * joint of its chain (a lathe tool rides its carriage and cross slide); revolute joints leave the box where it is.
+ * The box of a prop in its own frame at rest: the bounds of its parts (propParts()); a prop without parts is its size_m
+ * centred on its origin.
  * @param {object} propDef an entry of the prop catalogue
  * @param {Object<string, number>|null} joints joint values by name (the mechanisms of the state); null = at rest
  * @return {{min:number[], max:number[]}|null}
  */
 export function propBounds(propDef, joints = null) {
     if (!isObject(propDef)) return null;
-    const min = [Infinity, Infinity, Infinity];
-    const max = [-Infinity, -Infinity, -Infinity];
+    const parts = propParts(propDef, joints);
+    if (parts.length) return boundsOf(parts);
+    if (vec3(propDef.size_m)) return { min: propDef.size_m.map((side) => -side / 2), max: propDef.size_m.map((side) => side / 2) };
+    return null;
+}
+
+/**
+ * @param {Array<{min:number[], max:number[]}>} boxes
+ * @return {{min:number[], max:number[]}} the box that holds them all
+ */
+function boundsOf(boxes) {
+    return {
+        min: [0, 1, 2].map((k) => Math.min(...boxes.map((b) => b.min[k]))),
+        max: [0, 1, 2].map((k) => Math.max(...boxes.map((b) => b.max[k]))),
+    };
+}
+
+/**
+ * The box of each part of a prop in its own frame, as the prop catalogue describes the part (a box of `size`, a
+ * cylinder along its axis centred on its position with the larger of its radii, a sphere, a tube through its path),
+ * turned by its rotation_deg (Euler XYZ) and placed at its position. With joint values, a part on a prismatic joint is
+ * moved along the axis of every prismatic joint of its chain (a lathe tool rides its carriage and cross slide);
+ * revolute joints leave the box where it is.
+ * @param {object} propDef an entry of the prop catalogue
+ * @param {Object<string, number>|null} joints joint values by name (the mechanisms of the state); null = at rest
+ * @return {Array<{min:number[], max:number[]}>}
+ */
+export function propParts(propDef, joints = null) {
+    if (!isObject(propDef)) return [];
+    const boxes = [];
     const shift = (name) => {
         const out = [0, 0, 0];
         const seen = new Set();
@@ -542,14 +594,15 @@ export function propBounds(propDef, joints = null) {
         const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0], r[1], r[2], 'XYZ'));
         const moved = shift(part.joint);
         const at = (vec3(part.position) ? part.position : [0, 0, 0]).map((value, k) => value + moved[k]);
+        const min = [Infinity, Infinity, Infinity];
+        const max = [-Infinity, -Infinity, -Infinity];
         for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) {
             const corner = new THREE.Vector3(x, y, z).applyQuaternion(turn).add(new THREE.Vector3(...at)).toArray();
             for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], corner[k]); max[k] = Math.max(max[k], corner[k]); }
         }
+        boxes.push({ min, max });
     }
-    if (Number.isFinite(min[0])) return { min, max };
-    if (vec3(propDef.size_m)) return { min: propDef.size_m.map((side) => -side / 2), max: propDef.size_m.map((side) => side / 2) };
-    return null;
+    return boxes;
 }
 
 /**
@@ -615,32 +668,45 @@ export function frameAt(compiled, state, ref, execution = null, depth = 0) {
  * A prop at a state: its world frame (rigid, as the state holds tools) and its box in that frame — propBounds of its
  * catalogue entry at the joint values the mechanisms of the state give it (state.execution.mechanisms
  * "tool:<id>.joint:<name>"), times the scale of its resource (the prop builder scales the geometry, not the frame); a
- * cube of DETAIL_BOX_M.tool around its origin when the catalogue does not give it.
+ * cube of DETAIL_BOX_M.tool around its origin when the catalogue does not give it. `parts` are the boxes of its parts
+ * (propParts()) at the same joint values and scale, empty when the catalogue gives it no part.
  * @param {object} compiled
  * @param {object} state
  * @param {string} toolRef tool:<id>
  * @param {object|null} execution
  * @param {object|null} props
- * @return {{matrix:THREE.Matrix4, min:number[], max:number[]}|null}
+ * @return {{matrix:THREE.Matrix4, min:number[], max:number[], parts:Array<{min:number[], max:number[]}>}|null}
  */
 function toolAt(compiled, state, toolRef, execution, props) {
     const matrix = frameAt(compiled, state, toolRef, execution);
     if (!matrix) return null;
     const resource = execution ? itemOf(execution.resources, toolRef) : null;
+    const joints = jointsOf(state, toolRef);
+    const entry = propEntry(props, resource ? resource.prop_id : null);
+    const bounds = propBounds(entry, joints);
+    if (!bounds) {
+        const h = DETAIL_BOX_M.tool / 2;
+        return { matrix, min: [-h, -h, -h], max: [h, h, h], parts: [] };
+    }
+    const s = resource && finite(resource.scale) && resource.scale > 0 ? resource.scale : 1;
+    const parts = propParts(entry, joints).map((part) => ({ min: part.min.map((v) => v * s), max: part.max.map((v) => v * s) }));
+    return { matrix, min: bounds.min.map((v) => v * s), max: bounds.max.map((v) => v * s), parts };
+}
+
+/**
+ * @param {object} state
+ * @param {string} ownerRef tool:<id> or object:<id>
+ * @return {Object<string, number>} the joint values the mechanisms of the state give the joints of the owner, by name
+ */
+function jointsOf(state, ownerRef) {
     const mechanisms = isObject(state.execution) && isObject(state.execution.mechanisms) ? state.execution.mechanisms : null;
     const joints = {};
     if (mechanisms) {
         for (const [key, value] of Object.entries(mechanisms)) {
-            if (key.startsWith(`${toolRef}.joint:`)) joints[key.slice(toolRef.length + 7)] = value;
+            if (key.startsWith(`${ownerRef}.joint:`) && finite(value)) joints[key.slice(ownerRef.length + 7)] = value;
         }
     }
-    const bounds = propBounds(propEntry(props, resource ? resource.prop_id : null), joints);
-    if (!bounds) {
-        const h = DETAIL_BOX_M.tool / 2;
-        return { matrix, min: [-h, -h, -h], max: [h, h, h] };
-    }
-    const s = resource && finite(resource.scale) && resource.scale > 0 ? resource.scale : 1;
-    return { matrix, min: bounds.min.map((v) => v * s), max: bounds.max.map((v) => v * s) };
+    return joints;
 }
 
 /**
@@ -658,16 +724,86 @@ function toolRefs(state, execution) {
 }
 
 /**
+ * The geometry of a component of the set at a state (componentGeometry() of environment-builder.js): the boxes of the
+ * meshes the stage builds for it, with the joints of its mechanism at the values the state gives them.
+ * @param {object} component a component of the layout
+ * @param {object} state
+ * @param {object|null} props
+ * @param {object|null} catalog the environment catalogue
+ * @return {{parts:Array<{min:number[], max:number[]}>, bounds:{min:number[], max:number[]}|null}}
+ */
+function componentAt(component, state, props, catalog) {
+    return componentGeometry(component, { props, catalog, joints: jointsOf(state, `object:${component.id}`) });
+}
+
+/**
+ * The meshes a part of the vehicle shows in a state (partMeshes() of model-builder.js: those of its variant, else of its
+ * default object), in the frame of the vehicle at rest; none without the model.
+ * @param {object} compiled
+ * @param {string} partId
+ * @param {string|null} variant
+ * @return {Array<{geometry:THREE.BufferGeometry, matrix:THREE.Matrix4, inverse:THREE.Matrix4, min:number[], max:number[]}>}
+ */
+function vehicleMeshes(compiled, partId, variant) {
+    if (!isObject(compiled.model) || !Array.isArray(compiled.model.parts)) return [];
+    const byState = partMeshes(compiled.model).get(partId);
+    if (!byState) return [];
+    return byState.get(variant && byState.has(variant) ? variant : '') || [];
+}
+
+/** @var {number} the sample points of a part of the vehicle, spread over the area of its meshes */
+export const PART_SURFACE_POINTS = 64;
+
+/** @var {WeakMap<Array<object>, Array<number[]>>} the surface samples of a list of meshes, by list */
+const SURFACE_POINTS = new WeakMap();
+
+/**
+ * Sample points on the surface of meshes (in the frame they are given in, the vehicle at rest): PART_SURFACE_POINTS
+ * points spread by area — the centre of the triangle at each (k + 0.5) / n of their summed area, in the order of the
+ * meshes and their triangles — so that each point stands on what is built and carries the same share of it.
+ * @param {Array<{geometry:THREE.BufferGeometry, matrix:THREE.Matrix4}>} meshes
+ * @return {Array<number[]>}
+ */
+export function surfaceSamples(meshes) {
+    if (SURFACE_POINTS.has(meshes)) return SURFACE_POINTS.get(meshes);
+    const triangles = [];
+    let total = 0;
+    const corners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    for (const mesh of meshes) {
+        const tree = triangleTree(mesh.geometry);
+        for (let i = 0; i < tree.coords.length / 9; i++) {
+            for (let j = 0; j < 3; j++) corners[j].set(tree.coords[i * 9 + j * 3], tree.coords[i * 9 + j * 3 + 1], tree.coords[i * 9 + j * 3 + 2]).applyMatrix4(mesh.matrix);
+            const area = new THREE.Vector3().subVectors(corners[1], corners[0]).cross(new THREE.Vector3().subVectors(corners[2], corners[0])).length() / 2;
+            if (!(area > 0)) continue;
+            total += area;
+            triangles.push({ until: total, centre: [0, 1, 2].map((k) => (corners[0].getComponent(k) + corners[1].getComponent(k) + corners[2].getComponent(k)) / 3) });
+        }
+    }
+    const points = [];
+    let at = 0;
+    for (let k = 0; k < PART_SURFACE_POINTS && triangles.length > 0; k++) {
+        const goal = ((k + 0.5) / PART_SURFACE_POINTS) * total;
+        while (at < triangles.length - 1 && triangles[at].until < goal) at++;
+        points.push(triangles[at].centre);
+    }
+    SURFACE_POINTS.set(meshes, points);
+    return points;
+}
+
+/**
  * The solids of a frame in world space: a box for every component of the set but the floor (walls included, at their
- * place; objects where the state holds them), for every visible part of the vehicle (its design extent) and every prop,
- * and capsules along the torso, head, limbs, hands and feet of each visible person.
+ * place; objects where the state holds them) with the boxes of the meshes the stage builds for it as its parts, for
+ * every visible part of the vehicle (its design extent, with the meshes it shows: a sight line is held on their
+ * triangles), and every prop (with the boxes of its parts), and capsules along the torso, head, limbs, hands and feet of
+ * each visible person.
  * @param {object} compiled
  * @param {object} state
  * @param {object|null} execution
  * @param {object|null} props
+ * @param {object|null} catalog the environment catalogue (the param defaults the stage builds a component with)
  * @return {Array<object>}
  */
-export function frameSolids(compiled, state, execution = null, props = null) {
+export function frameSolids(compiled, state, execution = null, props = null, catalog = null) {
     const solids = [];
     for (const component of compiled.layout.components) {
         if (component.type === 'floor' || !vec3(component.position) || !vec3(component.size)) continue;
@@ -675,19 +811,21 @@ export function frameSolids(compiled, state, execution = null, props = null) {
         const matrix = moving ? new THREE.Matrix4().fromArray(state.objects[component.id].world) : placement(component.position, component.heading_deg);
         const [sx, sy, sz] = component.size;
         const ref = component.type === 'wall' ? component.id : `object:${component.id}`;
-        solids.push(box(ref, ref, matrix, [-sx / 2, 0, -sz / 2], [sx / 2, sy, sz / 2]));
+        solids.push(box(ref, ref, matrix, [-sx / 2, 0, -sz / 2], [sx / 2, sy, sz / 2], componentAt(component, state, props, catalog).parts));
     }
     if (state.vehicle.visible !== false) {
         for (const part of compiled.parts.values()) {
             const partState = state.parts[part.id];
             if (!partState || !partState.visible) continue;
             const matrix = new THREE.Matrix4().fromArray(partState.world).multiply(part.restInv);
-            solids.push(box(`part:${part.id}`, 'vehicle', matrix, part.boxVehicle.min, part.boxVehicle.max));
+            const meshes = vehicleMeshes(compiled, part.id, partState.variant);
+            const solid = box(`part:${part.id}`, 'vehicle', matrix, part.boxVehicle.min, part.boxVehicle.max, meshes);
+            solids.push(meshes.length > 0 ? { ...solid, meshes } : solid);
         }
     }
     for (const ref of toolRefs(state, execution)) {
         const tool = toolAt(compiled, state, ref, execution, props);
-        if (tool) solids.push(box(ref, ref, tool.matrix, tool.min, tool.max));
+        if (tool) solids.push(box(ref, ref, tool.matrix, tool.min, tool.max, tool.parts));
     }
     for (const [id, pose] of Object.entries(state.characters)) {
         if (!pose.visible) continue;
@@ -803,45 +941,266 @@ export function solidContains(point, solid) {
 }
 
 /**
- * Whether the segment from a to b crosses a box before it reaches b (slab test in the frame of the box).
- * @param {number[]} a
- * @param {number[]} b
- * @param {object} solid box
+ * @param {number[]} local a point in the frame of a box
+ * @param {{min:number[], max:number[]}} b
+ * @return {boolean} whether the box holds it (open box)
+ */
+function insideBox(local, b) {
+    return local.every((value, k) => value > b.min[k] && value < b.max[k]);
+}
+
+/**
+ * Whether a solid holds a point of what is built: one of its parts when it has some (the bounds of the parts first),
+ * else its box or capsule.
+ * @param {number[]} point
+ * @param {object} solid
  * @return {boolean}
  */
-function segmentHitsBox(a, b, solid) {
-    const la = new THREE.Vector3(...a).applyMatrix4(solid.inverse);
-    const lb = new THREE.Vector3(...b).applyMatrix4(solid.inverse);
-    const from = [la.x, la.y, la.z];
-    const dir = [lb.x - la.x, lb.y - la.y, lb.z - la.z];
+export function solidHolds(point, solid) {
+    if (Array.isArray(solid.meshes)) return false;
+    if (solid.kind !== 'box' || !Array.isArray(solid.parts)) return solidContains(point, solid);
+    const local = new THREE.Vector3(...point).applyMatrix4(solid.inverse).toArray();
+    return insideBox(local, solid.bounds) && solid.parts.some((part) => insideBox(local, part));
+}
+
+/**
+ * Where a segment given in the frame of a box (from, from + dir) enters the box before its end (slab test).
+ * @param {number[]} from
+ * @param {number[]} dir
+ * @param {{min:number[], max:number[]}} b
+ * @return {number|null} the fraction of the segment at which it enters, null when it misses
+ */
+function slabEntry(from, dir, b) {
     let t0 = 0;
     let t1 = 1 - 1e-6;
     for (let k = 0; k < 3; k++) {
         if (Math.abs(dir[k]) < EPS) {
-            if (from[k] < solid.min[k] || from[k] > solid.max[k]) return false;
+            if (from[k] < b.min[k] || from[k] > b.max[k]) return null;
             continue;
         }
-        let near = (solid.min[k] - from[k]) / dir[k];
-        let far = (solid.max[k] - from[k]) / dir[k];
+        let near = (b.min[k] - from[k]) / dir[k];
+        let far = (b.max[k] - from[k]) / dir[k];
         if (near > far) [near, far] = [far, near];
         t0 = Math.max(t0, near);
         t1 = Math.min(t1, far);
+        if (t0 > t1) return null;
+    }
+    return t0;
+}
+
+/** @var {number} metres short of its end a sight line stops on a mesh: a point on the surface of a mesh is not hidden by that surface */
+export const SURFACE_TOLERANCE_M = 0.001;
+
+/** @var {number} metres short of its end a sight line stops on a mesh of the subject itself when occlusion() judges its far side: a point sampled on a triangle of the subject lies on it up to float error only, so a surface of the subject the sight line crosses farther than this from the point hides it (a lens a tenth of its radius inside its housing, seen from behind the housing at a grazing angle), where SURFACE_TOLERANCE_M would let it through */
+export const SELF_SURFACE_TOLERANCE_M = 0.0001;
+
+/** @var {number} the triangles of a leaf of a triangle tree */
+const TREE_LEAF = 8;
+
+/** @var {WeakMap<object, {coords:Float64Array, order:number[], root:object|null}>} the triangle tree of a geometry */
+const TRIANGLE_TREES = new WeakMap();
+
+/**
+ * The triangle tree of a geometry (in its own frame): the corners of every triangle, and a tree of boxes over them, each
+ * node split at the median of the centres of its triangles along its longest side, TREE_LEAF triangles or fewer a leaf.
+ * Built once per geometry.
+ * @param {THREE.BufferGeometry} geometry
+ * @return {{coords:Float64Array, order:number[], root:object|null}}
+ */
+function triangleTree(geometry) {
+    if (TRIANGLE_TREES.has(geometry)) return TRIANGLE_TREES.get(geometry);
+    const position = geometry.attributes.position;
+    const index = geometry.index;
+    const count = Math.floor((index ? index.count : position.count) / 3);
+    const coords = new Float64Array(count * 9);
+    for (let i = 0; i < count; i++) {
+        for (let j = 0; j < 3; j++) {
+            const vertex = index ? index.getX(i * 3 + j) : i * 3 + j;
+            coords[i * 9 + j * 3] = position.getX(vertex);
+            coords[i * 9 + j * 3 + 1] = position.getY(vertex);
+            coords[i * 9 + j * 3 + 2] = position.getZ(vertex);
+        }
+    }
+    const order = Array.from({ length: count }, (_, i) => i);
+    const centre = (i, k) => (coords[i * 9 + k] + coords[i * 9 + 3 + k] + coords[i * 9 + 6 + k]) / 3;
+    const build = (start, end) => {
+        const min = [Infinity, Infinity, Infinity];
+        const max = [-Infinity, -Infinity, -Infinity];
+        for (let n = start; n < end; n++) {
+            for (let j = 0; j < 3; j++) {
+                for (let k = 0; k < 3; k++) {
+                    const value = coords[order[n] * 9 + j * 3 + k];
+                    if (value < min[k]) min[k] = value;
+                    if (value > max[k]) max[k] = value;
+                }
+            }
+        }
+        if (end - start <= TREE_LEAF) return { min, max, start, end };
+        const sides = [0, 1, 2].map((k) => max[k] - min[k]);
+        const axis = sides.indexOf(Math.max(...sides));
+        const sorted = order.slice(start, end).sort((a, b) => centre(a, axis) - centre(b, axis) || a - b);
+        for (let n = 0; n < sorted.length; n++) order[start + n] = sorted[n];
+        const middle = (start + end) >> 1;
+        return { min, max, left: build(start, middle), right: build(middle, end) };
+    };
+    const tree = { coords, order, root: count > 0 ? build(0, count) : null };
+    TRIANGLE_TREES.set(geometry, tree);
+    return tree;
+}
+
+/**
+ * Whether the ray origin + t * direction meets a box for some t in [near, far] (slab test).
+ * @param {number[]} origin
+ * @param {number[]} direction
+ * @param {{min:number[], max:number[]}} b
+ * @param {number} near
+ * @param {number} far
+ * @return {boolean}
+ */
+function rayBox(origin, direction, b, near, far) {
+    let t0 = near;
+    let t1 = far;
+    for (let k = 0; k < 3; k++) {
+        if (Math.abs(direction[k]) < EPS) {
+            if (origin[k] < b.min[k] || origin[k] > b.max[k]) return false;
+            continue;
+        }
+        let enter = (b.min[k] - origin[k]) / direction[k];
+        let leave = (b.max[k] - origin[k]) / direction[k];
+        if (enter > leave) [enter, leave] = [leave, enter];
+        t0 = Math.max(t0, enter);
+        t1 = Math.min(t1, leave);
         if (t0 > t1) return false;
     }
     return true;
 }
 
 /**
- * Whether a solid stands between the camera and a point (a point the solid holds is not judged against it).
+ * Where the ray origin + t * direction meets a triangle of a tree (either side) for some t in (near, far)
+ * (Möller–Trumbore).
+ * @param {Float64Array} c the corners of the triangles
+ * @param {number} at the offset of the triangle in c
+ * @param {number[]} origin
+ * @param {number[]} direction
+ * @param {number} near
+ * @param {number} far
+ * @return {number|null} t, null when it misses
+ */
+function rayTriangle(c, at, origin, direction, near, far) {
+    const e1 = [c[at + 3] - c[at], c[at + 4] - c[at + 1], c[at + 5] - c[at + 2]];
+    const e2 = [c[at + 6] - c[at], c[at + 7] - c[at + 1], c[at + 8] - c[at + 2]];
+    const p = [direction[1] * e2[2] - direction[2] * e2[1], direction[2] * e2[0] - direction[0] * e2[2], direction[0] * e2[1] - direction[1] * e2[0]];
+    const det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+    if (Math.abs(det) < 1e-15) return null;
+    const inverse = 1 / det;
+    const s = [origin[0] - c[at], origin[1] - c[at + 1], origin[2] - c[at + 2]];
+    const u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) * inverse;
+    if (u < 0 || u > 1) return null;
+    const q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]];
+    const v = (direction[0] * q[0] + direction[1] * q[1] + direction[2] * q[2]) * inverse;
+    if (v < 0 || u + v > 1) return null;
+    const t = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) * inverse;
+    return t > near && t < far ? t : null;
+}
+
+/**
+ * Where the segment from, from + dir (in the frame of the solid a mesh belongs to) first crosses a triangle of the mesh
+ * short of a tolerance before its end (SURFACE_TOLERANCE_M unless told).
+ * @param {number[]} from
+ * @param {number[]} dir
+ * @param {{geometry:THREE.BufferGeometry, inverse:THREE.Matrix4}} mesh
+ * @param {number} tolerance metres short of the end
+ * @return {number|null} the fraction of the segment, null when it misses
+ */
+function meshEntry(from, dir, mesh, tolerance = SURFACE_TOLERANCE_M) {
+    const tree = triangleTree(mesh.geometry);
+    if (!tree.root) return null;
+    const length = Math.hypot(dir[0], dir[1], dir[2]);
+    if (length < EPS) return null;
+    const origin = new THREE.Vector3(...from).applyMatrix4(mesh.inverse).toArray();
+    const end = new THREE.Vector3(from[0] + dir[0], from[1] + dir[1], from[2] + dir[2]).applyMatrix4(mesh.inverse).toArray();
+    const direction = [0, 1, 2].map((k) => end[k] - origin[k]);
+    let far = 1 - Math.max(1e-6, tolerance / length);
+    let nearest = null;
+    const stack = [tree.root];
+    while (stack.length > 0) {
+        const node = stack.pop();
+        if (!rayBox(origin, direction, node, 0, far)) continue;
+        if (node.left) {
+            stack.push(node.left, node.right);
+            continue;
+        }
+        for (let n = node.start; n < node.end; n++) {
+            const t = rayTriangle(tree.coords, tree.order[n] * 9, origin, direction, 1e-9, far);
+            if (t !== null) {
+                nearest = t;
+                far = t;
+            }
+        }
+    }
+    return nearest;
+}
+
+/**
+ * The least of some fractions of a segment, null when there is none.
+ * @param {Array<number|null>} entries
+ * @return {number|null}
+ */
+function firstEntry(entries) {
+    const met = entries.filter((entry) => entry !== null);
+    return met.length > 0 ? Math.min(...met) : null;
+}
+
+/**
+ * Where the segment from a to b first enters a box before it reaches b, in the frame of the box: for a box with parts,
+ * the bounds of the parts first, then each part; for a box with meshes (a part of the vehicle), the bounds, then the
+ * box of each mesh, then its triangles (short of the tolerance before b).
+ * @param {number[]} a
+ * @param {number[]} b
+ * @param {object} solid box
+ * @param {number} tolerance metres short of b a triangle may stand on the segment and not count (SURFACE_TOLERANCE_M unless told)
+ * @return {number|null} the fraction of the segment, null when it misses
+ */
+function boxEntry(a, b, solid, tolerance = SURFACE_TOLERANCE_M) {
+    const la = new THREE.Vector3(...a).applyMatrix4(solid.inverse);
+    const lb = new THREE.Vector3(...b).applyMatrix4(solid.inverse);
+    const from = [la.x, la.y, la.z];
+    const dir = [lb.x - la.x, lb.y - la.y, lb.z - la.z];
+    if (!Array.isArray(solid.parts)) return slabEntry(from, dir, solid);
+    if (slabEntry(from, dir, solid.bounds) === null) return null;
+    if (Array.isArray(solid.meshes)) return firstEntry(solid.meshes.map((mesh) => (slabEntry(from, dir, mesh) === null ? null : meshEntry(from, dir, mesh, tolerance))));
+    return firstEntry(solid.parts.map((part) => slabEntry(from, dir, part)));
+}
+
+/**
+ * Where a solid first stands on the sight line from the camera to a point (a point the solid holds is not judged
+ * against it). A solid with parts blocks the sight line only where one of its parts stands (its bounds are a first
+ * filter only): a ray passing between the legs of a table or beside the column of a machine reaches the point. A
+ * capsule is met where the sight line comes closest to its axis.
+ * @param {number[]} camera
+ * @param {number[]} point
+ * @param {object} solid
+ * @return {number|null} the fraction of the sight line, null when the solid does not block it
+ */
+export function solidEntry(camera, point, solid) {
+    if (solidHolds(point, solid)) return null;
+    if (solid.kind === 'box') return boxEntry(camera, point, solid);
+    if (segmentDistanceSq(camera, point, solid.a, solid.b) >= solid.r * solid.r) return null;
+    const sight = [0, 1, 2].map((k) => point[k] - camera[k]);
+    const middle = [0, 1, 2].map((k) => (solid.a[k] + solid.b[k]) / 2 - camera[k]);
+    const length = sight[0] * sight[0] + sight[1] * sight[1] + sight[2] * sight[2];
+    return length > EPS ? Math.min(1, Math.max(0, (sight[0] * middle[0] + sight[1] * middle[1] + sight[2] * middle[2]) / length)) : 0;
+}
+
+/**
+ * Whether a solid stands between the camera and a point (see solidEntry).
  * @param {number[]} camera
  * @param {number[]} point
  * @param {object} solid
  * @return {boolean}
  */
 export function solidBlocks(camera, point, solid) {
-    if (solidContains(point, solid)) return false;
-    if (solid.kind === 'box') return segmentHitsBox(camera, point, solid);
-    return segmentDistanceSq(camera, point, solid.a, solid.b) < solid.r * solid.r;
+    return solidEntry(camera, point, solid) !== null;
 }
 
 /**
@@ -896,22 +1255,70 @@ function cubePoints(centre, side) {
     return points;
 }
 
+/** @var {number} the cells per side of the grid over the bounds of a geometry of boxes whose centres inside a box sample it (geometryPoints()) */
+export const GEOMETRY_GRID = 4;
+
+/** @var {WeakMap<object, Array<number[]>>} the local sample points of a geometry of boxes, by its list of boxes */
+const GEOMETRY_POINTS = new WeakMap();
+
 /**
- * The world sample points of a reference at a state: vehicle, part, character and object as the composition check of
- * timeline-evaluator.js takes them (targetSamplePoints), a tool as the box of its prop, an effector CHnn.<effector> and
- * a point:<id> of the execution as a small cube around them.
+ * The sample points of a geometry of boxes (the meshes of a component of the set, the parts of a prop), in world space:
+ * the centre of every cell of a GEOMETRY_GRID grid over their bounds that one of the boxes holds, and the centre of
+ * every box, so that no box is left without a point. The points lie on what is built — never in the air between its
+ * parts, as points of its bounds would — and spread over it by volume.
+ * @param {Array<{min:number[], max:number[]}>} parts in the local frame
+ * @param {THREE.Matrix4} matrix world from the local frame
+ * @return {Array<number[]>}
+ */
+export function geometryPoints(parts, matrix) {
+    if (!GEOMETRY_POINTS.has(parts)) {
+        const bounds = boundsOf(parts);
+        const local = [];
+        const holds = (p) => parts.some((part) => p.every((value, k) => value >= part.min[k] && value <= part.max[k]));
+        for (let i = 0; i < GEOMETRY_GRID; i++) for (let j = 0; j < GEOMETRY_GRID; j++) for (let k = 0; k < GEOMETRY_GRID; k++) {
+            const p = [i, j, k].map((cell, axis) => bounds.min[axis] + ((cell + 0.5) / GEOMETRY_GRID) * (bounds.max[axis] - bounds.min[axis]));
+            if (holds(p)) local.push(p);
+        }
+        for (const part of parts) local.push([0, 1, 2].map((axis) => (part.min[axis] + part.max[axis]) / 2));
+        GEOMETRY_POINTS.set(parts, local);
+    }
+    return GEOMETRY_POINTS.get(parts).map((p) => new THREE.Vector3(...p).applyMatrix4(matrix).toArray());
+}
+
+/**
+ * The world sample points of a reference at a state: a part of the vehicle on the surface of the meshes it shows
+ * (surfaceSamples()); vehicle, character and a part without meshes as the composition check of timeline-evaluator.js
+ * takes them (targetSamplePoints); an object of the set on the meshes the stage builds for it and
+ * a tool on the parts of its prop (geometryPoints()), a tool whose prop has no part on the box of its prop, an object
+ * without geometry as targetSamplePoints; an effector CHnn.<effector> and a point:<id> of the execution as a small
+ * cube around them.
  * @param {object} compiled
  * @param {object} state
  * @param {string} ref
  * @param {object|null} execution
  * @param {object|null} props
+ * @param {object|null} catalog the environment catalogue
  * @return {Array<number[]>}
  */
-export function subjectPoints(compiled, state, ref, execution = null, props = null) {
-    if (ref === 'vehicle' || /^(part|character|object):/.test(ref)) return targetSamplePoints(compiled, state, ref);
+export function subjectPoints(compiled, state, ref, execution = null, props = null, catalog = null) {
+    const object = /^object:(.+)$/.exec(ref);
+    if (object) {
+        const component = compiled.layout.components.find((item) => item.id === object[1]);
+        const geometry = component && state.objects && state.objects[object[1]] ? componentAt(component, state, props, catalog) : null;
+        return geometry && geometry.parts.length ? geometryPoints(geometry.parts, new THREE.Matrix4().fromArray(state.objects[object[1]].world)) : targetSamplePoints(compiled, state, ref);
+    }
+    const part = /^part:(P\d+)$/.exec(ref);
+    const partDef = part ? compiled.parts.get(part[1]) : null;
+    const meshes = partDef && state.parts[part[1]] ? vehicleMeshes(compiled, part[1], state.parts[part[1]].variant) : [];
+    if (meshes.length > 0) {
+        const matrix = new THREE.Matrix4().fromArray(state.parts[part[1]].world).multiply(partDef.restInv);
+        return surfaceSamples(meshes).map((point) => new THREE.Vector3(...point).applyMatrix4(matrix).toArray());
+    }
+    if (ref === 'vehicle' || /^(part|character):/.test(ref)) return targetSamplePoints(compiled, state, ref);
     if (/^tool:/.test(ref)) {
         const tool = toolAt(compiled, state, ref, execution, props);
         if (!tool) return [];
+        if (tool.parts.length) return geometryPoints(tool.parts, tool.matrix);
         const points = [];
         for (const x of [0, 0.5, 1]) for (const y of [0, 0.5, 1]) for (const z of [0, 0.5, 1]) {
             const local = [x, y, z].map((u, k) => tool.min[k] + (tool.max[k] - tool.min[k]) * u);
@@ -931,6 +1338,62 @@ export function subjectPoints(compiled, state, ref, execution = null, props = nu
         return frame && vec3(point.position) ? cubePoints(new THREE.Vector3(...point.position).applyMatrix4(frame).toArray(), DETAIL_BOX_M.point) : [];
     }
     return [];
+}
+
+/** @var {string[]} the region kinds of the part regions contract (PART_REGION_CONTRACT) */
+export const PART_REGION_KINDS = ['span', 'lens', 'exposed'];
+
+/** @var {WeakMap<Array<object>, Array<object>>} the lens faces among the meshes of a part, by list of meshes */
+const LENS_MESHES = new WeakMap();
+
+/**
+ * @param {object} item a requirement of composition.required
+ * @return {{kind:string, anchors:string[], binding_id:string|null}|null} its region when the part regions contract gives it (region.contract PART_REGION_CONTRACT, a kind of PART_REGION_KINDS)
+ */
+export function partRegionOf(item) {
+    const region = isObject(item) && isObject(item.region) ? item.region : null;
+    if (!region || region.contract !== PART_REGION_CONTRACT || !PART_REGION_KINDS.includes(region.kind)) return null;
+    return { kind: region.kind, anchors: Array.isArray(region.anchors) ? region.anchors.map(String) : [], binding_id: typeof region.binding_id === 'string' ? region.binding_id : null };
+}
+
+/**
+ * The world sample points of a part of the vehicle on a region of the part regions contract, at a state: lens, the
+ * surface of the lens faces of the lamp (the meshes splitLampLens() marks) — none is `missing` lens; span, the surface
+ * samples of the part whose foot on the segment between the two anchors of its binding (the anchors of the part in the
+ * model, vehicle space at rest) lies on it — an anchor the part lacks is `missing` anchors, a region with no sample on
+ * it `missing` span; exposed, the surface samples of the whole part (what the rest of the vehicle hides is told by
+ * occlusion(), `assembly`). A part the state does not show has no point and nothing missing.
+ * @param {object} compiled
+ * @param {object} state
+ * @param {string} ref part:Pnn
+ * @param {{kind:string, anchors:string[]}} region partRegionOf()
+ * @return {{points:Array<number[]>, missing:string|null}}
+ */
+export function regionPoints(compiled, state, ref, region) {
+    const part = /^part:(P\d+)$/.exec(ref);
+    const partDef = part ? compiled.parts.get(part[1]) : null;
+    if (!partDef || !state.parts[part[1]]) return { points: [], missing: null };
+    const meshes = vehicleMeshes(compiled, part[1], state.parts[part[1]].variant);
+    const matrix = new THREE.Matrix4().fromArray(state.parts[part[1]].world).multiply(partDef.restInv);
+    const world = (points) => points.map((point) => new THREE.Vector3(...point).applyMatrix4(matrix).toArray());
+    if (region.kind === 'lens') {
+        if (!LENS_MESHES.has(meshes)) LENS_MESHES.set(meshes, meshes.filter((mesh) => mesh.lens === true));
+        const lens = LENS_MESHES.get(meshes);
+        return lens.length > 0 ? { points: world(surfaceSamples(lens)), missing: null } : { points: [], missing: 'lens' };
+    }
+    if (meshes.length === 0) return { points: [], missing: region.kind };
+    if (region.kind !== 'span') return { points: world(surfaceSamples(meshes)), missing: null };
+    const ends = region.anchors.map((id) => partDef.anchors.get(id));
+    if (ends.length !== 2 || ends.some((end) => !end || !vec3(end.vehicle))) return { points: [], missing: 'anchors' };
+    const from = new THREE.Vector3(...ends[0].vehicle);
+    const along = new THREE.Vector3(...ends[1].vehicle).sub(from);
+    const length = along.lengthSq();
+    const on = surfaceSamples(meshes).filter((point) => {
+        if (!(length > 0)) return false;
+        const foot = new THREE.Vector3(...point).sub(from).dot(along) / length;
+        return foot >= -EPS && foot <= 1 + EPS;
+    });
+    return on.length > 0 ? { points: world(on), missing: null } : { points: [], missing: 'span' };
 }
 
 /**
@@ -958,10 +1421,11 @@ export function surfacePoints(compiled, state, surface, execution = null) {
  * @param {object} detail an item of requiredDetails()
  * @param {object|null} execution
  * @param {object|null} props
+ * @param {object|null} catalog the environment catalogue
  * @return {Array<number[]>}
  */
-export function detailPoints(compiled, state, detail, execution = null, props = null) {
-    if (!detail.surface) return subjectPoints(compiled, state, detail.ref, execution, props);
+export function detailPoints(compiled, state, detail, execution = null, props = null, catalog = null) {
+    if (!detail.surface) return subjectPoints(compiled, state, detail.ref, execution, props, catalog);
     const surface = detail.surface;
     if (surface.kind === 'screen_model') {
         const frame = frameAt(compiled, state, surface.target, execution);
@@ -984,7 +1448,7 @@ export function detailPoints(compiled, state, detail, execution = null, props = 
     }
     const drawn = surfacePoints(compiled, state, detail.surface, execution);
     if (drawn.length > 0 || (Array.isArray(detail.surface.path) && detail.surface.path.length > 0)) return drawn;
-    return subjectPoints(compiled, state, String(detail.surface.target || detail.ref), execution, props);
+    return subjectPoints(compiled, state, String(detail.surface.target || detail.ref), execution, props, catalog);
 }
 
 /**
@@ -1011,32 +1475,163 @@ function ownSolid(subject, solid, execution) {
 
 /**
  * How much of a subject the camera sees through the solids of a frame: the share of its points in frame that a solid
- * hides, and the solid that hides most (ties to the first ref in sort order). A box that holds one of the points of the
- * subject overlaps it (a seat set in the box of its tail, a monitor on the box of its desk): which of the two hides the
- * other is left to the ID pass of the render layer for every point of the subject, not only for the points inside it.
+ * hides, and the solid that hides most, a hidden point going to the solid its sight line meets first (solidEntry(); ties
+ * to the first ref in sort order). A box that holds one of the points of the
+ * subject (in one of its parts, for a box with parts: solidHolds()) overlaps it (a seat set in the box of its tail, a
+ * monitor on the box of its desk): which of the two hides the other is left to the ID pass of the render layer for
+ * every point of the subject, not only for the points inside it.
+ * A point under a contact patch (covers, contactCovers()) is neither seen nor hidden: the share is taken on the other
+ * points; a subject whose every point in frame lies under a patch is hidden whole, by the prop of the patch.
+ * With `facing` (points on the surface of the meshes of the subject: a part of the vehicle, a mark on it), a point the
+ * meshes of the subject itself hide (its far side, a mesh of the subject crossing the sight line farther than
+ * SELF_SURFACE_TOLERANCE_M from the point) is neither seen nor hidden, as the subject drawn alone shows only its near
+ * side in the ID pass; a subject whose every point in frame lies on its far side is hidden whole, by itself.
+ * With `assembly` (the solids that are the assembly around an exposed region: the other parts of the vehicle), a point
+ * whose sight line meets such a solid first is neither seen nor hidden (`assembled`), as the ID pass keeps those solids
+ * in the drawing of the subject alone; the share is taken on the other points, `seen` are the points nothing hides, and
+ * a subject whose every point left lies behind the assembly is hidden whole, by the solid of the assembly that hides most.
  * @param {number[]} camera
  * @param {Array<number[]>} inFrame
  * @param {Array<object>} solids
  * @param {function(object): boolean} own
- * @return {{fraction:number|null, blocked:number, total:number, by:string|null}}
+ * @param {Array<object>} covers
+ * @param {boolean} facing
+ * @param {function(object): boolean|null} assembly
+ * @return {{fraction:number|null, blocked:number, total:number, by:string|null, covered:number, far_side?:number, assembled?:number, seen?:Array<number[]>}}
  */
-export function occlusion(camera, inFrame, solids, own) {
-    const others = solids.filter((solid) => !own(solid) && !(solid.kind === 'box' && inFrame.some((point) => solidContains(point, solid))));
+export function occlusion(camera, inFrame, solids, own, covers = [], facing = false, assembly = null) {
+    const uncovered = covers.length > 0 ? inFrame.filter((point) => !covers.some((cover) => underCover(camera, point, cover))) : inFrame;
+    const covered = inFrame.length - uncovered.length;
+    if (inFrame.length > 0 && uncovered.length === 0) return { fraction: 1, blocked: covered, total: inFrame.length, by: covers.map((cover) => cover.ref).sort()[0], covered };
+    const selves = facing ? solids.filter((solid) => own(solid) && Array.isArray(solid.meshes)) : [];
+    const open = selves.length > 0 ? uncovered.filter((point) => !selves.some((solid) => boxEntry(camera, point, solid, SELF_SURFACE_TOLERANCE_M) !== null)) : uncovered;
+    const farSide = uncovered.length - open.length;
+    if (uncovered.length > 0 && open.length === 0) return { fraction: 1, blocked: farSide, total: uncovered.length, by: selves.map((solid) => solid.ref).sort()[0], covered, far_side: farSide };
+    const others = solids.filter((solid) => !own(solid) && !(solid.kind === 'box' && open.some((point) => solidHolds(point, solid))));
     const counts = new Map();
+    const behind = new Map();
+    const seen = [];
     let blocked = 0;
-    for (const point of inFrame) {
-        const hit = others.find((solid) => solidBlocks(camera, point, solid));
-        if (hit) {
+    let assembled = 0;
+    for (const point of open) {
+        let hit = null;
+        let nearest = Infinity;
+        for (const solid of others) {
+            const entry = solidEntry(camera, point, solid);
+            if (entry !== null && entry < nearest) {
+                hit = solid;
+                nearest = entry;
+            }
+        }
+        if (hit && assembly && assembly(hit)) {
+            assembled += 1;
+            behind.set(hit.ref, (behind.get(hit.ref) || 0) + 1);
+        } else if (hit) {
             blocked += 1;
             counts.set(hit.ref, (counts.get(hit.ref) || 0) + 1);
+        } else {
+            seen.push(point);
         }
     }
-    let by = null;
-    let most = 0;
-    for (const [ref, count] of [...counts.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
-        if (count > most) { by = ref; most = count; }
+    const most = (tally) => {
+        let ref = null;
+        let top = 0;
+        for (const [key, count] of [...tally.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+            if (count > top) { ref = key; top = count; }
+        }
+        return ref;
+    };
+    const counted = open.length - assembled;
+    const parts = { covered, ...(facing ? { far_side: farSide } : {}), ...(assembly ? { assembled, seen } : {}) };
+    if (assembly && open.length > 0 && counted === 0) return { fraction: 1, blocked: assembled, total: open.length, by: most(behind), ...parts };
+    return { fraction: counted ? blocked / counted : null, blocked, total: counted, by: most(counts), ...parts };
+}
+
+/** @var {Object<string, number>} the index of an axis name of a catalogue area */
+const AXIS_INDEX = Object.freeze({ x: 0, y: 1, z: 2 });
+
+/**
+ * The contact patches that lie on a subject at a state. For every contact of the execution active then
+ * (state.execution.constraints) whose target is one of the refs of the subject, whose subject is a prop that the
+ * binding of the contact works with together with that target (both are objects of the binding), and that touches it
+ * (gap_m within the max_gap_m of the tolerance of the contact, as the runtime holds it): the area of the contact point
+ * of that prop — a catalogue point of kind contact with an area (the face of a cloth that wipes) — placed where the
+ * state holds the prop, scaled by its resource. Only the patch: the rest of the prop, the hand that holds it and the
+ * person stay occluders.
+ * @param {object} compiled
+ * @param {object} state
+ * @param {object|null} execution
+ * @param {object|null} props the prop catalogue
+ * @param {object|null} tolerances the tolerances document
+ * @param {string[]} refs the refs of the subject
+ * @return {Array<{ref:string, constraint_id:string, matrix:THREE.Matrix4, inverse:THREE.Matrix4, centre:number[], normal:number[], axes:number[], half:number[]}>}
+ */
+export function contactCovers(compiled, state, execution, props, tolerances, refs) {
+    if (!isObject(execution) || !isObject(state.execution) || !isObject(state.execution.constraints)) return [];
+    const bindings = new Map((Array.isArray(execution.bindings) ? execution.bindings : []).filter(isObject).map((binding) => [binding.binding_id, binding]));
+    const out = [];
+    for (const row of Array.isArray(execution.constraints) ? execution.constraints : []) {
+        if (!isObject(row) || row.kind !== 'contact' || !refs.includes(row.target)) continue;
+        const subject = String(row.subject || '');
+        if (!subject.startsWith('tool:')) continue;
+        const measure = state.execution.constraints[row.id];
+        const gapMax = toleranceOf(tolerances, row.tolerance || '').max_gap_m;
+        if (!isObject(measure) || measure.active !== true || !finite(measure.gap_m) || !finite(gapMax) || measure.gap_m > gapMax) continue;
+        const binding = bindings.get(row.binding_id);
+        const objects = binding && isObject(binding.objects) ? Object.values(binding.objects) : [];
+        if (!objects.includes(subject) || !objects.includes(row.target)) continue;
+        const resource = itemOf(execution.resources, subject);
+        const entry = propEntry(props, resource ? resource.prop_id : null);
+        const points = entry && isObject(entry.points) ? entry.points : {};
+        const name = Object.keys(points).sort().find((key) => {
+            const point = points[key];
+            return isObject(point) && point.kind === 'contact' && vec3(point.position) && vec3(point.normal) && isObject(point.area)
+                && Array.isArray(point.area.axes) && point.area.axes.length === 2 && point.area.axes.every((axis) => axis in AXIS_INDEX)
+                && Array.isArray(point.area.size_m) && point.area.size_m.length === 2 && point.area.size_m.every(finite);
+        });
+        const matrix = name ? frameAt(compiled, state, subject, execution) : null;
+        if (!matrix) continue;
+        const point = points[name];
+        const s = resource && finite(resource.scale) && resource.scale > 0 ? resource.scale : 1;
+        const normal = new THREE.Vector3(...point.normal).normalize().toArray();
+        out.push({ ref: subject, constraint_id: row.id, matrix, inverse: matrix.clone().invert(), centre: point.position.map((v) => v * s), normal, axes: point.area.axes.map((axis) => AXIS_INDEX[axis]), half: point.area.size_m.map((v) => (v * s) / 2) });
     }
-    return { fraction: inFrame.length ? blocked / inFrame.length : null, blocked, total: inFrame.length, by };
+    return out;
+}
+
+/**
+ * The corners of a contact patch in world space, in order around it (the quad the ID pass draws for it).
+ * @param {object} cover a patch of contactCovers()
+ * @return {Array<number[]>}
+ */
+export function coverCorners(cover) {
+    const [u, v] = cover.axes;
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => {
+        const local = [...cover.centre];
+        local[u] += a * cover.half[0];
+        local[v] += b * cover.half[1];
+        return new THREE.Vector3(...local).applyMatrix4(cover.matrix).toArray();
+    });
+}
+
+/**
+ * Whether a contact patch lies between the camera and a point: the sight line crosses the plane of the patch, from the
+ * side the patch faces away from to the side its normal points into, inside its area.
+ * @param {number[]} camera
+ * @param {number[]} point
+ * @param {object} cover a patch of contactCovers()
+ * @return {boolean}
+ */
+export function underCover(camera, point, cover) {
+    const from = new THREE.Vector3(...camera).applyMatrix4(cover.inverse).toArray();
+    const to = new THREE.Vector3(...point).applyMatrix4(cover.inverse).toArray();
+    const side = (p) => [0, 1, 2].reduce((sum, k) => sum + (p[k] - cover.centre[k]) * cover.normal[k], 0);
+    const a = side(from);
+    const b = side(to);
+    if (!(a < 0 && b >= 0)) return false;
+    const u = a / (a - b);
+    const cross = from.map((value, k) => value + u * (to[k] - value));
+    return cover.axes.every((axis, i) => Math.abs(cross[axis] - cover.centre[axis]) <= cover.half[i] + EPS);
 }
 
 /**
@@ -1132,15 +1727,253 @@ class Runs {
     }
 }
 
+/** @var {string[]} the scopes of a requirement of composition.required (Moto3DShotPlan 1.4.0) read on a subject of the frame */
+export const SUBJECT_SCOPES = ['whole', 'detail', 'presence', 'absent'];
+
 /**
- * The subjects composition.required names, with the window of each.
+ * The subjects composition.required names, with the window of each. A plan of the requirements of the source
+ * (sourceWindows()) gives each requirement of SUBJECT_SCOPES with the references the runtime builds for it (`refs`: its
+ * runtime_ref, or the parts of its region for a feature, or for an active region the props of the execution it is
+ * measured on: activeRefs(), with `active_of` its runtime_ref), its frames [first_frame, last_frame] and what it asks of
+ * them: `checks`, the frames that must pass them (`min_frames`), `min_visible`, `mandatory` and `requirement_id`, and
+ * for a part on a region of the part regions contract that region (`part_region`, partRegionOf()); a
+ * requirement the runtime builds nothing for is left out (the source read reported it). Any other plan gives each
+ * item with its target and its milliseconds, `checks` null.
  * @param {object} plan
- * @return {Array<{index:number, ref:string, from_ms:number, to_ms:number, min_visible:number, path:string}>}
+ * @param {object|null} execution the execution of the plan (the props an active region is measured on)
+ * @return {Array<{index:number, ref:string, refs:string[], from_ms:number, to_ms:number, min_visible:number, path:string, checks:string[]|null, requirement_id?:string, scope?:string, aggregation?:string, mandatory?:boolean, min_frames?:number, first_frame?:number, last_frame?:number, active_of?:string, part_region?:{kind:string, anchors:string[], binding_id:string|null}}>}
  */
-export function requiredSubjects(plan) {
-    return ((plan && plan.composition && plan.composition.required) || []).map((item, index) => ({
-        index, ref: item.target, from_ms: item.from_ms, to_ms: item.to_ms, min_visible: finite(item.min_visible) ? item.min_visible : 0, path: `/composition/required/${index}`,
+export function requiredSubjects(plan, execution = null) {
+    const required = (plan && plan.composition && plan.composition.required) || [];
+    if (!sourceWindows(plan)) {
+        return required.map((item, index) => ({
+            index, ref: item.target, refs: [item.target], from_ms: item.from_ms, to_ms: item.to_ms, min_visible: finite(item.min_visible) ? item.min_visible : 0, path: `/composition/required/${index}`, checks: null,
+        }));
+    }
+    const fps = Number(plan.output && plan.output.fps);
+    const out = [];
+    required.forEach((item, index) => {
+        if (!isObject(item) || !SUBJECT_SCOPES.includes(item.scope)) return;
+        const active = isObject(item.region) && item.region.kind === 'active' && typeof item.runtime_ref === 'string' ? activeRefs(item, execution) : null;
+        const refs = active || requirementRefs(item);
+        if (refs.length === 0) return;
+        const region = partRegionOf(item);
+        out.push({ ...requirementRow(item, index, fps), ref: refs[0], refs, scope: item.scope, aggregation: item.aggregation, ...(active && active.join() !== item.runtime_ref ? { active_of: item.runtime_ref } : {}), ...(region ? { part_region: region } : {}) });
+    });
+    return out;
+}
+
+/**
+ * The references an active region (region.kind active: a set object a detail requirement reads while actions of the
+ * shot work with it) is measured on: the props the execution mounts on the object (a resource whose parent_at_start is
+ * its runtime_ref) that a binding of a step of the region names among its objects — the head of a mill, not the column
+ * that carries it — sorted; the object itself when they name none or there is no execution.
+ * @param {object} item a requirement of composition.required with region.kind active
+ * @param {object|null} execution
+ * @return {string[]}
+ */
+export function activeRefs(item, execution) {
+    const object = item.runtime_ref;
+    const steps = new Set(Array.isArray(item.region.step_ids) ? item.region.step_ids.map(String) : []);
+    const mounted = new Set((isObject(execution) && Array.isArray(execution.resources) ? execution.resources : [])
+        .filter((resource) => isObject(resource) && resource.parent_at_start === object && typeof resource.id === 'string')
+        .map((resource) => resource.id));
+    const used = new Set();
+    for (const binding of isObject(execution) && Array.isArray(execution.bindings) ? execution.bindings : []) {
+        if (!isObject(binding) || !steps.has(binding.step_id) || !isObject(binding.objects)) continue;
+        for (const ref of Object.values(binding.objects)) if (mounted.has(ref)) used.add(ref);
+    }
+    return used.size ? [...used].sort() : [object];
+}
+
+/**
+ * @param {{refs:string[], active_of?:string}} subject a row of requiredSubjects()
+ * @return {string} what the subject is named in a message: its references, or the object of an active region with them
+ */
+function subjectText(subject) {
+    return subject.active_of ? `${subject.active_of} (vùng đang làm việc: ${subject.refs.join(', ')})` : subject.refs.join(', ');
+}
+
+/**
+ * @param {object} item a requirement of composition.required
+ * @return {string[]} the references the runtime builds for it: its runtime_ref, else the parts of its region
+ */
+function requirementRefs(item) {
+    if (typeof item.runtime_ref === 'string' && item.runtime_ref !== '') return [item.runtime_ref];
+    return isObject(item.region) && Array.isArray(item.region.parts) ? item.region.parts.filter((ref) => typeof ref === 'string' && ref !== '') : [];
+}
+
+/**
+ * @param {object} item a requirement of composition.required
+ * @param {number} index
+ * @param {number} fps
+ * @return {{index:number, requirement_id:string, mandatory:boolean, checks:string[], min_visible:number, min_frames:number, first_frame:number, last_frame:number, from_ms:number, to_ms:number, path:string}} the frames and the measures of a requirement
+ */
+function requirementRow(item, index, fps) {
+    const first = Number(item.from_frame);
+    const last = Number(item.to_frame_exclusive) - 1;
+    return {
+        index,
+        requirement_id: String(item.id),
+        mandatory: item.mandatory === true,
+        checks: Array.isArray(item.checks) ? item.checks.map(String) : [],
+        min_visible: finite(item.min_visible) ? item.min_visible : 0,
+        min_frames: Number.isInteger(item.min_frames) && item.min_frames > 0 ? item.min_frames : 1,
+        first_frame: first,
+        last_frame: last,
+        from_ms: frameTimeMs(first, fps),
+        to_ms: frameTimeMs(last, fps),
+        path: `/composition/required/${index}`,
+    };
+}
+
+/**
+ * @param {object} item a requirement of composition.required
+ * @return {number[]|null} the window of the source it was made from, [from_ms, to_ms) as the source gives it — never the exported frames that fall in it
+ */
+function sourceSpan(item) {
+    return finite(item.from_ms) && finite(item.to_ms) ? [item.from_ms, item.to_ms] : null;
+}
+
+/**
+ * The interactions composition.required names (scope interaction, a plan of sourceWindows()): the steps of its region
+ * whose contacts are seen together on the frames of its window.
+ * @param {object} plan
+ * @return {Array<{index:number, requirement_id:string, mandatory:boolean, checks:string[], min_visible:number, min_frames:number, first_frame:number, last_frame:number, from_ms:number, to_ms:number, path:string, ref:string|null, step_ids:string[]}>}
+ */
+export function requiredInteractions(plan) {
+    if (!sourceWindows(plan)) return [];
+    const fps = Number(plan.output && plan.output.fps);
+    const out = [];
+    ((plan.composition && plan.composition.required) || []).forEach((item, index) => {
+        if (!isObject(item) || item.scope !== 'interaction') return;
+        const steps = isObject(item.region) && Array.isArray(item.region.step_ids) ? item.region.step_ids.map(String) : [];
+        out.push({ ...requirementRow(item, index, fps), ref: typeof item.runtime_ref === 'string' ? item.runtime_ref : null, step_ids: steps });
+    });
+    return out;
+}
+
+/**
+ * The views of the vehicle composition.required holds (scope view, region.kind view, a plan of sourceWindows()): the
+ * view the composition of the source names, the azimuths of the camera it allows from the front of the vehicle
+ * (relative_deg) and how far the camera may stand from them (tolerance_deg), as subject_views of the film-set rules
+ * the plan pins gives them.
+ * @param {object} plan
+ * @return {Array<{index:number, requirement_id:string, mandatory:boolean, checks:string[], min_visible:number, min_frames:number, first_frame:number, last_frame:number, from_ms:number, to_ms:number, path:string, view:string, relative_deg:number[], tolerance_deg:number}>}
+ */
+export function requiredViews(plan) {
+    if (!sourceWindows(plan)) return [];
+    const fps = Number(plan.output && plan.output.fps);
+    const out = [];
+    ((plan.composition && plan.composition.required) || []).forEach((item, index) => {
+        if (!isObject(item) || item.scope !== 'view' || !isObject(item.region) || item.region.kind !== 'view') return;
+        const allowed = Array.isArray(item.region.relative_deg) ? item.region.relative_deg.filter(finite) : [];
+        if (allowed.length === 0 || !finite(item.region.tolerance_deg)) return;
+        out.push({ ...requirementRow(item, index, fps), view: String(item.region.view), relative_deg: allowed, tolerance_deg: item.region.tolerance_deg });
+    });
+    return out;
+}
+
+/** @var {Object<string, string>} the Vietnamese name of each view of subject_views, as a message says it */
+const VIEW_TEXT = Object.freeze({ front: 'từ phía trước', side: 'từ bên hông', rear: 'từ phía sau', front_left_quarter: 'chéo 3/4 từ phía trước bên trái' });
+
+/** @var {number} the speed of the vehicle under which it has no direction of travel of its own (m/s) */
+export const VIEW_TRAVEL_MIN_MPS = 0.05;
+
+/** @var {number} the distance on the ground plane between the vehicle and the camera under which the camera has no azimuth around it (m) */
+export const VIEW_MIN_RANGE_M = 0.01;
+
+/**
+ * Where the camera stands around the vehicle on the ground plane, as subject_views measures a view: the azimuth of the
+ * camera seen from the vehicle less the heading of the vehicle (0 head-on, 90 on its left, 180 behind, 270 on its
+ * right), and less the azimuth of its travel while it moves; each with how far it lies from the nearest azimuth the
+ * view allows.
+ * @param {number[]} vehicle the position of the vehicle
+ * @param {number} headingDeg the heading of the vehicle
+ * @param {number|null} travelDeg the azimuth of its travel, null while it does not move
+ * @param {number[]} camera the position of the camera
+ * @param {number[]} allowed the azimuths the view allows (relative_deg)
+ * @return {{relative_deg:number|null, off_deg:number|null, travel_relative_deg:number|null, travel_off_deg:number|null}} all null when the camera stands over the vehicle (closer than VIEW_MIN_RANGE_M on the ground plane)
+ */
+export function viewOffset(vehicle, headingDeg, travelDeg, camera, allowed) {
+    const along = [camera[0] - vehicle[0], 0, camera[2] - vehicle[2]];
+    if (Math.hypot(along[0], along[2]) < VIEW_MIN_RANGE_M) return { relative_deg: null, off_deg: null, travel_relative_deg: null, travel_off_deg: null };
+    const azimuth = directionToAzimuth(along);
+    const off = (relative) => Math.min(...allowed.map((value) => {
+        const gap = normalizeDeg(relative - value);
+        return Math.min(gap, 360 - gap);
     }));
+    const relative = normalizeDeg(azimuth - headingDeg);
+    const travel = travelDeg === null ? null : normalizeDeg(azimuth - travelDeg);
+    return { relative_deg: relative, off_deg: off(relative), travel_relative_deg: travel, travel_off_deg: travel === null ? null : off(travel) };
+}
+
+/**
+ * The points on the open side of the face of a box solid that a touch point lies on: in the frame of the solid, the
+ * face of its geometry (one of its parts, or the box itself) nearest to the touch point, and the points not under that
+ * face (on the side its outward normal points to). All the points when the solid is no box, the touch point is unknown
+ * or no point is on the open side.
+ * @param {Array<number[]>} points world points
+ * @param {object|null} solid the touched solid (frameSolids())
+ * @param {number[]|null} touch the world point of the touch on the solid
+ * @return {Array<number[]>}
+ */
+export function openSide(points, solid, touch) {
+    if (!isObject(solid) || solid.kind !== 'box' || !vec3(touch)) return points;
+    const local = (point) => new THREE.Vector3(...point).applyMatrix4(solid.inverse).toArray();
+    const at = local(touch);
+    let face = null;
+    for (const b of Array.isArray(solid.parts) && solid.parts.length > 0 ? solid.parts : [solid]) {
+        for (let k = 0; k < 3; k++) {
+            for (const side of [-1, 1]) {
+                const plane = side < 0 ? b.min[k] : b.max[k];
+                const lateral = [0, 1, 2].filter((j) => j !== k).reduce((sum, j) => sum + Math.max(0, b.min[j] - at[j], at[j] - b.max[j]) ** 2, 0);
+                const distance = Math.sqrt((at[k] - plane) ** 2 + lateral);
+                if (face === null || distance < face.distance - EPS) face = { distance, k, side, plane };
+            }
+        }
+    }
+    const open = points.filter((point) => face.side * (local(point)[face.k] - face.plane) >= -EPS);
+    return open.length > 0 ? open : points;
+}
+
+/**
+ * The world points a contact of an interaction is seen on at a state: for each contact constraint of a binding of its
+ * steps active then (state.execution.constraints), the point of its subject (the tool tip or the effector) and its
+ * point on the target, each a small cube, and the hand that holds its subject then (a hand action of its binding that
+ * holds it), with what belongs to each (own: its solid is not an occluder). With the solids of the frame, every element
+ * keeps only its points on the open side of the face of the target it touches (openSide()): the volume under that
+ * face is inside or behind the target, never what the camera reads of the touch.
+ * @param {object} compiled
+ * @param {object} state
+ * @param {object|null} execution
+ * @param {string[]} stepIds
+ * @param {number} t
+ * @param {Array<object>|null} solids the solids of the frame (frameSolids())
+ * @return {Array<{name:string, points:Array<number[]>, own:string[]}>} empty when no contact of the steps is active at t
+ */
+export function contactElements(compiled, state, execution, stepIds, t, solids = null) {
+    if (!isObject(execution) || !isObject(state.execution) || !isObject(state.execution.constraints)) return [];
+    const bindings = new Map((Array.isArray(execution.bindings) ? execution.bindings : []).filter((binding) => isObject(binding) && stepIds.includes(binding.step_id)).map((binding) => [binding.binding_id, binding]));
+    const out = [];
+    for (const row of Array.isArray(execution.constraints) ? execution.constraints : []) {
+        if (!isObject(row) || row.kind !== 'contact' || !bindings.has(row.binding_id)) continue;
+        const measure = state.execution.constraints[row.id];
+        if (!isObject(measure) || measure.active !== true) continue;
+        const subject = String(row.subject || '');
+        const target = typeof row.target === 'string' ? row.target : null;
+        const touched = target && Array.isArray(solids) ? solids.find((solid) => solid.ref === target) || null : null;
+        const open = (points) => openSide(points, touched, measure.target);
+        if (vec3(measure.subject)) out.push({ name: `${row.id}:subject`, points: open(cubePoints(measure.subject, DETAIL_BOX_M.point)), own: [subject] });
+        if (vec3(measure.target)) out.push({ name: `${row.id}:target`, points: open(cubePoints(measure.target, DETAIL_BOX_M.point)), own: [subject, ...(target ? [target] : [])] });
+        for (const hand of Array.isArray(execution.hand_actions) ? execution.hand_actions : []) {
+            if (!isObject(hand) || hand.binding_id !== row.binding_id || hand.holds !== subject || t < hand.start_ms || t > hand.end_ms) continue;
+            const effector = `${hand.actor}.${hand.hand}`;
+            const points = open(subjectPoints(compiled, state, effector, execution, null));
+            if (points.length > 0) out.push({ name: `${row.id}:${effector}`, points, own: [effector, subject] });
+        }
+    }
+    return out;
 }
 
 /**
@@ -1158,26 +1991,56 @@ export function requiredSubjects(plan) {
  * - clear_of "vehicle": its subject (a person) reads as clear of the vehicle — no pixel of the person's outline inside the
  *   box of the vehicle's outline on the frame — while the vehicle is on the frame (`clear_of`).
  * A light_state result whose value is true (the lamp the source wants lit) is a lit point (`lit_point`).
+ * A plan of the requirements of the source (sourceWindows()) reads a result a requirement of results links over the
+ * window of the source — visible_from_ms to visible_until_ms, never cut at the end of its step nor moved to a stage —,
+ * and a requirement of results that links no result on its reference itself (`ref`, or each part of its region) over
+ * its frames; each row then names its requirement (`requirement_id`, `mandatory`, `path` /composition/required/<i> for
+ * a requirement read on its reference), the share of its points that must be in frame (`min_visible`) and the result
+ * of the source it belongs to (`group`, the first of its source_refs): the rows of one group are read on the same
+ * counted frames. On such a plan a result no requirement links is what a behavior reaches on its own, not what the
+ * source asks to see: it is checked on the state only and is no row here. `end_ms` is the end of the exported frames
+ * of a row ([from_ms, end_ms), never the end of the shot) and `source_ms` the window of the source its requirement was
+ * made from, [from_ms, to_ms) as the source gives it, kept apart from the exported frames.
  * @param {object} plan
  * @param {object|null} execution
  * @param {{model?:object|null, behaviors?:object|null}|null} library the manifest of the 3D model and the behavior catalogue the execution pins
  * @return {Array<object>}
  */
 export function requiredDetails(plan, execution, library = null) {
-    if (!isObject(execution) || !Array.isArray(execution.expected_results)) return [];
     const output = (plan && plan.output) || {};
     const fps = Number(output.fps) || 24;
     const count = frameCount(Number(output.duration_ms) || 0, fps);
+    const windows = sourceWindows(plan);
+    const required = windows && plan.composition && Array.isArray(plan.composition.required) ? plan.composition.required : [];
+    const linkedBy = windows ? resultRequirements(plan) : new Map();
+    const requirementOf = new Map(required.map((item, index) => [isObject(item) ? item.id : null, { item, index }]));
+    const out = [];
+    for (const [index, item] of required.entries()) {
+        if (!isObject(item) || item.scope !== 'result' || (isObject(item.links) && Array.isArray(item.links.expected_results) && item.links.expected_results.length > 0)) continue;
+        const row = requirementRow(item, index, fps);
+        for (const ref of requirementRefs(item)) {
+            out.push({
+                index: null, id: row.requirement_id, kind: 'requirement', ref, surface: null,
+                from_ms: row.from_ms, end_ms: frameTimeMs(row.last_frame + 1, fps), first_frame: row.first_frame, last_frame: row.last_frame, source_ms: sourceSpan(item),
+                min_frames: row.min_frames, path: row.path, key: `${row.path}#${ref}`, detail: null, clear_of: null, lit_point: false,
+                binding_id: null, step_id: null, actor: null, event_ids: [],
+                requirement_id: row.requirement_id, mandatory: row.mandatory, min_visible: row.min_visible, group: String((item.source_refs || [])[0] ?? row.requirement_id),
+            });
+        }
+    }
+    if (!isObject(execution) || !Array.isArray(execution.expected_results)) return out;
     const bindings = new Map((Array.isArray(execution.bindings) ? execution.bindings : []).filter(isObject).map((binding) => [binding.binding_id, binding]));
     const surfaces = new Map((Array.isArray(execution.surface_events) ? execution.surface_events : []).filter(isObject).map((surface) => [surface.id, surface]));
-    const out = [];
     execution.expected_results.forEach((result, index) => {
         if (!isObject(result) || result.check !== 'state+render' || typeof result.subject !== 'string') return;
         const binding = bindings.get(result.binding_id) || null;
         const reading = resultReading(library && library.behaviors, binding, result);
-        const span = reading.during ? stageSpan(binding, reading.during) : null;
+        const link = windows ? linkedBy.get(result.id) || null : null;
+        if (windows && !link) return;
+        const requirement = link ? requirementOf.get(link.requirement_id) || null : null;
+        const span = reading.during && !windows ? stageSpan(binding, reading.during) : null;
         const from = span ? span.start_ms : (finite(result.visible_from_ms) ? result.visible_from_ms : 0);
-        const end = span ? span.end_ms : (binding && finite(binding.end_ms) ? binding.end_ms : Number(output.duration_ms) || 0);
+        const end = span ? span.end_ms : (windows ? (Number(output.duration_ms) || 0) + 1000 : (binding && finite(binding.end_ms) ? binding.end_ms : Number(output.duration_ms) || 0));
         const [inside, first] = framesInside(from, end, span ? null : (finite(result.visible_until_ms) ? result.visible_until_ms : null), fps, count);
         const last = first + inside - 1;
         const named = typeof result.value === 'string' ? result.value : (isObject(result.value) ? result.value.surface ?? result.value.surface_id ?? null : null);
@@ -1191,9 +2054,10 @@ export function requiredDetails(plan, execution, library = null) {
             ref: result.subject,
             surface: result.kind === 'surface_visible' && named && surfaces.has(named) ? surfaces.get(named) : null,
             from_ms: from,
-            end_ms: end,
+            end_ms: inside > 0 ? frameTimeMs(last + 1, fps) : from,
             first_frame: first,
             last_frame: last,
+            source_ms: requirement ? sourceSpan(requirement.item) : null,
             min_frames: Number.isInteger(result.min_frames) && result.min_frames > 0 ? result.min_frames : 1,
             path,
             key: path,
@@ -1204,6 +2068,12 @@ export function requiredDetails(plan, execution, library = null) {
             step_id: binding ? binding.step_id ?? null : null,
             actor: binding ? binding.actor ?? null : null,
             event_ids: Array.isArray(result.event_ids) ? [...result.event_ids] : (binding && Array.isArray(binding.event_ids) ? [...binding.event_ids] : []),
+            ...(requirement ? {
+                requirement_id: link.requirement_id,
+                mandatory: link.mandatory,
+                min_visible: finite(requirement.item.min_visible) ? requirement.item.min_visible : DETAIL_IN_FRAME_SHARE,
+                group: String((requirement.item.source_refs || [])[0] ?? link.requirement_id),
+            } : {}),
         };
         if (parts.length === 0) out.push(row);
         for (const id of parts) out.push({ ...row, ref: `part:${id}`, detail: `part:${id}`, key: `${path}#part:${id}` });
@@ -1399,6 +2269,15 @@ function cameraProblem(plan, fields) {
     return executionProblem({ severity: 'error', shot_id: plan && typeof plan.shot_id === 'string' ? plan.shot_id : null, ...fields });
 }
 
+/**
+ * @param {object} row a row of requiredSubjects(), requiredDetails() or requiredInteractions()
+ * @return {object} the requirement a problem of the row fails (requirement_id, mandatory) and its severity: an error for a mandatory requirement, a warning otherwise; nothing for a row of no requirement
+ */
+function requirementFields(row) {
+    if (!isObject(row) || typeof row.requirement_id !== 'string') return {};
+    return { requirement_id: row.requirement_id, mandatory: row.mandatory === true, severity: row.mandatory === true ? 'error' : 'warning' };
+}
+
 /** @var {Object<string, string>} the Vietnamese name of each boundary the camera leaves */
 const ZONE_TEXT = {
     floor: 'ra ngoài sàn của bối cảnh',
@@ -1455,14 +2334,15 @@ function usedSetRefs(compiled, plan, execution) {
  * (the floor footprint, the inner face of a wall, the ceiling, the camera zones, an obstacle zone: zoneMargins()),
  * stands inside a solid of the set, or has a wall on a sight line. On such a frame every wall and component of the
  * set that holds the camera or crosses the line from the camera to a point in frame of a subject is cut: the
- * subjects of composition.required and the results read on the rendered frames (requiredDetails()), each inside its
- * window, the look point of the camera when the frame has none. A component the shot works with (usedSetRefs()) and
+ * subjects of composition.required (each reference of a requirement but one that must stay out of frame), the results
+ * read on the rendered frames (requiredDetails()) and the contacts of the interactions (contactElements()), each inside
+ * its window, the look point of the camera when the frame has none. A component the shot works with (usedSetRefs()) and
  * the solid of a subject itself are never cut; the vehicle, the props and the people never are. Pure: the same input
  * gives the same cutaway.
  * @param {object} model frozen Moto3DModel
  * @param {object} plan frozen Moto3DShotPlan
  * @param {object|null} execution
- * @param {{tolerances?:object|null, props?:object|null, behaviors?:object|null, samples?:number|number[]|null, stateAt?:function(number): object}} options as cameraProblems(); samples = the exported frames read (every frame by default)
+ * @param {{tolerances?:object|null, props?:object|null, catalog?:object|null, behaviors?:object|null, samples?:number|number[]|null, stateAt?:function(number): object}} options as cameraProblems(); samples = the exported frames read (every frame by default)
  * @return {{hidden:string[], rows:Array<{ref:string, kind:'wall'|'object', reason:string, first:number, last:number, count:number, t_ms:number, position:number[], boundaries:string[], blocked_points:number, path:string, step_id:string|null, event_ids:string[]}>, kept:string[], frames:number}} hidden = the solid refs to hide, sorted; rows = one per hidden solid with the frames that ask for it; kept = the solids in the way that the shot works with, left standing
  */
 export function cutawayOf(model, plan, execution = null, options = {}) {
@@ -1477,9 +2357,11 @@ export function cutawayOf(model, plan, execution = null, options = {}) {
     const states = frames.map((n) => evaluate(frameTimeMs(n, fps)));
     const zone = cameraZone(plan, model);
     const linked = corridorFrames(states.map((state) => state.camera.position), zone, cameraLimit(entry, 'zone_margin_m').bound, (margin) => !cameraFails(entry, 'zone_margin_m', margin));
-    const subjects = requiredSubjects(plan);
+    const subjects = requiredSubjects(plan, execution);
     const details = requiredDetails(plan, execution, { model, behaviors: options.behaviors || null });
+    const interactions = requiredInteractions(plan);
     const props = options.props || null;
+    const catalog = options.catalog || null;
     const walls = new Set(compiled.layout.components.filter((component) => component.type === 'wall').map((component) => component.id));
     const setRefs = new Set(compiled.layout.components.filter((component) => component.type !== 'floor').map((component) => (component.type === 'wall' ? component.id : `object:${component.id}`)));
     const used = usedSetRefs(compiled, plan, execution);
@@ -1489,7 +2371,7 @@ export function cutawayOf(model, plan, execution = null, options = {}) {
         const t = frameTimeMs(n, fps);
         const current = states[index];
         const camera = current.camera.position;
-        const solids = frameSolids(compiled, current, execution, props).filter((solid) => solid.kind === 'box' && setRefs.has(solid.ref));
+        const solids = frameSolids(compiled, current, execution, props, catalog).filter((solid) => solid.kind === 'box' && setRefs.has(solid.ref));
         if (solids.length === 0) return;
         const boundaries = zoneMargins(camera, zone)
             .filter((margin) => margin.reason !== 'below_floor' && !(margin.reason === 'camera_zone' && linked.has(index)) && cameraFails(entry, 'zone_margin_m', margin.margin_m))
@@ -1497,12 +2379,16 @@ export function cutawayOf(model, plan, execution = null, options = {}) {
         const project = projector(current.camera, aspect);
         const targets = [];
         for (const subject of subjects) {
-            if (t < subject.from_ms || t > subject.to_ms) continue;
-            targets.push({ refs: [subject.ref], points: framed(subjectPoints(compiled, current, subject.ref, execution, props), project).inFrame });
+            if (subject.scope === 'absent' || t < subject.from_ms || t > subject.to_ms) continue;
+            for (const ref of subject.refs) targets.push({ refs: [ref], points: framed(subjectPoints(compiled, current, ref, execution, props, catalog), project).inFrame });
         }
         for (const detail of details) {
             if (n < detail.first_frame || n > detail.last_frame) continue;
-            targets.push({ refs: [detail.ref, ...(detail.surface ? [detail.surface.target] : [])], points: framed(detailPoints(compiled, current, detail, execution, props), project).inFrame });
+            targets.push({ refs: [detail.ref, ...(detail.surface ? [detail.surface.target] : [])], points: framed(detailPoints(compiled, current, detail, execution, props, catalog), project).inFrame });
+        }
+        for (const row of interactions) {
+            if (n < row.first_frame || n > row.last_frame) continue;
+            for (const element of contactElements(compiled, current, execution, row.step_ids, t)) targets.push({ refs: element.own, points: framed(element.points, project).inFrame });
         }
         if (targets.length === 0 && vec3(current.camera.look_at)) targets.push({ refs: [], points: [current.camera.look_at] });
         const hits = new Map();
@@ -1556,7 +2442,7 @@ export function cutawayProblems(plan, cutaway, warning) {
  * @param {object} model frozen Moto3DModel
  * @param {object} plan frozen Moto3DShotPlan
  * @param {object|null} execution the execution of the plan; null for a legacy run (no detail is required then)
- * @param {{tolerances?:object|null, props?:object|null, behaviors?:object|null, samples?:number|number[]|null, stateAt?:function(number): object, hidden?:string[]|null}} options tolerances = the tolerances document; props = the prop catalogue; behaviors = the behavior catalogue (how a result is read: requiredDetails()); samples = checkedFrames(); stateAt = the state function of the stage (default stateAt of timeline-evaluator.js with the execution); hidden = the solids of the set a cutaway hides (cutawayOf().hidden): they hide nothing and hold no camera, the boundaries of the set are still measured
+ * @param {{tolerances?:object|null, props?:object|null, catalog?:object|null, behaviors?:object|null, samples?:number|number[]|null, stateAt?:function(number): object, hidden?:string[]|null}} options tolerances = the tolerances document; props = the prop catalogue; catalog = the environment catalogue (the param defaults the stage builds a component with); behaviors = the behavior catalogue (how a result is read: requiredDetails()); samples = checkedFrames(); stateAt = the state function of the stage (default stateAt of timeline-evaluator.js with the execution); hidden = the solids of the set a cutaway hides (cutawayOf().hidden): they hide nothing and hold no camera, the boundaries of the set are still measured
  * @return {Array<object>}
  */
 export function cameraProblems(model, plan, execution = null, options = {}) {
@@ -1576,26 +2462,159 @@ export function cameraProblems(model, plan, execution = null, options = {}) {
     const zone = cameraZone(plan, model);
     const linked = corridorFrames(frames.map((n) => state(n).camera.position), zone, cameraLimit(entry, 'zone_margin_m').bound, (margin) => !cameraFails(entry, 'zone_margin_m', margin));
     const safe = (plan.composition && plan.composition.safe_area) || { x: 0, y: 0, w: 1, h: 1 };
-    const subjects = requiredSubjects(plan);
+    const subjects = requiredSubjects(plan, execution);
     const details = requiredDetails(plan, execution, { model, behaviors: options.behaviors || null });
+    const interactions = requiredInteractions(plan);
+    const views = requiredViews(plan);
+    const sourced = subjects.filter((subject) => Array.isArray(subject.checks));
     const props = options.props || null;
+    const catalog = options.catalog || null;
     const cutAway = new Set(Array.isArray(options.hidden) ? options.hidden : []);
     const zoneRuns = new Runs();
     const subjectRuns = new Runs();
-    const readable = details.map(() => ({ frames: 0, window: 0, first: null, smallest_px: Infinity, worst_occluded: 0, by: null, fails: { framing: 0, size: 0, occluded: 0 } }));
+    const readable = details.map(() => ({ frames: 0, window: 0, first: null, smallest_px: Infinity, worst_occluded: 0, by: null, fails: { framing: 0, size: 0, occluded: 0 }, passed: new Set() }));
+    const held = sourced.map((subject) => ({ window: 0, passed: 0, first: null, failed_at: null, union: new Set(), total: 0, worst_occluded: 0, by: null, smallest_visible: Infinity, smallest_tall: Infinity, smallest_region_px: Infinity, missing: null, covered_frames: 0, covered_by: [], fails: { in_frame: 0, on_frame: 0, occlusion: 0, subject_size: 0, out_of_frame: 0, ...(subject.part_region ? { region_size: 0, region_missing: 0 } : {}) } }));
+    const touched = interactions.map(() => ({ window: 0, passed: 0, first: null, failed_at: null, no_contact: 0, unseen: 0, occluded: 0, worst_occluded: 0, by: null, worst_element: null }));
+    const viewed = views.map(() => ({ window: 0, passed: 0, first: null, failed_at: null, previous: null, worst_off: 0, worst_relative: null, worst_travel_off: 0, worst_travel_relative: null, overhead: 0 }));
     const sampledAt = new Map(frames.map((n, index) => [n, index]));
     const visited = new Set(frames);
     for (const detail of details) for (let n = Math.max(0, detail.first_frame); n <= detail.last_frame; n++) visited.add(n);
+    for (const row of [...sourced, ...interactions, ...views]) for (let n = Math.max(0, row.first_frame); n <= row.last_frame; n++) visited.add(n);
     [...visited].sort((a, b) => a - b).forEach((n) => {
         const t = frameTimeMs(n, fps);
         const current = state(n);
         const camera = current.camera.position;
-        const solids = frameSolids(compiled, current, execution, props).filter((solid) => !cutAway.has(solid.ref));
+        const solids = frameSolids(compiled, current, execution, props, catalog).filter((solid) => !cutAway.has(solid.ref));
         const project = projector(current.camera, aspect);
         const index = sampledAt.has(n) ? sampledAt.get(n) : -1;
         if (index >= 0) sampledChecks(n, index, t, current, camera, solids, project);
         detailChecks(n, t, current, camera, solids, project);
+        requirementChecks(n, t, current, camera, solids, project);
+        viewChecks(n, t, current, camera);
     });
+    /**
+     * The views of the vehicle the source names on a frame of their window (requiredViews()): the camera stands within
+     * tolerance_deg of an azimuth of the view from the front of the vehicle (its heading) and, while it moves
+     * (VIEW_TRAVEL_MIN_MPS, a displacement since the frame before), from its direction of travel (viewOffset()); a
+     * camera over the vehicle has no azimuth and fails the frame.
+     * @param {number} n
+     * @param {number} t
+     * @param {object} current state
+     * @param {number[]} camera position
+     * @return {void}
+     */
+    function viewChecks(n, t, current, camera) {
+        views.forEach((row, k) => {
+            if (n < row.first_frame || n > row.last_frame) return;
+            const record = viewed[k];
+            const vehicle = current.vehicle.position;
+            const moved = record.previous ? [vehicle[0] - record.previous[0], 0, vehicle[2] - record.previous[2]] : null;
+            const moving = moved !== null && Number(current.vehicle.speed_mps) >= VIEW_TRAVEL_MIN_MPS && Math.hypot(moved[0], moved[2]) > EPS;
+            const offset = viewOffset(vehicle, Number(current.vehicle.heading_deg) || 0, moving ? directionToAzimuth(moved) : null, camera, row.relative_deg);
+            record.previous = vehicle;
+            record.window += 1;
+            if (record.first === null) record.first = { frame: n, t_ms: t };
+            if (offset.off_deg === null) record.overhead += 1;
+            if (offset.off_deg !== null && offset.off_deg >= record.worst_off) { record.worst_off = offset.off_deg; record.worst_relative = offset.relative_deg; }
+            if (offset.travel_off_deg !== null && offset.travel_off_deg >= record.worst_travel_off) { record.worst_travel_off = offset.travel_off_deg; record.worst_travel_relative = offset.travel_relative_deg; }
+            const holds = offset.off_deg !== null && offset.off_deg <= row.tolerance_deg + EPS && (offset.travel_off_deg === null || offset.travel_off_deg <= row.tolerance_deg + EPS);
+            if (holds) record.passed += 1;
+            else if (record.failed_at === null) record.failed_at = { frame: n, t_ms: t };
+        });
+    }
+    /**
+     * The requirements of the source on a frame of their window (a plan of sourceWindows()): each subject held to the
+     * checks it lists — in_frame (its share of points inside the safe area at least min_visible), on_frame (a point of it
+     * in frame), occlusion (occluded_frac within its limit), subject_size (subject_height_frac at least its limit),
+     * out_of_frame (no point of it in frame) — a frame passing when every check it lists passes, the points in frame
+     * added up over the window for union_in_frame; each interaction seen when every element of the contacts of its steps
+     * active then (contactElements()) has at least min_visible of its points in frame and is hidden no more than
+     * occluded_frac on the same frame. A point of a subject under the patch of a contact that lies on it then
+     * (contactCovers(): the cloth on the face it wipes) is neither seen nor hidden — not in the share of occlusion, not
+     * added to union_in_frame; the results of the execution (detailChecks()) are read with no patch.
+     * @param {number} n
+     * @param {number} t
+     * @param {object} current state
+     * @param {number[]} camera position
+     * @param {Array<object>} solids
+     * @param {function(number[]): object} project
+     * @return {void}
+     */
+    function requirementChecks(n, t, current, camera, solids, project) {
+        sourced.forEach((subject, k) => {
+            if (n < subject.first_frame || n > subject.last_frame) return;
+            const record = held[k];
+            record.window += 1;
+            if (record.first === null) record.first = { frame: n, t_ms: t };
+            const region = subject.part_region || null;
+            const regions = region ? subject.refs.map((ref) => regionPoints(compiled, current, ref, region)) : null;
+            const points = regions ? regions.flatMap((row) => row.points) : subject.refs.flatMap((ref) => subjectPoints(compiled, current, ref, execution, props, catalog));
+            const missing = regions ? regions.map((row) => row.missing).find((value) => value !== null) || null : null;
+            if (missing) record.missing = missing;
+            record.total = Math.max(record.total, points.length);
+            const covers = contactCovers(compiled, current, execution, props, options.tolerances || null, subject.refs);
+            const onFrame = [];
+            let inSafe = 0;
+            points.forEach((point, i) => {
+                const at = project(point);
+                if (!at.front) return;
+                if (at.x >= 0 && at.x <= 1 && at.y >= 0 && at.y <= 1) {
+                    onFrame.push(point);
+                    if (!covers.some((cover) => underCover(camera, point, cover))) record.union.add(i);
+                }
+                if (at.x >= safe.x && at.x <= safe.x + safe.w && at.y >= safe.y && at.y <= safe.y + safe.h) inSafe += 1;
+            });
+            const visible = points.length > 0 ? inSafe / points.length : 0;
+            const seen = framed(points, project);
+            const tall = seen.rect ? seen.rect.y1 - seen.rect.y0 : 0;
+            const assembly = region && region.kind === 'exposed' ? (solid) => /^part:/.test(solid.ref) : null;
+            const hidden = onFrame.length > 0 ? occlusion(camera, onFrame, solids, (solid) => subject.refs.some((ref) => ownSolid(ref, solid, execution)), covers, subject.refs.some((ref) => /^part:/.test(ref)), assembly) : { fraction: null, by: null, covered: 0 };
+            if (hidden.covered > 0) {
+                record.covered_frames += 1;
+                record.covered_by = [...new Set([...record.covered_by, ...covers.map((cover) => cover.constraint_id)])].sort();
+            }
+            const shown = Array.isArray(hidden.seen) ? framed(hidden.seen, project).rect : null;
+            const regionPx = shown ? Math.max((shown.x1 - shown.x0) * width, (shown.y1 - shown.y0) * height) : 0;
+            const failed = [];
+            if (missing) failed.push('region_missing');
+            if (subject.checks.includes('in_frame') && visible < subject.min_visible - EPS) failed.push('in_frame');
+            if (subject.checks.includes('on_frame') && onFrame.length === 0) failed.push('on_frame');
+            if (subject.checks.includes('occlusion') && hidden.fraction !== null && cameraFails(entry, 'occluded_frac', hidden.fraction)) failed.push('occlusion');
+            if (subject.checks.includes('subject_size') && cameraFails(entry, 'subject_height_frac', tall)) failed.push('subject_size');
+            if (subject.checks.includes('region_size') && cameraFails(entry, 'detail_px', regionPx)) failed.push('region_size');
+            if (subject.checks.includes('out_of_frame') && onFrame.length > 0) failed.push('out_of_frame');
+            if (subject.checks.includes('region_size')) record.smallest_region_px = Math.min(record.smallest_region_px, regionPx);
+            record.smallest_visible = Math.min(record.smallest_visible, visible);
+            record.smallest_tall = Math.min(record.smallest_tall, tall);
+            if (hidden.fraction !== null && hidden.fraction > record.worst_occluded) { record.worst_occluded = hidden.fraction; record.by = hidden.by; }
+            for (const check of failed) record.fails[check] += 1;
+            if (failed.length === 0) record.passed += 1;
+            else if (record.failed_at === null) record.failed_at = { frame: n, t_ms: t };
+        });
+        interactions.forEach((row, k) => {
+            if (n < row.first_frame || n > row.last_frame) return;
+            const record = touched[k];
+            record.window += 1;
+            if (record.first === null) record.first = { frame: n, t_ms: t };
+            const elements = contactElements(compiled, current, execution, row.step_ids, t, solids);
+            let ok = elements.length > 0;
+            if (!ok) record.no_contact += 1;
+            for (const element of elements) {
+                const inFrame = framed(element.points, project).inFrame;
+                const hidden = occlusion(camera, inFrame, solids, (solid) => element.own.some((ref) => ownSolid(ref, solid, execution)));
+                if (hidden.fraction !== null && hidden.fraction > record.worst_occluded) { record.worst_occluded = hidden.fraction; record.by = hidden.by; record.worst_element = element.name; }
+                if (inFrame.length / element.points.length < row.min_visible - EPS) {
+                    if (ok) record.unseen += 1;
+                    ok = false;
+                } else if (hidden.fraction !== null && cameraFails(entry, 'occluded_frac', hidden.fraction)) {
+                    if (ok) record.occluded += 1;
+                    ok = false;
+                }
+            }
+            if (ok) record.passed += 1;
+            else if (record.failed_at === null) record.failed_at = { frame: n, t_ms: t };
+        });
+    }
     /**
      * The zone and subject rules on a sampled frame.
      * @param {number} n
@@ -1618,8 +2637,8 @@ export function cameraProblems(model, plan, execution = null, options = {}) {
             if (cameraFails(entry, 'zone_margin_m', margin.margin_m)) zoneRuns.add(`${margin.reason}|${margin.ref}`, index, n, -margin.margin_m, { ...margin, t_ms: t, position: camera });
         }
         for (const subject of subjects) {
-            if (t < subject.from_ms || t > subject.to_ms) continue;
-            const points = subjectPoints(compiled, current, subject.ref, execution, props);
+            if (Array.isArray(subject.checks) || t < subject.from_ms || t > subject.to_ms) continue;
+            const points = subjectPoints(compiled, current, subject.ref, execution, props, catalog);
             if (points.length === 0) continue;
             const seen = framed(points, project);
             let inSafe = 0;
@@ -1635,7 +2654,7 @@ export function cameraProblems(model, plan, execution = null, options = {}) {
             if (cameraFails(entry, 'subject_height_frac', tall)) {
                 subjectRuns.add(`size|${subject.index}`, index, n, -tall, { subject, reason: 'size', value: tall, t_ms: t });
             }
-            const hidden = occlusion(camera, seen.inFrame, solids, (solid) => ownSolid(subject.ref, solid, execution));
+            const hidden = occlusion(camera, seen.inFrame, solids, (solid) => ownSolid(subject.ref, solid, execution), [], /^part:/.test(subject.ref));
             if (hidden.fraction !== null && cameraFails(entry, 'occluded_frac', hidden.fraction)) {
                 subjectRuns.add(`occluded|${subject.index}`, index, n, hidden.fraction, { subject, reason: 'occluded', value: hidden.fraction, by: hidden.by, t_ms: t });
             }
@@ -1658,7 +2677,7 @@ export function cameraProblems(model, plan, execution = null, options = {}) {
             const record = readable[k];
             record.window += 1;
             if (record.first === null) record.first = { frame: n, t_ms: t };
-            const points = detailPoints(compiled, current, detail, execution, props);
+            const points = detailPoints(compiled, current, detail, execution, props, catalog);
             if (detail.clear_of) {
                 const person = /^character:(CH\d+)$/.exec(detail.ref);
                 const shown = !person || !current.characters[person[1]] || current.characters[person[1]].visible !== false;
@@ -1668,7 +2687,7 @@ export function cameraProblems(model, plan, execution = null, options = {}) {
                 if (!shown) record.fails.vanished = (record.fails.vanished || 0) + 1;
                 else if (!bike) record.fails.framing += 1;
                 else if (inside > 0) record.fails.beside = (record.fails.beside || 0) + 1;
-                else record.frames += 1;
+                else { record.frames += 1; record.passed.add(n); }
                 return;
             }
             if (points.length === 0) {
@@ -1678,13 +2697,13 @@ export function cameraProblems(model, plan, execution = null, options = {}) {
             const seen = framed(points, project);
             const px = seen.rect ? Math.max((seen.rect.x1 - seen.rect.x0) * width, (seen.rect.y1 - seen.rect.y0) * height) : 0;
             const target = detail.surface ? detail.surface.target : detail.ref;
-            const hidden = occlusion(camera, seen.inFrame, solids, (solid) => ownSolid(target, solid, execution) || ownSolid(detail.ref, solid, execution));
+            const hidden = occlusion(camera, seen.inFrame, solids, (solid) => ownSolid(target, solid, execution) || ownSolid(detail.ref, solid, execution), [], !detail.surface && /^part:/.test(detail.ref));
             record.smallest_px = Math.min(record.smallest_px, px);
             if (hidden.fraction !== null && hidden.fraction > record.worst_occluded) { record.worst_occluded = hidden.fraction; record.by = hidden.by; }
-            if (seen.inFrame.length / points.length < DETAIL_IN_FRAME_SHARE) record.fails.framing += 1;
+            if (seen.inFrame.length / points.length < (finite(detail.min_visible) ? detail.min_visible : DETAIL_IN_FRAME_SHARE) - EPS) record.fails.framing += 1;
             else if (!detail.lit_point && cameraFails(entry, 'detail_px', px)) record.fails.size += 1;
             else if (hidden.fraction !== null && cameraFails(entry, 'occluded_frac', hidden.fraction)) record.fails.occluded += 1;
-            else record.frames += 1;
+            else { record.frames += 1; record.passed.add(n); }
         });
     }
     const problems = [];
@@ -1741,10 +2760,16 @@ export function cameraProblems(model, plan, execution = null, options = {}) {
         const driver = driverAt(compiled, plan, 'look_at', TURNING_FUNCTION_KINDS, at.t_ms);
         const occluded = record.fails.occluded > 0 && record.fails.occluded >= record.fails.size && record.fails.occluded >= record.fails.framing;
         const smallest = Number.isFinite(record.smallest_px) ? record.smallest_px : 0;
-        const what = `kết quả ${detail.id} (${detail.kind} của ${detail.ref}${detail.surface ? `, dấu ${detail.surface.id}` : ''})`;
-        const counted = `${record.frames}/${detail.min_frames} khung cần (trong ${record.window} khung xuất của khoảng ${fixed(detail.from_ms, 0)}–${fixed(detail.end_ms, 0)} ms)`;
+        const what = detail.kind === 'requirement'
+            ? `kết quả nguồn ${detail.group} (${detail.requirement_id}: ${detail.ref} đọc trên chính nó)`
+            : `kết quả ${detail.id} (${detail.kind} của ${detail.ref}${detail.surface ? `, dấu ${detail.surface.id}` : ''}${detail.requirement_id ? `, yêu cầu ${detail.requirement_id}` : ''})`;
+        const exported = record.window > 0 ? `${record.window} khung xuất ${detail.first_frame}–${detail.last_frame} (${fixed(frameTimeMs(detail.first_frame, fps), 0)}–${fixed(frameTimeMs(detail.last_frame, fps), 0)} ms)` : '0 khung xuất';
+        const counted = `${record.frames}/${detail.min_frames} khung cần (trong ${exported}${detail.source_ms ? ` của cửa sổ nguồn ${fixed(detail.source_ms[0], 0)}–${fixed(detail.source_ms[1], 0)} ms` : ` của khoảng ${fixed(detail.from_ms, 0)}–${fixed(detail.end_ms, 0)} ms`})`;
+        const owner = requirementFields(detail);
+        const share = finite(detail.min_visible) ? detail.min_visible : DETAIL_IN_FRAME_SHARE;
         if (detail.clear_of) {
             problems.push(cameraProblem(plan, {
+                ...owner,
                 code: 'camera.detail_unreadable', step_id: detail.step_id, actor: detail.actor, event_ids: detail.event_ids, binding_id: detail.binding_id, t_ms: at.t_ms, frame: at.frame, path: detail.path,
                 expected: { measure: 'clear_of', result: detail.id, subject: detail.ref, clear_of: detail.clear_of, max_overlap_points: 0, min_frames: detail.min_frames },
                 actual: { readable_frames: record.frames, window_frames: record.window, worst_overlap_points: record.overlap || 0, failed: { ...record.fails } },
@@ -1754,8 +2779,9 @@ export function cameraProblems(model, plan, execution = null, options = {}) {
         }
         if (detail.lit_point) {
             problems.push(cameraProblem(plan, {
+                ...owner,
                 code: occluded ? 'camera.obstructed' : 'camera.detail_unreadable', step_id: detail.step_id, actor: detail.actor, event_ids: detail.event_ids, binding_id: detail.binding_id, t_ms: at.t_ms, frame: at.frame, path: detail.path,
-                expected: { measure: occluded ? 'occluded_frac' : 'lit_point', result: detail.id, subject: detail.ref, min_frames: detail.min_frames, max_occluded_frac: values.max_occluded_frac, in_frame_share: DETAIL_IN_FRAME_SHARE },
+                expected: { measure: occluded ? 'occluded_frac' : 'lit_point', result: detail.id, subject: detail.ref, min_frames: detail.min_frames, max_occluded_frac: values.max_occluded_frac, in_frame_share: share },
                 actual: { readable_frames: record.frames, window_frames: record.window, worst_occluded_frac: record.worst_occluded, by: record.by, failed: { ...record.fails } },
                 message: occluded
                     ? `${what}: chấm sáng của ${detail.ref} bị ${record.by || 'vật khác'} che (tới ${fixed(record.worst_occluded * 100, 0)}%) nên chỉ thấy ở ${counted} — sửa ${sourceText(driver)} hoặc vị trí người/vật của step trong nguồn, không tự dời camera`
@@ -1764,6 +2790,7 @@ export function cameraProblems(model, plan, execution = null, options = {}) {
             return;
         }
         problems.push(cameraProblem(plan, {
+            ...owner,
             code: occluded ? 'camera.obstructed' : 'camera.detail_unreadable',
             step_id: detail.step_id,
             actor: detail.actor,
@@ -1772,11 +2799,100 @@ export function cameraProblems(model, plan, execution = null, options = {}) {
             t_ms: at.t_ms,
             frame: at.frame,
             path: detail.path,
-            expected: { measure: occluded ? 'occluded_frac' : 'detail_px', result: detail.id, subject: detail.ref, min_frames: detail.min_frames, min_detail_px: values.min_detail_px, max_occluded_frac: values.max_occluded_frac, in_frame_share: DETAIL_IN_FRAME_SHARE },
+            expected: { measure: occluded ? 'occluded_frac' : 'detail_px', result: detail.id, subject: detail.ref, min_frames: detail.min_frames, min_detail_px: values.min_detail_px, max_occluded_frac: values.max_occluded_frac, in_frame_share: share },
             actual: { readable_frames: record.frames, window_frames: record.window, smallest_px: smallest, worst_occluded_frac: record.worst_occluded, by: record.by, failed: { ...record.fails } },
             message: occluded
                 ? `${what} bị ${record.by || 'vật khác'} che (tới ${fixed(record.worst_occluded * 100, 0)}%) nên chỉ đọc được ở ${counted} — sửa ${sourceText(driver)} hoặc vị trí người/vật của step trong nguồn, không tự dời camera`
-                : `${what} chỉ đọc được ở ${counted}: ${record.window === 0 ? 'không có khung xuất nào trong khoảng đó' : `nhỏ nhất ${fixed(smallest, 0)} px (cần ${values.min_detail_px} px), ${record.fails.framing} khung không đủ nửa trong khung hình`} — sửa ${sourceText(driver)} hoặc thời lượng step trong nguồn, không tự dời camera`,
+                : `${what} chỉ đọc được ở ${counted}: ${record.window === 0 ? 'không có khung xuất nào trong khoảng đó' : `nhỏ nhất ${fixed(smallest, 0)} px (cần ${values.min_detail_px} px), ${record.fails.framing} khung có ít hơn ${fixed(share * 100, 0)}% điểm trong khung hình`} — sửa ${sourceText(driver)} hoặc thời lượng step trong nguồn, không tự dời camera`,
+        }));
+    });
+    const groups = new Map();
+    details.forEach((detail, k) => {
+        if (typeof detail.group !== 'string') return;
+        if (!groups.has(detail.group)) groups.set(detail.group, []);
+        groups.get(detail.group).push(k);
+    });
+    for (const [group, members] of groups) {
+        if (members.length < 2 || members.some((k) => readable[k].frames < details[k].min_frames)) continue;
+        const needed = Math.max(...members.map((k) => details[k].min_frames));
+        const together = [...readable[members[0]].passed].filter((n) => members.every((k) => readable[k].passed.has(n))).sort((a, b) => a - b);
+        if (together.length >= needed) continue;
+        const lead = details[members[0]];
+        const at = readable[members[0]].first || { frame: null, t_ms: lead.from_ms };
+        const driver = driverAt(compiled, plan, 'look_at', TURNING_FUNCTION_KINDS, at.t_ms);
+        problems.push(cameraProblem(plan, {
+            ...requirementFields(lead),
+            code: 'camera.detail_unreadable', step_id: lead.step_id, actor: lead.actor, event_ids: lead.event_ids, binding_id: lead.binding_id, t_ms: at.t_ms, frame: at.frame, path: lead.path,
+            expected: { measure: 'simultaneous', group, requirements: [...new Set(members.map((k) => details[k].requirement_id))], subjects: members.map((k) => details[k].ref), min_frames: needed },
+            actual: { together_frames: together.length, frames: together, readable_frames: Object.fromEntries(members.map((k) => [details[k].key, readable[k].frames])) },
+            message: `kết quả nguồn ${group}: ${members.map((k) => details[k].ref).join(', ')} mỗi thứ đọc được riêng nhưng chỉ cùng đọc được ở ${together.length}/${needed} khung — các thành phần của một kết quả phải cùng đạt trên những khung được tính; sửa ${sourceText(driver)} hoặc vị trí người/vật của step trong nguồn, không tự dời camera`,
+        }));
+    }
+    sourced.forEach((subject, k) => {
+        const record = held[k];
+        const unionShare = record.total > 0 ? record.union.size / record.total : 0;
+        const unionOk = !subject.checks.includes('union_in_frame') || unionShare >= subject.min_visible - EPS;
+        const needed = countedFrames(plan) ? subject.min_frames : Math.min(subject.min_frames, Math.max(record.window, 1));
+        if (record.passed >= needed && unionOk) return;
+        const worst = Object.entries(record.fails).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0];
+        const check = record.passed < needed ? (record.missing ? 'region_missing' : worst[1] > 0 ? worst[0] : 'measured_frames') : 'union_in_frame';
+        const at = record.failed_at || record.first || { frame: subject.first_frame, t_ms: subject.from_ms };
+        const driver = driverAt(compiled, plan, 'look_at', check === 'subject_size' ? [...TURNING_FUNCTION_KINDS, 'zoom'] : TURNING_FUNCTION_KINDS, at.t_ms);
+        const code = check === 'occlusion' ? 'camera.obstructed'
+            : check === 'out_of_frame' ? 'camera.framing_mismatch'
+                : check === 'union_in_frame' || subject.scope === 'detail' ? 'camera.detail_unreadable' : 'camera.subject_unreadable';
+        const span = `khung ${subject.first_frame}–${subject.last_frame} (${fixed(subject.from_ms, 0)}–${fixed(subject.to_ms, 0)} ms)`;
+        const counted = `${record.passed}/${needed} khung cần đạt (trong ${record.window} khung của ${span})`;
+        const text = {
+            in_frame: `${subjectText(subject)} không nằm trọn trong vùng an toàn của khung (ít nhất ${fixed(Number.isFinite(record.smallest_visible) ? record.smallest_visible * 100 : 0, 0)}%, cần ${fixed(subject.min_visible * 100, 0)}%) — đạt ở ${counted}`,
+            on_frame: `${subjectText(subject)} không có mặt trong khung ở ${record.fails.on_frame} khung — đạt ở ${counted}`,
+            occlusion: subject.refs.includes(record.by)
+                ? `${subject.part_region && subject.part_region.kind === 'lens' ? `mặt kính của ${subjectText(subject)} quay khỏi camera — vỏ của chính đèn che` : `${subjectText(subject)} quay mặt khuất về camera — chính nó che`} tới ${fixed(record.worst_occluded * 100, 0)}% (tối đa ${fixed(values.max_occluded_frac * 100, 0)}%) — đạt ở ${counted}`
+                : `${subjectText(subject)} bị ${record.by || 'vật khác'} che tới ${fixed(record.worst_occluded * 100, 0)}% (tối đa ${fixed(values.max_occluded_frac * 100, 0)}%) — đạt ở ${counted}`,
+            subject_size: `${subjectText(subject)} chỉ cao ${fixed(Number.isFinite(record.smallest_tall) ? record.smallest_tall * 100 : 0, 1)}% khung (cần ít nhất ${fixed(values.min_subject_height_frac * 100, 1)}%) — đạt ở ${counted}`,
+            out_of_frame: `${subjectText(subject)} phải ở ngoài khung nhưng có mặt ở ${record.fails.out_of_frame} khung của ${span}`,
+            union_in_frame: `camera quét ${subjectText(subject)} nhưng cộng dồn cả cửa sổ chỉ thấy ${fixed(unionShare * 100, 0)}% điểm của nó (cần ${fixed(subject.min_visible * 100, 0)}%)`,
+            region_size: `phần kết cấu lộ ra của ${subjectText(subject)} chỉ thấy được ${fixed(Number.isFinite(record.smallest_region_px) ? record.smallest_region_px : 0, 0)} px (cần ít nhất ${values.min_detail_px} px, đo trên phần thấy được, không trên cả part) — đạt ở ${counted}`,
+            region_missing: `model không cho vùng ${subject.part_region ? subject.part_region.kind : ''} của ${subjectText(subject)} (${{ lens: 'không có mặt kính đèn', anchors: `thiếu anchor ${subject.part_region ? subject.part_region.anchors.join(', ') : ''} của binding`, span: 'không có bề mặt nào giữa hai anchor', exposed: 'không có mesh' }[record.missing] || record.missing}) — không thay bằng cả part, không đạt ở khung nào`,
+            measured_frames: `${subjectText(subject)} chỉ được đo ở ${record.window}/${needed} khung cần đạt của ${span} — số khung cần đạt không giảm theo số khung đã đo`,
+        }[check];
+        problems.push(cameraProblem(plan, {
+            ...requirementFields(subject),
+            code, ...stepAt(plan, at.t_ms), t_ms: at.t_ms, frame: at.frame, path: subject.path,
+            expected: { measure: check, requirement: subject.requirement_id, scope: subject.scope, aggregation: subject.aggregation, checks: subject.checks, subjects: subject.refs, ...(subject.active_of ? { active_of: subject.active_of } : {}), ...(subject.part_region ? { region: subject.part_region.kind, min_detail_px: values.min_detail_px } : {}), min_frames: needed, min_visible: subject.min_visible, safe_area: safe, max_occluded_frac: values.max_occluded_frac, min_subject_height_frac: values.min_subject_height_frac },
+            actual: { passed_frames: record.passed, window_frames: record.window, failed: { ...record.fails }, union_visible: unionShare, smallest_visible: Number.isFinite(record.smallest_visible) ? record.smallest_visible : null, smallest_height_frac: Number.isFinite(record.smallest_tall) ? record.smallest_tall : null, worst_occluded_frac: record.worst_occluded, by: record.by, ...(record.covered_frames > 0 ? { contact_covered_frames: record.covered_frames, contact_covers: record.covered_by } : {}), ...(subject.part_region ? { smallest_region_px: Number.isFinite(record.smallest_region_px) ? record.smallest_region_px : null, missing: record.missing } : {}) },
+            message: `yêu cầu ${subject.requirement_id}: ${text} — sửa ${sourceText(driver)} hoặc vị trí người/vật trong nguồn của shot, không tự dời camera`,
+        }));
+    });
+    interactions.forEach((row, k) => {
+        const record = touched[k];
+        const needed = countedFrames(plan) ? row.min_frames : Math.min(row.min_frames, Math.max(record.window, 1));
+        if (record.passed >= needed) return;
+        const at = record.failed_at || record.first || { frame: row.first_frame, t_ms: row.from_ms };
+        const driver = driverAt(compiled, plan, 'look_at', TURNING_FUNCTION_KINDS, at.t_ms);
+        const occluded = record.occluded > 0 && record.occluded >= record.unseen;
+        problems.push(cameraProblem(plan, {
+            ...requirementFields(row),
+            code: occluded ? 'camera.obstructed' : 'camera.detail_unreadable', ...stepAt(plan, at.t_ms), t_ms: at.t_ms, frame: at.frame, path: row.path,
+            expected: { measure: 'contact_visible', requirement: row.requirement_id, steps: row.step_ids, target: row.ref, min_frames: needed, min_visible: row.min_visible, max_occluded_frac: values.max_occluded_frac },
+            actual: { passed_frames: record.passed, window_frames: record.window, no_contact_frames: record.no_contact, unseen_frames: record.unseen, occluded_frames: record.occluded, worst_occluded_frac: record.worst_occluded, by: record.by, worst_element: record.worst_element },
+            message: `yêu cầu ${row.requirement_id}: tay, đầu dụng cụ và điểm chạm của ${row.step_ids.join(', ')} chỉ cùng thấy rõ ở ${record.passed}/${needed} khung (trong ${record.window} khung ${row.first_frame}–${row.last_frame}; ${record.no_contact} khung chưa có tiếp xúc, ${record.unseen} khung ra ngoài khung, ${record.occluded} khung bị ${record.by || 'vật khác'} che tới ${fixed(record.worst_occluded * 100, 0)}%) — sửa ${sourceText(driver)} hoặc vị trí người/vật của step trong nguồn, không tự dời camera`,
+        }));
+    });
+    views.forEach((row, k) => {
+        const record = viewed[k];
+        const needed = countedFrames(plan) ? row.min_frames : Math.min(row.min_frames, Math.max(record.window, 1));
+        if (record.passed >= needed) return;
+        const at = record.failed_at || record.first || { frame: row.first_frame, t_ms: row.from_ms };
+        const driver = driverAt(compiled, plan, 'look_at', TURNING_FUNCTION_KINDS, at.t_ms);
+        const allowed = row.relative_deg.map((value) => `${fixed(value, 0)}°`).join(' hoặc ');
+        const travel = record.worst_travel_relative === null ? '' : `, ở ${fixed(record.worst_travel_relative, 0)}° so với hướng chạy (lệch ${fixed(record.worst_travel_off, 0)}°)`;
+        problems.push(cameraProblem(plan, {
+            ...requirementFields(row),
+            code: 'camera.framing_mismatch', ...stepAt(plan, at.t_ms), t_ms: at.t_ms, frame: at.frame, path: row.path,
+            expected: { measure: 'view_direction', requirement: row.requirement_id, view: row.view, relative_deg: row.relative_deg, tolerance_deg: row.tolerance_deg, min_frames: needed },
+            actual: { passed_frames: record.passed, window_frames: record.window, worst_off_deg: record.worst_off, worst_relative_deg: record.worst_relative, worst_travel_off_deg: record.worst_travel_off, worst_travel_relative_deg: record.worst_travel_relative, overhead_frames: record.overhead },
+            message: `yêu cầu ${row.requirement_id}: bố cục nguồn cho thấy xe ${VIEW_TEXT[row.view] || row.view} (camera ở ${allowed} tính từ đầu xe và từ hướng chạy, lệch tối đa ${fixed(row.tolerance_deg, 0)}°) nhưng camera đứng ở ${record.worst_relative === null ? '— (ngay trên xe)' : `${fixed(record.worst_relative, 0)}°`} so với đầu xe (lệch ${fixed(record.worst_off, 0)}°)${travel} — đạt ở ${record.passed}/${needed} khung (trong ${record.window} khung ${row.first_frame}–${row.last_frame}) — sửa ${sourceText(driver)} hoặc vị trí, hướng chạy của xe trong nguồn của shot; không đổi sang góc nhìn khác, không tự dời camera`,
         }));
     });
     const motion = plan.camera && plan.camera.plan ? [] : cameraMotion(model, plan, execution, {
@@ -1878,7 +2994,8 @@ export const FACE_MAX_DEG = 90;
  */
 export function faceProblems(plan, frames, state, aspect, people, tolerances = null) {
     const entry = tolerances ? toleranceEntry(tolerances, 'result') : null;
-    const needed = Math.min(frames.length, entry && Number.isFinite(entry.min_frames) ? entry.min_frames : 6);
+    const minimum = entry && Number.isFinite(entry.min_frames) ? entry.min_frames : 6;
+    const needed = countedFrames(plan) ? minimum : Math.min(frames.length, minimum);
     const problems = [];
     for (const person of people) {
         if (!person || person.face_visibility !== 'visible') continue;
@@ -1958,45 +3075,210 @@ export function maskProblems(measurements, context) {
  * `frame` may lie between two frames of the shot (a frame of a sequence whose used range does not start on one).
  * The details are the ones requiredDetails() reads with the library: each part a result is read on is its own
  * measure (`key`), and a result read clear of the vehicle carries `clear_of`. A lit point (`lit_point`) is measured on
- * its lamp at LIT_POINT_MASK_SCALE.
+ * its lamp at LIT_POINT_MASK_SCALE. A requirement of the source (a plan of sourceWindows()) is measured on each of its
+ * references (for an active region, the props activeRefs() gives it), with what it asks (`requirement_id`, `mandatory`, `checks`, `min_frames`, its frames, the region of a part of the part regions contract (`region`, partRegionOf()), and for a detail its
+ * `group` and `reads` "result"); one that lists neither occlusion nor subject_size, or must stay out of frame, is not
+ * measured here.
  * @param {object} plan
  * @param {object|null} execution
  * @param {number} frame
  * @param {{model?:object|null, behaviors?:object|null}|null} library
- * @return {Array<{ref:string, path:string, key?:string, clear_of?:string|null, lit_point?:boolean, binding_id:string|null, step_id:string|null, actor:string|null, event_ids:string[], fallback?:string, scale?:number, held?:string|null}>}
+ * @return {Array<{ref:string, path:string, key?:string, clear_of?:string|null, lit_point?:boolean, binding_id:string|null, step_id:string|null, actor:string|null, event_ids:string[], fallback?:string, scale?:number, held?:string|null, requirement_id?:string, mandatory?:boolean, checks?:string[], group?:string, reads?:string, region?:{kind:string, anchors:string[], binding_id:string|null}}>}
  */
 export function maskSubjectsAt(plan, execution, frame, library = null) {
     const fps = Number((plan && plan.output && plan.output.fps) || 24);
     const t = frameTimeMs(frame, fps);
     const out = [];
-    for (const subject of requiredSubjects(plan)) {
-        if (t >= subject.from_ms && t <= subject.to_ms) out.push({ ref: subject.ref, path: subject.path, binding_id: null, step_id: null, actor: null, event_ids: [] });
+    for (const subject of requiredSubjects(plan, execution)) {
+        if (t < subject.from_ms || t > subject.to_ms) continue;
+        if (!Array.isArray(subject.checks)) {
+            out.push({ ref: subject.ref, path: subject.path, binding_id: null, step_id: null, actor: null, event_ids: [] });
+            continue;
+        }
+        if (!sourceMaskSubject(subject)) continue;
+        for (const ref of subject.refs) out.push(sourceMaskItem(subject, ref));
     }
-    const points = new Map((isObject(execution) && Array.isArray(execution.interaction_points) ? execution.interaction_points : []).filter(isObject).map((point) => [point.id, point]));
+    const points = interactionPointsOf(execution);
     for (const detail of requiredDetails(plan, execution, library)) {
         if (frame < detail.first_frame || frame > detail.last_frame) continue;
-        let ref = detail.surface ? detail.surface.target : detail.ref;
-        if (ref.startsWith('point:') && points.has(ref) && typeof points.get(ref).frame === 'string') ref = points.get(ref).frame;
-        const hand = /^(?:effector:)?(CH\d+)\.(hand_[lr])$/.exec(ref) || /^hand:(CH\d+)\.(?:hand_)?([lr])$/.exec(ref);
-        const person = /^(?:effector:|hand:)?(CH\d+)\./.exec(ref);
-        if (hand) ref = `${hand[1]}.${hand[2].startsWith('hand_') ? hand[2] : `hand_${hand[2]}`}`;
-        else if (person) ref = `character:${person[1]}`;
-        const fields = { path: detail.path, key: detail.key, binding_id: detail.binding_id, step_id: detail.step_id, actor: detail.actor, event_ids: detail.event_ids, min_frames: detail.min_frames };
-        if (detail.surface && typeof detail.surface.id === 'string') {
-            out.push({ ref: `surface:${detail.surface.id}`, ...fields, fallback: ref, scale: MARK_MASK_SCALE, held: null });
-            continue;
-        }
-        if (detail.clear_of) {
-            out.push({ ref, ...fields, clear_of: detail.clear_of, held: null });
-            continue;
-        }
-        if (detail.lit_point) {
-            out.push({ ref, ...fields, lit_point: true, scale: LIT_POINT_MASK_SCALE, held: /^(?:tool|part|object):/.test(ref) ? ref : null });
-            continue;
-        }
-        out.push({ ref, ...fields, held: /^(?:tool|part|object):/.test(ref) ? ref : null });
+        out.push(detailMaskItem(detail, points));
     }
     return out;
+}
+
+/**
+ * @param {object|null} execution
+ * @return {Map<string, object>} the interaction points of the execution by id
+ */
+function interactionPointsOf(execution) {
+    return new Map((isObject(execution) && Array.isArray(execution.interaction_points) ? execution.interaction_points : []).filter(isObject).map((point) => [point.id, point]));
+}
+
+/**
+ * What the ID pass measures for a detail of requiredDetails() (an item of maskSubjectsAt()): a surface on its mark, a
+ * hand on that hand, another effector on its person, an object of the scene on itself.
+ * @param {object} detail a row of requiredDetails()
+ * @param {Map<string, object>} points interactionPointsOf()
+ * @return {object}
+ */
+function detailMaskItem(detail, points) {
+    let ref = detail.surface ? detail.surface.target : detail.ref;
+    if (ref.startsWith('point:') && points.has(ref) && typeof points.get(ref).frame === 'string') ref = points.get(ref).frame;
+    const hand = /^(?:effector:)?(CH\d+)\.(hand_[lr])$/.exec(ref) || /^hand:(CH\d+)\.(?:hand_)?([lr])$/.exec(ref);
+    const person = /^(?:effector:|hand:)?(CH\d+)\./.exec(ref);
+    if (hand) ref = `${hand[1]}.${hand[2].startsWith('hand_') ? hand[2] : `hand_${hand[2]}`}`;
+    else if (person) ref = `character:${person[1]}`;
+    const fields = {
+        path: detail.path, key: detail.key, binding_id: detail.binding_id, step_id: detail.step_id, actor: detail.actor, event_ids: detail.event_ids, min_frames: detail.min_frames,
+        ...(typeof detail.requirement_id === 'string' ? { requirement_id: detail.requirement_id, mandatory: detail.mandatory === true, group: detail.group, reads: 'result' } : {}),
+    };
+    if (detail.surface && typeof detail.surface.id === 'string') return { ref: `surface:${detail.surface.id}`, ...fields, fallback: ref, scale: MARK_MASK_SCALE, held: null };
+    if (detail.clear_of) return { ref, ...fields, clear_of: detail.clear_of, held: null };
+    if (detail.lit_point) return { ref, ...fields, lit_point: true, scale: LIT_POINT_MASK_SCALE, held: /^(?:tool|part|object):/.test(ref) ? ref : null };
+    return { ref, ...fields, held: /^(?:tool|part|object):/.test(ref) ? ref : null };
+}
+
+/**
+ * The frames of a shot the ID pass must measure for the requirements of the source of a plan of COUNTED_VERSIONS
+ * (countedFrames()): every frame of the window of each requirement it measures (sourceMaskSubject()) and of each detail
+ * a requirement of results reads (requiredDetails() rows naming a requirement), sorted, so that it counts min_frames on
+ * the same frames as the camera check; none for any other plan, measured on its samples.
+ * @param {object} plan
+ * @param {object|null} execution
+ * @param {{model?:object|null, behaviors?:object|null}|null} library the manifest of the 3D model and the behavior catalogue the execution pins
+ * @return {number[]}
+ */
+export function requirementFrames(plan, execution = null, library = null) {
+    if (!countedFrames(plan)) return [];
+    const frames = new Set();
+    for (const subject of requiredSubjects(plan, execution)) {
+        if (!sourceMaskSubject(subject)) continue;
+        for (let n = Math.max(0, subject.first_frame); n <= subject.last_frame; n++) frames.add(n);
+    }
+    for (const detail of requiredDetails(plan, execution, library)) {
+        if (typeof detail.requirement_id !== 'string') continue;
+        for (let n = Math.max(0, detail.first_frame); n <= detail.last_frame; n++) frames.add(n);
+    }
+    return [...frames].sort((a, b) => a - b);
+}
+
+/**
+ * @param {object} subject a row of requiredSubjects()
+ * @return {boolean} whether the ID pass measures a requirement of the source: one with checks that lists occlusion or subject_size and need not stay out of frame
+ */
+function sourceMaskSubject(subject) {
+    return Array.isArray(subject.checks) && subject.scope !== 'absent' && subject.checks.some((check) => check === 'occlusion' || check === 'subject_size');
+}
+
+/**
+ * @param {object} subject a row of requiredSubjects()
+ * @param {string} ref one of its references
+ * @return {object} what the ID pass measures for that reference of the requirement (an item of maskSubjectsAt())
+ */
+function sourceMaskItem(subject, ref) {
+    return {
+        ref, path: subject.path, key: `${subject.path}#${ref}`, binding_id: null, step_id: null, actor: null, event_ids: [],
+        requirement_id: subject.requirement_id, mandatory: subject.mandatory, checks: subject.checks, min_frames: subject.min_frames, first_frame: subject.first_frame, last_frame: subject.last_frame,
+        ...(subject.part_region ? { region: subject.part_region } : {}),
+    };
+}
+
+/**
+ * @param {object} item an item of maskSubjectsAt() for a requirement of the source
+ * @param {{frame:number, t_ms:number}} first the first measured frame of it, or the first frame of its window
+ * @return {object} the tally renderLayerProblems() keeps for it over the measured frames
+ */
+function heldRecord(item, first) {
+    return { item, measured: 0, passed: 0, occluded: 0, size: 0, region_size: 0, missing: 0, worst_occluded: 0, smallest_tall: Infinity, smallest_region_px: Infinity, first, failed_at: null, frames: new Map(), inconsistent: new Set() };
+}
+
+/**
+ * @param {object} item an item of maskSubjectsAt() for a detail of the execution
+ * @param {{frame:number, t_ms:number}} first the first measured frame of it, or the first frame of its window
+ * @return {object} the tally renderLayerProblems() keeps for it over the measured frames
+ */
+function detailRecord(item, first) {
+    return { item, measured: 0, readable: 0, occluded: 0, size: 0, smallest_px: Infinity, worst_occluded: 0, beside: 0, absent: 0, vanished: 0, no_lens: 0, worst_overlap: 0, first, passed: new Set(), frames: new Map(), inconsistent: new Set() };
+}
+
+/**
+ * Keeps one outcome per frame of a tally (`frames`: frame → 'pass' or the comma list of what failed on it): a frame
+ * measured twice counts once; two failing measures of it keep every reason of both; a pass and a failure of the same
+ * frame keep the failure and name the frame in `inconsistent` — the evidence of a frame is never the favourable one.
+ * @param {{frames:Map<number, string>, inconsistent:Set<number>}} record
+ * @param {number} frame
+ * @param {string[]} reasons what failed on the frame, [] when it passed
+ * @return {void}
+ */
+function markFrame(record, frame, reasons) {
+    const outcome = reasons.length === 0 ? 'pass' : [...new Set(reasons)].sort().join(',');
+    const before = record.frames.get(frame);
+    if (before === undefined || before === outcome) {
+        record.frames.set(frame, outcome);
+        return;
+    }
+    if (before === 'pass' || outcome === 'pass') record.inconsistent.add(frame);
+    const merged = [...(before === 'pass' ? [] : before.split(',')), ...reasons];
+    record.frames.set(frame, [...new Set(merged)].sort().join(','));
+}
+
+/**
+ * Settles a tally on its distinct frames: `measured` the frames measured, `passed` (or `readable` with `passed_frames`)
+ * those whose every measure passed, and one count per reason that failed on a frame (a frame failing for two reasons is
+ * counted under both, as one frame each).
+ * @param {{frames:Map<number, string>, inconsistent:Set<number>}} record
+ * @param {string[]} reasons the reasons the tally counts
+ * @return {{measured:number, passed:Set<number>, counts:Object<string, number>, frames:{measured:number[], passed:number[], inconsistent:number[]}}}
+ */
+function settleFrames(record, reasons) {
+    const counts = Object.fromEntries(reasons.map((reason) => [reason, 0]));
+    const passed = new Set();
+    for (const [frame, outcome] of record.frames) {
+        if (outcome === 'pass') {
+            passed.add(frame);
+            continue;
+        }
+        for (const reason of outcome.split(',')) if (reason in counts) counts[reason] += 1;
+    }
+    const sorted = (values) => [...values].sort((a, b) => a - b);
+    return { measured: record.frames.size, passed, counts, frames: { measured: sorted(record.frames.keys()), passed: sorted(passed), inconsistent: sorted(record.inconsistent) } };
+}
+
+/**
+ * The problem of a requirement of the source the ID pass did not see met on min_frames frames of a plan of
+ * COUNTED_VERSIONS: what failed most — the model gives no region (missing), hidden (occluded), too short (size), the
+ * part of a structure seen too small (region_size) — or, nothing failing, too few frames measured (measured_frames).
+ * @param {object} plan
+ * @param {object} record heldRecord()
+ * @param {number} needed min_frames of the requirement
+ * @param {{frame:number, t_ms:number}} at
+ * @param {{step_id:string|null, event_ids:string[]}} step
+ * @param {object} values the camera tolerances
+ * @return {object}
+ */
+function countedProblem(plan, record, needed, at, step, values) {
+    const item = record.item;
+    const tallies = [['missing', record.missing], ['occluded', record.occluded], ['size', record.size], ['region_size', record.region_size]];
+    const top = tallies.reduce((best, row) => (row[1] > best[1] ? row : best), ['measured_frames', 0]);
+    const reason = top[0];
+    const code = reason === 'measured_frames' ? EVIDENCE_MISSING : reason === 'occluded' ? 'camera.obstructed' : reason === 'size' ? 'camera.subject_unreadable' : 'camera.detail_unreadable';
+    const name = item.region ? `${item.ref} (vùng ${item.region.kind})` : item.ref;
+    const count = `${record.passed}/${needed} khung cần đạt (đo ${record.measured} khung)`;
+    const smallestPx = Number.isFinite(record.smallest_region_px) ? record.smallest_region_px : 0;
+    const message = {
+        missing: `trên khung đã dựng, model không cho vùng ${item.region ? item.region.kind : ''} của ${item.ref} (yêu cầu ${item.requirement_id}) nên không có gì để đo ở ${record.missing} khung — không thay bằng cả part; đạt ${count}`,
+        occluded: `trên khung đã dựng, ${name} của yêu cầu ${item.requirement_id} bị che tới ${fixed(record.worst_occluded * 100, 0)}% (tối đa ${fixed(values.max_occluded_frac * 100, 0)}%) — đạt ${count} — sửa số camera của shot đã duyệt hoặc vị trí người/vật trong nguồn, không tự dời camera`,
+        size: `trên khung đã dựng, ${name} của yêu cầu ${item.requirement_id} chỉ cao ${fixed((Number.isFinite(record.smallest_tall) ? record.smallest_tall : 0) * 100, 1)}% khung (cần ít nhất ${fixed(values.min_subject_height_frac * 100, 1)}%) — đạt ${count} — sửa cỡ cảnh, ống kính hoặc khoảng cách camera của shot đã duyệt, không tự dời camera`,
+        region_size: `trên khung đã dựng, phần kết cấu lộ ra của ${item.ref} (yêu cầu ${item.requirement_id}) chỉ thấy ${fixed(smallestPx, 0)} px (cần ít nhất ${values.min_detail_px} px, đo trên phần thấy được, không trên cả part) — đạt ${count} — sửa số camera của shot đã duyệt hoặc vị trí người/vật trong nguồn, không tự dời camera`,
+        measured_frames: `thiếu bằng chứng đo — lớp hình chỉ đo ${name} của yêu cầu ${item.requirement_id} ở ${record.measured}/${needed} khung cần đạt (đạt ${record.passed}), không tính là đạt — số khung cần đạt không giảm theo số khung đã đo; đo đủ mọi khung của cửa sổ`,
+    }[reason];
+    return cameraProblem(plan, {
+        ...requirementFields(item),
+        code, step_id: step.step_id, event_ids: step.event_ids, t_ms: at.t_ms, frame: at.frame, path: item.path,
+        expected: { measure: { missing: 'region', occluded: 'occluded_frac', size: 'subject_height_frac', region_size: 'detail_px', measured_frames: 'measured_frames' }[reason], requirement: item.requirement_id, subject: item.ref, ...(item.region ? { region: item.region.kind } : {}), checks: item.checks, min_frames: needed, max_occluded_frac: values.max_occluded_frac, min_subject_height_frac: values.min_subject_height_frac, min_detail_px: values.min_detail_px },
+        actual: { passed_frames: record.passed, measured_frames: record.measured, failed: { missing: record.missing, occluded: record.occluded, size: record.size, region_size: record.region_size }, worst_occluded_frac: record.worst_occluded, smallest_height_frac: Number.isFinite(record.smallest_tall) ? record.smallest_tall : null, smallest_region_px: Number.isFinite(record.smallest_region_px) ? record.smallest_region_px : null, frame_sets: record.frame_sets, measured: 'render' },
+        message,
+    });
 }
 
 /**
@@ -2018,9 +3300,25 @@ export function maskSubjectsAt(plan, execution, frame, library = null) {
  *   pixel of the person's outline lies inside the box of the vehicle's outline (`overlap_px` 0, `other_bbox_px` the
  *   vehicle) and the state shows the person (`shown`): a person beside the bike, or one the state hides, never reads as
  *   gone from it; too few such frames is `camera.detail_unreadable` with the measure clear_of.
- * A measurement whose subject has no object on the stage is not judged (`objects` 0).
- * @param {Array<{frame:number, t_ms:number, measured:Array<{ref:string, path:string, objects:number, visible_px:number, total_px:number, occluded_frac:number|null, bbox_px:{x0:number, y0:number, x1:number, y1:number}|null, binding_id?:string|null, step_id?:string|null, actor?:string|null, event_ids?:string[], min_frames?:number}>}>} rows the measured frames in order
- * @param {{plan:object, tolerances?:object|null, width?:number, height?:number}} context
+ * A measurement of a requirement of the source (`checks`, maskSubjectsAt()) is held to the checks it lists only
+ * (occlusion, subject_size), counted: fewer passing frames than its min_frames — or than the frames measured when fewer
+ * were — is one problem of the requirement; the details of one result of the source (`group`) must also be readable on
+ * the same measured frames (measure simultaneous). Every such problem names its requirement and is an error only when
+ * the requirement is mandatory.
+ * A plan of COUNTED_VERSIONS (countedFrames()) never lowers min_frames to the frames measured: a requirement of the
+ * source measured on fewer frames than its min_frames fails, one the ID pass never measured included (it needs the
+ * execution of the plan, `context.execution`, to name its references). On such a plan, a part on a region of the part
+ * regions contract (`region`) is measured on that region (capture.js): its model giving no region (`objects` 0) or
+ * nothing of the region drawn (occluded_frac null: a lens behind its own housing, a structure the assembly hides
+ * whole) fails the frame, and with region_size what of it is seen (`seen_bbox_px`, never the box of the whole part)
+ * must have a larger side of at least min_detail_px. Every count is over distinct frames (markFrame(): a frame measured
+ * twice counts once, a frame both passing and failing counts as failing and is listed in `frame_sets.inconsistent`),
+ * the details of one group are readable together only on the frames all of them pass, and a detail a requirement of
+ * results reads that passed on every frame measured but on fewer than its min_frames — the ID pass never measuring it
+ * included (seeded from requiredDetails() with `context.library`) — is `camera.evidence_missing`, never a pass.
+ * Any other measurement whose subject has no object on the stage is not judged (`objects` 0).
+ * @param {Array<{frame:number, t_ms:number, measured:Array<{ref:string, path:string, objects:number, visible_px:number, total_px:number, occluded_frac:number|null, bbox_px:{x0:number, y0:number, x1:number, y1:number}|null, seen_bbox_px?:{x0:number, y0:number, x1:number, y1:number}|null, binding_id?:string|null, step_id?:string|null, actor?:string|null, event_ids?:string[], min_frames?:number, region?:object}>}>} rows the measured frames in order
+ * @param {{plan:object, execution?:object|null, library?:{model?:object|null, behaviors?:object|null}|null, tolerances?:object|null, width?:number, height?:number}} context
  * @return {Array<object>}
  */
 export function renderLayerProblems(rows, context) {
@@ -2031,49 +3329,109 @@ export function renderLayerProblems(rows, context) {
     const problems = [];
     const runs = new Runs();
     const details = new Map();
+    const held = new Map();
     const minLit = litPointMinPx(width, height);
+    const counted = countedFrames(plan);
     (rows || []).forEach((row, index) => {
         for (const item of row.measured || []) {
-            if (!(item.objects > 0) && !item.lit_point) continue;
+            if (!(item.objects > 0) && !item.lit_point && !(counted && item.region)) continue;
             const occluded = item.occluded_frac !== null && item.occluded_frac !== undefined && cameraFails(entry, 'occluded_frac', item.occluded_frac);
             const box = item.bbox_px || null;
-            if (String(item.path || '').startsWith('/expected_results/')) {
+            if (String(item.path || '').startsWith('/expected_results/') || item.reads === 'result') {
                 const key = item.key || item.path;
-                if (!details.has(key)) details.set(key, { item, measured: 0, readable: 0, occluded: 0, size: 0, smallest_px: Infinity, worst_occluded: 0, beside: 0, absent: 0, worst_overlap: 0, first: row });
+                if (!details.has(key)) details.set(key, detailRecord(item, row));
                 const record = details.get(key);
+                if (record.seeded) {
+                    record.item = item;
+                    record.first = row;
+                    record.seeded = false;
+                }
                 const px = box && item.total_px > 0 ? Math.max(box.x1 - box.x0, box.y1 - box.y0) : 0;
-                record.measured += 1;
                 if (item.clear_of) {
                     const overlap = Number(item.overlap_px) || 0;
                     record.worst_overlap = Math.max(record.worst_overlap, overlap);
-                    if (item.shown === false) record.vanished = (record.vanished || 0) + 1;
-                    else if (!item.other_bbox_px) record.absent += 1;
-                    else if (overlap > 0) record.beside += 1;
-                    else record.readable += 1;
+                    markFrame(record, row.frame, item.shown === false ? ['vanished'] : !item.other_bbox_px ? ['absent'] : overlap > 0 ? ['beside'] : []);
                     continue;
                 }
                 if (item.lit_point) {
                     const lit = item.objects > 0 ? Number(item.visible_px) || 0 : 0;
-                    if (!(item.objects > 0)) record.no_lens = (record.no_lens || 0) + 1;
                     record.fewest_lit = Math.min(record.fewest_lit ?? Infinity, lit);
                     if (occluded && item.occluded_frac > record.worst_occluded) record.worst_occluded = item.occluded_frac;
-                    if (occluded && lit > 0) record.occluded += 1;
-                    else if (lit < minLit) record.size += 1;
-                    else record.readable += 1;
+                    const lens = item.objects > 0 ? [] : ['no_lens'];
+                    markFrame(record, row.frame, occluded && lit > 0 ? ['occluded', ...lens] : lit < minLit ? ['size', ...lens] : lens);
                     continue;
                 }
                 record.smallest_px = Math.min(record.smallest_px, px);
                 if (occluded && item.occluded_frac > record.worst_occluded) record.worst_occluded = item.occluded_frac;
-                if (cameraFails(entry, 'detail_px', px)) record.size += 1;
-                else if (occluded) record.occluded += 1;
-                else record.readable += 1;
+                markFrame(record, row.frame, cameraFails(entry, 'detail_px', px) ? ['size'] : occluded ? ['occluded'] : []);
                 continue;
             }
             const tall = box && item.total_px > 0 ? (box.y1 - box.y0) / height : 0;
+            if (Array.isArray(item.checks)) {
+                const key = item.key || `${item.path}#${item.ref}`;
+                if (!held.has(key)) held.set(key, heldRecord(item, row));
+                const record = held.get(key);
+                const region = counted && item.region ? item.region : null;
+                const absent = region !== null && !(item.objects > 0);
+                const unseen = region !== null && !absent && (item.occluded_frac === null || item.occluded_frac === undefined);
+                const hidden = item.checks.includes('occlusion') && (occluded || unseen);
+                const small = item.checks.includes('subject_size') && cameraFails(entry, 'subject_height_frac', tall);
+                const seenBox = item.seen_bbox_px || null;
+                const regionPx = seenBox && item.visible_px > 0 ? Math.max(seenBox.x1 - seenBox.x0, seenBox.y1 - seenBox.y0) : 0;
+                const narrow = region !== null && item.checks.includes('region_size') && cameraFails(entry, 'detail_px', regionPx);
+                record.smallest_tall = Math.min(record.smallest_tall, tall);
+                if (region !== null && item.checks.includes('region_size')) record.smallest_region_px = Math.min(record.smallest_region_px, regionPx);
+                if (occluded && item.occluded_frac > record.worst_occluded) record.worst_occluded = item.occluded_frac;
+                if (unseen) record.worst_occluded = 1;
+                const reasons = [...(absent ? ['missing'] : []), ...(hidden ? ['occluded'] : []), ...(small ? ['size'] : []), ...(narrow ? ['region_size'] : [])];
+                markFrame(record, row.frame, reasons);
+                if (reasons.length > 0 && record.failed_at === null) record.failed_at = row;
+                continue;
+            }
             if (occluded) runs.add(`occluded|${item.path}|${item.ref}`, index, row.frame, item.occluded_frac, { item, row, reason: 'occluded', value: item.occluded_frac });
             if (cameraFails(entry, 'subject_height_frac', tall)) runs.add(`size|${item.path}|${item.ref}`, index, row.frame, -tall, { item, row, reason: 'size', value: tall });
         }
     });
+    if (counted) {
+        for (const subject of requiredSubjects(plan, context.execution || null)) {
+            if (!sourceMaskSubject(subject)) continue;
+            for (const ref of subject.refs) {
+                const item = sourceMaskItem(subject, ref);
+                if (!held.has(item.key)) held.set(item.key, heldRecord(item, { frame: subject.first_frame, t_ms: subject.from_ms }));
+            }
+        }
+        const fps = Number(plan.output && plan.output.fps) || 24;
+        const points = interactionPointsOf(context.execution || null);
+        for (const detail of requiredDetails(plan, context.execution || null, context.library || null)) {
+            if (typeof detail.requirement_id !== 'string') continue;
+            const key = detail.key || detail.path;
+            if (!details.has(key)) details.set(key, { ...detailRecord(detailMaskItem(detail, points), { frame: detail.first_frame, t_ms: frameTimeMs(detail.first_frame, fps) }), seeded: true });
+        }
+    }
+    for (const record of held.values()) {
+        const item = record.item;
+        const settled = settleFrames(record, ['missing', 'occluded', 'size', 'region_size']);
+        Object.assign(record, { measured: settled.measured, passed: settled.passed.size, ...settled.counts, frame_sets: settled.frames });
+        const minimum = Number.isInteger(item.min_frames) && item.min_frames > 0 ? item.min_frames : 1;
+        const needed = counted ? minimum : Math.min(minimum, record.measured);
+        if (record.passed >= needed) continue;
+        const at = record.failed_at || record.first;
+        const step = stepAt(plan, at.t_ms);
+        if (counted) {
+            problems.push(countedProblem(plan, record, needed, at, step, values));
+            continue;
+        }
+        const occludedMost = record.occluded >= record.size;
+        problems.push(cameraProblem(plan, {
+            ...requirementFields(item),
+            code: occludedMost ? 'camera.obstructed' : 'camera.subject_unreadable', step_id: step.step_id, event_ids: step.event_ids, t_ms: at.t_ms, frame: at.frame, path: item.path,
+            expected: { measure: occludedMost ? 'occluded_frac' : 'subject_height_frac', requirement: item.requirement_id, subject: item.ref, checks: item.checks, min_frames: needed, max_occluded_frac: values.max_occluded_frac, min_subject_height_frac: values.min_subject_height_frac },
+            actual: { passed_frames: record.passed, measured_frames: record.measured, failed: { occluded: record.occluded, size: record.size }, worst_occluded_frac: record.worst_occluded, smallest_height_frac: Number.isFinite(record.smallest_tall) ? record.smallest_tall : null, measured: 'render' },
+            message: occludedMost
+                ? `trên khung đã dựng, ${item.ref} của yêu cầu ${item.requirement_id} bị che tới ${fixed(record.worst_occluded * 100, 0)}% hình của nó (tối đa ${fixed(values.max_occluded_frac * 100, 0)}%) nên chỉ đạt ${record.passed}/${needed} khung đo — sửa số camera của shot đã duyệt hoặc vị trí người/vật trong nguồn, không tự dời camera`
+                : `trên khung đã dựng, ${item.ref} của yêu cầu ${item.requirement_id} chỉ cao ${fixed((Number.isFinite(record.smallest_tall) ? record.smallest_tall : 0) * 100, 1)}% khung (cần ít nhất ${fixed(values.min_subject_height_frac * 100, 1)}%) nên chỉ đạt ${record.passed}/${needed} khung đo — sửa cỡ cảnh, ống kính hoặc khoảng cách camera của shot đã duyệt, không tự dời camera`,
+        }));
+    }
     for (const run of runs.list()) {
         const { item, row, reason, value } = run.data;
         const step = stepAt(plan, row.t_ms);
@@ -2097,15 +3455,31 @@ export function renderLayerProblems(rows, context) {
     }
     for (const record of details.values()) {
         const item = record.item;
-        const needed = Math.min(Number.isInteger(item.min_frames) && item.min_frames > 0 ? item.min_frames : 1, record.measured);
+        const settled = settleFrames(record, ['occluded', 'size', 'absent', 'beside', 'vanished', 'no_lens']);
+        Object.assign(record, { measured: settled.measured, readable: settled.passed.size, passed: settled.passed, ...settled.counts, frame_sets: settled.frames });
+        const minimum = Number.isInteger(item.min_frames) && item.min_frames > 0 ? item.min_frames : 1;
+        const needed = counted ? minimum : Math.min(minimum, record.measured);
         if (record.readable >= needed) continue;
+        if (counted && record.readable === record.measured) {
+            problems.push(cameraProblem(plan, {
+                ...requirementFields(item),
+                code: EVIDENCE_MISSING,
+                step_id: item.step_id ?? null, actor: item.actor ?? null, event_ids: item.event_ids ?? [], binding_id: item.binding_id ?? null,
+                t_ms: record.first.t_ms, frame: record.first.frame, path: item.path,
+                expected: { measure: 'measured_frames', subject: item.ref, min_frames: needed },
+                actual: { readable_frames: record.readable, measured_frames: record.measured, frame_sets: record.frame_sets, measured: 'render' },
+                message: `lớp hình chỉ đo chi tiết ${item.ref} của ${item.path} ở ${record.measured} khung (đọc được ${record.readable}/${needed} khung cần) — thiếu bằng chứng đo, không tính là đạt; đo đủ mọi khung trong cửa sổ của kết quả`,
+            }));
+            continue;
+        }
         if (item.clear_of) {
             problems.push(cameraProblem(plan, {
+                ...requirementFields(item),
                 code: 'camera.detail_unreadable',
                 step_id: item.step_id ?? null, actor: item.actor ?? null, event_ids: item.event_ids ?? [], binding_id: item.binding_id ?? null,
                 t_ms: record.first.t_ms, frame: record.first.frame, path: item.path,
                 expected: { measure: 'clear_of', subject: item.ref, clear_of: item.clear_of, max_overlap_px: 0, min_frames: needed },
-                actual: { readable_frames: record.readable, measured_frames: record.measured, beside_frames: record.beside, worst_overlap_px: record.worst_overlap, absent_frames: record.absent, vanished_frames: record.vanished || 0, measured: 'render' },
+                actual: { readable_frames: record.readable, measured_frames: record.measured, frame_sets: record.frame_sets, beside_frames: record.beside, worst_overlap_px: record.worst_overlap, absent_frames: record.absent, vanished_frames: record.vanished || 0, measured: 'render' },
                 message: `trên khung đã dựng, ${item.ref} vẫn ở trong khung bao của xe (tới ${fixed(record.worst_overlap, 0)} px hình người trong hộp bao của xe) ở ${record.beside}/${record.measured} khung đo${record.absent ? `, ${record.absent} khung không thấy xe` : ''}${record.vanished ? `, ${record.vanished} khung người bị ẩn` : ''} — kết quả ${item.path} cần xe đứng một mình, người đã bước ra khỏi xe; sửa thời lượng step, phía người bước ra hoặc số camera của shot đã duyệt, không tự dời người hay camera`,
             }));
             continue;
@@ -2114,11 +3488,12 @@ export function renderLayerProblems(rows, context) {
         if (item.lit_point) {
             const fewest = Number.isFinite(record.fewest_lit) ? record.fewest_lit : 0;
             problems.push(cameraProblem(plan, {
+                ...requirementFields(item),
                 code: occluded ? 'camera.obstructed' : 'camera.detail_unreadable',
                 step_id: item.step_id ?? null, actor: item.actor ?? null, event_ids: item.event_ids ?? [], binding_id: item.binding_id ?? null,
                 t_ms: record.first.t_ms, frame: record.first.frame, path: item.path,
                 expected: { measure: occluded ? 'occluded_frac' : 'lit_point', subject: item.ref, min_frames: needed, min_lit_px: minLit, frame_px: [width, height], max_occluded_frac: values.max_occluded_frac },
-                actual: { readable_frames: record.readable, measured_frames: record.measured, fewest_lit_px: fewest, worst_occluded_frac: record.worst_occluded, failed: { size: record.size, occluded: record.occluded }, no_lens_frames: record.no_lens || 0, measured: 'render' },
+                actual: { readable_frames: record.readable, measured_frames: record.measured, frame_sets: record.frame_sets, fewest_lit_px: fewest, worst_occluded_frac: record.worst_occluded, failed: { size: record.size, occluded: record.occluded }, no_lens_frames: record.no_lens || 0, measured: 'render' },
                 message: occluded
                     ? `trên khung đã dựng, mặt kính đèn ${item.ref} của ${item.path} bị che (tới ${fixed(record.worst_occluded * 100, 0)}%) nên chỉ thấy sáng ở ${record.readable}/${needed} khung đo — sửa số camera của shot đã duyệt hoặc vị trí người/vật của step trong nguồn, không tự dời camera`
                     : record.no_lens
@@ -2129,14 +3504,41 @@ export function renderLayerProblems(rows, context) {
         }
         const smallest = Number.isFinite(record.smallest_px) ? record.smallest_px : 0;
         problems.push(cameraProblem(plan, {
+            ...requirementFields(item),
             code: occluded ? 'camera.obstructed' : 'camera.detail_unreadable',
             step_id: item.step_id ?? null, actor: item.actor ?? null, event_ids: item.event_ids ?? [], binding_id: item.binding_id ?? null,
             t_ms: record.first.t_ms, frame: record.first.frame, path: item.path,
             expected: { measure: occluded ? 'occluded_frac' : 'detail_px', subject: item.ref, min_frames: needed, min_detail_px: values.min_detail_px, max_occluded_frac: values.max_occluded_frac },
-            actual: { readable_frames: record.readable, measured_frames: record.measured, smallest_px: smallest, worst_occluded_frac: record.worst_occluded, failed: { size: record.size, occluded: record.occluded }, measured: 'render' },
+            actual: { readable_frames: record.readable, measured_frames: record.measured, frame_sets: record.frame_sets, smallest_px: smallest, worst_occluded_frac: record.worst_occluded, failed: { size: record.size, occluded: record.occluded }, measured: 'render' },
             message: occluded
                 ? `trên khung đã dựng, chi tiết ${item.ref} của ${item.path} bị che (tới ${fixed(record.worst_occluded * 100, 0)}%) nên chỉ đọc được ở ${record.readable}/${needed} khung đo — sửa số camera của shot đã duyệt hoặc vị trí người/vật của step trong nguồn, không tự dời camera`
                 : `trên khung đã dựng, chi tiết ${item.ref} của ${item.path} chỉ đọc được ở ${record.readable}/${needed} khung đo: nhỏ nhất ${fixed(smallest, 0)} px (cần ${values.min_detail_px} px) — sửa số camera hoặc thời lượng step trong nguồn, không tự dời camera`,
+        }));
+    }
+    const groups = new Map();
+    for (const record of details.values()) {
+        if (typeof record.item.group !== 'string') continue;
+        if (!groups.has(record.item.group)) groups.set(record.item.group, []);
+        groups.get(record.item.group).push(record);
+    }
+    for (const [group, members] of groups) {
+        const needs = members.map((record) => {
+            const minimum = Number.isInteger(record.item.min_frames) && record.item.min_frames > 0 ? record.item.min_frames : 1;
+            return counted ? minimum : Math.min(minimum, record.measured);
+        });
+        if (members.length < 2 || members.some((record, k) => record.readable < needs[k])) continue;
+        const needed = Math.max(...needs);
+        const together = [...members[0].passed].filter((n) => members.every((record) => record.passed.has(n))).sort((a, b) => a - b);
+        if (together.length >= needed) continue;
+        const lead = members[0].item;
+        problems.push(cameraProblem(plan, {
+            ...requirementFields(lead),
+            code: 'camera.detail_unreadable',
+            step_id: lead.step_id ?? null, actor: lead.actor ?? null, event_ids: lead.event_ids ?? [], binding_id: lead.binding_id ?? null,
+            t_ms: members[0].first.t_ms, frame: members[0].first.frame, path: lead.path,
+            expected: { measure: 'simultaneous', group, requirements: [...new Set(members.map((record) => record.item.requirement_id))], subjects: members.map((record) => record.item.ref), min_frames: needed },
+            actual: { together_frames: together.length, frames: together, measured: 'render' },
+            message: `trên khung đã dựng, kết quả nguồn ${group}: ${members.map((record) => record.item.ref).join(', ')} mỗi thứ đọc được riêng nhưng chỉ cùng đọc được ở ${together.length}/${needed} khung đo — các thành phần của một kết quả phải cùng đạt trên những khung được tính; sửa số camera của shot đã duyệt hoặc vị trí người/vật của step trong nguồn, không tự dời camera`,
         }));
     }
     return problems;
