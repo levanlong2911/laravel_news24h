@@ -37,7 +37,7 @@ The person edits a draft and then saves it with "Lưu bản nháp". The draft is
 | Storage | migration `2026_12_03_100000_create_video_3d_studio_tables`, models `Video3DStudio*` |
 | Service, controller, command | `Video3DStudioService`, `Video3DStudioController`, `Video3DStudioRender` (artisan) |
 | Editor UI | `resources/views/video-projects/partials/moto-3d-studio-panel.blade.php`, `public/assets/js/video-3d-studio.js` |
-| Tests | `tests/js/*.test.mjs` (`node --test "tests/js/*.test.mjs"`, 25), `tests/Feature/Video3DStudioTest.php` (8), `tests/Unit/Moto3DProceduralTemplatesTest.php` (9) |
+| Tests | `tests/js/*.test.mjs` (`node --test "tests/js/*.test.mjs"`, 25), `tests/Feature/Video3DStudioTest.php` (8), `tests/Unit/Moto3DProceduralTemplatesTest.php` (17) |
 
 ## Acceptance videos (DB `test`, project a326e4aa, 1280×720, 24 fps)
 

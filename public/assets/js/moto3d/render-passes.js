@@ -49,6 +49,62 @@ export function createEnvironmentMap(renderer) {
 }
 
 /**
+ * A photo studio for the viewer of a model: soft boxes above, beside, ahead and behind in a dark room, so paint and metal
+ * show their shape by what they mirror. The frames of a shot never use it.
+ * @param {THREE.WebGLRenderer} renderer
+ * @return {THREE.Texture}
+ */
+export function createStudioEnvironmentMap(renderer) {
+    const room = new THREE.Scene();
+    room.background = new THREE.Color('#1a1b1f');
+    const owned = [];
+    const box = (width, height, power, position, color = '#ffffff') => {
+        const geometry = new THREE.PlaneGeometry(width, height);
+        const material = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power), side: THREE.DoubleSide });
+        const lamp = new THREE.Mesh(geometry, material);
+        lamp.position.set(...position);
+        lamp.lookAt(0, 0.4, 0);
+        room.add(lamp);
+        owned.push(geometry, material);
+    };
+    box(5, 2.4, 7, [0, 5, 0]);
+    box(1, 5, 9, [5, 2.2, 1.5]);
+    box(1, 5, 8, [-5, 2.2, 1.2]);
+    box(5, 0.8, 5, [0, 2.6, 5.5]);
+    box(4, 0.8, 4, [0, 2.2, -5.5], '#dfe9ff');
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(9, 40), new THREE.MeshBasicMaterial({ color: '#34363b' }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -0.6;
+    room.add(floor);
+    owned.push(floor.geometry, floor.material);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const texture = pmrem.fromScene(room, 0.015).texture;
+    pmrem.dispose();
+    for (const thing of owned) thing.dispose();
+    return texture;
+}
+
+/**
+ * The lights that go with createStudioEnvironmentMap(): one key with a close, sharp shadow; the soft boxes do the rest.
+ * @return {THREE.Group}
+ */
+export function createStudioLights() {
+    const group = new THREE.Group();
+    group.name = 'studio-lights';
+    const key = new THREE.DirectionalLight('#ffffff', 1.6);
+    key.position.set(1.8, 4, 1.6);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    Object.assign(key.shadow.camera, { left: -1.8, right: 1.8, top: 1.8, bottom: -1.8, near: 0.5, far: 9 });
+    key.shadow.bias = -0.0004;
+    key.shadow.normalBias = 0.006;
+    key.shadow.radius = 4;
+    group.add(key);
+    group.add(key.target);
+    return group;
+}
+
+/**
  * Default clay lights (used when the plan gives none, and always in model mode).
  * @return {THREE.Group}
  */

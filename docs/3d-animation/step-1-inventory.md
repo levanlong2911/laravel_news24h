@@ -18,7 +18,7 @@ Checked on the dev machine against the code of branch `moto-harley-davidson` and
 
 | Asset | State |
 |---|---|
-| Motorcycle | procedural model from the approved design (`Moto3DProceduralTemplates` v9): rough reference shapes, builds `ok` for the current project |
+| Motorcycle | procedural model from the approved design (`Moto3DProceduralTemplates` v11, model schema 1.1.0): shapes by part kind with the materials of the design and textures drawn by code; resembles the type of bike, not the picture |
 | Characters | `characters/neutral_male(.motion).glb`, `neutral_female(.motion).glb` (asset catalog) — rig and clips not verified in a render |
 | Props / furniture | Kenney furniture kit (CC0) and local mechanism props (tool cabinet, toolbox, chair, stool); `Moto3DPropCatalog` 26 props |
 | Behaviours | `Moto3DBehaviorCatalog` 31 behaviours (walk_to, observe, carry_place, fasten, fit_part, mount_vehicle, ride_off, …) — definitions; runtime/render quality not verified |

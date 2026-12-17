@@ -202,6 +202,15 @@ export function compileShot(model, plan, execution = null, props = null) {
 }
 
 /**
+ * @param {object|null} generator
+ * @return {boolean} whether a piece of it is marked `still`: a caliper, which does not turn with the wheel its part follows
+ */
+function hasStill(generator) {
+    const children = generator && generator.type === 'assembly' && generator.params ? generator.params.children : null;
+    return Array.isArray(children) && children.some((child) => child.still === true || hasStill(child.generator));
+}
+
+/**
  * @param {object} model
  * @param {object|null} plan
  * @param {object|null} exec compileExecution() of the shot, null for a legacy shot
@@ -235,7 +244,7 @@ function buildCompiled(model, plan, exec = null) {
         } else {
             boxVehicle = { min: position(rest).map((v) => v - 0.05), max: position(rest).map((v) => v + 0.05) };
         }
-        parts.set(part.part_id, { id: part.part_id, def: part, rest, restInv, anchors, centreLocal, bottomLocal, boxVehicle, joints: part.joints || [] });
+        parts.set(part.part_id, { id: part.part_id, def: part, rest, restInv, anchors, centreLocal, bottomLocal, boxVehicle, joints: part.joints || [], still: hasStill(part.generator) });
     }
     const vehicleDef = model.vehicle || {};
     const wheels = (vehicleDef.wheels || []).filter((wheel) => parts.has(wheel.part_id)).map((wheel) => ({
@@ -1206,7 +1215,11 @@ class EvalContext {
         const jointless = onVehicle ? this.compiled.wheels.find((w) => w.part_id === partId && !w.resolved) : null;
         if (jointless) delta = delta.clone().multiply(wheelSpinDelta(jointless.axle, [1, 0, 0], this.wheelAngle(jointless)).matrix);
         const followed = onVehicle && !part.joints.some((j) => j.role === 'wheel_spin') ? this.compiled.followers.get(partId) : null;
-        if (followed) delta = delta.clone().multiply(wheelSpinDelta(followed.axle, [1, 0, 0], this.wheelAngle(followed)).matrix);
+        if (followed) {
+            const spin = wheelSpinDelta(followed.axle, [1, 0, 0], this.wheelAngle(followed)).matrix;
+            delta = delta.clone().multiply(spin);
+            if (part.still) this.memo.set(`still:${partId}`, part.restInv.clone().multiply(spin.clone().invert()).multiply(part.rest));
+        }
         const local = part.restInv.clone().multiply(delta).multiply(part.rest);
         this.memo.set(memoKey, local);
         return local;
@@ -1739,7 +1752,8 @@ function partState(ctx, part) {
     const lit = stateValueAt(compiled, `${key}|light`, ctx.t, compiled.initialLights.get(part.id) === true) === true;
     const entry = ctx.table.get(key);
     const world = ctx.nodeWorld(key);
-    return { parent: entry ? entry.parent : 'vehicle', visible, variant: variant ?? null, lit, world: world.toArray() };
+    const still = part.still ? ctx.memo.get(`still:${part.id}`) : null;
+    return { parent: entry ? entry.parent : 'vehicle', visible, variant: variant ?? null, lit, world: world.toArray(), ...(still ? { still: still.toArray() } : {}) };
 }
 
 /**
@@ -2475,6 +2489,7 @@ export function applyState(scene, state) {
             group.matrix.fromArray(partState.world);
             group.matrixWorldNeedsUpdate = true;
             group.visible = partState.visible;
+            if (model.holdStill) model.holdStill(id, partState.still || null);
             if (model.setVariant) model.setVariant(id, partState.variant);
             if (model.setLit) model.setLit(id, partState.lit === true);
         }

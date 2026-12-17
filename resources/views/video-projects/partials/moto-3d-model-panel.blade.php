@@ -108,7 +108,7 @@
                 <span class="m3d-line dim">{{ $short($view['model_sha256']) }} · tạo lúc {{ $view['created_at'] ?? '—' }} · {{ $built }}/{{ count($parts) }} part có hình · {{ $proposed }} mục do AI đề xuất (có ghi căn cứ)</span>
             </div>
             @if(($view['validation']['build']['mode'] ?? null) === 'procedural')
-                <div class="m3d-line dim">Dựng bằng code · {{ $view['validation']['build']['template_version'] }} · một vật liệu mỗi part, hình dạng tham chiếu xấp xỉ.</div>
+                <div class="m3d-line dim">Dựng bằng code · {{ $view['validation']['build']['template_version'] }} · {{ ($view['summary']['textures'] ?? 0) > 0 ? 'vật liệu theo bề mặt trong thiết kế, texture vẽ bằng code' : 'một vật liệu mỗi part' }}, hình dạng tham chiếu xấp xỉ.</div>
                 <details class="vk-edit" data-m3d-open="model-assumptions-{{ $view['id'] }}">
                     <summary>Giả định hình học và vật liệu ({{ count($view['validation']['build']['assumptions'] ?? []) }})</summary>
                     @foreach(($view['validation']['build']['assumptions'] ?? []) as $assumption)

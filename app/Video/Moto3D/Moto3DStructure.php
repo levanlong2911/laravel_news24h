@@ -60,10 +60,10 @@ final class Moto3DStructure
         return self::cast($document, [$root], $root);
     }
 
-    /** @return mixed a manifest of a 3D model (Moto3DModel@1.0.0) typed by its schema, see typed() */
+    /** @return mixed a manifest of a 3D model (Moto3DModel@1.1.0, or @1.0.0 when it states that schema_version) typed by its schema, see typed() */
     public static function model(mixed $manifest): mixed
     {
-        return self::typed($manifest, Moto3DModelDraft::SCHEMA_FILE);
+        return self::typed($manifest, Moto3DModelDraft::schemaFile($manifest));
     }
 
     /** @return mixed a 3D shot plan (Moto3DShotPlan@1.0.0, or @1.1.0 when it states that schema_version) typed by its schema, see typed() */

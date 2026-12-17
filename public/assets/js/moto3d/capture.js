@@ -59,7 +59,7 @@ import { SEQUENCE_INVALID, blendAt, locate, sequenceContinuity, sequenceFrameCou
  */
 
 /** @var {string} */
-export const RENDERER_VERSION = 'moto3d-engine-1.6.0+three-r160';
+export const RENDERER_VERSION = 'moto3d-engine-1.7.0+three-r160';
 
 /** @var {string[]} what this capture page runs beyond a legacy plan: executions of shots, and whole-timeline sequences */
 export const SUPPORTS = Object.freeze(['execution-v1', 'sequence-v1']);

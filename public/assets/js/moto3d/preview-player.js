@@ -5,7 +5,7 @@ import { inputPolicy, applyPolicy } from './execution-contract.js';
 import { cutawayOf } from './camera-check.js';
 import { createStage, checkViewState } from './stage.js';
 import { loadPinnedAssets, DIAGNOSTIC_LABEL } from './asset-loader.js';
-import { createRenderer, createEnvironmentMap, FramePipeline } from './render-passes.js';
+import { createRenderer, createEnvironmentMap, createStudioEnvironmentMap, createStudioLights, FramePipeline } from './render-passes.js';
 import { executionFrameReport, frameTimeMs, planErrors, stateAt } from './timeline-evaluator.js';
 import { modelOfShot, sequenceFrameCount, sequenceOf, sequenceStateAt } from './timeline-sequence.js';
 import { problem, problemText } from './contract.js';
@@ -15,7 +15,8 @@ import { inputProblems } from './model-builder.js';
  * Preview player (window-free class, also exposed as window.Moto3DPreview):
  * Moto3DPreview.mount(element, {model, plan|null, mode:'model'|'shot', onState, onSelect, onProblems, loop, catalog, catalogSha256})
  * -> {play, pause, seek(ms), step(+-1), setView(name), setOverlay(name, on), setPartVisible(id, on), selectPart(id),
- *     listParts(), getState(), getProblems(), valid, resize(), destroy}.
+ *     setWireframe(on), meshStats(), home(), fit(), zoom(factor), setDrag('rotate'|'pan'), listParts(), getState(), getProblems(),
+ *     valid, resize(), destroy}. `workbench: true` (mode "model") draws the model on a dark floor grid with the axes in a corner.
  * Views: "shot" (the plan camera, 9:16, never moved by the viewer), "orbit" (free viewer camera) and check views
  * "front" | "rear" | "left" | "right" | "side" | "top" | "three_quarter" (viewer camera presets).
  * Overlays: "camera_path", "trajectories", "contacts" (3D, drawn in viewer views), "safe_area" (frame box in the shot view).
@@ -169,7 +170,7 @@ export class Moto3DPreview {
         const shot = options.mode === 'shot' && options.plan ? options.plan : null;
         const invalid = inputProblems(options.model, shot, { catalog: options.catalog || null, catalogSha256: options.catalogSha256 || null });
         if (invalid.length > 0) {
-            return refusedPreview(element, options, invalid, ['play', 'pause', 'seek', 'step', 'setView', 'setOverlay', 'setPartVisible', 'selectPart', 'resize']);
+            return refusedPreview(element, options, invalid, ['play', 'pause', 'seek', 'step', 'setView', 'setOverlay', 'setPartVisible', 'selectPart', 'setWireframe', 'meshStats', 'home', 'fit', 'zoom', 'setDrag', 'resize']);
         }
         const player = new Moto3DPreview(element, options);
         return {
@@ -183,6 +184,12 @@ export class Moto3DPreview {
             setOverlay: (name, on) => player.setOverlay(name, on),
             setPartVisible: (id, on) => player.setPartVisible(id, on),
             selectPart: (id) => player.selectPart(id),
+            setWireframe: (on) => player.setWireframe(on),
+            meshStats: () => player.meshStats(),
+            home: () => player.home(),
+            fit: () => player.fit(true),
+            zoom: (factor) => player.zoom(factor),
+            setDrag: (name) => player.setDrag(name),
             listParts: () => player.listParts(),
             getState: () => player.state,
             resize: () => player.resize(),
@@ -279,7 +286,8 @@ export class Moto3DPreview {
         if (typeof options.onProblems === 'function') options.onProblems(this.problems, { valid: true });
         element.appendChild(this.wrapper);
         this.renderer = createRenderer({ canvas: this.canvas, width: 2, height: 2, pixelRatio: Math.min(window.devicePixelRatio || 1, 2), preserveDrawingBuffer: false });
-        this.stage.scene.environment = createEnvironmentMap(this.renderer);
+        this.stage.scene.environment = this.mode === 'model' ? createStudioEnvironmentMap(this.renderer) : createEnvironmentMap(this.renderer);
+        if (this.mode === 'model') this.lightStudio();
         this.pipeline = new FramePipeline(this.renderer, this.stage.scene, this.stage.camera, 2, 2);
         this.viewer = new THREE.PerspectiveCamera(40, 1, 0.03, 200);
         this.controls = createCameraControls(this.viewer, this.canvas);
@@ -307,8 +315,21 @@ export class Moto3DPreview {
         this.canvas.addEventListener('pointerup', this.onPointerUp);
         this.resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => this.resize()) : null;
         if (this.resizeObserver) this.resizeObserver.observe(element);
-        this.setView(this.view);
+        this.axes = null;
+        if (options.workbench === true && this.mode === 'model') this.layWorkbench();
+        this.home();
         this.seek(0);
+    }
+
+    /**
+     * The model alone is shown in a photo studio (render-passes.js) instead of the clay lights of the check frames.
+     * @return {void}
+     */
+    lightStudio() {
+        const clay = this.stage.scene.getObjectByName('clay-lights');
+        if (clay) clay.removeFromParent();
+        this.stage.scene.add(createStudioLights());
+        this.renderer.toneMappingExposure = 1.05;
     }
 
     /**
@@ -382,6 +403,132 @@ export class Moto3DPreview {
             this.controls.update(0);
         }
         this.resize();
+    }
+
+    /**
+     * The view the preview opens on: the plan camera of a shot, the three-quarter check view of a model; on a workbench the same
+     * side from a lower height, filled with the model.
+     * @return {void}
+     */
+    home() {
+        this.setView(this.mode === 'shot' ? 'shot' : 'three_quarter');
+        if (!this.axes) return;
+        this.controls.rotateTo(0.86, 1.33, false);
+        this.controls.update(0);
+        this.fit(false);
+    }
+
+    /**
+     * Moves the viewer camera, without turning it, to the distance at which the whole model fits the frame (its rest box, whose
+     * corners are empty, may reach a little over the edge).
+     * @param {boolean} moving whether the camera travels there instead of jumping
+     * @return {void}
+     */
+    fit(moving) {
+        if (this.view === 'shot') return;
+        const { min, max } = this.stage.restBox();
+        const centre = new THREE.Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
+        const turn = this.viewer.quaternion.clone().invert();
+        const back = new THREE.Vector3(0, 0, 1).applyQuaternion(this.viewer.quaternion);
+        const high = Math.tan(THREE.MathUtils.degToRad(this.viewer.fov) / 2);
+        let distance = 0;
+        for (const x of [min[0], max[0]]) for (const y of [min[1], max[1]]) for (const z of [min[2], max[2]]) {
+            const corner = new THREE.Vector3(x, y, z).sub(centre).applyQuaternion(turn);
+            distance = Math.max(distance, corner.z + Math.max(Math.abs(corner.x) / (high * this.viewer.aspect), Math.abs(corner.y) / high));
+        }
+        this.lookFrom(centre.clone().addScaledVector(back, distance * 0.92), centre, moving);
+    }
+
+    /**
+     * @param {number} factor above 1 = closer
+     * @return {void}
+     */
+    zoom(factor) {
+        if (this.view === 'shot' || !(factor > 0)) return;
+        const target = this.controls.getTarget(new THREE.Vector3());
+        const offset = this.controls.getPosition(new THREE.Vector3()).sub(target);
+        this.lookFrom(target.clone().addScaledVector(offset, 1 / factor), target, true);
+    }
+
+    /**
+     * @param {THREE.Vector3} position
+     * @param {THREE.Vector3} target
+     * @param {boolean} moving
+     * @return {void}
+     */
+    lookFrom(position, target, moving) {
+        this.controls.setLookAt(position.x, position.y, position.z, target.x, target.y, target.z, moving);
+        if (moving) {
+            this.animateControls();
+            return;
+        }
+        this.controls.update(0);
+        this.render();
+    }
+
+    /**
+     * @param {string} name what dragging with the main button or one finger does: 'pan' moves the model in the frame, else it turns
+     * @return {void}
+     */
+    setDrag(name) {
+        const { ACTION } = this.controls.constructor;
+        this.controls.mouseButtons.left = name === 'pan' ? ACTION.TRUCK : ACTION.ROTATE;
+        this.controls.touches.one = name === 'pan' ? ACTION.TOUCH_TRUCK : ACTION.TOUCH_ROTATE;
+    }
+
+    /**
+     * Dresses the model view as a workbench: a dark room whose floor is a half-metre grid that fades out, and the world axes drawn
+     * in the corner (X left of the motorcycle, Y up, Z forward). Only a page that mounts with `workbench` has it, so the check
+     * views and the exports keep their own set.
+     * @return {void}
+     */
+    layWorkbench() {
+        const reach = 9;
+        const cell = 0.5;
+        const points = [];
+        const colors = [];
+        const fade = (x, z) => 0.5 * Math.max(0, 1 - Math.hypot(x, z) / reach) ** 1.5;
+        const add = (x, z) => { points.push(x, 0, z); colors.push(1, 1, 1, fade(x, z)); };
+        for (let line = -reach; line <= reach; line += cell) {
+            for (let at = -reach; at < reach; at += cell) {
+                add(line, at); add(line, at + cell);
+                add(at, line); add(at + cell, line);
+            }
+        }
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+        geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
+        const grid = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
+        grid.name = 'workbench';
+        grid.position.y = 0.001;
+        this.stage.scene.add(grid);
+        this.stage.scene.background = new THREE.Color('#4a4d51');
+        const floor = this.stage.scene.getObjectByName('turntable');
+        if (floor) {
+            floor.material.dispose();
+            floor.material = new THREE.ShadowMaterial({ opacity: 0.35 });
+        }
+        this.axes = document.createElement('div');
+        this.axes.className = 'moto3d-axes';
+        this.axes.style.cssText = 'position:absolute;left:10px;bottom:8px;width:92px;height:92px;pointer-events:none;';
+        this.wrapper.appendChild(this.axes);
+    }
+
+    /**
+     * Draws the axes in the corner as the viewer camera sees them, the farthest first.
+     * @return {void}
+     */
+    drawAxes() {
+        const turn = this.viewer.quaternion.clone().invert();
+        const arms = [['X', '#ff3b30', [1, 0, 0]], ['Y', '#2bd94f', [0, 1, 0]], ['Z', '#2f8bff', [0, 0, 1]]]
+            .map(([name, color, axis]) => ({ name, color, tip: new THREE.Vector3(...axis).applyQuaternion(turn) }))
+            .sort((a, b) => a.tip.z - b.tip.z);
+        this.axes.innerHTML = `<svg viewBox="-46 -46 92 92" width="92" height="92" aria-hidden="true">${arms.map(({ name, color, tip }) => {
+            const at = (length) => `x${length ? 2 : 1}="${(tip.x * length).toFixed(1)}" y${length ? 2 : 1}="${(-tip.y * length).toFixed(1)}"`;
+            return `<line ${at(0)} ${at(30)} stroke="${color}" stroke-width="2.5" stroke-linecap="round"/>`
+                + `<circle cx="${(tip.x * 30).toFixed(1)}" cy="${(-tip.y * 30).toFixed(1)}" r="3.5" fill="${color}"/>`
+                + `<text x="${(tip.x * 40).toFixed(1)}" y="${(-tip.y * 40 + 4).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="700" fill="${color}">${name}</text>`;
+        }).join('')}</svg>`;
     }
 
     /** Advance interactive damping only while the viewer camera has movement left. */
@@ -491,12 +638,14 @@ export class Moto3DPreview {
      */
     render() {
         if (!this.renderer || !this.state) return;
+        this.applyWireframe();
         this.stage.environment.update(this.renderer, this.t);
         const shot = this.view === 'shot';
         this.overlayGroup.visible = !shot;
         if (this.cameraHelper) this.cameraHelper.update();
         if (shot) this.pipeline.render(this.state.camera);
         else this.pipeline.render(null, this.viewer);
+        if (this.axes) this.drawAxes();
     }
 
     /**
@@ -612,6 +761,51 @@ export class Moto3DPreview {
     }
 
     /**
+     * Draws every mesh of the model as its wireframe, or as its surfaces again. Only the viewer of a page asks it; an export
+     * never does, so its frames stay surfaces.
+     * @param {boolean} on
+     * @return {void}
+     */
+    setWireframe(on) {
+        this.wireframe = on === true;
+        this.render();
+    }
+
+    /**
+     * Puts the wireframe asked by setWireframe() on the materials a mesh draws with now, and on those a highlight or a light
+     * keeps aside to restore (userData.baseMaterial, userData.unlitMaterial), so a part selected or lit stays in the same mode.
+     * Walks the model only while the wireframe is on or right after it was turned off.
+     * @return {void}
+     */
+    applyWireframe() {
+        const on = this.wireframe === true;
+        if (!on && !this.wireDrawn) return;
+        this.stage.model.root.traverse((node) => {
+            if (!node.isMesh) return;
+            for (const material of [node.material, node.userData.baseMaterial, node.userData.unlitMaterial].flat()) {
+                if (material && 'wireframe' in material) material.wireframe = on;
+            }
+        });
+        this.wireDrawn = on;
+    }
+
+    /**
+     * @return {{triangles:number, meshes:number}} the triangles and meshes of the model as it is drawn now (visible groups)
+     */
+    meshStats() {
+        let triangles = 0;
+        let meshes = 0;
+        this.stage.model.root.traverseVisible((node) => {
+            if (!node.isMesh || !node.geometry) return;
+            const geometry = node.geometry;
+            const vertices = geometry.index ? geometry.index.count : (geometry.attributes.position ? geometry.attributes.position.count : 0);
+            triangles += Math.floor(vertices / 3) * (node.isInstancedMesh ? node.count : 1);
+            meshes += 1;
+        });
+        return { triangles, meshes };
+    }
+
+    /**
      * @return {Array<{part_id:string, name:string, kind:string}>}
      */
     listParts() {
@@ -622,7 +816,7 @@ export class Moto3DPreview {
     }
 
     /**
-     * Highlights a part, shows its anchors and joint axes, returns its inspection data.
+     * Highlights a part, shows its anchors and joint axes (and its extent box, except on the workbench), returns its inspection data.
      * @param {string|null} id
      * @return {object|null}
      */
@@ -652,7 +846,7 @@ export class Moto3DPreview {
             const axis = new THREE.Vector3().fromArray(joint.axis).transformDirection(toWorld);
             group.add(new THREE.ArrowHelper(axis, pivot, 0.25, joint.kind === 'prismatic' ? 0x2979ff : 0xff1744, 0.05, 0.03));
         }
-        if (info.extent_m) {
+        if (info.extent_m && !this.axes) {
             const box = new THREE.Box3(new THREE.Vector3().fromArray(info.extent_m.min), new THREE.Vector3().fromArray(info.extent_m.max));
             const helper = new THREE.Box3Helper(box, 0xffd600);
             helper.matrixAutoUpdate = false;
