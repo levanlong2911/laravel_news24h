@@ -27,6 +27,7 @@ use App\Video\Moto3D\Moto3DEnvironmentCatalog;
 use App\Video\Moto3D\Moto3DExportRunner;
 use App\Video\Moto3D\Moto3DProcessLauncher;
 use App\Video\Moto3D\Moto3DPropCatalog;
+use App\Video\Moto3D\Moto3DRenderPolicy;
 use App\Video\Moto3D\Moto3DShotDraft;
 use App\Video\Moto3D\Moto3DShotSource;
 use App\Video\Moto3D\Moto3DStructure;
@@ -196,7 +197,8 @@ final class Video3DRenderService implements MotionReferenceApprovals
 
     /**
      * Starts the export of the motion reference video of an approved 3D shot plan, or returns the row that already exports or
-     * exported the same plan with the same preset and renderer. Nothing is rendered inside the request.
+     * exported the same plan with the same preset and renderer; for a plan stored as a diagnostic (Video3DShotService::contentOf())
+     * only a row still exporting is returned, a finished file of it is never reused. Nothing is rendered inside the request.
      *
      * @param  string  $shotPlanId  a video_3d_shot_plans id of the project
      * @param  string  $operationId  the uuid of the click, kept on the row
@@ -266,11 +268,13 @@ final class Video3DRenderService implements MotionReferenceApprovals
         $baseUrl = $this->baseUrl($baseUrl);
         $this->recoverStale();
 
-        [$render, $reused] = DB::transaction(function () use ($projectId, $plan, $approved, $rows, $index, $codes, $json, $hash, $operationId, $requesterId, $baseUrl): array {
+        $diagnostic = Video3DShotService::contentOf($plan) !== [];
+
+        [$render, $reused] = DB::transaction(function () use ($projectId, $plan, $approved, $rows, $index, $codes, $json, $hash, $operationId, $requesterId, $baseUrl, $diagnostic): array {
             $this->projects->lockProject($projectId);
             $shot = $this->motionShot($projectId, $approved, (int) $approved['revision'], (array) $rows[$index], (int) $index + 1);
             $same = $this->renders->findMotionReferencesOfShot((string) $shot->id)->filter(static fn (VideoRender $row): bool => hash_equals((string) $row->request_hash, $hash));
-            $live = $same->first(static fn (VideoRender $row): bool => ! in_array($row->execution_status, [RenderStatus::FAILED, RenderStatus::CANCELLED], true));
+            $live = $same->first(static fn (VideoRender $row): bool => ! in_array($row->execution_status, [RenderStatus::FAILED, RenderStatus::CANCELLED], true) && ! ($diagnostic && $row->isTerminal()));
 
             if ($live !== null) {
                 return [$live, true];
@@ -626,7 +630,15 @@ final class Video3DRenderService implements MotionReferenceApprovals
             }
 
             if ($report !== null && ($failed = self::failedLayers($report)) !== []) {
-                return $this->fail($renderId, $token, RenderFailureClass::ARTIFACT_INTEGRITY, self::CHECKS_FAILED, Str::limit('Báo cáo kiểm của lượt này có lớp không đạt — '.implode(' | ', $failed).' — không ghép video.', 1000));
+                $diagnosed = self::contentReport($report);
+
+                if ($diagnosed === null) {
+                    return $this->fail($renderId, $token, RenderFailureClass::ARTIFACT_INTEGRITY, self::CHECKS_FAILED, Str::limit('Báo cáo kiểm của lượt này có lớp không đạt — '.implode(' | ', $failed).' — không ghép video.', 1000));
+                }
+
+                $report = $diagnosed;
+                $watch['report'] = $report;
+                $this->writeProgress($renderId, $token, $watch, true);
             }
 
             if ($watch['seek_check']['status'] === 'failed') {
@@ -943,12 +955,12 @@ final class Video3DRenderService implements MotionReferenceApprovals
             'expected_frames' => (int) $output['frames'],
             'catalog' => Moto3DEnvironmentCatalog::released($spec['catalog_sha256'])['document'],
             'catalog_sha256' => $spec['catalog_sha256'],
-            'props' => $execution === null ? null : Moto3DPropCatalog::runtime(),
-            'props_sha256' => $execution === null ? null : Moto3DPropCatalog::sha256(),
-            'tolerances' => $execution === null ? null : json_decode(Moto3DTolerances::json(), false, 64, JSON_THROW_ON_ERROR),
-            'tolerances_sha256' => $execution === null ? null : Moto3DTolerances::sha256(),
-            'behaviors' => $execution === null ? null : Moto3DBehaviorCatalog::runtime(),
-            'behaviors_sha256' => $execution === null ? null : Moto3DBehaviorCatalog::sha256(),
+            'props' => $execution === null ? null : Moto3DPropCatalog::runtime(Moto3DPropCatalog::pinOf($execution)),
+            'props_sha256' => $execution === null ? null : Moto3DPropCatalog::sha256(Moto3DPropCatalog::pinOf($execution)),
+            'tolerances' => $execution === null ? null : json_decode(Moto3DTolerances::json(Moto3DTolerances::pinOf($execution)), false, 64, JSON_THROW_ON_ERROR),
+            'tolerances_sha256' => $execution === null ? null : Moto3DTolerances::sha256(Moto3DTolerances::pinOf($execution)),
+            'behaviors' => $execution === null ? null : Moto3DBehaviorCatalog::runtime(Moto3DBehaviorCatalog::pinOf($execution)),
+            'behaviors_sha256' => $execution === null ? null : Moto3DBehaviorCatalog::sha256(Moto3DBehaviorCatalog::pinOf($execution)),
         ] + (($spec['reference_kind'] ?? null) === Video3DShotService::LAYOUT_ONLY ? ['reference_kind' => Video3DShotService::LAYOUT_ONLY, 'unperformed' => array_values((array) ($spec['unperformed'] ?? []))] : [])
             + (is_array($spec['assets'] ?? null) ? ['assets' => $spec['assets']] : [])
             + (is_array($spec['people'] ?? null) ? ['people' => $spec['people']] : [])
@@ -1454,14 +1466,14 @@ final class Video3DRenderService implements MotionReferenceApprovals
 
         $problems = ! is_array($plan->plan_json) || ! hash_equals('sha256:'.(string) $plan->plan_sha256, Moto3DShotDraft::hash($plan->plan_json))
             ? [['document' => 'plan', 'code' => 'source.changed', 'path' => '/plan_sha256', 'message' => 'Kế hoạch đã lưu khác mã băm ghim trên bản kế hoạch.']]
-            : Video3DShotService::performedProblems($plan, Video3DTaskSupport::executionProblems($plan->execution_json, [
+            : Video3DShotService::withoutStoredContent($plan, Video3DShotService::performedProblems($plan, Video3DTaskSupport::executionProblems($plan->execution_json, [
                 'plan_id' => (string) $plan->id,
                 'plan_sha256' => (string) $plan->plan_sha256,
                 'model_id' => (string) $model->id,
                 'model_sha256' => (string) $model->model_sha256,
                 'source_fingerprint' => (string) $plan->source_fingerprint,
                 'execution_sha256' => $plan->execution_sha256,
-            ], $plan->plan_json, $model->manifest_json, $plan->validation_json['execution'] ?? null));
+            ], $plan->plan_json, $model->manifest_json, $plan->validation_json['execution'] ?? null)));
 
         return $problems === [] ? null : $subject.' có kế hoạch thực thi chưa qua kiểm trước khi xuất — '.Video3DTaskSupport::problemText($problems).' — chưa xuất video; lập lại bản đạt kiểm rồi duyệt.';
     }
@@ -1490,7 +1502,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
             return [self::RUNTIME_UNSUPPORTED, 'yêu cầu ghim kế hoạch thực thi nhưng thiếu tài liệu hoặc tài liệu khác mã băm đã ghim — không dựng thay bằng kế hoạch đơn giản'];
         }
 
-        foreach (Video3DTaskSupport::libraryPins() as $key => $now) {
+        foreach (Video3DTaskSupport::libraryPins($document) as $key => $now) {
             if (CanonicalJson::encode($spec[$key] ?? null) !== CanonicalJson::encode($now)) {
                 return ['precondition_failed', 'thư viện '.$key.' đã đổi từ lúc bấm xuất — kế hoạch thực thi ghim bản cũ, lập lại kế hoạch 3D rồi xuất'];
             }
@@ -1543,6 +1555,34 @@ final class Video3DRenderService implements MotionReferenceApprovals
         }
 
         return $failed;
+    }
+
+    /**
+     * @param  array<string, mixed>  $report  a check report of a capture with a failing layer
+     * @return ?array<string, mixed> the report with content {ok false, label Moto3DRenderPolicy::CONTENT_LABEL, problems} when every error of every failing data, executable or performance layer is of the block class content (Moto3DRenderPolicy::contentSplit()) and no layer fails without an error: its frames are encoded and kept as the diagnostic of a shot that has not passed its content, its layers still fail, it is never a pass; null when any other problem fails a layer, which refuses the render
+     */
+    private static function contentReport(array $report): ?array
+    {
+        $content = [];
+
+        foreach (['data', 'executable', 'performance', 'file'] as $layer) {
+            $entry = $report['layers'][$layer] ?? null;
+
+            if (! is_array($entry) || ($entry['ok'] ?? true) !== false) {
+                continue;
+            }
+
+            $errors = array_values(array_filter((array) ($entry['problems'] ?? []), static fn (mixed $problem): bool => is_array($problem) && ($problem['severity'] ?? 'error') === 'error'));
+            [$other, $found] = Moto3DRenderPolicy::contentSplit($errors);
+
+            if ($found === [] || $other !== []) {
+                return null;
+            }
+
+            $content = [...$content, ...$found];
+        }
+
+        return $content === [] ? null : ['content' => ['ok' => false, 'label' => Moto3DRenderPolicy::CONTENT_LABEL, 'problems' => $content]] + $report;
     }
 
     /**
@@ -1666,7 +1706,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
             'problems' => array_values((array) ($view['problems'] ?? [])),
             'catalog' => Moto3DEnvironmentCatalog::forEnvironment($view['plan']['environment']), 'catalog_sha256' => $view['plan']['environment']['catalog_sha256'],
         ] + ($execution === null ? [] : [
-            'props' => Moto3DPropCatalog::runtime(), 'tolerances' => json_decode(Moto3DTolerances::json(), false, 64, JSON_THROW_ON_ERROR),
+            'props' => Moto3DPropCatalog::runtime(Moto3DPropCatalog::pinOf($execution)), 'tolerances' => json_decode(Moto3DTolerances::json(Moto3DTolerances::pinOf($execution)), false, 64, JSON_THROW_ON_ERROR),
         ]) + ($assets === null ? [] : ['assets' => $assets]) + ($people === [] ? [] : ['people' => $people])
             + Video3DTaskSupport::renderPolicyInput($view['validation']['execution'] ?? $view['plan']['validation']['execution'] ?? null)
             + ($execution === null ? [] : ['approved_steps' => Video3DTaskSupport::executionContext((array) ($view['validation']['execution']['steps'] ?? []), (array) $view['plan'], $model)['approved_steps']])

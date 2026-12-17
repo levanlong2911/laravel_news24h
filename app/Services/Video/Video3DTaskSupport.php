@@ -96,14 +96,15 @@ final class Video3DTaskSupport
     }
 
     /**
+     * @param  ?array<string, mixed>  $execution  the execution the pins are for: the behavior, prop and tolerance libraries are the releases it pins while those releases are supported (a shot of the film handoff pins the film releases), else the current ones
      * @return array{behaviors: array{version: string, sha256: string}, props: array{version: string, sha256: string}, tolerances: array{version: string, sha256: string}, compiler: string, checker: string} the libraries an execution is planned, compiled and checked against now, as its pins name them
      */
-    public static function libraryPins(): array
+    public static function libraryPins(?array $execution = null): array
     {
         return [
-            'behaviors' => Moto3DBehaviorCatalog::pin(),
-            'props' => Moto3DPropCatalog::pin(),
-            'tolerances' => ['version' => Moto3DTolerances::version(), 'sha256' => Moto3DTolerances::sha256()],
+            'behaviors' => Moto3DBehaviorCatalog::pin(Moto3DBehaviorCatalog::pinOf($execution)),
+            'props' => Moto3DPropCatalog::pin(Moto3DPropCatalog::pinOf($execution)),
+            'tolerances' => Moto3DTolerances::pin(Moto3DTolerances::pinOf($execution)),
             'compiler' => Moto3DBehaviorCompiler::VERSION,
             'checker' => Moto3DExecutionCheck::VERSION,
         ];
@@ -122,15 +123,8 @@ final class Video3DTaskSupport
     {
         $duration = (int) ($plan['output']['duration_ms'] ?? 0);
         $fps = (int) ($plan['output']['fps'] ?? Moto3DShotDraft::FPS);
-        $tools = [];
-
-        foreach ([...array_column(array_filter((array) ($plan['attachments'] ?? []), 'is_array'), 'child'), ...array_column(array_filter((array) ($plan['actions'] ?? []), 'is_array'), 'object')] as $ref) {
-            if (is_string($ref) && str_starts_with($ref, 'tool:')) {
-                $tools[$ref] = true;
-            }
-        }
-
-        ksort($tools);
+        $tools = Moto3DExecutionCheck::planTools($plan);
+        sort($tools);
 
         return [
             'approved_steps' => array_values(array_map(static fn (array $step): array => [
@@ -144,7 +138,7 @@ final class Video3DTaskSupport
             'duration_ms' => $duration,
             'last_frame_ms' => Moto3DShotDraft::lastFrameMs($duration, max(1, $fps)),
             'model_parts' => array_values(array_map(static fn (array $part): string => (string) $part['part_id'], array_filter((array) ($manifest['parts'] ?? []), static fn (mixed $part): bool => is_array($part) && ($part['present'] ?? true) !== false && is_string($part['part_id'] ?? null)))),
-            'plan_tools' => array_keys($tools),
+            'plan_tools' => $tools,
             'environment_objects' => array_values(array_filter(array_map(static fn (mixed $component): ?string => is_array($component) && is_string($component['id'] ?? null) ? $component['id'] : null, (array) ($plan['environment']['instance']['components'] ?? [])))),
         ] + $extra;
     }
@@ -246,7 +240,7 @@ final class Video3DTaskSupport
             }
         }
 
-        foreach (self::libraryPins() as $key => $now) {
+        foreach (self::libraryPins($execution) as $key => $now) {
             if (CanonicalJson::encode($pins[$key] ?? null) !== CanonicalJson::encode($now)) {
                 $found[] = $problem('execution.source_changed', '/pins/'.$key, 'Thư viện '.$key.' đã đổi sau khi lập kế hoạch thực thi này — lập lại kế hoạch 3D theo thư viện hiện hành.', $now, $pins[$key] ?? null);
             }

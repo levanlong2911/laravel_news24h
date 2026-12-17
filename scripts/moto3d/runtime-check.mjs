@@ -18,8 +18,8 @@ import { runShotChecks } from '../../public/assets/js/moto3d/shot-checks.js';
 import { stateAt } from '../../public/assets/js/moto3d/timeline-evaluator.js';
 import { terrainProblems } from '../../public/assets/js/moto3d/studio-terrain-check.js';
 
-/** @var {string} */
-export const RUNTIME_CHECK_FORMAT = 'moto-3d-runtime-check-v1';
+/** @var {string} v2: a contact an action needs carries contact_required, and the tip that cuts a mark to a depth is held to the bottom of the cut; v3: the camera check of a plan of COUNTED_VERSIONS never lowers min_frames to the frames it has (camera-check.js v3) */
+export const RUNTIME_CHECK_FORMAT = 'moto-3d-runtime-check-v3';
 
 /**
  * @param {*} value

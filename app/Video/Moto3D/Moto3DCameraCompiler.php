@@ -21,13 +21,22 @@ use App\Video\Moto\MotoShotFilmSource;
  */
 final class Moto3DCameraCompiler
 {
-    public const VERSION = 'moto-3d-camera-compiler-v1';
+    public const VERSION = 'moto-3d-camera-compiler-v3';
+
+    /** @var list<string> the framings of the catalog that show the whole subject: a subject with a body framed so lies wholly inside the view (framing()) */
+    public const WHOLE_FRAMINGS = ['extreme_wide', 'wide'];
 
     public const FORMAT = 'moto-3d-camera-plan-v1';
 
-    public const CONTRACT = 'moto/Moto3DCameraPlan@1.0.0';
+    public const CONTRACT = 'moto/Moto3DCameraPlan@1.1.0';
 
-    public const SCHEMA_FILE = 'resources/ai/moto/3d/Moto3DCameraPlan-1.0.0.schema.json';
+    public const SCHEMA_FILE = 'resources/ai/moto/3d/Moto3DCameraPlan-1.1.0.schema.json';
+
+    /** @var array<string, string> the schema of every contract a stored camera plan can carry, so a plan of an earlier compiler is read against its own */
+    public const SCHEMA_FILES = [
+        'moto/Moto3DCameraPlan@1.0.0' => 'resources/ai/moto/3d/Moto3DCameraPlan-1.0.0.schema.json',
+        self::CONTRACT => self::SCHEMA_FILE,
+    ];
 
     public const SCHEMA_ID = 'https://superyacht.local/schemas/Moto3DCameraPlan';
 
@@ -54,10 +63,10 @@ final class Moto3DCameraCompiler
 
     /**
      * @param  array<string, mixed>  $shot  a shot of moto-shots-handoff-v2 with a typed camera
-     * @param  array<string, array<string, mixed>>  $bindings  by reference: state "ready", track (samples {frame, position, heading_deg, forward} on the frames of the shot, one sample for what stands still) and radius_m
+     * @param  array<string, array<string, mixed>>  $bindings  by reference: state "ready", track (samples {frame, position, heading_deg, forward, box?} on the frames of the shot, one sample for what stands still; box the world box {min, max} a reference with a volume fills on that frame) and radius_m
      * @param  array<string, mixed>  $catalog  the camera catalog the shot plan pinned
      * @param  int  $seed  the noise seed of the shot
-     * @return array{plan: ?array<string, mixed>, errors: list<array<string, mixed>>} the camera plan, null when an error stands; each error names its code, the step, the shot, segment or effect, the path, what was expected, what was found and the source it comes from
+     * @return array{plan: ?array<string, mixed>, errors: list<array<string, mixed>>, warnings?: list<array<string, mixed>>} the camera plan, null when an error stands; each error names its code, the step, the shot, segment or effect, the path, what was expected, what was found and the source it comes from; warnings, in the same form, what a plan that compiled leaves for the solver or the approved numbers to answer (a subject a whole framing cuts, framing())
      */
     public static function compile(array $shot, array $bindings, array $catalog, int $seed): array
     {
@@ -147,9 +156,12 @@ final class Moto3DCameraCompiler
         $plan = MotoShotFilmPlanner::whole($plan);
         self::limits($plan, $profile, $fail);
         self::optics($plan, $camera, $fail);
-        self::framing($plan, $camera, $fail);
+        $warnings = [];
+        self::framing($plan, $camera, $fail, static function (string $code, string $subject, string $path, mixed $expected, mixed $actual, array $source = []) use (&$warnings, $shotId): void {
+            $warnings[] = ['code' => $code, 'step' => self::STEP, 'subject' => $subject === '' ? $shotId : "{$shotId}/{$subject}", 'path' => $path, 'expected' => $expected, 'actual' => $actual, 'source' => $source];
+        });
 
-        return ['plan' => $errors === [] ? $plan : null, 'errors' => $errors];
+        return ['plan' => $errors === [] ? $plan : null, 'errors' => $errors, 'warnings' => $errors === [] ? $warnings : []];
     }
 
     /**
@@ -232,7 +244,7 @@ final class Moto3DCameraCompiler
     /**
      * @param  array<string, mixed>  $camera  the typed camera of the shot
      * @param  array<string, array<string, mixed>>  $bindings
-     * @return array<string, array{radius_m: ?float, samples: list<array{frame: float, position: list<float>, heading_deg: ?float, forward: ?list<float>}>}> the track of every reference the camera binds, by reference; a binding that is missing or gives less than the camera needs of it is an error that names the reference
+     * @return array<string, array{radius_m: ?float, samples: list<array{frame: float, position: list<float>, heading_deg: ?float, forward: ?list<float>, box?: array{min: list<float>, max: list<float>}}>}> the track of every reference the camera binds, by reference, with the world box a reference with a volume fills on each frame the binding gives one; a binding that is missing or gives less than the camera needs of it is an error that names the reference
      */
     private static function tracks(array $camera, array $bindings, float $still, \Closure $fail): array
     {
@@ -251,12 +263,15 @@ final class Moto3DCameraCompiler
                     break;
                 }
 
+                $box = is_array($sample['box'] ?? null) && self::vector($sample['box']['min'] ?? null) && self::vector($sample['box']['max'] ?? null)
+                    ? ['min' => array_map('floatval', array_values($sample['box']['min'])), 'max' => array_map('floatval', array_values($sample['box']['max']))]
+                    : null;
                 $samples[] = [
                     'frame' => (float) $sample['frame'],
                     'position' => array_map('floatval', array_values($sample['position'])),
                     'heading_deg' => Moto3DCoordinates::finite($sample['heading_deg'] ?? null) ? (float) $sample['heading_deg'] : null,
                     'forward' => self::vector($sample['forward'] ?? null) && self::length($sample['forward']) > self::EPS ? self::unit(array_map('floatval', array_values($sample['forward']))) : null,
-                ];
+                ] + ($box !== null ? ['box' => $box] : []);
             }
 
             if ($samples === []) {
@@ -291,6 +306,9 @@ final class Moto3DCameraCompiler
     }
 
     /**
+     * The lens stands where target_ref places it; it looks at target_ref, or — when the first segment locks its aim, which
+     * holds throughout and so from the first frame — at the look_at_ref of that segment.
+     *
      * @param  array<string, mixed>  $camera
      * @param  array<string, array<string, mixed>>  $tracks
      * @return ?array<string, mixed> the camera as the shot opens: its position, its line of sight, how far its look point lies, its focal length and its focus; null when the stated numbers give no position
@@ -298,6 +316,10 @@ final class Moto3DCameraCompiler
     private static function opening(array $camera, array $tracks, \Closure $fail): ?array
     {
         $target = self::sample($tracks[$camera['target_ref']]['samples'], 0.0)['position'];
+        $first = (array) ($camera['path'][0] ?? []);
+        $aim = ($first['look_mode'] ?? null) === 'lock' && is_string($first['look_at_ref'] ?? null) && isset($tracks[$first['look_at_ref']])
+            ? self::sample($tracks[$first['look_at_ref']]['samples'], 0.0)['position']
+            : $target;
 
         if ($camera['pose_mode'] === 'rig') {
             $rig = array_column((array) ($camera['path'][0]['refs'] ?? []), 'ref', 'role')['rig'] ?? null;
@@ -331,14 +353,18 @@ final class Moto3DCameraCompiler
                 $position = [$target[0] + $side[0] * $flat, (float) $camera['vertical_value'], $target[2] + $side[2] * $flat];
             }
 
-            $direction = self::unit(self::minus($target, $position));
+            if (self::length(self::minus($aim, $position)) <= self::EPS) {
+                $aim = $target;
+            }
+
+            $direction = self::unit(self::minus($aim, $position));
         }
 
         return [
             'pose_mode' => $camera['pose_mode'],
             'position' => array_map('floatval', $position),
             'direction' => array_map('floatval', $direction),
-            'reach_m' => max(0.05, self::length(self::minus($target, $position))),
+            'reach_m' => max(0.05, self::length(self::minus($camera['pose_mode'] === 'rig' ? $target : $aim, $position))),
             'focal_mm' => (float) $camera['lens_mm'],
             'focus_ref' => $camera['focus_ref'],
             'aperture_f' => $camera['aperture_f'] === null ? null : (float) $camera['aperture_f'],
@@ -672,16 +698,17 @@ final class Moto3DCameraCompiler
     /**
      * @param  array<string, mixed>  $plan
      * @param  array<string, mixed>  $profile  the profile of the camera catalog
-     * @return list<array<string, mixed>> what was measured where the shot opens and at every join: the gap of the position and of the line of sight, the gap of the velocity where the move continues, the speed left where it settles; a gap past the thresholds of the profile is camera.join_incompatible
+     * @return list<array<string, mixed>> what was measured where the shot opens and at every join: the gap of the position and of the line of sight, the gap of the velocity where the move continues, the speed left where it settles — a segment that settles comes to rest in the motion it performs: the turn of a line of sight locked on a subject is measured with the subject held where it is on that frame, the subject moving on being its own motion and not the camera's; a gap past the thresholds of the profile is camera.join_incompatible
      */
     private static function joins(array $plan, array $profile, \Closure $fail): array
     {
         $limits = (array) $profile['joins'];
         $fps = $plan['fps'];
         $step = self::VELOCITY_STEP_FRAMES;
-        $velocity = static function (array $segment, float $frame, float $side) use ($plan, $fps, $step): array {
-            [$here, $look] = self::pose($plan['tracks'], $segment, $frame);
-            [$there, $next] = self::pose($plan['tracks'], $segment, $frame + $side * $step);
+        $velocity = static function (array $segment, float $frame, float $side, ?array $tracks = null) use ($plan, $fps, $step): array {
+            $tracks ??= $plan['tracks'];
+            [$here, $look] = self::pose($tracks, $segment, $frame);
+            [$there, $next] = self::pose($tracks, $segment, $frame + $side * $step);
 
             return [self::scale(self::minus($there, $here), $side * $fps / $step), self::scale(self::minus($next, $look), $side * $fps / $step * 180 / M_PI)];
         };
@@ -711,8 +738,14 @@ final class Moto3DCameraCompiler
                 $row['linear_velocity_gap_m_s'] = self::length(self::minus($in, $out));
                 $row['angular_velocity_gap_deg_s'] = self::length(self::minus($turnIn, $turnOut));
             } elseif ($segment['join'] === 'settle') {
+                $held = $plan['tracks'];
+
+                if ($segment['look']['kind'] === 'lock') {
+                    $held[$segment['look']['ref']]['samples'] = [['frame' => $frame] + self::sample($plan['tracks'][$segment['look']['ref']]['samples'], $frame)];
+                }
+
                 $row['linear_velocity_gap_m_s'] = self::length($out);
-                $row['angular_velocity_gap_deg_s'] = self::length($turnOut);
+                $row['angular_velocity_gap_deg_s'] = self::length($velocity($segment, $frame, -1.0, $held)[1]);
             }
 
             $rows[] = $row;
@@ -824,19 +857,36 @@ final class Moto3DCameraCompiler
     }
 
     /**
-     * Checks, with the camera after its effects, that the reference a segment frames lies inside the frame on the first
-     * frame the shot exports and on the last frame of each segment.
+     * Checks, with the camera after its effects, that the reference a segment frames lies inside the frame where the
+     * shot states its framing: the first frame the shot exports (the framing reference and scale of the camera), the
+     * last frame of each segment, and every frame of a segment whose camera holds still (its position kind hold), since
+     * the composition it states lasts as long as it holds. Each frame reads the reference where its track places it on
+     * that frame, so a subject that moves while the camera holds is followed through the frames it is shown.
+     * A reference whose track pins the box it fills on that frame (a volume: a zone, a feature, a part, the vehicle, an
+     * object, a tool) is in frame unless the whole box lies beyond one side of the view or behind the lens; any other
+     * reference by its point. The frames that fail make one error (camera.framing_out_of_view), with the first, the
+     * last, their count and the worst offset. Under a framing of WHOLE_FRAMINGS a subject with a body (not a zone or a
+     * location, which are places) is also held wholly inside the view, every corner of its box in front of the lens and
+     * inside the frame: the frames in frame that cut it make one warning (camera.subject_cut), measured the same way, for
+     * what places the subject to answer (the solver) or for the approved numbers to be changed; the camera is not moved.
+     * The plan carries what is read, so the camera compiled again from the pinned tracks is held to the same frame.
      *
      * @param  array<string, mixed>  $plan
      * @param  array<string, mixed>  $camera
      */
-    private static function framing(array $plan, array $camera, \Closure $fail): void
+    private static function framing(array $plan, array $camera, \Closure $fail, \Closure $warn): void
     {
-        $aspect = Moto3DShotDraft::WIDTH / Moto3DShotDraft::HEIGHT;
-        $moments = [['frame' => 0, 'ref' => $camera['framing_ref'], 'subject' => '', 'path' => 'opening']];
+        $moments = [['frames' => [0], 'ref' => $camera['framing_ref'], 'framing' => (string) ($camera['scale'] ?? ''), 'subject' => '', 'path' => 'opening']];
 
         foreach ($plan['segments'] as $index => $segment) {
-            $moments[] = ['frame' => $segment['end_frame'] - 1, 'ref' => $segment['framing_ref'], 'subject' => $segment['id'], 'path' => "segments.{$index}"];
+            $still = ($segment['position']['kind'] ?? null) === 'hold';
+            $moments[] = [
+                'frames' => $still ? range((int) $segment['start_frame'], (int) $segment['end_frame'] - 1) : [(int) $segment['end_frame'] - 1],
+                'ref' => $segment['framing_ref'],
+                'framing' => (string) ($camera['path'][$index]['framing'] ?? ''),
+                'subject' => $segment['id'],
+                'path' => "segments.{$index}",
+            ];
         }
 
         foreach ($moments as $moment) {
@@ -844,20 +894,110 @@ final class Moto3DCameraCompiler
                 continue;
             }
 
-            $state = self::stateAtFrame($plan, (float) $moment['frame']);
-            $forward = $state['direction'];
-            $flat = [$forward[0], 0.0, $forward[2]];
-            $right = self::length($flat) > 1e-6 ? self::unit(self::cross(self::unit($flat), [0.0, 1.0, 0.0])) : [-1.0, 0.0, 0.0];
-            $up = self::cross($right, $forward);
-            $to = self::minus(self::sample($plan['tracks'][$moment['ref']]['samples'], (float) $moment['frame'])['position'], $state['position']);
-            $depth = self::dot($to, $forward);
-            $half = [$state['film_gauge_mm'] * min($aspect, 1.0) / 2 / $state['focal_mm'], $state['film_gauge_mm'] / max($aspect, 1.0) / 2 / $state['focal_mm']];
-            $seen = $depth > self::EPS ? [abs(self::dot($to, $right)) / $depth / $half[0], abs(self::dot($to, $up)) / $depth / $half[1]] : [INF, INF];
+            $whole = in_array($moment['framing'], self::WHOLE_FRAMINGS, true) && preg_match('/^(zone|location):/', $moment['ref']) !== 1;
+            $failed = [];
+            $cut = [];
 
-            if (self::length($to) > self::EPS && max($seen) > 1.0) {
-                $fail('camera.framing_out_of_view', $moment['subject'], $moment['path'], "{$moment['ref']} nằm trong khung hình của camera sau hiệu ứng", ['frame' => $moment['frame'], 'offset_of_half_frame' => array_map(static fn (float $value): float => is_finite($value) ? round($value, 3) : -1.0, $seen)], ['ref' => $moment['ref'], 'frame' => $moment['frame']]);
+            foreach ($moment['frames'] as $frame) {
+                $seen = self::outOfView($plan, $moment['ref'], (float) $frame, false);
+
+                if ($seen !== null) {
+                    $failed[] = ['frame' => $frame, 'seen' => $seen];
+                } elseif ($whole && ($seen = self::outOfView($plan, $moment['ref'], (float) $frame, true)) !== null) {
+                    $cut[] = ['frame' => $frame, 'seen' => $seen];
+                }
+            }
+
+            $source = static fn (array $frames): array => ['ref' => $moment['ref'], 'frame' => min(array_column($frames, 'frame')), 'framing' => $moment['framing']];
+
+            if ($failed !== []) {
+                $fail('camera.framing_out_of_view', $moment['subject'], $moment['path'], "{$moment['ref']} nằm trong khung hình của camera sau hiệu ứng", self::framesFailed($failed, false), $source($failed));
+            }
+
+            if ($cut !== []) {
+                $warn('camera.subject_cut', $moment['subject'], $moment['path'], "{$moment['ref']} nằm trọn trong khung hình của camera sau hiệu ứng (cỡ cảnh {$moment['framing']} thấy cả chủ thể)", self::framesFailed($cut, true), $source($cut));
             }
         }
+    }
+
+    /**
+     * @param  list<array{frame: int, seen: list<float>}>  $failed  the frames that fail, with how far the reference lies (outOfView())
+     * @return array{frame: int, frames: list<int>, count: int, worst_frame: int, whole: bool, offset_of_half_frame: list<float>} what a framing problem measured: the first and last frame, their count, the worst frame and its offset in half frames (-1 behind the lens)
+     */
+    private static function framesFailed(array $failed, bool $whole): array
+    {
+        usort($failed, static fn (array $a, array $b): int => [max($b['seen']), $a['frame']] <=> [max($a['seen']), $b['frame']]);
+        $frames = array_column($failed, 'frame');
+
+        return [
+            'frame' => min($frames),
+            'frames' => [min($frames), max($frames)],
+            'count' => count($frames),
+            'worst_frame' => $failed[0]['frame'],
+            'whole' => $whole,
+            'offset_of_half_frame' => array_map(static fn (float $value): float => is_finite($value) ? round($value, 3) : -1.0, $failed[0]['seen']),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $plan
+     * @param  bool  $whole  whether the reference must lie wholly inside the view
+     * @return ?list<float> null when the reference is framed on the frame; else how far it lies from the middle of the frame, in half frames across and up (the largest over the corners of its box when it must lie wholly inside, the nearest corner when it lies wholly beyond one side), INF behind the lens
+     */
+    private static function outOfView(array $plan, string $ref, float $frame, bool $whole): ?array
+    {
+        $aspect = Moto3DShotDraft::WIDTH / Moto3DShotDraft::HEIGHT;
+        $state = self::stateAtFrame($plan, $frame);
+        $forward = $state['direction'];
+        $flat = [$forward[0], 0.0, $forward[2]];
+        $right = self::length($flat) > 1e-6 ? self::unit(self::cross(self::unit($flat), [0.0, 1.0, 0.0])) : [-1.0, 0.0, 0.0];
+        $up = self::cross($right, $forward);
+        $to = self::minus(self::sample($plan['tracks'][$ref]['samples'], $frame)['position'], $state['position']);
+        $half = [$state['film_gauge_mm'] * min($aspect, 1.0) / 2 / $state['focal_mm'], $state['film_gauge_mm'] / max($aspect, 1.0) / 2 / $state['focal_mm']];
+        $offset = static function (array $at) use ($forward, $right, $up, $half): array {
+            $depth = self::dot($at, $forward);
+
+            return $depth > self::EPS ? [abs(self::dot($at, $right)) / $depth / $half[0], abs(self::dot($at, $up)) / $depth / $half[1]] : [INF, INF];
+        };
+        $box = self::boxAt($plan['tracks'][$ref]['samples'], $frame);
+
+        if ($box === null) {
+            if (self::length($to) <= self::EPS) {
+                return null;
+            }
+
+            $seen = $offset($to);
+
+            return max($seen) > 1.0 ? $seen : null;
+        }
+
+        $corners = [];
+
+        foreach ([$box['min'][0], $box['max'][0]] as $x) {
+            foreach ([$box['min'][1], $box['max'][1]] as $y) {
+                foreach ([$box['min'][2], $box['max'][2]] as $z) {
+                    $corners[] = self::minus([$x, $y, $z], $state['position']);
+                }
+            }
+        }
+
+        $offsets = array_map($offset, $corners);
+
+        if ($whole) {
+            $widest = [max(array_column($offsets, 0)), max(array_column($offsets, 1))];
+
+            return max($widest) > 1.0 ? $widest : null;
+        }
+
+        $beyond = array_filter([
+            static fn (array $at): float => self::dot($at, $right) - $half[0] * self::dot($at, $forward),
+            static fn (array $at): float => -self::dot($at, $right) - $half[0] * self::dot($at, $forward),
+            static fn (array $at): float => self::dot($at, $up) - $half[1] * self::dot($at, $forward),
+            static fn (array $at): float => -self::dot($at, $up) - $half[1] * self::dot($at, $forward),
+            static fn (array $at): float => -self::dot($at, $forward),
+        ], static fn (\Closure $side): bool => min(array_map($side, $corners)) > 0.0);
+
+        return $beyond === [] ? null : array_reduce($offsets, static fn (?array $best, array $seen): array => $best === null || max($seen) < max($best) ? $seen : $best);
     }
 
     /**
@@ -949,6 +1089,17 @@ final class Moto3DCameraCompiler
         }
 
         return [$position, $direction];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $samples  the pinned samples of a track
+     * @return ?array{min: list<float>, max: list<float>} the world box the reference fills on a frame: the sample of that frame, else the only sample of what stands still; null when the track pins none
+     */
+    private static function boxAt(array $samples, float $frame): ?array
+    {
+        $sample = count($samples) === 1 ? $samples[0] : (array_values(array_filter($samples, static fn (array $row): bool => abs((float) $row['frame'] - $frame) <= self::EPS))[0] ?? null);
+
+        return is_array($sample['box'] ?? null) ? $sample['box'] : null;
     }
 
     /**

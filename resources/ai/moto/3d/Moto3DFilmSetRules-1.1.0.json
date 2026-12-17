@@ -1,0 +1,211 @@
+{
+  "format": "moto-3d-film-set-rules-v1",
+  "version": "1.1.0",
+  "description": "Version 1.1.0 is version 1.0.0 with visibility: the rules that turn the structured fields of an approved shot into what its frames must show (composition.required of plan 1.4.0). How Moto3DFilmSet turns a location of the film handoff (zones and objects as text, no sizes) and the props, features and zones a shot names into a set the 3D runtime builds, with no AI: every object, prop and zone gets a profile chosen by its kind and the words of its name (then its description), the library size of that profile, and a place solved by code from its zone and the relation its position text names. Library values are assumptions pinned by this file (version and sha256); a value the source gives wins. Coordinates: metres; the floor runs along X (length) and Y (depth), world Z = -Y; the rear wall is at Y = depth, the camera strip at the front (Y near 0). Zones stand in one row along X in the order of the source, a zone whose objects name the left (right) wall first (last); each zone is large enough to hold the vehicle of the shot with clearance and a person lane on each side. An object is placed on, under, beside, left or right of the object its position text names, against the wall it names, else in its zone; a small object beside a support stands on that support. Runtime ids: an object id of two letters and digits is kept, an id of one letter and digits doubles its letter (O04 -> OO04) so it matches the component id of the environment; a prop is the tool tool:<its id in lower case>.",
+  "runtime_ids": {
+    "object_kept": "^[A-Z]{2}[0-9]{2,3}$",
+    "object_doubled": "^([A-Z])([0-9]{2,3})$",
+    "tool_prefix": "tool:"
+  },
+  "location_kinds": [
+    { "words": ["workshop", "garage", "fabrication", "factory", "atelier", "shop", "studio"], "settings": ["interior", "mixed"], "kind": "workshop" },
+    { "words": ["road", "highway", "street", "lane", "route", "track", "pass", "boulevard"], "settings": ["exterior", "mixed"], "kind": "road" },
+    { "words": ["yard", "forecourt", "lot", "courtyard", "parking"], "settings": ["exterior", "mixed"], "kind": "yard" }
+  ],
+  "default_location_kind": "other",
+  "room": {
+    "wall_margin_m": 0.6,
+    "camera_margin_m": { "interior": 3.0, "exterior": 6.0 },
+    "zone_gap_m": 0.8,
+    "height_m": { "interior": 4.0, "exterior": 6.0 },
+    "wall_thickness_m": 0.1
+  },
+  "zones": {
+    "kind": "work",
+    "shot_zone_kind": "subject",
+    "min_size_m": [2.5, 2.5],
+    "vehicle_clearance_m": 0.8,
+    "person_lane_m": 0.9,
+    "routes": {
+      "settings": ["exterior"],
+      "words": ["curve", "road", "approach", "stretch", "bend", "lane", "straight", "asphalt", "route", "roadside", "stopping", "shoulder", "highway"],
+      "length_m": 24.0,
+      "width_m": 7.0,
+      "subject_axis": "x"
+    }
+  },
+  "object_profiles": [
+    { "profile_id": "cradle", "words": ["cradle", "cradles", "saddle", "saddles"], "unless": [], "component_type": "cradle", "size_m": [0.8, 0.12, 0.45], "build": true, "small": true, "support_anchor": "deck", "basis": "Padded bench cradle 800 x 450 mm, 120 mm high." },
+    { "profile_id": "vertical_mill", "words": ["mill", "milling"], "unless": ["paper", "steel"], "component_type": "mill", "size_m": [0.7, 1.85, 0.6], "build": true, "small": false, "support_anchor": null, "head": "mill_head", "basis": "Bench vertical mill on a steel stand: column and stand 700 x 600 mm, arm at 1.55 m reaching 0.6 m forward of the column face." },
+    { "profile_id": "lathe", "words": ["lathe"], "unless": [], "component_type": "machine", "size_m": [1.5, 1.2, 0.6], "build": true, "small": false, "support_anchor": "top", "basis": "Bench lathe on its stand 1500 x 600 mm, 1.2 m high." },
+    { "profile_id": "fixture_table", "words": ["fixture", "clamping", "clamp", "clamps"], "unless": [], "component_type": "jig", "size_m": [0.9, 0.85, 0.55], "build": true, "small": false, "support_anchor": "deck", "basis": "Steel fixture table 900 x 550 mm, deck at 850 mm, a toggle clamp at each end." },
+    { "profile_id": "assembly_stand", "words": ["stand", "stands", "jig", "trestle", "trestles"], "unless": ["lamp", "light", "music", "mill", "milling"], "component_type": "jig", "size_m": [1.8, 0.45, 0.6], "build": true, "small": false, "support_anchor": "deck", "spans_part_kind": "frame", "span_margin_m": 0.1, "basis": "Low assembly stand 1800 x 600 mm, deck at 450 mm, with padded cradles and chocks; it holds a frame up to 1600 mm long, and a longer frame lengthens it to the frame plus 100 mm at each end." },
+    { "profile_id": "lift", "words": ["lift", "hoist"], "unless": [], "component_type": "lift", "size_m": [2.2, 0.4, 0.8], "build": true, "small": false, "support_anchor": "deck", "basis": "Motorcycle lift table 2200 x 800 mm at 400 mm." },
+    { "profile_id": "workbench", "words": ["workbench", "bench", "desk", "table", "worktable"], "unless": [], "component_type": "table", "size_m": [1.8, 0.9, 0.75], "build": true, "small": false, "support_anchor": "top", "basis": "Workbench 1800 x 750 mm, top at 900 mm." },
+    { "profile_id": "tray", "words": ["tray", "trays", "pan", "bin"], "unless": [], "component_type": "obstacle", "size_m": [0.45, 0.05, 0.3], "build": true, "small": true, "support_anchor": null, "basis": "Shallow tray 450 x 300 mm, 50 mm deep." },
+    { "profile_id": "trolley", "words": ["trolley", "cart", "rack", "shelf", "shelves", "cabinet", "shelving"], "unless": [], "component_type": "shelf", "size_m": [0.9, 0.9, 0.5], "build": true, "small": false, "support_anchor": null, "basis": "Rolling trolley 900 x 500 mm with shelves, 900 mm high." },
+    { "profile_id": "roller_door", "words": ["door", "doors", "shutter"], "unless": [], "if_any": ["roller", "shutter", "garage", "sliding", "folding"], "component_type": null, "size_m": [3.0, 3.0, 0.1], "build": false, "small": false, "support_anchor": null, "reason": "Cửa cuốn hoặc cửa trượt chỉ là khoảng mở trên tường của bối cảnh: không có khối để dựng, chỉ ghi vị trí.", "basis": "Wall opening 3.0 x 3.0 m." },
+    { "profile_id": "door", "words": ["door", "doors"], "unless": ["roller", "shutter", "garage", "sliding", "folding", "revolving"], "component_type": "door", "size_m": [0.9, 2.1, 0.06], "build": true, "small": false, "support_anchor": null, "basis": "Hinged door 900 x 2100 mm." },
+    { "profile_id": "window", "words": ["window", "windows", "skylight"], "unless": [], "component_type": "window", "size_m": [0.8, 1.6, 0.08], "build": true, "small": false, "support_anchor": null, "high_words": ["high", "ceiling", "upper", "clerestory"], "basis": "Window 800 x 1600 mm in the wall." },
+    { "profile_id": "lamp", "words": ["lamp", "lamps", "light", "lights"], "unless": ["window", "sun", "daylight"], "component_type": "lamp", "size_m": [0.3, 1.6, 0.3], "build": true, "small": false, "support_anchor": null, "basis": "Floor lamp 1.6 m high." },
+    { "profile_id": "screen", "words": ["screen", "monitor", "display", "tv"], "unless": [], "component_type": "screen", "size_m": [1.0, 1.4, 0.3], "build": true, "small": false, "support_anchor": null, "basis": "Display 1.0 m wide on a stand, 1.4 m high." },
+    { "profile_id": "ground", "words": ["road", "asphalt", "verge", "verges", "shoulder", "grass", "gravel", "pavement", "ground", "floor", "path", "track", "tarmac", "dirt"], "unless": [], "component_type": null, "size_m": [0, 0, 0], "build": false, "small": false, "support_anchor": null, "reason": "Mặt đất của bối cảnh: dựng bằng sàn của template, không có khối riêng.", "basis": "Ground surface." },
+    { "profile_id": "backdrop", "words": ["ridge", "horizon", "mountain", "mountains", "hill", "hills", "sky", "skyline", "distant"], "unless": [], "component_type": null, "size_m": [0, 0, 0], "build": false, "small": false, "support_anchor": null, "reason": "Phông xa của bối cảnh (đường chân trời, núi): thuộc ảnh nền, không dựng khối 3D.", "basis": "Distant backdrop." },
+    { "profile_id": "vegetation", "words": ["bush", "bushes", "shrub", "shrubs", "scrub", "tree", "trees", "hedge", "plants"], "unless": [], "component_type": "obstacle", "size_m": [1.0, 0.6, 1.0], "build": true, "small": false, "support_anchor": null, "edge": true, "basis": "Low shrub 1.0 x 1.0 m, 0.6 m high." }
+  ],
+  "fallback_object_profile": { "profile_id": "generic_block", "component_type": "obstacle", "size_m": [0.6, 0.8, 0.6], "build": true, "small": false, "support_anchor": null, "basis": "Object with no profile: a block 600 x 600 mm, 800 mm high, as an obstacle." },
+  "prop_profiles": [
+    { "profile_id": "study_panel", "kinds": ["study_piece", "study", "mockup", "template"], "words": ["study", "mockup", "template", "buck"], "prop_id": "study_panel", "scale_from": "design_ref_length", "basis": "A study piece is its own prop the size of the design part it studies; it is not that part." },
+    { "profile_id": "cloth", "kinds": ["cloth", "rag", "towel"], "words": ["cloth", "rag", "towel", "wipe"], "prop_id": "buffing_cloth", "scale_from": null, "basis": "Cloth pad from the prop library." },
+    { "profile_id": "glove", "kinds": ["wearable", "glove", "wear"], "words": ["glove", "gloves", "mitt"], "prop_id": null, "prop_by_side": { "left": "cotton_glove_left", "right": "cotton_glove_right" }, "riding_words": ["riding", "leather", "motorcycle"], "riding_by_side": { "left": "riding_glove_left", "right": "riding_glove_right" }, "scale_from": null, "basis": "Glove worn on the hand: the glove shell of the rig on the side the source names." },
+    { "profile_id": "pen", "kinds": ["hand_tool", "tool", "writing"], "words": ["pen", "marker", "felt", "sharpie"], "prop_id": "pen", "scale_from": null, "basis": "Pen from the prop library." },
+    { "profile_id": "pencil", "kinds": ["hand_tool", "tool", "writing"], "words": ["pencil"], "prop_id": "pencil", "scale_from": null, "basis": "Pencil from the prop library." },
+    { "profile_id": "strip", "kinds": ["material", "stock", "inlay"], "words": ["strip", "strips", "batten", "battens", "inlay", "band", "bar"], "prop_id": "metal_strip", "scale_from": null, "basis": "Material strip from the prop library; it is laid into a part, it does not become one." },
+    { "profile_id": "sheet", "kinds": ["material", "stock"], "words": ["sheet", "blank", "plate"], "prop_id": "sheet_metal_blank", "scale_from": null, "basis": "Sheet blank from the prop library." },
+    { "profile_id": "helmet", "kinds": ["wearable", "gear"], "words": ["helmet"], "prop_id": "helmet", "scale_from": null, "basis": "Helmet from the prop library." }
+  ],
+  "relations": {
+    "on": ["on", "centre", "center", "top", "atop", "upon"],
+    "under": ["under", "beneath", "below", "underneath"],
+    "beside": ["beside", "next", "by", "near", "alongside", "nearby"],
+    "right": ["right"],
+    "left": ["left"],
+    "wall": ["wall"],
+    "rear": ["rear", "back", "far"],
+    "front": ["front"]
+  },
+  "surface_paths": {
+    "basis": "Paths a person runs on the face of a prop (a point of the prop library with an area), in the frame of the prop, scaled by the scale of the prop. A study piece lies with the front end of the design part it studies at its -X end (the design x_from end), so words of the front name its -X end and words of the rear its +X end. A wipe runs one strip along the long axis of the face area, inset at both ends. A drawing whose action text names a fan draws its lines from one root to ends spread across the far part of the face, as one stroke that returns to the root between lines (a return retraces a drawn line); the number of lines is the number the text names, else default_lines; a text that says the lines stop short of an edge keeps every end inside the face by stop_short_share.",
+    "front_end": "-x",
+    "front_words": ["steering", "head", "front", "nose", "forward", "fore"],
+    "rear_words": ["rear", "rearward", "tail", "back", "aft"],
+    "wipe": { "inset_share": 0.1, "points": 5, "lift_m": 0.0 },
+    "stroke": { "inset_share": 0.15, "points": 6, "lift_m": 0.0012 },
+    "recess": { "inset_share": 0.15, "points": 6, "lift_m": 0.0 },
+    "part_face": { "basis": "The face of a design part a tool works on is the top of the box of its extent in its own frame (+Y up), its front end the forward axis of the model coordinate." },
+    "fan": {
+      "words": ["fan", "fans", "fanning", "radiating", "radiate"],
+      "line_words": ["line", "lines", "stroke", "strokes"],
+      "count_reach_words": 3,
+      "root_inset_share": 0.08,
+      "reach_share": 0.85,
+      "spread_share": 0.9,
+      "stop_short_words": ["short", "before"],
+      "stop_short_share": 0.12,
+      "default_lines": 5,
+      "max_lines": 12,
+      "lift_m": 0.0012
+    },
+    "count_words": { "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12 }
+  },
+  "recipes": {
+    "basis": "A runtime recipe plays a pinned source operation with a behavior of the film release of the behavior library when what the set holds fits it better than the behavior the source maps it to, or when the source maps it to none. The source operation, its execution_gap, missing and limits stay as they are (the history of the assessment by the older library); the choice is kept beside the binding with the recipe id, this release and the evidence it was read from. A recipe matches on the workflow vocabulary only: the source behavior id, the source operation, the component type of a role, the conversion a role needs — never on a project, an idea, a shot count or an action id.",
+    "list": [
+      {
+        "id": "vertical_mill_recess",
+        "source_behavior": "machine_groove",
+        "operation": null,
+        "when": { "role_component": { "role": "machine", "types": ["mill"] } },
+        "behavior_id": "mill_recess",
+        "continuation": false,
+        "roles": {
+          "machine": { "from": "source_role", "role": "machine" },
+          "target_1": { "from": "source_role", "role": "target_1" },
+          "tool": { "from": "machine_head", "of": "machine", "anchor": "head_mount", "prop_id": "mill_head" },
+          "fixture": { "from": "part_support", "of": "target_1", "optional": true }
+        },
+        "parameters": {
+          "path": { "from": "face_path", "of": "target_1", "use": "recess" },
+          "normal": { "from": "face_normal", "of": "target_1" }
+        },
+        "open": ["hand", "stand_azimuth_deg", "stand_distance_m", "depth_m", "width_m", "feed_max_speed_mps"],
+        "basis": "machine_groove of library 1.0.0 is a lathe groove (a chuck turning the work under a lathe tool); a machine role whose set component is a vertical mill is played as a recess cut by the moving head of the mill (prop mill_head on the head mount of the component) on the workpiece clamped under it, along the path the action text names on the top face of the workpiece."
+      },
+      {
+        "id": "fit_material_from_prop",
+        "source_behavior": "fit_part",
+        "operation": null,
+        "when": { "role_conversion": { "role": "part", "conversion": "part_from_prop" } },
+        "behavior_id": "fit_material",
+        "continuation": false,
+        "roles": {
+          "material": { "from": "source_staging", "role": "part" },
+          "mount": { "from": "source_role", "role": "mount" }
+        },
+        "parameters": {
+          "seat": { "from": "face_seat", "of": "mount", "material": "material", "use": "recess" }
+        },
+        "open": ["hand", "lift_m", "stand_azimuth_deg", "stand_distance_m"],
+        "basis": "fit_part of library 1.0.0 fits a design part; a part role the source stages as a prop (conversion part_from_prop) is played as the prop itself laid into the recess of the mount part and left there, never as a made-up design part."
+      },
+      {
+        "id": "ride_through_path",
+        "source_behavior": null,
+        "operation": "ride_through",
+        "when": {},
+        "behavior_id": "ride_through",
+        "continuation": true,
+        "roles": {
+          "seat": { "from": "rider_point", "kind": "seat" },
+          "grip_l": { "from": "rider_point", "kind": "grip", "side": "left" },
+          "grip_r": { "from": "rider_point", "kind": "grip", "side": "right" }
+        },
+        "parameters": {
+          "speed_mps": { "from": "speed", "portion": "whole", "end": "from" },
+          "progress": { "from": "action_progress" },
+          "ease": { "from": "ride_ease" },
+          "turn_deg": { "from": "ride_turn" }
+        },
+        "open": [],
+        "basis": "No behavior of library 1.0.0 rides along a path without stopping; ride_through plays the ride at the speed a whole ride enters with (planning allocation speeds_mps.whole.from, the speed ride_in_stop takes over), as one trajectory of the action clock: a shot plays the range of the action progress it holds, from where the vehicle stands at the start of that range, and keeps riding after the action when the shot goes on and the source leaves the vehicle moving. ride_ease: a ride that carries the vehicle to the end of the shot when the next shot of its group opens on it still moving without continuing this action (the group of the shot, Moto3DShotPlanner::rideGroup(), with exit: the speed that shot enters at when planned on its own) eases evenly from the start of the range the shot holds to the end of the shot down to that speed (ride_through 2 of behavior library 1.7.0), so the cut neither stops the vehicle nor jumps its speed. ride_turn: an arc whose text names no side turns to the side the group takes (rideGroup() turns: the default side when some opening heading of the first shot holds the view every shot of the group names, else the other)."
+      }
+    ]
+  },
+  "ride_paths": {
+    "basis": "The turn a ride makes over its whole action: an action text that names an arc or a curve turns by arc_turn_deg, toward the side it names, else toward default_side (left is a rising heading, +X the left of the vehicle); a text that names none rides straight.",
+    "arc_words": ["arc", "arcs", "curve", "curves", "bend", "sweep"],
+    "arc_turn_deg": 45,
+    "side_words": { "left": ["left"], "right": ["right"] },
+    "default_side": "left"
+  },
+  "subject_views": {
+    "basis": "The side of the vehicle the camera of a shot sees when its composition names one: the phrases of composition.spatial_relationship, composition.depth_and_framing and the description of each camera segment, as their lower-case words joined by one space. relative_deg: the azimuths of the camera, measured from the front of the vehicle (0 head-on, 90 on its left, 180 behind, 270 on its right), the view allows. A shot whose texts name two views, or none, sets no view. The heading the view gives the vehicle is the azimuth of the camera in the world (the azimuth the source gives it in its frame plus the heading of that frame) less one of these; a heading fixed by continuity or a ride handed over keeps, and a view it leaves by more than tolerance_deg is a warning. The first shot of a group of shots the vehicle rides through without stopping (Moto3DShotPlanner::rideGroup()) opens with a heading that holds, within tolerance_deg, the view every shot of the group names at the opening and the closing of that shot (the heading being a function of the action clock); the later shots take the heading continuity gives.",
+    "fields": ["composition.spatial_relationship", "composition.depth_and_framing", "camera.path.*.description"],
+    "views": {
+      "side": { "phrases": ["in profile", "profile view", "side on", "side view", "broadside", "from the side"], "relative_deg": [90, 270] },
+      "front": { "phrases": ["head on", "front on", "front view", "from the front", "toward camera", "towards camera", "toward the camera", "towards the camera"], "relative_deg": [0] },
+      "rear": { "phrases": ["from behind", "rear view", "away from camera", "away from the camera", "going away"], "relative_deg": [180] }
+    },
+    "tolerance_deg": 30
+  },
+  "workpiece": {
+    "relations": ["in", "on", "clamped_in", "mounted_on", "seated_on"],
+    "basis": "A design part the first frame of a shot places in or on an object of the set (off the vehicle) stands on the support point of that object (its support anchor in the prop library, else the middle of its top), its bottom on that point, its middle over it, with its longest horizontal side along the longest horizontal side of the support (a workpiece is clamped along the fixture)."
+  },
+  "clearance_m": 0.2,
+  "wall_gap_m": 0.05,
+  "high_mount_gap_m": 0.3,
+  "tolerances": { "overlap_m": 0.005 },
+  "visibility": {
+    "version": "moto-3d-visibility-rules-v1",
+    "basis": "What the frames of a shot must show comes only from the structured fields of the approved shot: must_show (a reference, a window, a detail text read by no rule), results (the references a result must show over its window at_ms–until_ms, which is never cut at the end of the binding that makes it), in_frame, off_frame, composition.primary_focus, the actions and the framing of the camera segments. An expected result of a behavior is a state check; it is read on the frames only when a requirement of the source links it: same source action, same subject. Windows are frames of the shot by the frame policy the handoff pins (moto-shots-frames-v1): the start_frame and end_frame the source gives an item, less the start_frame of the shot, as [from_frame, to_frame_exclusive); a window the source gives no frames for is read from its milliseconds on the film clock, floor((film_start_ms + ms) * fps / 1000 + 0.5) less the start_frame of the shot; frames that disagree with the milliseconds of the same item, or a window outside the shot or empty, are a source error, never repaired. A framing names how much of its subject a segment frames: whole_framings frame all of it; any other framing (medium, close, macro) frames a part of it, so a must_show of such a segment is a detail and is never held to the whole subject. A segment of sweep_techniques at a detail framing moves along its subject: the parts seen add up over the window (temporal_union). Thresholds are the camera and result entries of the tolerances the execution pins, and min_visible here.",
+    "whole_framings": ["extreme_wide", "wide"],
+    "detail_framings": ["close", "macro"],
+    "sweep_techniques": ["truck", "macro_slide", "crane", "orbit", "tracking", "follow", "pan", "tilt", "pedestal", "drone"],
+    "sweep_basis": "A sweep moves the frame across its subject, so the parts it shows change over the window and add up. A dolly (in, out) and a zoom move along the line of sight: they frame more or less of the same part, never another one, so they are no sweep.",
+    "rules": {
+      "must_show.whole": { "source": "must_show", "when": "the reference is the vehicle or a person and every camera segment over its window has a framing of whole_framings", "scope": "whole", "region": "subject", "aggregation": "simultaneous", "frames": "every", "checks": ["in_frame", "occlusion", "subject_size"], "min_visible": 1, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "camera.min_subject_height_frac"] },
+      "must_show.detail": { "source": "must_show", "when": "otherwise, and no segment over its window sweeps at a detail framing", "scope": "detail", "region": "subject", "aggregation": "simultaneous", "frames": "every", "checks": ["on_frame", "occlusion"], "min_visible": 0, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "camera.min_subject_height_frac"] },
+      "must_show.sweep": { "source": "must_show", "when": "a segment of sweep_techniques at a framing of detail_framings over its window", "scope": "detail", "region": "subject", "aggregation": "temporal_union", "frames": "every", "checks": ["on_frame", "occlusion", "union_in_frame"], "min_visible": 0.5, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "camera.min_subject_height_frac"] },
+      "primary_focus.whole": { "source": "composition.primary_focus", "when": "the primary focus is no reference of must_show (a reference must_show names over any window is held by must_show alone); as must_show.whole over the shot", "scope": "whole", "region": "subject", "aggregation": "simultaneous", "frames": "every", "checks": ["in_frame", "occlusion", "subject_size"], "min_visible": 1, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "camera.min_subject_height_frac"] },
+      "primary_focus.detail": { "source": "composition.primary_focus", "when": "as must_show.detail over the shot; a feature is measured on the union of its parts", "scope": "detail", "region": "subject", "aggregation": "simultaneous", "frames": "every", "checks": ["on_frame", "occlusion"], "min_visible": 0, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "camera.min_subject_height_frac"] },
+      "primary_focus.sweep": { "source": "composition.primary_focus", "when": "as must_show.sweep over the shot", "scope": "detail", "region": "subject", "aggregation": "temporal_union", "frames": "every", "checks": ["on_frame", "occlusion", "union_in_frame"], "min_visible": 0.5, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "camera.min_subject_height_frac"] },
+      "results.detail": { "source": "results", "when": "as results, when every camera segment over the window of the result has a framing of detail_framings: such a framing shows a part of the reference, so the result is read on what of it the frame shows (on the frame, at least camera.min_detail_px, hidden no more than camera.max_occluded_frac), never on a share of the whole reference", "scope": "result", "region": "result", "aggregation": "simultaneous", "frames": "read", "checks": ["readability", "occlusion"], "min_visible": 0, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "camera.min_detail_px", "result.min_frames"] },
+      "results": { "source": "results", "when": "each reference of must_show_refs over the window at_ms–until_ms of the result, read on the expected results the result's source actions make on it, else on the reference itself; every reference of one result is read on the same counted frames", "scope": "result", "region": "result", "aggregation": "simultaneous", "frames": "read", "checks": ["readability", "occlusion"], "min_visible": 0.5, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "camera.min_detail_px", "result.min_frames"] },
+      "interaction": { "source": "actions", "when": "an action of the shot a person plays (an actor_ref character:CHnn) whose subject_refs name a reference of must_show over an overlapping window that no camera segment frames with a framing of whole_framings: the first such reference in the order of subject_refs is the target, and the effectors, tool tips and contact points of the contacts of its steps are seen together on the counted frames of the overlap", "scope": "interaction", "region": "action_path", "aggregation": "simultaneous", "frames": "read", "checks": ["contact_visible"], "min_visible": 1, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "result.min_frames"] },
+      "in_frame.presence": { "source": "in_frame", "when": "each reference of in_frame over the shot: it shows on the frame, not as a whole", "scope": "presence", "region": "subject", "aggregation": "temporal_union", "frames": "read", "checks": ["on_frame"], "min_visible": 0, "mandatory": false, "tolerance_refs": ["result.min_frames"] },
+      "off_frame.absent": { "source": "off_frame", "when": "each reference of off_frame over the shot", "scope": "absent", "region": "subject", "aggregation": "simultaneous", "frames": "every", "checks": ["out_of_frame"], "min_visible": 0, "mandatory": true, "tolerance_refs": [] }
+    },
+    "read": { "basis": "frames: read is the read time of the source policy (content.policy.results: hero_read_ms for a result whose source refs are in hero_refs, else read_ms) at the frame rate of the film, at least the result.min_frames of the tolerances; a window shorter than that is a policy limit of the source policy level, never a frame added", "min_frames_key": "result.min_frames" }
+  }
+}

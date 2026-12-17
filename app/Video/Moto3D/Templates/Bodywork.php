@@ -9,8 +9,11 @@ use RuntimeException;
 /** Tank, seat, tail, side panels and fenders: smooth surfaces that follow the top line of the design and its technical points. */
 final class Bodywork
 {
-    /** @return list<string> */
-    public static function tank(PartFrame $f, Pieces $p): array
+    /**
+     * @param  ?array<string, mixed>  $binding  a crest_under_tube binding (Moto3DPartGeometryBindings): the top of the tank stays under its tube
+     * @return list<string>
+     */
+    public static function tank(PartFrame $f, Pieces $p, ?array $binding = null): array
     {
         $mid = $f->centreline();
         $wide = min($f->max[0] - $mid, $mid - $f->min[0]);
@@ -24,6 +27,7 @@ final class Bodywork
         $zones = $f->surfaces->zones();
         // A crest that the design colours apart is a fine ridge: the crest point lies on it, the shell just below.
         $ridge = $crest !== null && $zones !== [] ? 0.0035 : 0.0;
+        $given = array_filter(['crest' => $crest, 'filler' => $cap]);
         $crest = $crest === null ? null : [$crest[0], $crest[1] - $ridge, $crest[2]];
         $rows = [];
         $points = array_values(array_filter([$crest, $cap]));
@@ -46,6 +50,10 @@ final class Bodywork
             $rows[] = ['at' => $z, 'half' => $wide * Shape::between($shape, $t, 1), 'top' => max($top, $bottom + $f->size[1] * 0.24), 'bottom' => $bottom, 'centre' => $mid, 'belt' => 0.32, 'upper' => 2.5, 'lower' => 3.6, 'tuck' => 0.86];
         }
         $rows = self::through($f, $rows, array_filter(['crest' => $crest, 'filler' => $cap]));
+        $tube = $binding['tube'] ?? null;
+        if ($tube !== null) {
+            $rows = BoundTube::under($f, $rows, $tube, $given, $ridge);
+        }
         Powertrain::banded($p, $rows, ['along' => 56, 'around' => 72, 'round_m' => [$next === [] ? min(0.06, $length * 0.1) : 0.018, min(0.075, $length * 0.13)]], $zones, $f->surfaces->cuts());
         $trim = $f->surfaces->trim() ?? Surfaces::bare();
         $line = static fn (float $z): float => Shape::between(array_map(static fn (array $row): array => [$row['at'], $row['top']], $rows), $z, 1);
@@ -62,10 +70,17 @@ final class Bodywork
         $y = $line($z);
         $slope = rad2deg(atan2($line($z + 0.02) - $line($z - 0.02), 0.04));
         $height = min(0.016, max(0.004, $f->max[1] - $y));
-        $p->add(Shape::turned([[0.0, -0.012], [0.034, -0.012], [0.036, $height * 0.2], [0.034, $height * 0.45], [0.029, $height * 0.5], [0.029, $height * 0.82], [0.026, $height], [0.0, $height]], 'y', 48), $trim, [$x, $y, $z], [-$slope, 0.0, 0.0]);
-        $p->add(Shape::ring(0.0285, 0.0016, 'y', 48, $height * 0.66), Surfaces::dark(), [$x, $y, $z], [-$slope, 0.0, 0.0]);
+        // Under a tube the cap keeps the height the tube leaves above its higher edge.
+        $under = $tube === null ? null : BoundTube::over($tube, $x, $z, 0.036);
+        $height = $under === null ? $height : min($height, $under - $y - 0.036 * abs(sin(deg2rad($slope))));
+        $capped = $height >= 0.004;
+        $notes = $tube === null ? [] : ["Crest under tube {$tube['part_id']} (binding {$binding['binding_id']}, design relation {$binding['relation']['type']} → {$binding['relation']['target']}; tube of binding {$tube['binding_id']} from anchor {$tube['start_anchor']} to anchor {$tube['end_anchor']}, radius {$tube['diameter']['value']} {$tube['diameter']['unit']} / 2): wherever the tube passes over the body its outline stays at or under the underside of the tube across the band the tube covers — its top comes down, its widths, underside and middle stay.".($capped ? '' : ' The filler cap has no room under the tube and is not drawn.')];
+        if ($capped) {
+            $p->add(Shape::turned([[0.0, -0.012], [0.034, -0.012], [0.036, $height * 0.2], [0.034, $height * 0.45], [0.029, $height * 0.5], [0.029, $height * 0.82], [0.026, $height], [0.0, $height]], 'y', 48), $trim, [$x, $y, $z], [-$slope, 0.0, 0.0]);
+            $p->add(Shape::ring(0.0285, 0.0016, 'y', 48, $height * 0.66), Surfaces::dark(), [$x, $y, $z], [-$slope, 0.0, 0.0]);
+        }
 
-        return ['Tank: its top follows the top line of the design'.($cap !== null || $crest !== null ? ' and passes through the filler and crest points the design gives' : '').'; its widths along the length follow the template'.($next !== [] ? ', wide at the rear where it meets the next body part' : ', narrowing to the rear').'.'.($zones !== [] ? ' The surfaces of one material in several colours are zones from the top to the underside, divided at even heights, an edge narrower; a curved dividing line given in words is not read.' : '')];
+        return [...$notes, 'Tank: its top follows the top line of the design'.($cap !== null || $crest !== null ? ' and passes through the filler and crest points the design gives' : '').'; its widths along the length follow the template'.($next !== [] ? ', wide at the rear where it meets the next body part' : ', narrowing to the rear').'.'.($zones !== [] ? ' The surfaces of one material in several colours are zones from the top to the underside, divided at even heights, an edge narrower; a curved dividing line given in words is not read.' : '')];
     }
 
     /** @return list<string> */

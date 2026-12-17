@@ -15,6 +15,7 @@ use App\Video\Moto3D\Moto3DBehaviorCatalog;
 use App\Video\Moto3D\Moto3DEnvironmentCatalog;
 use App\Video\Moto3D\Moto3DExportRunner;
 use App\Video\Moto3D\Moto3DModelDraft;
+use App\Video\Moto3D\Moto3DPartGeometryBindings;
 use App\Video\Moto3D\Moto3DProceduralModelBuilder;
 use App\Video\Moto3D\Moto3DProcessLauncher;
 use App\Video\Moto3D\Moto3DPropCatalog;
@@ -75,6 +76,7 @@ final class Video3DStudioService
         private readonly Moto3DExportRunner $runner,
         private readonly Moto3DProcessLauncher $launcher,
         private readonly LocationEnvironmentService $environments,
+        private readonly Moto3DPartGeometryBindings $geometryBindings,
     ) {}
 
     /**
@@ -606,7 +608,7 @@ final class Video3DStudioService
             throw new RuntimeException('Chưa có mô hình 3D để dựng: '.implode(' ', $sources['missing']));
         }
         $draft = Moto3DModelDraft::build($projectId, 1, $sources['design']['data'], $sources['sources'], $sources['source_fingerprint']);
-        $built = Moto3DProceduralModelBuilder::build($draft, $sources['design']['data']);
+        $built = Moto3DProceduralModelBuilder::build($draft, $sources['design']['data'], $this->geometryBindings->catalog());
         if (! $built['check']['ok']) {
             throw new RuntimeException('Chưa dựng được mô hình 3D từ thiết kế: '.implode(' | ', $built['check']['errors']));
         }

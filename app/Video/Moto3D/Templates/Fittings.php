@@ -9,6 +9,15 @@ use RuntimeException;
 /** Lamps, instruments, licence plate and electrics. The lit face of every lamp is a piece of its own marked lens. */
 final class Fittings
 {
+    /** @var list<string> the technical points of a turn signal part that each place one lamp, in build order */
+    public const SIGNAL_POINTS = ['signal_left', 'signal_right'];
+
+    /** @var float a lamp whose lens face has room across its axis at least this many times longer one way than the other is a strip (a stadium), not a disc */
+    public const STRIP_ASPECT = 2.0;
+
+    /** @var float the share a lamp takes of the room from its lens point to the nearest faces of the extent */
+    private const ROOM = 0.92;
+
     /** @return list<string> */
     public static function headlight(PartFrame $f, Pieces $p): array
     {
@@ -20,6 +29,12 @@ final class Fittings
             throw new RuntimeException("Part {$f->id}: điểm tâm nằm ngoài extent; template không dựng được hình tròn quanh nó.");
         }
         $half = $f->size[2] / 2 - 0.001;
+        [$across, $up] = self::face($f, $at);
+        if (max($across, $up) >= self::STRIP_ASPECT * min($across, $up)) {
+            self::strip($p, $at, [2 * $across, 2 * $up, 2 * $half], $way, $f->surfaces->notOf(0, 'glass') ?? Surfaces::dark(), Surfaces::lens(null, '#E8EDF2'));
+
+            return [self::faces($given !== null && abs($given[2]) > 1e-9, $way), self::stripNote('Headlight', $across, $up)];
+        }
         $z = static fn (float $t): float => $way * (-$half + 2 * $half * $t);
         $zones = $f->surfaces->zones();
         $bare = Surfaces::bare();
@@ -91,6 +106,10 @@ final class Fittings
         $lens = Surfaces::lens($f->surfaces->of('glass'), '#D0761C');
         $body = $f->surfaces->notOf(0, 'glass') ?? Surfaces::dark();
         [$h, $d] = [$f->size[1] - 0.002, $f->size[2] - 0.002];
+        $spots = array_intersect_key($f->anchors, array_flip(self::SIGNAL_POINTS));
+        if ($spots !== []) {
+            return self::placedSignals($f, $p, $count, $spots, $way, $body, $lens);
+        }
         $bullet = $d > $h * 1.2;
         $r = min($h / 2, $bullet ? 0.02 : 0.03, $f->size[0] / (2 * $lamps));
         $joint = array_values(array_filter($f->joints, static fn (array $j): bool => $j['inside']))[0]['at'] ?? null;
@@ -117,6 +136,73 @@ final class Fittings
         }
 
         return [self::faces($given !== null && abs($given[2]) > 1e-9, $way), 'Turn signals: '.$lamps.($bullet ? ' bullet lamp(s) on short arms' : ' flush lamp(s)').' spread across the extent; the lens of each alone glows.'];
+    }
+
+    /**
+     * One lamp on each signal point the design gives, its axis along the motorcycle through the middle of the extent.
+     *
+     * @param  array<string, list<float>>  $spots
+     * @return list<string>
+     */
+    private static function placedSignals(PartFrame $f, Pieces $p, int $count, array $spots, int $way, array $body, array $lens): array
+    {
+        if ($count !== 0 && $count !== count($spots)) {
+            throw new RuntimeException("Part {$f->id}: thiết kế đếm {$count} đèn nhưng cho ".count($spots).' điểm '.implode(', ', array_keys($spots)).'; template không tự chọn bố trí.');
+        }
+        $depth = $f->size[2] - 0.002;
+        $notes = [];
+        foreach (array_intersect(self::SIGNAL_POINTS, array_keys($spots)) as $name) {
+            $at = [$spots[$name][0], $spots[$name][1], 0.0];
+            [$across, $up] = self::face($f, $at);
+            if (max($across, $up) >= self::STRIP_ASPECT * min($across, $up)) {
+                self::strip($p, $at, [2 * $across, 2 * $up, $depth], $way, $body, $lens);
+                $notes[] = self::stripNote("Turn signal at {$name}", $across, $up);
+
+                continue;
+            }
+            $r = min($across, $up);
+            $z = static fn (float $s): float => $way * ($s - 0.5) * $depth;
+            $p->add(Shape::turned([[0.0, $z(0.0)], [$r * 0.4, $z(0.03)], [$r * 0.78, $z(0.2)], [$r * 0.97, $z(0.46)], [$r, $z(0.66)], [$r * 0.96, $z(0.72)], [$r * 0.85, $z(0.7)]], 'z', 36), $body, $at);
+            $p->add(Shape::turned([[$r * 0.86, $z(0.68)], [$r * 0.84, $z(0.8)], [$r * 0.6, $z(0.92)], [0.0, $z(1.0)]], 'z', 36), $lens, $at, [0.0, 0.0, 0.0], ['lens']);
+        }
+
+        return [self::faces(($f->point('lens')[2] ?? 0.0) !== 0.0, $way), 'Turn signals: one lamp centred across and up on each signal point the design gives ('.implode(', ', array_keys($spots)).'), as large as '.round(self::ROOM * 100).' % of the room from the point to the nearest faces of the extent; the lens of each alone glows.', ...array_values(array_unique($notes))];
+    }
+
+    /**
+     * @param  list<float>  $at  the middle of the lamp across its axis
+     * @return array{0: float, 1: float} half the width and half the height a lamp around it may take
+     *
+     * @throws RuntimeException when it lies outside the extent
+     */
+    private static function face(PartFrame $f, array $at): array
+    {
+        $room = [min($f->max[0] - $at[0], $at[0] - $f->min[0]), min($f->max[1] - $at[1], $at[1] - $f->min[1])];
+        if (min($room) <= 0) {
+            throw new RuntimeException("Part {$f->id}: điểm tâm nằm ngoài extent; template không dựng được đèn quanh nó.");
+        }
+
+        return [$room[0] * self::ROOM, $room[1] * self::ROOM];
+    }
+
+    /**
+     * A strip lamp: a stadium (two half circles joined by straight sides) housing with its lens as a piece of its own on the side it faces.
+     *
+     * @param  list<float>  $at
+     * @param  list<float>  $size  width, height, depth
+     */
+    private static function strip(Pieces $p, array $at, array $size, int $way, array $body, array $lens): void
+    {
+        [$w, $h, $d] = $size;
+        $round = min($w, $h) * 0.49;
+        $bevel = min(0.003, min($w, $h) * 0.1);
+        $p->add(Shape::block($w, $h, $d * 0.72, 'xy', $round, $bevel), $body, [$at[0], $at[1], -$way * $d * 0.14]);
+        $p->add(Shape::block($w - min($w, $h) * 0.16, $h - min($w, $h) * 0.16, $d * 0.4, 'xy', $round * 0.84, $bevel), $lens, [$at[0], $at[1], $way * $d * 0.3], [0.0, 0.0, 0.0], ['lens']);
+    }
+
+    private static function stripNote(string $lamp, float $across, float $up): string
+    {
+        return "{$lamp}: the room of its lens face is at least ".self::STRIP_ASPECT.' times longer one way, so the lamp is a strip of '.round(2000 * $across, 1).' × '.round(2000 * $up, 1).' mm ('.round(self::ROOM * 100).' % of that room) instead of a disc.';
     }
 
     /** @return list<string> */

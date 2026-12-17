@@ -15,6 +15,9 @@ final class Pieces
     /** @var list<array<string, mixed>> */
     private array $children = [];
 
+    /** @var list<array{joint: string, from: list<float>, to: list<float>, radius: float}> */
+    private array $built = [];
+
     /** @param  array<string, mixed>  $material  the material of the part */
     public function __construct(public readonly array $material) {}
 
@@ -120,6 +123,7 @@ final class Pieces
             $radius = min(0.011, min($f->size) * 0.08, max(0.004, $f->room($target)));
             foreach ($feet as $foot) {
                 $this->add(Shape::rod($foot, $target, $radius, 12), $material);
+                $this->built[] = ['joint' => (string) $id, 'from' => $foot, 'to' => $target, 'radius' => $radius];
             }
             $lugged[] = $id;
         }
@@ -129,6 +133,12 @@ final class Pieces
             $short === [] ? '' : 'A joint outside the extent of the part is reached only as far as the face of the extent; distance left to the joint: '.implode(', ', $short).'.',
             $blocked === [] ? '' : 'A joint inside a turning wheel is left without a lug: '.implode(', ', $blocked).'.',
         ]));
+    }
+
+    /** @return list<array{joint: string, from: list<float>, to: list<float>, radius: float}> the lugs lugs() built, by the joint each runs to */
+    public function built(): array
+    {
+        return $this->built;
     }
 
     /** @return array<string, mixed> the generator of the part, its numbers to a hundredth of a millimetre */

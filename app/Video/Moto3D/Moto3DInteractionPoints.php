@@ -35,6 +35,41 @@ final class Moto3DInteractionPoints
     }
 
     /**
+     * The seat point of a vehicle whose design names no point of kind seat: on the one present part of the model of kind
+     * seat, its anchor named seat (else its only anchor), else the middle of the top of its box, in the frame of that part.
+     *
+     * @param  array<string, mixed>  $model  the model manifest (Moto3DModel@1.0.0)
+     * @return ?array{id: string, frame: string, position: array{0: float, 1: float, 2: float}, normal: null, kind: string, evidence: list<array{source: string, pointer: string, value: string|int|float|null}>} null when the model has no single seat part
+     */
+    public static function seatOf(array $model): ?array
+    {
+        $seats = array_values(array_filter((array) ($model['parts'] ?? []), static fn (mixed $part): bool => is_array($part) && ($part['present'] ?? false) === true && ($part['kind'] ?? null) === 'seat' && is_array($part['transform'] ?? null)));
+
+        if (count($seats) !== 1 || ! Moto3DCoordinates::finite($model['coordinate']['x_anchor_mm'] ?? null)) {
+            return null;
+        }
+
+        $part = $seats[0];
+        $anchors = array_values(array_filter((array) ($part['anchors'] ?? []), static fn (mixed $anchor): bool => is_array($anchor) && Moto3DStructure::vec3($anchor['position'] ?? null)));
+        $named = array_values(array_filter($anchors, static fn (array $anchor): bool => ($anchor['id'] ?? null) === 'seat'));
+        $anchor = $named[0] ?? (count($anchors) === 1 ? $anchors[0] : null);
+        $partId = (string) $part['part_id'];
+
+        if ($anchor !== null) {
+            $vehicle = array_map('floatval', (array) $anchor['position']);
+            $evidence = [['source' => 'design', 'pointer' => "parts/{$partId}/kind", 'value' => 'seat'], ['source' => 'design', 'pointer' => "model/parts/{$partId}/anchors/".(string) ($anchor['id'] ?? ''), 'value' => (string) ($anchor['id'] ?? '')]];
+        } elseif (is_array($part['extent_mm'] ?? null)) {
+            $box = Moto3DCoordinates::extentToThreeBox($part['extent_mm'], (float) $model['coordinate']['x_anchor_mm']);
+            $vehicle = [(float) $box['center'][0], (float) $box['center'][1] + (float) $box['size'][1] / 2, (float) $box['center'][2]];
+            $evidence = [['source' => 'design', 'pointer' => "parts/{$partId}/kind", 'value' => 'seat'], ['source' => 'design', 'pointer' => "parts/{$partId}/extent", 'value' => 'top']];
+        } else {
+            return null;
+        }
+
+        return ['id' => "point:{$partId}_seat", 'frame' => "part:{$partId}", 'position' => self::clean(self::local($part['transform'], [$vehicle[0], $vehicle[1], $vehicle[2]])), 'normal' => null, 'kind' => 'seat', 'evidence' => $evidence];
+    }
+
+    /**
      * @param  array<string, mixed>  $design
      * @param  array<string, mixed>  $model
      * @return list<string> every connection or part point of the design that gives no interaction point, and why (Vietnamese)

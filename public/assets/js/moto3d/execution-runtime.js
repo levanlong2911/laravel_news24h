@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { clamp, interpolateSorted, smoothstep, sortKeys } from './interpolation.js';
 import { deformAll, deformTarget } from './deformation.js';
-import { buildSurfaceMark, pathLengths, revealProgress, surfaceHead } from './surface-marks.js';
+import { buildSurfaceMark, pathLengths, revealProgress, revealShare, surfaceHead } from './surface-marks.js';
 import { extentToThreeBox } from './coordinates.js';
-import { lastFrameMs } from './contract.js';
-import { executionProblem } from './execution-contract.js';
+import { lastFrameMs, planFps } from './contract.js';
+import { executionProblem, sourceWindows } from './execution-contract.js';
 import { applyGrip, NEUTRAL_GRIP_PROFILE_ID, NEUTRAL_SURFACE_GRIP_PROFILE_ID, handGripProfile } from './hand-rig.js';
 import { setGloves } from './character-rig.js';
 import { holdProfile } from './grip-fit.js';
@@ -51,6 +51,12 @@ export const EXECUTION_FORMAT = 'moto-3d-execution-v1';
 
 /** @var {string[]} the codes executionProblemsAt raises */
 export const RUNTIME_CODES = Object.freeze(['execution.contact_lost', 'execution.result_not_visible', 'execution.joint_limit', 'execution.clearance_lost']);
+
+/** @var {string[]} the kinds of constraint whose gap is a contact an action needs to be performed (contact_required): a tool, an effector or a part on its target, and an object passed from hand to hand; a two-hand hold and the tip of what draws a mark are such contacts too */
+export const ACTION_CONTACT_KINDS = Object.freeze(['contact', 'handover']);
+
+/** @var {string[]} the compilers whose along_path marks run at an even speed over their window (revealProgress()), as they were drawn: an execution pinned to any other compiler reveals them on the whole ms of their vertices (revealShare()) */
+export const EVEN_REVEAL_COMPILERS = Object.freeze(['moto-3d-behavior-compiler-v1', 'moto-3d-behavior-compiler-v2', 'moto-3d-behavior-compiler-v3', 'moto-3d-behavior-compiler-v4', 'moto-3d-behavior-compiler-v5']);
 
 /** @var {string} */
 export const REST_GRIP = 'relaxed';
@@ -447,7 +453,7 @@ export function compileExecution(model, plan, execution, options = {}) {
 function buildExecution(model, plan, execution, props, tolerances) {
     const output = (plan && plan.output) || {};
     const durationMs = typeof output.duration_ms === 'number' ? output.duration_ms : 0;
-    const fps = typeof output.fps === 'number' && output.fps > 0 ? output.fps : 24;
+    const fps = planFps(plan);
     const anchorMm = model && model.coordinate && typeof model.coordinate.x_anchor_mm === 'number' ? model.coordinate.x_anchor_mm : 0;
     const parts = new Map();
     for (const part of (model && model.parts) || []) {
@@ -491,9 +497,12 @@ function buildExecution(model, plan, execution, props, tolerances) {
         if (!deformationsByTarget.has(row.target)) deformationsByTarget.set(row.target, []);
         deformationsByTarget.get(row.target).push(row);
     }
-    const surfaces = index('surface_events').map((row) => {
+    const carried = carriedRows(plan);
+    const pinned = isObject(execution.pins) && typeof execution.pins.compiler === 'string' ? execution.pins.compiler : null;
+    const wholeMs = pinned !== null && !EVEN_REVEAL_COMPILERS.includes(pinned);
+    const surfaces = [...index('surface_events'), ...carried.surfaces].map((row) => {
         const path = Array.isArray(row.path) ? row.path.filter(isVec3) : [];
-        return { ...row, path, lengths: pathLengths(path) };
+        return { ...row, path, lengths: pathLengths(path), whole_ms: wholeMs, cut_normal: cutNormal(execution, row, bindingById.get(row.binding_id) || null, resources.has(row.target) ? resources.get(row.target).prop : null) };
     });
     const hands = new Map();
     for (const row of index('hand_actions')) {
@@ -515,6 +524,11 @@ function buildExecution(model, plan, execution, props, tolerances) {
     const wear = new Map();
     const feet = new Map();
     const twoHands = new Map();
+    for (const row of carried.wear) {
+        const key = `${row.character}.${row.params.slot}`;
+        if (!wear.has(key)) wear.set(key, []);
+        wear.get(key).push(row);
+    }
     for (const row of constraints) {
         if (row.kind === 'wear' && isObject(row.params) && typeof row.params.slot === 'string') {
             const actor = actorOf(row, bindingById);
@@ -566,6 +580,29 @@ function buildExecution(model, plan, execution, props, tolerances) {
         pointRides: pointRidesOf(owners, points),
         results: index('expected_results'),
     };
+}
+
+/**
+ * What a plan opens with that no binding of its execution makes (initial_state.carried, plan 1.3.0), as rows of an
+ * execution: each mark kept from before a surface event whole from 0 ms and drawn by nothing (id carried:<id>, with the
+ * normal it was kept with), each piece of gear worn from the start a wear row from 0 ms (before every wear constraint of
+ * the execution on its slot). A plan without it gives none.
+ * @param {object|null} plan
+ * @return {{surfaces:Array<object>, wear:Array<object>}}
+ */
+export function carriedRows(plan) {
+    const carried = plan && isObject(plan.initial_state) && isObject(plan.initial_state.carried) ? plan.initial_state.carried : null;
+    if (!carried) return { surfaces: [], wear: [] };
+    const surfaces = list(carried.surfaces).filter((row) => isObject(row) && typeof row.id === 'string').map((row, i) => ({
+        id: `carried:${row.id}`, binding_id: null, target: row.target, kind: row.kind, path: row.path, width_m: row.width_m, depth_m: row.depth_m ?? null,
+        color: row.color, params: isObject(row.params) ? row.params : {}, normal: isVec3(row.normal) ? row.normal.slice() : null, start_ms: 0, end_ms: 0,
+        reveal: 'at_end', drawn_by: null, carried: row.from || null, at: `/initial_state/carried/surfaces/${i}`, order: -1,
+    }));
+    const wear = list(carried.worn).filter((row) => isObject(row) && typeof row.slot === 'string').map((row, i) => ({
+        id: `carried:wear:${row.character}.${row.slot}`, kind: 'wear', binding_id: null, character: row.character, subject: `${row.character}.${row.slot}`,
+        params: { slot: row.slot, item: row.item }, start_ms: 0, end_ms: 0, carried: row.from || null, at: `/initial_state/carried/worn/${i}`, order: -1,
+    }));
+    return { surfaces, wear };
 }
 
 /**
@@ -1041,12 +1078,15 @@ export function executionStateAt(compiled, t, baseState, solved = {}) {
     for (const row of compiled.surfaces) {
         if (typeof row.id !== 'string') continue;
         const progress = revealProgress(row, t);
+        const share = revealShare(row, row.lengths, t, row.whole_ms === true);
         let head = null;
+        let cut = null;
         if (row.reveal === 'along_path' && t >= row.start_ms && t <= row.end_ms) {
-            const local = surfaceHead(row, row.lengths, progress);
+            const local = surfaceHead(row, row.lengths, share);
             head = local ? localToWorld(compiled, state, row.target, local) : null;
+            cut = local && row.cut_normal ? localToWorld(compiled, state, row.target, local.map((value, i) => value - row.cut_normal[i] * row.depth_m)) : head;
         }
-        surfaces[row.id] = { progress, head };
+        surfaces[row.id] = { progress, share, head, cut };
     }
     const hands = {};
     for (const key of [...compiled.hands.keys()].sort()) hands[key] = gripAt(compiled, key, t);
@@ -1229,8 +1269,14 @@ function itemFields(compiled, row, t) {
 /**
  * The problems of the execution part of a state at t (SPEC §9 step 7, CONTRACT §7): contacts, supports, handovers and
  * keep-clear distances of the constraints by their tolerance key, foot slip from the locked point, the drift of a
- * two-hand hold, joint limits, the tip of what draws a mark against its head, and every expected result whose window
- * holds t inside the step of its binding (the frames resultFrames counts) against what the state shows.
+ * two-hand hold, joint limits, the tip of what draws a mark against its head (for a mark cut to a depth, against the
+ * bottom of the cut: depth_m below the head along cutNormal()), and every expected result whose window
+ * holds t inside the step of its binding (the frames resultFrames counts) against what the state shows. A contact an
+ * action needs to be performed — a constraint of kind contact over its span, a two-hand hold while it holds, the tip of
+ * what draws a mark while the mark is drawn (never while the person approaches nor after the tool is lifted: those
+ * spans hold no such contact) — that is out of its pinned tolerance is `execution.contact_lost` with contact_required
+ * true, its constraint (constraint_id: the constraint, or the mark the tip draws) and its tolerance; a policy with the
+ * block class action_contact never relaxes it. A foot that slips off its lock is not such a contact.
  * @param {object} compiled compileExecution() (with the prop catalogue, for tool tips)
  * @param {object} state a result of stateAt with its `execution`
  * @param {number} t
@@ -1257,7 +1303,7 @@ export function executionProblemsAt(compiled, state, t, tolerances = null) {
         if (row.kind === 'two_hand_hold') {
             const driftMax = entry.max_drift_m ?? toleranceOf(library, 'two_hand_hold').max_drift_m;
             if (measure.gap_m === null || measure.gap_m > driftMax) {
-                out.push(runtimeProblem({ ...fields, code: 'execution.contact_lost', expected: { max_drift_m: driftMax }, actual: { drift_m: measure.gap_m, hands: measure.hands || null }, message: `hai tay giữ ${heldOf(row) || '?'} lệch ${measure.gap_m === null ? 'không đo được' : `${fixed(measure.gap_m)} m`} khỏi điểm cầm (cho phép ${driftMax} m)` }));
+                out.push(runtimeProblem({ ...fields, code: 'execution.contact_lost', contact_required: true, constraint_id: row.id, tolerance: row.tolerance || 'two_hand_hold', expected: { max_drift_m: driftMax }, actual: { drift_m: measure.gap_m, hands: measure.hands || null }, message: `hai tay giữ ${heldOf(row) || '?'} lệch ${measure.gap_m === null ? 'không đo được' : `${fixed(measure.gap_m)} m`} khỏi điểm cầm (cho phép ${driftMax} m) — ràng buộc ${row.id}, tiếp xúc cần cho thao tác` }));
             }
             continue;
         }
@@ -1275,17 +1321,22 @@ export function executionProblemsAt(compiled, state, t, tolerances = null) {
         const gapMax = entry.max_gap_m;
         if (typeof gapMax !== 'number') continue;
         if (measure.gap_m === null || measure.gap_m > gapMax) {
-            out.push(runtimeProblem({ ...fields, code: 'execution.contact_lost', expected: { max_gap_m: gapMax, target: measure.target }, actual: { gap_m: measure.gap_m, subject: measure.subject }, message: `${row.kind} ${row.subject} → ${row.target ?? '—'} hở ${measure.gap_m === null ? 'không đo được (thiếu điểm)' : `${fixed(measure.gap_m)} m`} (cho phép ${gapMax} m, ${row.tolerance})` }));
+            const needed = ACTION_CONTACT_KINDS.includes(row.kind);
+            const required = needed ? { contact_required: true, constraint_id: row.id, tolerance: row.tolerance || null } : {};
+            out.push(runtimeProblem({ ...fields, ...required, code: 'execution.contact_lost', expected: { max_gap_m: gapMax, target: measure.target }, actual: { gap_m: measure.gap_m, subject: measure.subject }, message: `${row.kind} ${row.subject} → ${row.target ?? '—'} hở ${measure.gap_m === null ? 'không đo được (thiếu điểm)' : `${fixed(measure.gap_m)} m`} (cho phép ${gapMax} m, ${row.tolerance})${needed ? ` — ràng buộc ${row.id}, tiếp xúc cần cho thao tác` : ''}` }));
         }
     }
     const tipMax = toleranceOf(library, 'tool_tip').max_gap_m;
     for (const row of compiled.surfaces) {
         if (!row.drawn_by || row.reveal !== 'along_path' || t < row.start_ms || t > row.end_ms) continue;
-        const head = execution.surfaces && execution.surfaces[row.id] ? execution.surfaces[row.id].head : null;
+        const mark = execution.surfaces && execution.surfaces[row.id] ? execution.surfaces[row.id] : null;
+        const head = mark ? mark.head : null;
+        const cut = mark ? (mark.cut ?? head) : null;
         const tip = tipPoint(compiled, state, row.drawn_by);
-        const gap = head && tip ? distance(head, tip) : null;
+        const gap = cut && tip ? distance(cut, tip) : null;
         if (gap === null || gap > tipMax) {
-            out.push(runtimeProblem({ ...itemFields(compiled, row, t), code: 'execution.contact_lost', expected: { max_gap_m: tipMax, head }, actual: { gap_m: gap, tip }, message: `đầu ${row.drawn_by} cách đầu nét ${row.id} ${gap === null ? 'không đo được' : `${fixed(gap)} m`} (cho phép ${tipMax} m, tool_tip)` }));
+            const where = row.cut_normal ? `đáy nét ${row.id} (sâu ${row.depth_m} m dưới đầu nét)` : `đầu nét ${row.id}`;
+            out.push(runtimeProblem({ ...itemFields(compiled, row, t), code: 'execution.contact_lost', contact_required: true, constraint_id: row.id, tolerance: 'tool_tip', expected: { max_gap_m: tipMax, head, cut }, actual: { gap_m: gap, tip }, message: `đầu ${row.drawn_by} cách ${where} ${gap === null ? 'không đo được' : `${fixed(gap)} m`} (cho phép ${tipMax} m, tool_tip) — tiếp xúc cần cho thao tác` }));
         }
     }
     for (const row of compiled.results) {
@@ -1516,6 +1567,8 @@ export function resultShown(compiled, state, row, library) {
 
 /**
  * The exported frames of a result window inside its step: n with n × 1000 / fps in [visible_from_ms, until] ∩ the step.
+ * A result a requirement of the source links (a plan of REQUIREMENT_VERSIONS, check state+render, visible_until_ms
+ * set) keeps the window of the source: [visible_from_ms, visible_until_ms], never cut at the end of its step.
  * @param {object} compiled
  * @param {object} row an expected result
  * @return {number[]}
@@ -1523,10 +1576,17 @@ export function resultShown(compiled, state, row, library) {
 export function resultFrames(compiled, row) {
     const binding = compiled.bindingById.get(row.binding_id) || null;
     const stepEnd = binding ? binding.end_ms : compiled.duration_ms;
+    const count = Math.floor((compiled.duration_ms * compiled.fps) / 1000);
+    const frames = [];
+    if (sourceWindows(compiled.plan) && row.check === 'state+render' && row.visible_until_ms !== null && row.visible_until_ms !== undefined) {
+        for (let n = 0; n < count; n++) {
+            const t = (n * 1000) / compiled.fps;
+            if (t >= row.visible_from_ms - 1e-9 && t <= row.visible_until_ms + 1e-9) frames.push(n);
+        }
+        return frames;
+    }
     const until = row.visible_until_ms === null || row.visible_until_ms === undefined ? compiled.duration_ms : row.visible_until_ms;
     const last = Math.min(until, stepEnd);
-    const frames = [];
-    const count = Math.floor((compiled.duration_ms * compiled.fps) / 1000);
     for (let n = 0; n < count; n++) {
         const t = (n * 1000) / compiled.fps;
         if (t >= row.visible_from_ms && (t < last || (t === last && last >= compiled.duration_ms))) frames.push(n);
@@ -1535,20 +1595,36 @@ export function resultFrames(compiled, row) {
 }
 
 /**
- * The surface normal a flat mark lies against: of the interaction point (or the prop catalogue point) in the frame of
- * its target nearest the start of its path that has one.
+ * The surface normal a flat mark lies against: the one a mark kept from before was kept with, else of the interaction
+ * point (or the prop catalogue point) in the frame of its target nearest the start of its path that has one.
  * @param {object} execution
  * @param {object} surface
  * @param {object|null} prop the catalogue entry of the target prop
  * @return {number[]|null}
  */
 export function markNormal(execution, surface, prop) {
+    if (isVec3(surface.normal)) return surface.normal.slice();
     const start = Array.isArray(surface.path) && isVec3(surface.path[0]) ? surface.path[0] : [0, 0, 0];
     const candidates = list(execution.interaction_points).filter((point) => point.frame === surface.target && isVec3(point.position) && isVec3(point.normal));
     if (prop && isObject(prop.points)) for (const point of Object.values(prop.points)) if (isObject(point) && isVec3(point.position) && isVec3(point.normal)) candidates.push(point);
     let best = null;
     for (const point of candidates) if (!best || distance(point.position, start) < distance(best.position, start)) best = point;
     return best ? best.normal.slice() : null;
+}
+
+/**
+ * @param {object} execution
+ * @param {object} surface a surface event
+ * @param {object|null} binding the binding that draws it
+ * @param {object|null} prop the catalogue entry of its target prop
+ * @return {number[]|null} for a mark cut to a depth (depth_m above zero), the unit outward normal of the surface it is cut into, in the frame of its target: the normal its binding works along (parameters.normal), else markNormal(); the tip that cuts it reaches depth_m below its head along this normal. Null for a mark with no depth, or with no known normal (its tip is then held to the head itself)
+ */
+function cutNormal(execution, surface, binding, prop) {
+    if (!(typeof surface.depth_m === 'number' && surface.depth_m > 0)) return null;
+    const given = binding && isObject(binding.parameters) && isVec3(binding.parameters.normal) ? binding.parameters.normal : markNormal(execution, surface, prop);
+    if (!isVec3(given)) return null;
+    const length = Math.hypot(given[0], given[1], given[2]);
+    return length > 1e-9 ? given.map((value) => value / length) : null;
 }
 
 /**
@@ -1585,7 +1661,8 @@ export function displayOf(execution, surface, propCatalog, prop, component) {
 
 /**
  * Builds what a stage draws of an execution beyond the plan: the deformable meshes of every deformed target (a part
- * group, a prop), one holder per target of a surface mark with its marks (with the deformations of a deformed target,
+ * group, a prop), one holder per target of a surface mark with its marks — those of the execution and those the plan
+ * keeps from before (carriedRows()) — (with the deformations of a deformed target,
  * which its marks bend with), the props that carry mechanisms. A screen a screen_model draws on shows that model only:
  * its own content (the turntable of the set builder) is blanked, so the screen has one display. Nothing of this exists
  * for a legacy run.
@@ -1620,7 +1697,7 @@ export function buildExecutionVisuals(execution, built) {
     const blanked = [];
     const components = (built.plan && built.plan.environment && built.plan.environment.instance && built.plan.environment.instance.components) || [];
     const resources = new Map(list(execution.resources).map((row) => [row.id, row]));
-    for (const surface of list(execution.surface_events)) {
+    for (const surface of [...list(execution.surface_events), ...carriedRows(built.plan).surfaces]) {
         if (typeof surface.target !== 'string') continue;
         if (surface.kind === 'screen_model' && surface.target.startsWith('object:') && built.environment && typeof built.environment.blankScreen === 'function') {
             if (built.environment.blankScreen(surface.target.slice(7))) blanked.push(surface.target);
@@ -1694,7 +1771,7 @@ export function applyExecutionVisuals(scene, state) {
         const entry = execution.surfaces ? execution.surfaces[id] : null;
         const rows = visuals.bends ? visuals.bends.get(id) : null;
         const bend = rows ? rows.map((row) => ({ kind: row.kind, params: row.params, progress: clamp(Number((execution.deformations || {})[row.id]) || 0, 0, 1) })) : null;
-        mark.setProgress(entry ? entry.progress : 0, bend);
+        mark.setProgress(entry ? (entry.share ?? entry.progress) : 0, bend);
     }
     if (scene.characters) {
         for (const [id, mannequin] of scene.characters) {

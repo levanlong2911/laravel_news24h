@@ -21,11 +21,17 @@ final class Moto3DEnvironmentCatalog
 
     public const EXTENDED_FILE = 'resources/ai/moto/3d/Moto3DEnvironmentCatalog-1.1.0.json';
 
-    /** @var string the release the floor plans of moto-locations-v7 are built with (MotoEnvironmentBuilder); instance() never takes it, so a plan of an earlier format keeps the release it has */
+    /** @var string the release of the sets Moto3DFilmSet lays out from a location of the film handoff: 1.1.0 with the cradle and mill types */
+    public const FILM_FILE = 'resources/ai/moto/3d/Moto3DEnvironmentCatalog-1.2.0.json';
+
+    /** @var string the release the floor plans of moto-locations-v7 and later are built with (MotoEnvironmentBuilder); instance() never takes it, so a plan of an earlier format keeps the release it has */
     public const LAYOUT_FILE = 'resources/ai/moto/3d/Moto3DEnvironmentCatalog-1.3.0.json';
 
-    /** @var string the release of the floor plans before sheets were laid on sloped tops: what was built with it is still read with it */
+    /** @var string the release of the floor plans before sheets were laid on sloped tops, numbered 1.2.0 beside FILM_FILE: what was built with it names it by hash and is still read with it */
     public const FLAT_LAYOUT_FILE = 'resources/ai/moto/3d/Moto3DEnvironmentCatalog-1.2.0-floor-plan.json';
+
+    /** @var list<string> every release, the default first */
+    private const FILES = [self::FILE, self::EXTENDED_FILE, self::FILM_FILE, self::LAYOUT_FILE, self::FLAT_LAYOUT_FILE];
 
     public const FLOOR = 'FLOOR';
 
@@ -69,7 +75,7 @@ final class Moto3DEnvironmentCatalog
      */
     public static function released(?string $hash = null): array
     {
-        foreach ([self::FILE, self::EXTENDED_FILE, self::LAYOUT_FILE, self::FLAT_LAYOUT_FILE] as $file) {
+        foreach (self::FILES as $file) {
             $release = self::load($file);
 
             if ($hash === null || $hash === $release['sha256']) {
@@ -84,6 +90,12 @@ final class Moto3DEnvironmentCatalog
     public static function layoutRelease(): array
     {
         return self::load(self::LAYOUT_FILE);
+    }
+
+    /** @return list<string> every component type some release builds */
+    public static function componentTypes(): array
+    {
+        return array_values(array_unique(array_merge(...array_map(static fn (string $file): array => array_keys((array) self::load($file)['document']['components']), self::FILES))));
     }
 
     /**
@@ -105,10 +117,14 @@ final class Moto3DEnvironmentCatalog
 
     /**
      * @param  ?array<string, mixed>  $location  the approved location of a shot
-     * @return array{json: string, document: array<string, mixed>, sha256: string} the release an instance of the location is built with: 1.1.0 when a present object with a footprint is one of its named_objects (a seat, a hinged door), else 1.0.0, so a location without them keeps the plans it has
+     * @return array{json: string, document: array<string, mixed>, sha256: string} the release an instance of the location is built with: 1.2.0 for a location Moto3DFilmSet laid out (film_set), 1.1.0 when a present object with a footprint is one of its named_objects (a seat, a hinged door), else 1.0.0, so a location without them keeps the plans it has
      */
     public static function releaseFor(?array $location): array
     {
+        if (is_array($location['film_set'] ?? null)) {
+            return self::load(self::FILM_FILE);
+        }
+
         $extended = self::load(self::EXTENDED_FILE);
 
         foreach ((array) ($location['set_design']['objects'] ?? []) as $object) {
@@ -280,8 +296,12 @@ final class Moto3DEnvironmentCatalog
             $objectHeight = $object['height_m']['value'] ?? null;
             $known = Moto3DCoordinates::finite($objectHeight) && $objectHeight > 0;
             $rule = self::namedRule($named, $object);
-            $type = $rule['type'] ?? $kinds[(string) ($object['kind'] ?? '')] ?? 'obstacle';
+            $type = is_string($object['component_type'] ?? null) ? $object['component_type'] : ($rule['type'] ?? $kinds[(string) ($object['kind'] ?? '')] ?? 'obstacle');
             $name = (string) ($object['name'] ?? '');
+
+            if (Moto3DCoordinates::finite($object['elevation_m'] ?? null)) {
+                $world['center'][1] = (float) $object['elevation_m'];
+            }
 
             if (! in_array($type, (array) $template['supports'], true)) {
                 if ($rule !== null) {
@@ -296,7 +316,12 @@ final class Moto3DEnvironmentCatalog
             $params = [];
             $fields = $known ? ['id', 'type', 'position', 'size', 'heading_deg', 'source'] : ['id', 'type', 'position', 'heading_deg', 'source'];
 
-            if ($rule !== null) {
+            if (Moto3DCoordinates::finite($object['heading_deg'] ?? null)) {
+                $heading = (float) $object['heading_deg'];
+                $size = in_array($heading, [90.0, 270.0], true) ? [$size[2], $size[1], $size[0]] : $size;
+                $params = (array) ($object['component_params'] ?? []);
+                $fields[] = 'params';
+            } elseif ($rule !== null) {
                 $facing = json_encode($object['facing'] ?? null, JSON_UNESCAPED_UNICODE);
                 $heading = Moto3DCoordinates::compassDeg($object['facing'] ?? null);
 
@@ -324,7 +349,7 @@ final class Moto3DEnvironmentCatalog
                 $fields[] = 'params';
             }
 
-            $row = self::component($object['id'], $type, $world['center'], $size, $heading, 'object', "locations/{$id}/set_design/objects/{$object['id']}");
+            $row = self::component($object['id'], $type, $world['center'], $size, $heading, 'object', "locations/{$id}/set_design/objects/".(is_string($object['source_id'] ?? null) ? $object['source_id'] : $object['id']));
             $row['params'] = $params === [] ? $row['params'] : $params;
             $components[] = $row;
             $items[] = ['list' => '/environment/instance/components', 'key' => 'id', 'value' => $row, 'fields' => $fields];
@@ -407,6 +432,27 @@ final class Moto3DEnvironmentCatalog
     {
         return preg_match('#^object:(LOC[0-9]{2,3})/([A-Z]{2}[0-9]{2,3})$#', $ref, $found) === 1 && ($environment['pin']['location'] ?? null) === $found[1]
             && in_array($found[2], array_column($environment['instance']['components'], 'id'), true) ? 'object:'.$found[2] : null;
+    }
+
+    /**
+     * @param  array{pin: array<string, mixed>, background: ?string, manifest: array<string, mixed>}  $layout  the floor plan a shot pinned (MotoLocationLayout::ofShot())
+     * @return array<string, string> every object that stands in it, as a shot names it (object:LOC02/OB01) and as the runtime does (object:OB01)
+     */
+    public static function floorPlanObjects(array $layout): array
+    {
+        $environment = MotoEnvironmentBuilder::view($layout['manifest'], $layout['background'], $layout['pin']);
+        $objects = [];
+
+        foreach ((array) $environment['instance']['components'] as $component) {
+            $ref = 'object:'.$environment['pin']['location'].'/'.$component['id'];
+            $built = self::builtObject($ref, $environment);
+
+            if ($built !== null) {
+                $objects[$ref] = $built;
+            }
+        }
+
+        return $objects;
     }
 
     /**

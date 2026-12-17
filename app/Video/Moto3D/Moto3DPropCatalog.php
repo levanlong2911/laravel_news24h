@@ -8,15 +8,23 @@ use InvalidArgumentException;
 use RuntimeException;
 
 /**
- * The physical library of the 3D execution as released (Moto3DPropCatalog-1.0.0.json): the props an execution resource may
- * name by prop_id (their parts, points, joints, scale range and deformable part) and, by component type of the environment
- * catalogue 1.0.0, the points and joints of the set components that act (table, jig, lift, machine, screen). An execution pins
- * the file by version and sha256; public/assets/js/moto3d/props-builder.js reads the same document and resolves every point
- * with the same arithmetic as propPoints() and componentPoints().
+ * The physical library of the 3D execution as released (Moto3DPropCatalog-1.0.0.json, and 1.1.0 for the shots of the
+ * film handoff): the props an execution resource may name by prop_id (their parts, points, joints, scale range and
+ * deformable part) and, by component type of the environment catalogue, the points and joints of the set components that
+ * act (table, jig, lift, machine, screen; cradle and mill in 1.1.0). An execution pins the file by version and sha256 and
+ * is read with that release; 1.1.0 only adds entries, every entry of 1.0.0 is the same in it, so an entry is looked up in
+ * the newest release. public/assets/js/moto3d/props-builder.js reads the same document and resolves every point with the
+ * same arithmetic as propPoints() and componentPoints().
  */
 final class Moto3DPropCatalog
 {
     public const FILE = 'resources/ai/moto/3d/Moto3DPropCatalog-1.0.0.json';
+
+    /** @var string the release the shots of the film handoff pin: 1.0.0 with the study panel, the strip, the cloth gloves, the mill head and the cradle and mill components */
+    public const FILM_FILE = 'resources/ai/moto/3d/Moto3DPropCatalog-1.1.0.json';
+
+    /** @var list<string> every release, oldest first; the last one holds every entry of the others unchanged */
+    public const RELEASES = [self::FILE, self::FILM_FILE];
 
     public const FORMAT = 'moto-3d-prop-catalog-v1';
 
@@ -32,65 +40,117 @@ final class Moto3DPropCatalog
     /** @var list<string> the deformations a prop may take, as the execution schema names them */
     public const DEFORMABLE = ['tube_bend', 'sheet_curve'];
 
-    /** @var ?array{json: string, document: array<string, mixed>, sha256: string} */
-    private static ?array $loaded = null;
+    /** @var array<string, array{json: string, document: array<string, mixed>, sha256: string}> releases by file, loaded once per process */
+    private static array $loaded = [];
 
-    /** @return string the file as released, line ends as LF */
-    public static function json(): string
+    /**
+     * @param  ?string  $sha256  the pin of a release, null for 1.0.0
+     * @return string the file as released, line ends as LF
+     */
+    public static function json(?string $sha256 = null): string
     {
-        return self::load()['json'];
+        return self::load($sha256)['json'];
     }
 
-    /** @return array<string, mixed> */
-    public static function document(): array
+    /**
+     * @param  ?string  $sha256  the pin of a release, null for 1.0.0
+     * @return array<string, mixed>
+     */
+    public static function document(?string $sha256 = null): array
     {
-        return self::load()['document'];
+        return self::load($sha256)['document'];
     }
 
-    /** @return \stdClass the catalogue as the JS runtime is handed it: the released JSON with its own objects kept (`joints: {}`, `params: {}`) */
-    public static function runtime(): \stdClass
+    /**
+     * @param  ?string  $sha256  the pin of a release, null for 1.0.0
+     * @return \stdClass the catalogue as the JS runtime is handed it: the released JSON with its own objects kept (`joints: {}`, `params: {}`)
+     */
+    public static function runtime(?string $sha256 = null): \stdClass
     {
-        return json_decode(self::json(), false, 64, JSON_THROW_ON_ERROR);
+        return json_decode(self::json($sha256), false, 64, JSON_THROW_ON_ERROR);
     }
 
-    /** @return string "sha256:" and the hash of the file as released, which an execution pins as pins.props.sha256 */
-    public static function sha256(): string
+    /**
+     * @param  ?string  $sha256  the pin of a release, null for 1.0.0
+     * @return string "sha256:" and the hash of the file as released, which an execution pins as pins.props.sha256
+     */
+    public static function sha256(?string $sha256 = null): string
     {
-        return self::load()['sha256'];
+        return self::load($sha256)['sha256'];
     }
 
-    /** @return string the version of the file, which an execution pins as pins.props.version */
-    public static function version(): string
+    /**
+     * @param  ?string  $sha256  the pin of a release, null for 1.0.0
+     * @return string the version of the file, which an execution pins as pins.props.version
+     */
+    public static function version(?string $sha256 = null): string
     {
-        return (string) self::document()['version'];
+        return (string) self::document($sha256)['version'];
     }
 
-    /** @return array{version: string, sha256: string} the pin of the catalogue in an execution (pins.props) */
-    public static function pin(): array
+    /**
+     * @param  ?string  $sha256  the pin of a release, null for 1.0.0
+     * @return array{version: string, sha256: string} the pin of the catalogue in an execution (pins.props)
+     */
+    public static function pin(?string $sha256 = null): array
     {
-        return ['version' => self::version(), 'sha256' => self::sha256()];
+        return ['version' => self::version($sha256), 'sha256' => self::sha256($sha256)];
     }
 
-    /** @return ?array<string, mixed> the catalogue entry of a prop, null when the catalogue has no prop of that id */
+    /** @return string the pin of the release the shots of the film handoff are planned with */
+    public static function filmSha256(): string
+    {
+        return self::loadFile(self::FILM_FILE)['sha256'];
+    }
+
+    /** @return bool whether the hash is the sha256 of a release */
+    public static function knows(mixed $sha256): bool
+    {
+        if (! is_string($sha256)) {
+            return false;
+        }
+
+        try {
+            return self::load($sha256)['sha256'] === $sha256;
+        } catch (RuntimeException) {
+            return false;
+        }
+    }
+
+    /**
+     * @param  mixed  $execution  an execution document
+     * @return ?string the props pin of the execution when it is a release, else null (1.0.0)
+     */
+    public static function pinOf(mixed $execution): ?string
+    {
+        $sha256 = is_array($execution) ? ($execution['pins']['props']['sha256'] ?? null) : null;
+
+        return self::knows($sha256) ? $sha256 : null;
+    }
+
+    /** @return ?array<string, mixed> the catalogue entry of a prop, null when no release has a prop of that id */
     public static function prop(string $id): ?array
     {
-        $prop = self::document()['props'][$id] ?? null;
+        $prop = self::newest()['document']['props'][$id] ?? null;
 
         return is_array($prop) ? $prop : null;
     }
 
-    /** @return ?array<string, mixed> the points and joints of an environment component type, null when the type has none here */
+    /** @return ?array<string, mixed> the points and joints of an environment component type, null when no release gives the type any */
     public static function component(string $type): ?array
     {
-        $component = self::document()['components'][$type] ?? null;
+        $component = self::newest()['document']['components'][$type] ?? null;
 
         return is_array($component) ? $component : null;
     }
 
-    /** @return list<string> the ids of every prop, in the order of the file */
-    public static function ids(): array
+    /**
+     * @param  ?string  $sha256  the pin of a release, null for 1.0.0
+     * @return list<string> the ids of every prop of the release, in the order of the file
+     */
+    public static function ids(?string $sha256 = null): array
     {
-        return array_map('strval', array_keys((array) self::document()['props']));
+        return array_map('strval', array_keys((array) self::document($sha256)['props']));
     }
 
     /**
@@ -228,13 +288,13 @@ final class Moto3DPropCatalog
             }
         }
 
-        $environment = (array) Moto3DEnvironmentCatalog::document()['components'];
+        $environment = (array) Moto3DEnvironmentCatalog::released(Moto3DEnvironmentCatalog::releaseFor(['film_set' => []])['sha256'])['document']['components'];
 
         foreach ((array) ($document['components'] ?? []) as $type => $component) {
             $at = "/components/{$type}";
 
             if (! isset($environment[$type])) {
-                $add($at, "Loại thành phần {$type} không có trong thư viện bối cảnh 3D 1.0.0.");
+                $add($at, "Loại thành phần {$type} không có trong thư viện bối cảnh 3D.");
 
                 continue;
             }
@@ -476,25 +536,55 @@ final class Moto3DPropCatalog
      *
      * @throws RuntimeException when the file cannot be read or is not of its format
      */
-    private static function load(): array
+    /**
+     * @param  ?string  $sha256  the pin of a release, null for 1.0.0
+     * @return array{json: string, document: array<string, mixed>, sha256: string}
+     *
+     * @throws RuntimeException when no release has that hash
+     */
+    private static function load(?string $sha256 = null): array
     {
-        if (self::$loaded !== null) {
-            return self::$loaded;
+        if ($sha256 === null) {
+            return self::loadFile(self::FILE);
         }
 
-        $content = file_get_contents(base_path(self::FILE));
+        foreach (self::RELEASES as $file) {
+            $release = self::loadFile($file);
+
+            if (hash_equals($release['sha256'], $sha256)) {
+                return $release;
+            }
+        }
+
+        throw new RuntimeException('Thư viện đạo cụ 3D đã ghim không còn được hỗ trợ ('.$sha256.') — lập lại kế hoạch từ nguồn hiện hành.');
+    }
+
+    /** @return array{json: string, document: array<string, mixed>, sha256: string} the newest release, which holds every entry of the others unchanged */
+    private static function newest(): array
+    {
+        return self::loadFile(self::RELEASES[count(self::RELEASES) - 1]);
+    }
+
+    /** @return array{json: string, document: array<string, mixed>, sha256: string} */
+    private static function loadFile(string $file): array
+    {
+        if (isset(self::$loaded[$file])) {
+            return self::$loaded[$file];
+        }
+
+        $content = file_get_contents(base_path($file));
 
         if ($content === false || trim($content) === '') {
-            throw new RuntimeException('Thư viện đạo cụ 3D ('.self::FILE.') không đọc được.');
+            throw new RuntimeException('Thư viện đạo cụ 3D ('.$file.') không đọc được.');
         }
 
         $json = str_replace("\r\n", "\n", $content);
         $document = json_decode($json, true, 64, JSON_THROW_ON_ERROR);
 
         if (($document['format'] ?? null) !== self::FORMAT) {
-            throw new RuntimeException('Thư viện đạo cụ 3D ('.self::FILE.') không đúng format '.self::FORMAT.'.');
+            throw new RuntimeException('Thư viện đạo cụ 3D ('.$file.') không đúng format '.self::FORMAT.'.');
         }
 
-        return self::$loaded = ['json' => $json, 'document' => $document, 'sha256' => 'sha256:'.hash('sha256', $json)];
+        return self::$loaded[$file] = ['json' => $json, 'document' => $document, 'sha256' => 'sha256:'.hash('sha256', $json)];
     }
 }

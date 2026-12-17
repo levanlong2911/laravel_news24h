@@ -22,7 +22,8 @@ final class MotoFilmEditPlan
 
     public const FORMAT = 'moto-film-edit-plan-v1';
 
-    public const SCHEMA = 'MotoFilmEditPlan@1.0.0';
+    /** @var list<string> the schemas this code writes an edit plan in; the edit policy names the one a plan under it is written in, 1.1.0 being the one whose segments may come in continuous */
+    public const SCHEMAS = ['MotoFilmEditPlan@1.0.0', 'MotoFilmEditPlan@1.1.0'];
 
     public const POLICY_FORMAT = 'moto-film-edit-policy-v1';
 
@@ -43,7 +44,7 @@ final class MotoFilmEditPlan
      * @param  array<string, mixed>  $source  MotoFilmSourceService::source()
      * @param  array{contract: array<string, mixed>, policy: array<string, mixed>, profile: array<string, mixed>, style: array<string, mixed>}  $film  the phase-11 contract: the film policy, the output profile and the card style, each with its hash
      * @param  array{contract: array<string, mixed>, policy: array<string, mixed>}  $edit  the phase-11-edit contract: the edit policy with its hash
-     * @return array<string, mixed> the default plan: the segments in the order of the approved shot plan, each from the clip approved for its shot, keeping the interval and the transition the shot plan names; a shot with no usable clip is listed as missing and decided nothing about
+     * @return array<string, mixed> the default plan, in the schema the edit policy names: the segments in the order of the approved shot plan, each from the clip approved for its shot, keeping the interval and the transition the shot plan names; a shot with no usable clip is listed as missing and decided nothing about
      */
     public static function default(string $projectId, string $purpose, array $source, array $film, array $edit): array
     {
@@ -81,7 +82,7 @@ final class MotoFilmEditPlan
 
         return [
             'format' => self::FORMAT,
-            'schema' => self::SCHEMA,
+            'schema' => (string) $edit['policy']['edit_plan'],
             'project_id' => $projectId,
             'purpose' => $purpose,
             'source' => [

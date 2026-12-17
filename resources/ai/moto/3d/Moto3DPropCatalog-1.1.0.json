@@ -1,0 +1,878 @@
+{
+  "format": "moto-3d-prop-catalog-v1",
+  "version": "1.1.0",
+  "description": "The physical library of 3D props and of the moving parts and interaction points of the environment component types. A prop is built from its parts only (no file, no image): metres, degrees, its own frame with +Y up as it lies at rest and its long axis along +X unless its origin says otherwise. A part is a box, a cylinder (along axis x, y or z, centred on its position; radius at the -axis end, radius_top at the +axis end), a sphere (theta from +Y, phi about +Y from -X as Three.js) or a tube through its path; a part named by a joint moves with that joint. A revolute joint turns its parts by value degrees about axis through pivot, a prismatic joint moves them by value metres along axis; a child joint is applied first, then its parent. A point is where a hand, a tool or another object meets the prop (kind: grip, mount, support, pivot, contact, socket, tool_tip, surface, seat, foot_rest), in the prop frame, moving with its joint; grip names the hand grip it is held with. scale is 1 unless the prop gives a range; a scale multiplies every length and point of the prop. deformable names the part whose rest geometry a deformation rebuilds (tube_bend: the tube runs along +X from the origin; sheet_curve: the sheet lies in the XZ plane centred on the origin). A component entry gives a type of the environment catalogue (1.0.0, and 1.2.0 for cradle and mill) its points and joints: at is a fraction of the component size (x and z from -0.5 to 0.5 across the footprint, y from 0 to 1 of the height) in the component frame (the centre of the footprint on the floor, +Z its front, turned by heading_deg), offset_m is added after; a joint names the node of the component it moves. Every value here is a library value: an execution resource cites the source that names the prop and states what it assumes.",
+  "materials": {
+    "steel": { "color": "#8a9199", "roughness": 0.35, "metalness": 0.8 },
+    "dark_steel": { "color": "#4a5057", "roughness": 0.45, "metalness": 0.6 },
+    "chrome": { "color": "#c9ced3", "roughness": 0.18, "metalness": 0.9 },
+    "cast_iron": { "color": "#5d646b", "roughness": 0.6, "metalness": 0.4 },
+    "aluminium": { "color": "#c4c8cc", "roughness": 0.3, "metalness": 0.75 },
+    "stainless": { "color": "#b9bec4", "roughness": 0.25, "metalness": 0.85 },
+    "black_plastic": { "color": "#1e2023", "roughness": 0.6, "metalness": 0.05 },
+    "white_plastic": { "color": "#eeeeec", "roughness": 0.5, "metalness": 0.05 },
+    "red_plastic": { "color": "#c0392b", "roughness": 0.5, "metalness": 0.05 },
+    "rubber": { "color": "#202224", "roughness": 0.9, "metalness": 0.0 },
+    "graphite": { "color": "#3b3b3b", "roughness": 0.5, "metalness": 0.2 },
+    "bare_wood": { "color": "#e2c79a", "roughness": 0.8, "metalness": 0.0 },
+    "pencil_lacquer": { "color": "#d9a514", "roughness": 0.45, "metalness": 0.0 },
+    "paper": { "color": "#f4f1e8", "roughness": 0.95, "metalness": 0.0 },
+    "folder_board": { "color": "#2f4a6b", "roughness": 0.8, "metalness": 0.0 },
+    "cloth": { "color": "#e9e4d6", "roughness": 1.0, "metalness": 0.0 },
+    "waxed_thread": { "color": "#5a3a1e", "roughness": 0.7, "metalness": 0.0 },
+    "helmet_shell": { "color": "#1b1d21", "roughness": 0.35, "metalness": 0.2 },
+    "visor": { "color": "#2a3540", "roughness": 0.08, "metalness": 0.3 },
+    "leather": { "color": "#3a2a20", "roughness": 0.8, "metalness": 0.0 },
+    "cotton": { "color": "#d9c7a3", "roughness": 1.0, "metalness": 0.0 },
+    "study_board": { "color": "#f07a2e", "roughness": 0.55, "metalness": 0.05 },
+    "felt": { "color": "#4c5a4a", "roughness": 1.0, "metalness": 0.0 },
+    "brushed_stainless": { "color": "#cfd3d7", "roughness": 0.22, "metalness": 0.9 },
+    "machine_paint": { "color": "#5f7380", "roughness": 0.5, "metalness": 0.3 },
+    "carbide": { "color": "#9da3a8", "roughness": 0.3, "metalness": 0.85 }
+  },
+  "props": {
+    "pencil": {
+      "title_vi": "Bút chì",
+      "category": "writing",
+      "description": "A drafting pencil: hexagonal lacquered body, sharpened wood cone and graphite point.",
+      "origin": "The graphite point; the body runs along +X.",
+      "size_m": [0.175, 0.007, 0.007],
+      "scale": null,
+      "params": {},
+      "parts": [
+        { "name": "lead", "shape": "cylinder", "radius": 0.0003, "radius_top": 0.0009, "length": 0.004, "axis": "x", "radial_segments": 12, "position": [0.002, 0, 0], "rotation_deg": [0, 0, 0], "material": "graphite", "joint": null },
+        { "name": "cone", "shape": "cylinder", "radius": 0.0009, "radius_top": 0.0035, "length": 0.016, "axis": "x", "radial_segments": 12, "position": [0.012, 0, 0], "rotation_deg": [0, 0, 0], "material": "bare_wood", "joint": null },
+        { "name": "body", "shape": "cylinder", "radius": 0.0035, "length": 0.15, "axis": "x", "radial_segments": 6, "position": [0.095, 0, 0], "rotation_deg": [0, 0, 0], "material": "pencil_lacquer", "joint": null },
+        { "name": "end", "shape": "cylinder", "radius": 0.0035, "length": 0.005, "axis": "x", "radial_segments": 6, "position": [0.1725, 0, 0], "rotation_deg": [0, 0, 0], "material": "bare_wood", "joint": null }
+      ],
+      "points": {
+        "tip": { "position": [0, 0, 0], "normal": [-1, 0, 0], "kind": "tool_tip", "grip": null, "joint": null },
+        "grip": { "position": [0.035, 0, 0], "normal": null, "kind": "grip", "grip": "pen", "joint": null },
+        "end": { "position": [0.175, 0, 0], "normal": [1, 0, 0], "kind": "contact", "grip": null, "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "Standard drafting pencil 175 mm long, 7 mm across the flats."
+    },
+    "pen": {
+      "title_vi": "Bút ký",
+      "category": "writing",
+      "description": "A signing pen: metal point, rubber grip band, black barrel and clip.",
+      "origin": "The writing point; the barrel runs along +X.",
+      "size_m": [0.14, 0.011, 0.01],
+      "scale": null,
+      "params": {},
+      "parts": [
+        { "name": "point", "shape": "cylinder", "radius": 0.0003, "radius_top": 0.0022, "length": 0.01, "axis": "x", "radial_segments": 12, "position": [0.005, 0, 0], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": null },
+        { "name": "grip_band", "shape": "cylinder", "radius": 0.0048, "length": 0.03, "axis": "x", "radial_segments": 16, "position": [0.025, 0, 0], "rotation_deg": [0, 0, 0], "material": "rubber", "joint": null },
+        { "name": "barrel", "shape": "cylinder", "radius": 0.0045, "length": 0.1, "axis": "x", "radial_segments": 16, "position": [0.09, 0, 0], "rotation_deg": [0, 0, 0], "material": "black_plastic", "joint": null },
+        { "name": "clip", "shape": "box", "size": [0.04, 0.0015, 0.002], "position": [0.12, 0.0055, 0], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": null }
+      ],
+      "points": {
+        "tip": { "position": [0, 0, 0], "normal": [-1, 0, 0], "kind": "tool_tip", "grip": null, "joint": null },
+        "grip": { "position": [0.025, 0, 0], "normal": null, "kind": "grip", "grip": "pen", "joint": null },
+        "end": { "position": [0.14, 0, 0], "normal": [1, 0, 0], "kind": "contact", "grip": null, "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "Ballpoint signing pen 140 mm long, 9 mm barrel."
+    },
+    "paint_pen": {
+      "title_vi": "Bút sơn đánh dấu",
+      "category": "writing",
+      "description": "A paint marker for torque marks: felt nib, tapered nose, white barrel and dark cap end.",
+      "origin": "The nib; the barrel runs along +X.",
+      "size_m": [0.144, 0.018, 0.018],
+      "scale": null,
+      "params": {},
+      "parts": [
+        { "name": "nib", "shape": "cylinder", "radius": 0.0015, "length": 0.006, "axis": "x", "radial_segments": 12, "position": [0.003, 0, 0], "rotation_deg": [0, 0, 0], "material": "white_plastic", "joint": null },
+        { "name": "nose", "shape": "cylinder", "radius": 0.003, "radius_top": 0.0085, "length": 0.012, "axis": "x", "radial_segments": 16, "position": [0.012, 0, 0], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": null },
+        { "name": "barrel", "shape": "cylinder", "radius": 0.0085, "length": 0.12, "axis": "x", "radial_segments": 16, "position": [0.078, 0, 0], "rotation_deg": [0, 0, 0], "material": "white_plastic", "joint": null },
+        { "name": "cap_end", "shape": "cylinder", "radius": 0.009, "length": 0.006, "axis": "x", "radial_segments": 16, "position": [0.141, 0, 0], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": null }
+      ],
+      "points": {
+        "tip": { "position": [0, 0, 0], "normal": [-1, 0, 0], "kind": "tool_tip", "grip": null, "joint": null },
+        "grip": { "position": [0.04, 0, 0], "normal": null, "kind": "grip", "grip": "pen", "joint": null },
+        "end": { "position": [0.144, 0, 0], "normal": [1, 0, 0], "kind": "contact", "grip": null, "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "Paint marker 144 mm long, 17 mm barrel, 3 mm nib."
+    },
+    "paper_sheet": {
+      "title_vi": "Tờ giấy",
+      "category": "document",
+      "description": "One sheet of paper: a drawing, a print or an approval sheet, lying flat.",
+      "origin": "The centre of its underside; the sheet lies in the XZ plane, its long side along X.",
+      "size_m": [0.42, 0.0004, 0.297],
+      "scale": { "min": 0.5, "max": 2.0 },
+      "params": {},
+      "parts": [
+        { "name": "sheet", "shape": "box", "size": [0.42, 0.0004, 0.297], "segments": [1, 1, 1], "position": [0, 0.0002, 0], "rotation_deg": [0, 0, 0], "material": "paper", "joint": null }
+      ],
+      "points": {
+        "face": { "position": [0, 0.0004, 0], "normal": [0, 1, 0], "kind": "surface", "grip": null, "joint": null, "area": { "axes": ["x", "z"], "size_m": [0.42, 0.297] } },
+        "edge_near": { "position": [0, 0.0002, 0.1485], "normal": [0, 0, 1], "kind": "grip", "grip": "pinch", "joint": null },
+        "edge_far": { "position": [0, 0.0002, -0.1485], "normal": [0, 0, -1], "kind": "grip", "grip": "pinch", "joint": null },
+        "bottom": { "position": [0, 0, 0], "normal": [0, -1, 0], "kind": "support", "grip": null, "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "A3 sheet (420 x 297 mm) at scale 1; scale 1.414 gives A2, 0.707 gives A4."
+    },
+    "document_folder": {
+      "title_vi": "Bìa hồ sơ",
+      "category": "document",
+      "description": "A closed document folder with its papers inside, lying flat.",
+      "origin": "The centre of its underside; the folder lies in the XZ plane, its spine at -Z.",
+      "size_m": [0.32, 0.012, 0.244],
+      "scale": { "min": 0.8, "max": 1.4 },
+      "params": {},
+      "parts": [
+        { "name": "back_cover", "shape": "box", "size": [0.32, 0.002, 0.24], "position": [0, 0.001, 0], "rotation_deg": [0, 0, 0], "material": "folder_board", "joint": null },
+        { "name": "papers", "shape": "box", "size": [0.305, 0.008, 0.23], "position": [0.004, 0.006, 0.003], "rotation_deg": [0, 0, 0], "material": "paper", "joint": null },
+        { "name": "front_cover", "shape": "box", "size": [0.32, 0.002, 0.24], "position": [0, 0.011, 0], "rotation_deg": [0, 0, 0], "material": "folder_board", "joint": null },
+        { "name": "spine", "shape": "box", "size": [0.32, 0.012, 0.004], "position": [0, 0.006, -0.12], "rotation_deg": [0, 0, 0], "material": "folder_board", "joint": null }
+      ],
+      "points": {
+        "top": { "position": [0, 0.012, 0], "normal": [0, 1, 0], "kind": "contact", "grip": "flat", "joint": null, "area": { "axes": ["x", "z"], "size_m": [0.32, 0.24] } },
+        "edge_left": { "position": [-0.16, 0.006, 0], "normal": [-1, 0, 0], "kind": "grip", "grip": "pinch", "joint": null },
+        "edge_right": { "position": [0.16, 0.006, 0], "normal": [1, 0, 0], "kind": "grip", "grip": "pinch", "joint": null },
+        "edge_near": { "position": [0, 0.006, 0.12], "normal": [0, 0, 1], "kind": "grip", "grip": "pinch", "joint": null },
+        "bottom": { "position": [0, 0, 0], "normal": [0, -1, 0], "kind": "support", "grip": null, "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "A4 folder (320 x 240 mm, 12 mm thick with its papers) at scale 1."
+    },
+    "sheet_metal_blank": {
+      "title_vi": "Tấm kim loại phôi",
+      "category": "stock",
+      "description": "A flat aluminium sheet before it is shaped; it curves by a sheet_curve deformation.",
+      "origin": "The centre of the sheet; it lies in the XZ plane, its long side along X.",
+      "size_m": [0.6, 0.0012, 0.45],
+      "scale": { "min": 0.5, "max": 1.5 },
+      "params": { "thickness_m": 0.0012 },
+      "parts": [
+        { "name": "sheet", "shape": "box", "size": [0.6, 0.0012, 0.45], "segments": [48, 1, 36], "position": [0, 0, 0], "rotation_deg": [0, 0, 0], "material": "aluminium", "joint": null }
+      ],
+      "points": {
+        "centre": { "position": [0, 0.0006, 0], "normal": [0, 1, 0], "kind": "surface", "grip": null, "joint": null, "area": { "axes": ["x", "z"], "size_m": [0.6, 0.45] } },
+        "edge_left": { "position": [-0.3, 0, 0], "normal": [-1, 0, 0], "kind": "grip", "grip": "pinch", "joint": null },
+        "edge_right": { "position": [0.3, 0, 0], "normal": [1, 0, 0], "kind": "grip", "grip": "pinch", "joint": null }
+      },
+      "joints": {},
+      "deformable": { "kind": "sheet_curve", "part": "sheet" },
+      "assumption": "Aluminium blank 600 x 450 x 1.2 mm at scale 1."
+    },
+    "roller_set": {
+      "title_vi": "Cụm bánh lăn máy English wheel",
+      "category": "machine_head",
+      "description": "The working head of an English wheel: the large upper wheel and the small lower anvil wheel with their yokes; the sheet passes between them along X.",
+      "origin": "The nip where the two wheels touch; the wheel axles run along Z.",
+      "size_m": [0.2, 0.43, 0.13],
+      "scale": null,
+      "params": { "upper_radius_m": 0.1, "lower_radius_m": 0.04 },
+      "parts": [
+        { "name": "upper_wheel", "shape": "cylinder", "radius": 0.1, "length": 0.075, "axis": "z", "radial_segments": 48, "position": [0, 0.1, 0], "rotation_deg": [0, 0, 0], "material": "steel", "joint": "upper_spin" },
+        { "name": "upper_mark", "shape": "box", "size": [0.01, 0.15, 0.077], "position": [0, 0.1, 0], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": "upper_spin" },
+        { "name": "upper_yoke", "shape": "box", "size": [0.05, 0.06, 0.13], "position": [0, 0.23, 0], "rotation_deg": [0, 0, 0], "material": "cast_iron", "joint": null },
+        { "name": "lower_wheel", "shape": "cylinder", "radius": 0.04, "length": 0.06, "axis": "z", "radial_segments": 32, "position": [0, -0.04, 0], "rotation_deg": [0, 0, 0], "material": "steel", "joint": "lower_spin" },
+        { "name": "lower_mark", "shape": "box", "size": [0.008, 0.06, 0.062], "position": [0, -0.04, 0], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": "lower_spin" },
+        { "name": "lower_yoke", "shape": "box", "size": [0.04, 0.1, 0.09], "position": [0, -0.13, 0], "rotation_deg": [0, 0, 0], "material": "cast_iron", "joint": "anvil_drop" }
+      ],
+      "points": {
+        "nip": { "position": [0, 0, 0], "normal": [0, 1, 0], "kind": "contact", "grip": null, "joint": null },
+        "feed_in": { "position": [-0.3, 0, 0], "normal": [0, 1, 0], "kind": "contact", "grip": null, "joint": null },
+        "feed_out": { "position": [0.3, 0, 0], "normal": [0, 1, 0], "kind": "contact", "grip": null, "joint": null }
+      },
+      "joints": {
+        "anvil_drop": { "type": "prismatic", "axis": [0, -1, 0], "pivot": [0, 0, 0], "range": [0, 0.02], "default": 0, "unit": "m", "parent": null },
+        "lower_spin": { "type": "revolute", "axis": [0, 0, 1], "pivot": [0, -0.04, 0], "range": null, "default": 0, "unit": "deg", "parent": "anvil_drop" },
+        "upper_spin": { "type": "revolute", "axis": [0, 0, 1], "pivot": [0, 0.1, 0], "range": null, "default": 0, "unit": "deg", "parent": null }
+      },
+      "deformable": null,
+      "assumption": "Upper wheel 200 mm, anvil wheel 80 mm; the C-frame is the machine component the head is placed on."
+    },
+    "bending_die": {
+      "title_vi": "Khuôn uốn ống",
+      "category": "machine_head",
+      "description": "A hand tube bender: a fixed round former die with a clamp hook, and a lever arm whose follower roller draws the tube around the die.",
+      "origin": "The centre of the die in its mid-plane; the die axis is +Y; the tube lies along +X tangent to the die at z = bend radius.",
+      "size_m": [0.24, 0.1, 0.7],
+      "scale": null,
+      "params": { "die_radius_m": 0.09, "bend_radius_m": 0.109, "bend_plane_normal": [0, 1, 0] },
+      "parts": [
+        { "name": "die", "shape": "cylinder", "radius": 0.09, "length": 0.05, "axis": "y", "radial_segments": 48, "position": [0, 0, 0], "rotation_deg": [0, 0, 0], "material": "cast_iron", "joint": null },
+        { "name": "groove", "shape": "cylinder", "radius": 0.0905, "length": 0.012, "axis": "y", "radial_segments": 48, "position": [0, 0, 0], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": null },
+        { "name": "base", "shape": "box", "size": [0.24, 0.03, 0.24], "position": [0, -0.04, 0], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": null },
+        { "name": "clamp_hook", "shape": "box", "size": [0.06, 0.05, 0.03], "position": [-0.1, 0, 0.143], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": null },
+        { "name": "lever", "shape": "box", "size": [0.04, 0.02, 0.6], "position": [0, 0.035, 0.3], "rotation_deg": [0, 0, 0], "material": "steel", "joint": "die_angle" },
+        { "name": "follower", "shape": "cylinder", "radius": 0.02, "length": 0.05, "axis": "y", "radial_segments": 24, "position": [0, 0, 0.148], "rotation_deg": [0, 0, 0], "material": "steel", "joint": "die_angle" },
+        { "name": "handle", "shape": "cylinder", "radius": 0.016, "length": 0.14, "axis": "z", "radial_segments": 16, "position": [0, 0.035, 0.63], "rotation_deg": [0, 0, 0], "material": "rubber", "joint": "die_angle" }
+      ],
+      "points": {
+        "die_centre": { "position": [0, 0, 0], "normal": [0, 1, 0], "kind": "pivot", "grip": null, "joint": null },
+        "tube_start": { "position": [-0.12, 0, 0.109], "normal": [-1, 0, 0], "kind": "mount", "grip": null, "joint": null },
+        "bend_tangent": { "position": [0, 0, 0.109], "normal": [0, 0, -1], "kind": "contact", "grip": null, "joint": null },
+        "lever_grip": { "position": [0, 0.035, 0.63], "normal": null, "kind": "grip", "grip": "power", "joint": "die_angle" }
+      },
+      "joints": {
+        "die_angle": { "type": "revolute", "axis": [0, 1, 0], "pivot": [0, 0, 0], "range": [0, 200], "default": 0, "unit": "deg", "parent": null }
+      },
+      "deformable": null,
+      "assumption": "Former die 180 mm across with a groove for a 38 mm tube (bend radius 109 mm on the tube centre line); lever 630 mm to the handle."
+    },
+    "tube_stock": {
+      "title_vi": "Ống thép không gỉ",
+      "category": "stock",
+      "description": "A straight stainless tube before it is bent; it bends by a tube_bend deformation.",
+      "origin": "The start of the tube on its centre line; the tube runs along +X.",
+      "size_m": [1.2, 0.038, 0.038],
+      "scale": { "min": 0.5, "max": 1.5 },
+      "params": { "radius_m": 0.019, "length_m": 1.2 },
+      "parts": [
+        { "name": "tube", "shape": "cylinder", "radius": 0.019, "length": 1.2, "axis": "x", "radial_segments": 16, "length_segments": 120, "position": [0.6, 0, 0], "rotation_deg": [0, 0, 0], "material": "stainless", "joint": null }
+      ],
+      "points": {
+        "start": { "position": [0, 0, 0], "normal": [-1, 0, 0], "kind": "mount", "grip": null, "joint": null },
+        "end": { "position": [1.2, 0, 0], "normal": [1, 0, 0], "kind": "contact", "grip": null, "joint": null },
+        "grip_start": { "position": [0.1, 0, 0], "normal": null, "kind": "grip", "grip": "cylinder", "joint": null },
+        "grip_end": { "position": [1.1, 0, 0], "normal": null, "kind": "grip", "grip": "cylinder", "joint": null }
+      },
+      "joints": {},
+      "deformable": { "kind": "tube_bend", "part": "tube" },
+      "assumption": "Stainless tube 38 mm across, 1.2 m long at scale 1."
+    },
+    "lathe_chuck": {
+      "title_vi": "Mâm cặp máy tiện",
+      "category": "machine_head",
+      "description": "The three-jaw chuck of a lathe with the stub of its headstock; the workpiece is held on its face and turns with it.",
+      "origin": "The centre of the chuck face; the spindle axis is +X, the workpiece side.",
+      "size_m": [0.21, 0.2, 0.2],
+      "scale": null,
+      "params": {},
+      "parts": [
+        { "name": "headstock", "shape": "box", "size": [0.12, 0.2, 0.2], "position": [-0.13, 0, 0], "rotation_deg": [0, 0, 0], "material": "cast_iron", "joint": null },
+        { "name": "body", "shape": "cylinder", "radius": 0.08, "length": 0.07, "axis": "x", "radial_segments": 32, "position": [-0.035, 0, 0], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": "spin" },
+        { "name": "jaw_1", "shape": "box", "size": [0.025, 0.03, 0.02], "position": [0.0125, 0.05, 0], "rotation_deg": [0, 0, 0], "material": "steel", "joint": "spin" },
+        { "name": "jaw_2", "shape": "box", "size": [0.025, 0.03, 0.02], "position": [0.0125, -0.025, 0.0433], "rotation_deg": [120, 0, 0], "material": "steel", "joint": "spin" },
+        { "name": "jaw_3", "shape": "box", "size": [0.025, 0.03, 0.02], "position": [0.0125, -0.025, -0.0433], "rotation_deg": [-120, 0, 0], "material": "steel", "joint": "spin" }
+      ],
+      "points": {
+        "face": { "position": [0, 0, 0], "normal": [1, 0, 0], "kind": "mount", "grip": null, "joint": "spin" }
+      },
+      "joints": {
+        "spin": { "type": "revolute", "axis": [1, 0, 0], "pivot": [0, 0, 0], "range": null, "default": 0, "unit": "deg", "parent": null }
+      },
+      "deformable": null,
+      "assumption": "Three-jaw chuck 160 mm across on the headstock of a bench lathe."
+    },
+    "lathe_tool": {
+      "title_vi": "Dao tiện trên bàn dao",
+      "category": "machine_head",
+      "description": "The carriage of a lathe with its cross slide, tool post and tool bit, fed by the cross-slide handwheel.",
+      "origin": "The centre of the underside of the carriage on the lathe bed; the bed runs along X, the tool points along -Z toward the spindle axis.",
+      "size_m": [0.2, 0.14, 0.42],
+      "scale": null,
+      "params": {},
+      "parts": [
+        { "name": "saddle", "shape": "box", "size": [0.2, 0.05, 0.3], "position": [0, 0.025, 0.02], "rotation_deg": [0, 0, 0], "material": "cast_iron", "joint": "carriage" },
+        { "name": "feed_screw", "shape": "cylinder", "radius": 0.008, "length": 0.06, "axis": "z", "radial_segments": 12, "position": [0, 0.07, 0.165], "rotation_deg": [0, 0, 0], "material": "steel", "joint": "carriage" },
+        { "name": "cross_slide", "shape": "box", "size": [0.11, 0.04, 0.16], "position": [0, 0.07, 0], "rotation_deg": [0, 0, 0], "material": "steel", "joint": "cross" },
+        { "name": "tool_post", "shape": "box", "size": [0.05, 0.06, 0.05], "position": [0, 0.12, 0], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": "cross" },
+        { "name": "tool_bit", "shape": "box", "size": [0.012, 0.012, 0.07], "position": [0, 0.13, -0.05], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": "cross" },
+        { "name": "handwheel", "shape": "cylinder", "radius": 0.05, "length": 0.014, "axis": "z", "radial_segments": 32, "position": [0, 0.07, 0.2], "rotation_deg": [0, 0, 0], "material": "steel", "joint": "handwheel" },
+        { "name": "handwheel_knob", "shape": "cylinder", "radius": 0.008, "length": 0.04, "axis": "z", "radial_segments": 12, "position": [0.04, 0.07, 0.227], "rotation_deg": [0, 0, 0], "material": "black_plastic", "joint": "handwheel" }
+      ],
+      "points": {
+        "tip": { "position": [0, 0.13, -0.085], "normal": [0, 0, -1], "kind": "tool_tip", "grip": null, "joint": "cross" },
+        "handwheel_grip": { "position": [0.04, 0.07, 0.247], "normal": null, "kind": "grip", "grip": "power", "joint": "handwheel" }
+      },
+      "joints": {
+        "carriage": { "type": "prismatic", "axis": [1, 0, 0], "pivot": [0, 0, 0], "range": [-0.4, 0.4], "default": 0, "unit": "m", "parent": null },
+        "cross": { "type": "prismatic", "axis": [0, 0, -1], "pivot": [0, 0, 0], "range": [-0.05, 0.2], "default": 0, "unit": "m", "parent": "carriage" },
+        "handwheel": { "type": "revolute", "axis": [0, 0, 1], "pivot": [0, 0.07, 0.2], "range": null, "default": 0, "unit": "deg", "parent": "carriage" }
+      },
+      "deformable": null,
+      "assumption": "Bench-lathe carriage with a 12 mm square tool bit; the cross feed moves the tip toward the spindle axis."
+    },
+    "hex_key": {
+      "title_vi": "Khoá lục giác",
+      "category": "hand_tool",
+      "description": "An L-shaped hex key: the short arm goes into the bolt socket, the long arm is the lever.",
+      "origin": "The tip of the short arm; the short arm runs along +Y, the long arm along +X.",
+      "size_m": [0.093, 0.028, 0.006],
+      "scale": { "min": 0.6, "max": 1.6 },
+      "params": { "across_flats_m": 0.006 },
+      "parts": [
+        { "name": "short_arm", "shape": "cylinder", "radius": 0.0035, "length": 0.028, "axis": "y", "radial_segments": 6, "position": [0, 0.014, 0], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": null },
+        { "name": "long_arm", "shape": "cylinder", "radius": 0.0035, "length": 0.09, "axis": "x", "radial_segments": 6, "position": [0.045, 0.028, 0], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": null }
+      ],
+      "points": {
+        "tip": { "position": [0, 0, 0], "normal": [0, -1, 0], "kind": "tool_tip", "grip": null, "joint": null },
+        "grip": { "position": [0.065, 0.028, 0], "normal": null, "kind": "grip", "grip": "key", "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "6 mm hex key, arms 28 and 90 mm, at scale 1."
+    },
+    "bolt_driver": {
+      "title_vi": "Tua vít / tuýp vặn bu-lông",
+      "category": "hand_tool",
+      "description": "A hand bolt driver: hex bit, steel shaft and a black handle.",
+      "origin": "The tip of the bit; the shaft runs along +X.",
+      "size_m": [0.202, 0.028, 0.028],
+      "scale": null,
+      "params": {},
+      "parts": [
+        { "name": "bit", "shape": "cylinder", "radius": 0.0045, "length": 0.012, "axis": "x", "radial_segments": 6, "position": [0.006, 0, 0], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": null },
+        { "name": "shaft", "shape": "cylinder", "radius": 0.003, "length": 0.09, "axis": "x", "radial_segments": 12, "position": [0.057, 0, 0], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": null },
+        { "name": "handle", "shape": "cylinder", "radius": 0.014, "length": 0.1, "axis": "x", "radial_segments": 12, "position": [0.152, 0, 0], "rotation_deg": [0, 0, 0], "material": "black_plastic", "joint": null }
+      ],
+      "points": {
+        "tip": { "position": [0, 0, 0], "normal": [-1, 0, 0], "kind": "tool_tip", "grip": null, "joint": null },
+        "grip": { "position": [0.15, 0, 0], "normal": null, "kind": "grip", "grip": "power", "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "Driver 202 mm long with a 100 mm handle."
+    },
+    "torque_wrench": {
+      "title_vi": "Cờ lê lực",
+      "category": "hand_tool",
+      "description": "A long click-type torque wrench: socket under the head, steel body, scale window and black grip.",
+      "origin": "The centre of the head on the turning axis; the socket points along -Y, the body runs along +X.",
+      "size_m": [0.48, 0.067, 0.04],
+      "scale": null,
+      "params": {},
+      "parts": [
+        { "name": "socket", "shape": "cylinder", "radius": 0.013, "length": 0.03, "axis": "y", "radial_segments": 16, "position": [0, -0.025, 0], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": null },
+        { "name": "head", "shape": "cylinder", "radius": 0.02, "length": 0.022, "axis": "y", "radial_segments": 24, "position": [0, 0, 0], "rotation_deg": [0, 0, 0], "material": "steel", "joint": null },
+        { "name": "body", "shape": "cylinder", "radius": 0.011, "length": 0.36, "axis": "x", "radial_segments": 16, "position": [0.2, 0, 0], "rotation_deg": [0, 0, 0], "material": "steel", "joint": null },
+        { "name": "scale_window", "shape": "box", "size": [0.06, 0.004, 0.012], "position": [0.22, 0.011, 0], "rotation_deg": [0, 0, 0], "material": "black_plastic", "joint": null },
+        { "name": "grip", "shape": "cylinder", "radius": 0.016, "length": 0.12, "axis": "x", "radial_segments": 16, "position": [0.42, 0, 0], "rotation_deg": [0, 0, 0], "material": "black_plastic", "joint": null }
+      ],
+      "points": {
+        "socket": { "position": [0, -0.04, 0], "normal": [0, -1, 0], "kind": "tool_tip", "grip": null, "joint": null },
+        "head": { "position": [0, 0.011, 0], "normal": [0, 1, 0], "kind": "pivot", "grip": null, "joint": null },
+        "grip": { "position": [0.42, 0, 0], "normal": null, "kind": "grip", "grip": "power", "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "Click wrench 480 mm long with a 26 mm socket."
+    },
+    "hex_bolt": {
+      "title_vi": "Bu-lông",
+      "category": "fastener",
+      "description": "A hex bolt with a hex socket in its head, so a hex key or a driver turns it; it stands out from its seat until driven home.",
+      "origin": "The centre of the underside of the head when the bolt is home; the bolt axis is +Y, the shank goes down.",
+      "size_m": [0.015, 0.036, 0.015],
+      "scale": { "min": 0.6, "max": 2.0 },
+      "params": {},
+      "parts": [
+        { "name": "head", "shape": "cylinder", "radius": 0.0075, "length": 0.006, "axis": "y", "radial_segments": 6, "position": [0, 0.003, 0], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": "turn" },
+        { "name": "socket_recess", "shape": "cylinder", "radius": 0.003, "length": 0.0012, "axis": "y", "radial_segments": 6, "position": [0, 0.0055, 0], "rotation_deg": [0, 0, 0], "material": "black_plastic", "joint": "turn" },
+        { "name": "shank", "shape": "cylinder", "radius": 0.004, "length": 0.03, "axis": "y", "radial_segments": 12, "position": [0, -0.015, 0], "rotation_deg": [0, 0, 0], "material": "steel", "joint": "turn" }
+      ],
+      "points": {
+        "socket": { "position": [0, 0.006, 0], "normal": [0, 1, 0], "kind": "socket", "grip": null, "joint": "turn" },
+        "bearing": { "position": [0, 0, 0], "normal": [0, -1, 0], "kind": "mount", "grip": null, "joint": "drive" }
+      },
+      "joints": {
+        "drive": { "type": "prismatic", "axis": [0, 1, 0], "pivot": [0, 0, 0], "range": [0, 0.02], "default": 0, "unit": "m", "parent": null, "states": { "home": 0 } },
+        "turn": { "type": "revolute", "axis": [0, 1, 0], "pivot": [0, 0, 0], "range": null, "default": 0, "unit": "deg", "parent": "drive" }
+      },
+      "deformable": null,
+      "assumption": "M8 bolt, 13 mm across the head corners, 30 mm shank at scale 1; drive is how far the head stands out from home."
+    },
+    "hex_nut": {
+      "title_vi": "Đai ốc",
+      "category": "fastener",
+      "description": "A hex nut on the end of a shaft, with the shaft end showing in its bore.",
+      "origin": "The centre of its bearing face; the nut axis is +Y, its outer face up.",
+      "size_m": [0.033, 0.0166, 0.033],
+      "scale": { "min": 0.5, "max": 1.5 },
+      "params": {},
+      "parts": [
+        { "name": "nut", "shape": "cylinder", "radius": 0.0165, "length": 0.016, "axis": "y", "radial_segments": 6, "position": [0, 0.008, 0], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": "turn" },
+        { "name": "shaft_end", "shape": "cylinder", "radius": 0.0095, "length": 0.0166, "axis": "y", "radial_segments": 24, "position": [0, 0.0083, 0], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": null }
+      ],
+      "points": {
+        "top": { "position": [0, 0.016, 0], "normal": [0, 1, 0], "kind": "socket", "grip": null, "joint": "turn" },
+        "bearing": { "position": [0, 0, 0], "normal": [0, -1, 0], "kind": "mount", "grip": null, "joint": null }
+      },
+      "joints": {
+        "turn": { "type": "revolute", "axis": [0, 1, 0], "pivot": [0, 0, 0], "range": null, "default": 0, "unit": "deg", "parent": null }
+      },
+      "deformable": null,
+      "assumption": "M20 axle nut, 33 mm across the corners at scale 1."
+    },
+    "buffing_cloth": {
+      "title_vi": "Khăn đánh bóng",
+      "category": "cloth",
+      "description": "A folded polishing cloth pad held flat under the palm, with a loose end.",
+      "origin": "The centre of its wiping face (the underside); the pad lies in the XZ plane.",
+      "size_m": [0.16, 0.024, 0.12],
+      "scale": null,
+      "params": {},
+      "parts": [
+        { "name": "pad", "shape": "box", "size": [0.12, 0.018, 0.1], "position": [0, 0.009, 0], "rotation_deg": [0, 0, 0], "material": "cloth", "joint": null },
+        { "name": "fold", "shape": "box", "size": [0.1, 0.006, 0.05], "position": [0.01, 0.021, -0.02], "rotation_deg": [0, 15, 0], "material": "cloth", "joint": null },
+        { "name": "loose_end", "shape": "box", "size": [0.08, 0.004, 0.06], "position": [0.08, 0.004, 0.03], "rotation_deg": [0, -20, -8], "material": "cloth", "joint": null }
+      ],
+      "points": {
+        "wipe_face": { "position": [0, 0, 0], "normal": [0, -1, 0], "kind": "contact", "grip": null, "joint": null, "area": { "axes": ["x", "z"], "size_m": [0.12, 0.1] } },
+        "palm": { "position": [0, 0.018, 0], "normal": [0, 1, 0], "kind": "grip", "grip": "flat", "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "Cotton polishing cloth folded to a 120 x 100 mm pad."
+    },
+    "needle_thread": {
+      "title_vi": "Kim và chỉ sáp",
+      "category": "sewing",
+      "description": "A hand-stitching needle carrying waxed thread that trails from its eye.",
+      "origin": "The needle point; the needle runs along +X, the thread trails beyond its eye.",
+      "size_m": [0.3, 0.06, 0.025],
+      "scale": null,
+      "params": {},
+      "parts": [
+        { "name": "needle_point", "shape": "cylinder", "radius": 0.0001, "radius_top": 0.0013, "length": 0.012, "axis": "x", "radial_segments": 8, "position": [0.006, 0, 0], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": null },
+        { "name": "needle_shaft", "shape": "cylinder", "radius": 0.0013, "length": 0.05, "axis": "x", "radial_segments": 8, "position": [0.037, 0, 0], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": null },
+        { "name": "thread", "shape": "tube", "path": [[0.062, 0, 0], [0.1, -0.008, 0.004], [0.15, -0.025, 0.012], [0.22, -0.045, 0.02], [0.3, -0.06, 0.025]], "radius": 0.0012, "radial_segments": 6, "position": [0, 0, 0], "rotation_deg": [0, 0, 0], "material": "waxed_thread", "joint": null }
+      ],
+      "points": {
+        "tip": { "position": [0, 0, 0], "normal": [-1, 0, 0], "kind": "tool_tip", "grip": null, "joint": null },
+        "grip": { "position": [0.05, 0, 0], "normal": null, "kind": "grip", "grip": "pinch", "joint": null },
+        "thread_end": { "position": [0.3, -0.06, 0.025], "normal": null, "kind": "contact", "grip": "pinch", "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "The sources name the waxed thread; the 62 mm harness needle that carries it is the library model of hand stitching."
+    },
+    "harness_connector": {
+      "title_vi": "Giắc dây điện",
+      "category": "cable",
+      "description": "The plug of a wiring harness with its latch and the cable behind it.",
+      "origin": "The centre of the mating face of the plug; the plug goes in along -X, the cable leaves along +X.",
+      "size_m": [0.34, 0.09, 0.06],
+      "scale": null,
+      "params": {},
+      "parts": [
+        { "name": "mating_face", "shape": "box", "size": [0.002, 0.012, 0.018], "position": [0.001, 0, 0], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": null },
+        { "name": "housing", "shape": "box", "size": [0.03, 0.018, 0.024], "position": [0.017, 0, 0], "rotation_deg": [0, 0, 0], "material": "black_plastic", "joint": null },
+        { "name": "latch", "shape": "box", "size": [0.012, 0.004, 0.01], "position": [0.02, 0.011, 0], "rotation_deg": [0, 0, 0], "material": "black_plastic", "joint": null },
+        { "name": "cable", "shape": "tube", "path": [[0.032, 0, 0], [0.07, 0, 0], [0.13, -0.015, 0.015], [0.22, -0.04, 0.03], [0.34, -0.07, 0.035]], "radius": 0.0045, "radial_segments": 10, "position": [0, 0, 0], "rotation_deg": [0, 0, 0], "material": "rubber", "joint": null }
+      ],
+      "points": {
+        "plug_face": { "position": [0, 0, 0], "normal": [-1, 0, 0], "kind": "contact", "grip": null, "joint": null },
+        "grip": { "position": [0.017, 0, 0], "normal": null, "kind": "grip", "grip": "pinch", "joint": null },
+        "cable_end": { "position": [0.34, -0.07, 0.035], "normal": null, "kind": "mount", "grip": null, "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "Sealed harness plug 30 x 18 x 24 mm on a 9 mm cable."
+    },
+    "test_lead": {
+      "title_vi": "Dây đo thử",
+      "category": "cable",
+      "description": "A test lead: a red clip on a lead that runs back to its bench.",
+      "origin": "The jaw tip of the clip; the lead leaves along +X.",
+      "size_m": [0.9, 0.2, 0.03],
+      "scale": { "min": 0.5, "max": 3.0 },
+      "params": {},
+      "parts": [
+        { "name": "jaw", "shape": "box", "size": [0.012, 0.004, 0.01], "position": [0.006, 0, 0], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": null },
+        { "name": "clip", "shape": "box", "size": [0.04, 0.012, 0.014], "position": [0.032, 0, 0], "rotation_deg": [0, 0, 0], "material": "red_plastic", "joint": null },
+        { "name": "lead", "shape": "tube", "path": [[0.052, 0, 0], [0.15, -0.02, 0], [0.35, -0.08, 0.02], [0.6, -0.15, 0.03], [0.9, -0.2, 0.02]], "radius": 0.0025, "radial_segments": 8, "position": [0, 0, 0], "rotation_deg": [0, 0, 0], "material": "red_plastic", "joint": null }
+      ],
+      "points": {
+        "clip": { "position": [0, 0, 0], "normal": [-1, 0, 0], "kind": "contact", "grip": null, "joint": null },
+        "grip": { "position": [0.032, 0, 0], "normal": null, "kind": "grip", "grip": "pinch", "joint": null },
+        "bench_end": { "position": [0.9, -0.2, 0.02], "normal": null, "kind": "mount", "grip": null, "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "Clip lead 0.9 m long at scale 1."
+    },
+    "switch_panel": {
+      "title_vi": "Bảng công tắc thử",
+      "category": "switch",
+      "description": "A test switch panel with a toggle and two round meters on its front face.",
+      "origin": "The centre of its underside; its front face is +Z.",
+      "size_m": [0.24, 0.12, 0.085],
+      "scale": null,
+      "params": {},
+      "parts": [
+        { "name": "case", "shape": "box", "size": [0.24, 0.12, 0.08], "position": [0, 0.06, 0], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": null },
+        { "name": "meter_left", "shape": "cylinder", "radius": 0.025, "length": 0.004, "axis": "z", "radial_segments": 24, "position": [-0.07, 0.07, 0.042], "rotation_deg": [0, 0, 0], "material": "white_plastic", "joint": null },
+        { "name": "meter_right", "shape": "cylinder", "radius": 0.025, "length": 0.004, "axis": "z", "radial_segments": 24, "position": [0.07, 0.07, 0.042], "rotation_deg": [0, 0, 0], "material": "white_plastic", "joint": null },
+        { "name": "toggle_base", "shape": "cylinder", "radius": 0.008, "length": 0.006, "axis": "z", "radial_segments": 16, "position": [0, 0.06, 0.043], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": null },
+        { "name": "toggle_lever", "shape": "cylinder", "radius": 0.003, "length": 0.03, "axis": "z", "radial_segments": 10, "position": [0, 0.06, 0.061], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": "toggle" },
+        { "name": "toggle_knob", "shape": "sphere", "radius": 0.005, "position": [0, 0.06, 0.076], "rotation_deg": [0, 0, 0], "material": "red_plastic", "joint": "toggle" }
+      ],
+      "points": {
+        "switch": { "position": [0, 0.06, 0.076], "normal": [0, 0, 1], "kind": "contact", "grip": "push", "joint": "toggle" },
+        "bottom": { "position": [0, 0, 0], "normal": [0, -1, 0], "kind": "support", "grip": null, "joint": null }
+      },
+      "joints": {
+        "toggle": { "type": "revolute", "axis": [1, 0, 0], "pivot": [0, 0.06, 0.046], "range": [-25, 25], "default": 25, "unit": "deg", "parent": null, "states": { "off": 25, "on": -25 } }
+      },
+      "deformable": null,
+      "assumption": "Bench switch box 240 x 120 x 80 mm; the toggle points down when off and up when on."
+    },
+    "helmet": {
+      "title_vi": "Mũ bảo hiểm",
+      "category": "wear",
+      "description": "An open-face motorcycle helmet: dark shell open at the bottom with a visor band at the front.",
+      "origin": "The centre of the head it is worn on; +Z is its front, +Y its crown.",
+      "size_m": [0.285, 0.213, 0.336],
+      "scale": { "min": 0.9, "max": 1.1 },
+      "params": {},
+      "parts": [
+        { "name": "shell", "shape": "sphere", "radius": 0.15, "scale": [0.95, 1.0, 1.12], "theta_start": 0, "theta_length": 115, "phi_start": 0, "phi_length": 360, "width_segments": 32, "height_segments": 16, "position": [0, 0, 0], "rotation_deg": [0, 0, 0], "material": "helmet_shell", "joint": null },
+        { "name": "visor", "shape": "sphere", "radius": 0.153, "scale": [0.95, 1.0, 1.12], "theta_start": 62, "theta_length": 34, "phi_start": 50, "phi_length": 80, "width_segments": 16, "height_segments": 6, "position": [0, 0, 0], "rotation_deg": [0, 0, 0], "material": "visor", "joint": null }
+      ],
+      "points": {
+        "head_centre": { "position": [0, 0, 0], "normal": [0, 1, 0], "kind": "mount", "grip": null, "joint": null },
+        "rim_left": { "position": [0.129, -0.063, 0], "normal": [1, 0, 0], "kind": "grip", "grip": "power", "joint": null },
+        "rim_right": { "position": [-0.129, -0.063, 0], "normal": [-1, 0, 0], "kind": "grip", "grip": "power", "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "Open-face helmet for a 300 mm head height shell; worn with head_centre on the head of the person."
+    },
+    "riding_glove_left": {
+      "title_vi": "Găng tay trái",
+      "category": "wear",
+      "description": "A left riding glove held off the hand, palm down, fingers forward, thumb toward -X.",
+      "origin": "The centre of the cuff opening; the fingers point along +Z.",
+      "size_m": [0.11, 0.084, 0.25],
+      "scale": { "min": 0.9, "max": 1.1 },
+      "params": { "side": "left" },
+      "parts": [
+        { "name": "cuff", "shape": "cylinder", "radius": 0.042, "length": 0.06, "axis": "z", "radial_segments": 16, "position": [0, 0, 0.03], "rotation_deg": [0, 0, 0], "material": "leather", "joint": null },
+        { "name": "palm", "shape": "box", "size": [0.09, 0.028, 0.1], "position": [0, 0, 0.11], "rotation_deg": [0, 0, 0], "material": "leather", "joint": null },
+        { "name": "finger_index", "shape": "cylinder", "radius": 0.009, "length": 0.075, "axis": "z", "radial_segments": 10, "position": [-0.03, 0, 0.1975], "rotation_deg": [0, 0, 0], "material": "leather", "joint": null },
+        { "name": "finger_middle", "shape": "cylinder", "radius": 0.009, "length": 0.08, "axis": "z", "radial_segments": 10, "position": [-0.01, 0, 0.2], "rotation_deg": [0, 0, 0], "material": "leather", "joint": null },
+        { "name": "finger_ring", "shape": "cylinder", "radius": 0.009, "length": 0.075, "axis": "z", "radial_segments": 10, "position": [0.01, 0, 0.1975], "rotation_deg": [0, 0, 0], "material": "leather", "joint": null },
+        { "name": "finger_little", "shape": "cylinder", "radius": 0.008, "length": 0.06, "axis": "z", "radial_segments": 10, "position": [0.03, 0, 0.19], "rotation_deg": [0, 0, 0], "material": "leather", "joint": null },
+        { "name": "thumb", "shape": "tube", "path": [[-0.04, 0, 0.08], [-0.062, 0, 0.11], [-0.072, 0, 0.14]], "radius": 0.01, "radial_segments": 10, "position": [0, 0, 0], "rotation_deg": [0, 0, 0], "material": "leather", "joint": null }
+      ],
+      "points": {
+        "cuff": { "position": [0, 0, 0], "normal": [0, 0, -1], "kind": "grip", "grip": "glove_pull", "joint": null },
+        "palm": { "position": [0, -0.014, 0.11], "normal": [0, -1, 0], "kind": "contact", "grip": null, "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "Short leather riding glove for a medium hand; the glove worn on the hand is the glove shell of the character rig."
+    },
+    "riding_glove_right": {
+      "title_vi": "Găng tay phải",
+      "category": "wear",
+      "description": "A right riding glove held off the hand, palm down, fingers forward, thumb toward +X.",
+      "origin": "The centre of the cuff opening; the fingers point along +Z.",
+      "size_m": [0.11, 0.084, 0.25],
+      "scale": { "min": 0.9, "max": 1.1 },
+      "params": { "side": "right" },
+      "parts": [
+        { "name": "cuff", "shape": "cylinder", "radius": 0.042, "length": 0.06, "axis": "z", "radial_segments": 16, "position": [0, 0, 0.03], "rotation_deg": [0, 0, 0], "material": "leather", "joint": null },
+        { "name": "palm", "shape": "box", "size": [0.09, 0.028, 0.1], "position": [0, 0, 0.11], "rotation_deg": [0, 0, 0], "material": "leather", "joint": null },
+        { "name": "finger_index", "shape": "cylinder", "radius": 0.009, "length": 0.075, "axis": "z", "radial_segments": 10, "position": [0.03, 0, 0.1975], "rotation_deg": [0, 0, 0], "material": "leather", "joint": null },
+        { "name": "finger_middle", "shape": "cylinder", "radius": 0.009, "length": 0.08, "axis": "z", "radial_segments": 10, "position": [0.01, 0, 0.2], "rotation_deg": [0, 0, 0], "material": "leather", "joint": null },
+        { "name": "finger_ring", "shape": "cylinder", "radius": 0.009, "length": 0.075, "axis": "z", "radial_segments": 10, "position": [-0.01, 0, 0.1975], "rotation_deg": [0, 0, 0], "material": "leather", "joint": null },
+        { "name": "finger_little", "shape": "cylinder", "radius": 0.008, "length": 0.06, "axis": "z", "radial_segments": 10, "position": [-0.03, 0, 0.19], "rotation_deg": [0, 0, 0], "material": "leather", "joint": null },
+        { "name": "thumb", "shape": "tube", "path": [[0.04, 0, 0.08], [0.062, 0, 0.11], [0.072, 0, 0.14]], "radius": 0.01, "radial_segments": 10, "position": [0, 0, 0], "rotation_deg": [0, 0, 0], "material": "leather", "joint": null }
+      ],
+      "points": {
+        "cuff": { "position": [0, 0, 0], "normal": [0, 0, -1], "kind": "grip", "grip": "glove_pull", "joint": null },
+        "palm": { "position": [0, -0.014, 0.11], "normal": [0, -1, 0], "kind": "contact", "grip": null, "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "Short leather riding glove for a medium hand; the glove worn on the hand is the glove shell of the character rig."
+    },
+    "tool_cabinet": {
+      "title_vi": "Tủ đồ nghề đứng",
+      "category": "furniture",
+      "description": "A floor-standing steel cabinet: a drawer at the top that slides out toward +Z (joint slide) and below it a door hinged on its -X edge that swings out toward +Z (joint swing); a case stands behind the door and two tools lie in the drawer, so an open cabinet shows what it holds.",
+      "origin": "The centre of its underside; its front (the drawer and the door) faces +Z.",
+      "size_m": [0.6, 0.9, 0.45],
+      "scale": { "min": 0.7, "max": 1.6 },
+      "params": {},
+      "parts": [
+        { "name": "side_left", "shape": "box", "size": [0.018, 0.9, 0.45], "position": [-0.291, 0.45, 0], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": null },
+        { "name": "side_right", "shape": "box", "size": [0.018, 0.9, 0.45], "position": [0.291, 0.45, 0], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": null },
+        { "name": "top", "shape": "box", "size": [0.6, 0.018, 0.45], "position": [0, 0.891, 0], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": null },
+        { "name": "base", "shape": "box", "size": [0.564, 0.018, 0.45], "position": [0, 0.009, 0], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": null },
+        { "name": "back", "shape": "box", "size": [0.564, 0.864, 0.012], "position": [0, 0.45, -0.219], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": null },
+        { "name": "divider", "shape": "box", "size": [0.564, 0.018, 0.438], "position": [0, 0.7, -0.006], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": null },
+        { "name": "inner_shelf", "shape": "box", "size": [0.564, 0.012, 0.4], "position": [0, 0.35, -0.019], "rotation_deg": [0, 0, 0], "material": "steel", "joint": null },
+        { "name": "stored_case", "shape": "box", "size": [0.3, 0.12, 0.26], "position": [0.04, 0.078, -0.04], "rotation_deg": [0, 0, 0], "material": "white_plastic", "joint": null },
+        { "name": "door_leaf", "shape": "box", "size": [0.56, 0.666, 0.018], "position": [0, 0.3545, 0.216], "rotation_deg": [0, 0, 0], "material": "red_plastic", "joint": "swing" },
+        { "name": "door_handle", "shape": "cylinder", "radius": 0.008, "length": 0.14, "axis": "y", "radial_segments": 12, "position": [0.22, 0.48, 0.24], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": "swing" },
+        { "name": "drawer_front", "shape": "box", "size": [0.56, 0.168, 0.018], "position": [0, 0.7955, 0.216], "rotation_deg": [0, 0, 0], "material": "red_plastic", "joint": "slide" },
+        { "name": "drawer_bottom", "shape": "box", "size": [0.52, 0.008, 0.4], "position": [0, 0.718, 0.003], "rotation_deg": [0, 0, 0], "material": "aluminium", "joint": "slide" },
+        { "name": "drawer_side_left", "shape": "box", "size": [0.008, 0.11, 0.4], "position": [-0.262, 0.77, 0.003], "rotation_deg": [0, 0, 0], "material": "aluminium", "joint": "slide" },
+        { "name": "drawer_side_right", "shape": "box", "size": [0.008, 0.11, 0.4], "position": [0.262, 0.77, 0.003], "rotation_deg": [0, 0, 0], "material": "aluminium", "joint": "slide" },
+        { "name": "drawer_back", "shape": "box", "size": [0.52, 0.11, 0.008], "position": [0, 0.77, -0.193], "rotation_deg": [0, 0, 0], "material": "aluminium", "joint": "slide" },
+        { "name": "drawer_spanner", "shape": "box", "size": [0.24, 0.02, 0.05], "position": [-0.05, 0.732, 0.06], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": "slide" },
+        { "name": "drawer_driver", "shape": "cylinder", "radius": 0.012, "length": 0.18, "axis": "x", "radial_segments": 12, "position": [0.08, 0.735, -0.05], "rotation_deg": [0, 0, 0], "material": "black_plastic", "joint": "slide" },
+        { "name": "drawer_handle", "shape": "cylinder", "radius": 0.008, "length": 0.2, "axis": "x", "radial_segments": 12, "position": [0, 0.8, 0.24], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": "slide" }
+      ],
+      "points": {
+        "swing_handle": { "position": [0.22, 0.48, 0.25], "normal": [0, 0, 1], "kind": "grip", "grip": "power", "joint": "swing" },
+        "slide_handle": { "position": [0, 0.8, 0.25], "normal": [0, 0, 1], "kind": "grip", "grip": "power", "joint": "slide" },
+        "top": { "position": [0, 0.9, 0], "normal": [0, 1, 0], "kind": "support", "grip": null, "joint": null },
+        "bottom": { "position": [0, 0, 0], "normal": [0, -1, 0], "kind": "support", "grip": null, "joint": null }
+      },
+      "joints": {
+        "swing": { "type": "revolute", "axis": [0, -1, 0], "pivot": [-0.28, 0, 0.225], "range": [0, 110], "default": 0, "unit": "deg", "parent": null, "states": { "closed": 0, "open": 95 }, "max_speed": 180 },
+        "slide": { "type": "prismatic", "axis": [0, 0, 1], "pivot": [0, 0, 0], "range": [0, 0.34], "default": 0, "unit": "m", "parent": null, "states": { "closed": 0, "open": 0.3 }, "max_speed": 0.75 }
+      },
+      "deformable": null,
+      "assumption": "Workshop or household steel cabinet 600 x 900 x 450 mm with a 168 mm drawer and a 666 mm door; contents are stand-ins so an opening reads on screen."
+    },
+    "study_panel": {
+      "title_vi": "Tấm mẫu nghiên cứu",
+      "category": "study",
+      "description": "A full-size study panel standing apart from the vehicle: a dished board with a raised rim, the size of the design part it studies; it is not that part and is never fitted.",
+      "origin": "The centre of its underside; the panel lies in the XZ plane, its long side along X, the dished face up (+Y).",
+      "size_m": [0.71, 0.02, 0.22],
+      "scale": { "min": 0.3, "max": 3.0 },
+      "params": { "size_from": "design_ref" },
+      "parts": [
+        { "name": "board", "shape": "box", "size": [0.71, 0.008, 0.22], "position": [0, 0.004, 0], "rotation_deg": [0, 0, 0], "material": "study_board", "joint": null },
+        { "name": "rim_near", "shape": "box", "size": [0.71, 0.012, 0.012], "position": [0, 0.014, 0.104], "rotation_deg": [0, 0, 0], "material": "study_board", "joint": null },
+        { "name": "rim_far", "shape": "box", "size": [0.71, 0.012, 0.012], "position": [0, 0.014, -0.104], "rotation_deg": [0, 0, 0], "material": "study_board", "joint": null },
+        { "name": "rim_left", "shape": "box", "size": [0.012, 0.012, 0.196], "position": [-0.349, 0.014, 0], "rotation_deg": [0, 0, 0], "material": "study_board", "joint": null },
+        { "name": "rim_right", "shape": "box", "size": [0.012, 0.012, 0.196], "position": [0.349, 0.014, 0], "rotation_deg": [0, 0, 0], "material": "study_board", "joint": null }
+      ],
+      "points": {
+        "face": { "position": [0, 0.008, 0], "normal": [0, 1, 0], "kind": "surface", "grip": null, "joint": null, "area": { "axes": ["x", "z"], "size_m": [0.66, 0.18] } },
+        "bottom": { "position": [0, 0, 0], "normal": [0, -1, 0], "kind": "support", "grip": null, "joint": null },
+        "edge_left": { "position": [-0.355, 0.01, 0], "normal": [-1, 0, 0], "kind": "grip", "grip": "pinch", "joint": null },
+        "edge_right": { "position": [0.355, 0.01, 0], "normal": [1, 0, 0], "kind": "grip", "grip": "pinch", "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "Study board 710 x 220 mm with a 12 mm rim at scale 1; the scale is taken from the extent of the design part it studies when the source names one (design_ref), so its length matches that part."
+    },
+    "metal_strip": {
+      "title_vi": "Dải kim loại",
+      "category": "stock",
+      "description": "A thin flat strip of sheet metal or inlay material, laid into a recess along its length; its two ends are where it seats first and last.",
+      "origin": "The centre of its underside; the strip lies in the XZ plane, its long side along X.",
+      "size_m": [0.45, 0.0015, 0.006],
+      "scale": { "min": 0.5, "max": 2.0 },
+      "params": {},
+      "parts": [
+        { "name": "strip", "shape": "box", "size": [0.45, 0.0015, 0.006], "position": [0, 0.00075, 0], "rotation_deg": [0, 0, 0], "material": "brushed_stainless", "joint": null }
+      ],
+      "points": {
+        "surface": { "position": [0, 0.0015, 0], "normal": [0, 1, 0], "kind": "surface", "grip": null, "joint": null, "area": { "axes": ["x", "z"], "size_m": [0.45, 0.006] } },
+        "seat": { "position": [0, 0, 0], "normal": [0, -1, 0], "kind": "mount", "grip": null, "joint": null },
+        "end_start": { "position": [-0.225, 0, 0], "normal": [-1, 0, 0], "kind": "mount", "grip": null, "joint": null },
+        "end_finish": { "position": [0.225, 0, 0], "normal": [1, 0, 0], "kind": "mount", "grip": null, "joint": null },
+        "grip": { "position": [-0.17, 0.0015, 0], "normal": [0, 1, 0], "kind": "grip", "grip": "pinch", "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "Stainless strip 450 x 6 x 1.5 mm at scale 1."
+    },
+    "cotton_glove_left": {
+      "title_vi": "Găng vải trái",
+      "category": "wear",
+      "description": "A thin left work glove of cloth, held off the hand palm down, fingers forward, thumb toward -X; worn, it is the glove shell of the character rig on that hand.",
+      "origin": "The centre of the cuff opening; the fingers point along +Z.",
+      "size_m": [0.1, 0.05, 0.23],
+      "scale": { "min": 0.9, "max": 1.1 },
+      "params": { "side": "left" },
+      "parts": [
+        { "name": "cuff", "shape": "cylinder", "radius": 0.036, "length": 0.05, "axis": "z", "radial_segments": 16, "position": [0, 0, 0.025], "rotation_deg": [0, 0, 0], "material": "cotton", "joint": null },
+        { "name": "palm", "shape": "box", "size": [0.085, 0.018, 0.095], "position": [0, 0, 0.1], "rotation_deg": [0, 0, 0], "material": "cotton", "joint": null },
+        { "name": "fingers", "shape": "box", "size": [0.08, 0.014, 0.07], "position": [0, 0, 0.18], "rotation_deg": [0, 0, 0], "material": "cotton", "joint": null },
+        { "name": "thumb", "shape": "tube", "path": [[-0.036, 0, 0.07], [-0.056, 0, 0.1], [-0.064, 0, 0.13]], "radius": 0.008, "radial_segments": 10, "position": [0, 0, 0], "rotation_deg": [0, 0, 0], "material": "cotton", "joint": null }
+      ],
+      "points": {
+        "cuff": { "position": [0, 0, 0], "normal": [0, 0, -1], "kind": "grip", "grip": "glove_pull", "joint": null },
+        "palm": { "position": [0, -0.009, 0.1], "normal": [0, -1, 0], "kind": "contact", "grip": null, "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "Thin cotton work glove for a medium hand; the glove worn on the hand is the glove shell of the character rig."
+    },
+    "cotton_glove_right": {
+      "title_vi": "Găng vải phải",
+      "category": "wear",
+      "description": "A thin right work glove of cloth, held off the hand palm down, fingers forward, thumb toward +X; worn, it is the glove shell of the character rig on that hand.",
+      "origin": "The centre of the cuff opening; the fingers point along +Z.",
+      "size_m": [0.1, 0.05, 0.23],
+      "scale": { "min": 0.9, "max": 1.1 },
+      "params": { "side": "right" },
+      "parts": [
+        { "name": "cuff", "shape": "cylinder", "radius": 0.036, "length": 0.05, "axis": "z", "radial_segments": 16, "position": [0, 0, 0.025], "rotation_deg": [0, 0, 0], "material": "cotton", "joint": null },
+        { "name": "palm", "shape": "box", "size": [0.085, 0.018, 0.095], "position": [0, 0, 0.1], "rotation_deg": [0, 0, 0], "material": "cotton", "joint": null },
+        { "name": "fingers", "shape": "box", "size": [0.08, 0.014, 0.07], "position": [0, 0, 0.18], "rotation_deg": [0, 0, 0], "material": "cotton", "joint": null },
+        { "name": "thumb", "shape": "tube", "path": [[0.036, 0, 0.07], [0.056, 0, 0.1], [0.064, 0, 0.13]], "radius": 0.008, "radial_segments": 10, "position": [0, 0, 0], "rotation_deg": [0, 0, 0], "material": "cotton", "joint": null }
+      ],
+      "points": {
+        "cuff": { "position": [0, 0, 0], "normal": [0, 0, -1], "kind": "grip", "grip": "glove_pull", "joint": null },
+        "palm": { "position": [0, -0.009, 0.1], "normal": [0, -1, 0], "kind": "contact", "grip": null, "joint": null }
+      },
+      "joints": {},
+      "deformable": null,
+      "assumption": "Thin cotton work glove for a medium hand; the glove worn on the hand is the glove shell of the character rig."
+    },
+    "mill_head": {
+      "title_vi": "Đầu phay đứng",
+      "category": "machine_head",
+      "description": "The head of a vertical mill with its motor, quill and an end mill cutter: the head travels along X and Z over the work, the quill feeds the cutter down and the cutter turns about its own axis. The cutter is integral to the head; the head travels in place of the work table.",
+      "origin": "The centre of the mounting face under the arm of the machine; the quill and cutter hang along -Y.",
+      "size_m": [0.26, 0.5, 0.3],
+      "scale": null,
+      "params": {},
+      "parts": [
+        { "name": "head", "shape": "box", "size": [0.24, 0.22, 0.28], "position": [0, -0.11, 0], "rotation_deg": [0, 0, 0], "material": "machine_paint", "joint": "travel_z" },
+        { "name": "motor", "shape": "cylinder", "radius": 0.07, "length": 0.16, "axis": "y", "radial_segments": 24, "position": [0, 0.08, -0.06], "rotation_deg": [0, 0, 0], "material": "machine_paint", "joint": "travel_z" },
+        { "name": "feed_lever", "shape": "cylinder", "radius": 0.008, "length": 0.18, "axis": "x", "radial_segments": 10, "position": [0.21, -0.12, 0.06], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": "travel_z" },
+        { "name": "feed_knob", "shape": "sphere", "radius": 0.018, "position": [0.3, -0.12, 0.06], "rotation_deg": [0, 0, 0], "material": "black_plastic", "joint": "travel_z" },
+        { "name": "quill", "shape": "cylinder", "radius": 0.035, "length": 0.12, "axis": "y", "radial_segments": 20, "position": [0, -0.28, 0.04], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": "quill" },
+        { "name": "collet", "shape": "cylinder", "radius": 0.022, "radius_top": 0.03, "length": 0.05, "axis": "y", "radial_segments": 20, "position": [0, -0.365, 0.04], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": "spin" },
+        { "name": "cutter", "shape": "cylinder", "radius": 0.006, "length": 0.05, "axis": "y", "radial_segments": 12, "position": [0, -0.415, 0.04], "rotation_deg": [0, 0, 0], "material": "carbide", "joint": "spin" }
+      ],
+      "points": {
+        "mount": { "position": [0, 0, 0], "normal": [0, 1, 0], "kind": "mount", "grip": null, "joint": null },
+        "tip": { "position": [0, -0.44, 0.04], "normal": [0, -1, 0], "kind": "tool_tip", "grip": null, "joint": "spin" },
+        "feed_grip": { "position": [0.3, -0.12, 0.06], "normal": [1, 0, 0], "kind": "grip", "grip": "power", "joint": "travel_z" }
+      },
+      "joints": {
+        "travel_x": { "type": "prismatic", "axis": [1, 0, 0], "pivot": [0, 0, 0], "range": [-0.35, 0.35], "default": 0, "unit": "m", "parent": null },
+        "travel_z": { "type": "prismatic", "axis": [0, 0, 1], "pivot": [0, 0, 0], "range": [-0.2, 0.2], "default": 0, "unit": "m", "parent": "travel_x" },
+        "quill": { "type": "prismatic", "axis": [0, -1, 0], "pivot": [0, 0, 0], "range": [0, 0.15], "default": 0, "unit": "m", "parent": "travel_z" },
+        "spin": { "type": "revolute", "axis": [0, 1, 0], "pivot": [0, 0, 0.04], "range": null, "default": 0, "unit": "deg", "parent": "quill" }
+      },
+      "deformable": null,
+      "assumption": "Bench vertical mill head with a 12 mm end mill; 0.7 m of X travel, 0.4 m of Z travel and 150 mm of quill feed at scale 1."
+    },
+    "toolbox": {
+      "title_vi": "Hộp đồ nghề",
+      "category": "furniture",
+      "description": "A portable toolbox for a bench or a table: a lid hinged along its back top edge that lifts toward the back (joint swing) over a compartment with two tools, and a shallow drawer at the bottom that slides out toward +Z (joint slide).",
+      "origin": "The centre of its underside; its front (the drawer and the lid handle) faces +Z.",
+      "size_m": [0.5, 0.22, 0.26],
+      "scale": { "min": 0.8, "max": 1.4 },
+      "params": {},
+      "parts": [
+        { "name": "side_left", "shape": "box", "size": [0.01, 0.2, 0.26], "position": [-0.245, 0.1, 0], "rotation_deg": [0, 0, 0], "material": "red_plastic", "joint": null },
+        { "name": "side_right", "shape": "box", "size": [0.01, 0.2, 0.26], "position": [0.245, 0.1, 0], "rotation_deg": [0, 0, 0], "material": "red_plastic", "joint": null },
+        { "name": "back", "shape": "box", "size": [0.48, 0.2, 0.01], "position": [0, 0.1, -0.125], "rotation_deg": [0, 0, 0], "material": "red_plastic", "joint": null },
+        { "name": "front_upper", "shape": "box", "size": [0.48, 0.11, 0.01], "position": [0, 0.145, 0.125], "rotation_deg": [0, 0, 0], "material": "red_plastic", "joint": null },
+        { "name": "base", "shape": "box", "size": [0.48, 0.01, 0.24], "position": [0, 0.005, 0], "rotation_deg": [0, 0, 0], "material": "red_plastic", "joint": null },
+        { "name": "mid_floor", "shape": "box", "size": [0.48, 0.01, 0.24], "position": [0, 0.085, 0], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": null },
+        { "name": "tray_spanner", "shape": "box", "size": [0.22, 0.02, 0.05], "position": [-0.06, 0.1, 0.02], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": null },
+        { "name": "tray_driver", "shape": "cylinder", "radius": 0.012, "length": 0.16, "axis": "x", "radial_segments": 12, "position": [0.12, 0.102, -0.04], "rotation_deg": [0, 0, 0], "material": "black_plastic", "joint": null },
+        { "name": "lid", "shape": "box", "size": [0.5, 0.02, 0.26], "position": [0, 0.21, 0], "rotation_deg": [0, 0, 0], "material": "red_plastic", "joint": "swing" },
+        { "name": "lid_handle", "shape": "cylinder", "radius": 0.007, "length": 0.14, "axis": "x", "radial_segments": 12, "position": [0, 0.205, 0.142], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": "swing" },
+        { "name": "drawer_front", "shape": "box", "size": [0.478, 0.07, 0.01], "position": [0, 0.045, 0.125], "rotation_deg": [0, 0, 0], "material": "dark_steel", "joint": "slide" },
+        { "name": "drawer_bottom", "shape": "box", "size": [0.46, 0.006, 0.23], "position": [0, 0.013, 0.005], "rotation_deg": [0, 0, 0], "material": "aluminium", "joint": "slide" },
+        { "name": "drawer_side_left", "shape": "box", "size": [0.006, 0.05, 0.23], "position": [-0.227, 0.04, 0.005], "rotation_deg": [0, 0, 0], "material": "aluminium", "joint": "slide" },
+        { "name": "drawer_side_right", "shape": "box", "size": [0.006, 0.05, 0.23], "position": [0.227, 0.04, 0.005], "rotation_deg": [0, 0, 0], "material": "aluminium", "joint": "slide" },
+        { "name": "drawer_back", "shape": "box", "size": [0.46, 0.05, 0.006], "position": [0, 0.04, -0.107], "rotation_deg": [0, 0, 0], "material": "aluminium", "joint": "slide" },
+        { "name": "drawer_bits", "shape": "box", "size": [0.12, 0.015, 0.06], "position": [0.08, 0.024, 0.03], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": "slide" },
+        { "name": "drawer_handle", "shape": "cylinder", "radius": 0.006, "length": 0.1, "axis": "x", "radial_segments": 12, "position": [0, 0.045, 0.137], "rotation_deg": [0, 0, 0], "material": "chrome", "joint": "slide" }
+      ],
+      "points": {
+        "swing_handle": { "position": [0, 0.205, 0.15], "normal": [0, 0, 1], "kind": "grip", "grip": "hook", "joint": "swing" },
+        "slide_handle": { "position": [0, 0.045, 0.144], "normal": [0, 0, 1], "kind": "grip", "grip": "hook", "joint": "slide" },
+        "bottom": { "position": [0, 0, 0], "normal": [0, -1, 0], "kind": "support", "grip": null, "joint": null }
+      },
+      "joints": {
+        "swing": { "type": "revolute", "axis": [-1, 0, 0], "pivot": [0, 0.2, -0.13], "range": [0, 115], "default": 0, "unit": "deg", "parent": null, "states": { "closed": 0, "open": 100 }, "max_speed": 180 },
+        "slide": { "type": "prismatic", "axis": [0, 0, 1], "pivot": [0, 0, 0], "range": [0, 0.2], "default": 0, "unit": "m", "parent": null, "states": { "closed": 0, "open": 0.17 }, "max_speed": 0.75 }
+      },
+      "deformable": null,
+      "assumption": "Steel toolbox 500 x 220 x 260 mm with a 70 mm drawer; contents are stand-ins so an opening reads on screen."
+    }
+  },
+  "components": {
+    "table": {
+      "description": "A bench, a table or a desk: its top is the support face.",
+      "points": {
+        "top": { "at": [0, 1, 0], "offset_m": [0, 0, 0], "normal": [0, 1, 0], "kind": "support", "grip": null, "joint": null, "area": { "axes": ["x", "z"], "frac": [1, 1] } },
+        "front_edge": { "at": [0, 1, 0.5], "offset_m": [0, 0, 0], "normal": [0, 0, 1], "kind": "contact", "grip": null, "joint": null }
+      },
+      "joints": {}
+    },
+    "jig": {
+      "description": "A stand that holds the subject (a frame jig, a paddock stand, a build table): its deck carries the subject, a clamp block at each end locks it, the subject is lifted off at the two lift points, and a stand is pulled by its handle at the -X end.",
+      "points": {
+        "deck": { "at": [0, 1, 0], "offset_m": [0, 0, 0], "normal": [0, 1, 0], "kind": "support", "grip": null, "joint": null, "area": { "axes": ["x", "z"], "frac": [1, 1] } },
+        "lock_front": { "at": [0.45, 1, 0], "offset_m": [0, 0, 0], "normal": [0, 1, 0], "kind": "mount", "grip": null, "joint": null },
+        "lock_rear": { "at": [-0.45, 1, 0], "offset_m": [0, 0, 0], "normal": [0, 1, 0], "kind": "mount", "grip": null, "joint": null },
+        "lift_front": { "at": [0.3, 1, 0], "offset_m": [0, 0, 0], "normal": [0, 1, 0], "kind": "support", "grip": null, "joint": null },
+        "lift_rear": { "at": [-0.3, 1, 0], "offset_m": [0, 0, 0], "normal": [0, 1, 0], "kind": "support", "grip": null, "joint": null },
+        "handle": { "at": [-0.5, 1, 0], "offset_m": [0, 0, 0], "normal": [-1, 0, 0], "kind": "grip", "grip": "power", "joint": null }
+      },
+      "joints": {
+        "clamp_front": { "type": "revolute", "axis": [0, 0, -1], "pivot_at": [0.45, 1, 0], "pivot_offset_m": [0, 0, 0], "range": [0, 90], "default": 0, "unit": "deg", "parent": null, "node": "clamp_front", "states": { "locked": 0, "open": 90 } },
+        "clamp_rear": { "type": "revolute", "axis": [0, 0, 1], "pivot_at": [-0.45, 1, 0], "pivot_offset_m": [0, 0, 0], "range": [0, 90], "default": 0, "unit": "deg", "parent": null, "node": "clamp_rear", "states": { "locked": 0, "open": 90 } }
+      }
+    },
+    "lift": {
+      "description": "A motorcycle lift table: its deck is the support face and rises or lowers from the height the location gives.",
+      "points": {
+        "deck": { "at": [0, 1, 0], "offset_m": [0, 0, 0], "normal": [0, 1, 0], "kind": "support", "grip": null, "joint": "deck", "area": { "axes": ["x", "z"], "frac": [1, 1] } }
+      },
+      "joints": {
+        "deck": { "type": "prismatic", "axis": [0, 1, 0], "pivot_at": [0, 1, 0], "pivot_offset_m": [0, 0, 0], "range": [-0.3, 0.7], "default": 0, "unit": "m", "parent": null, "node": "deck" }
+      }
+    },
+    "machine": {
+      "description": "A fixed machine (a lathe, an English wheel, a press): its top and its front face. One type serves every machine, so the moving head of a machine (roller_set, bending_die, lathe_chuck, lathe_tool) is a prop of this catalogue that an execution resource places on the machine (parent object:XXnn).",
+      "points": {
+        "top": { "at": [0, 1, 0], "offset_m": [0, 0, 0], "normal": [0, 1, 0], "kind": "support", "grip": null, "joint": null, "area": { "axes": ["x", "z"], "frac": [1, 1] } },
+        "front_face": { "at": [0, 0.5, 0.5], "offset_m": [0, 0, 0], "normal": [0, 0, 1], "kind": "surface", "grip": null, "joint": null, "area": { "axes": ["x", "y"], "frac": [1, 1] } }
+      },
+      "joints": {}
+    },
+    "cradle": {
+      "description": "A padded cradle that holds a panel or a shell face up on a bench (size [length, height, depth]): two padded saddles on a base; its deck between the saddles carries what it holds.",
+      "points": {
+        "deck": { "at": [0, 1, 0], "offset_m": [0, 0, 0], "normal": [0, 1, 0], "kind": "support", "grip": null, "joint": null, "area": { "axes": ["x", "z"], "frac": [0.9, 0.8] } },
+        "front_edge": { "at": [0, 1, 0.5], "offset_m": [0, 0, 0], "normal": [0, 0, 1], "kind": "contact", "grip": null, "joint": null }
+      },
+      "joints": {}
+    },
+    "mill": {
+      "description": "A vertical mill on its stand (size [width, height, depth] of the column and stand): the arm reaches forward over the work in front of the column, where the moving head (prop mill_head) is mounted at head_mount, 0.04 m behind the work point so the cutter of the head (0.04 m ahead of its mount) stands over it; work is the floor point under the cutter where a fixture table stands.",
+      "points": {
+        "head_mount": { "at": [0, 0.84, 0.5], "offset_m": [0, 0, 0.26], "normal": [0, -1, 0], "kind": "mount", "grip": null, "joint": null },
+        "work": { "at": [0, 0, 0.5], "offset_m": [0, 0, 0.3], "normal": [0, 1, 0], "kind": "support", "grip": null, "joint": null },
+        "front_face": { "at": [0, 0.5, 0.5], "offset_m": [0, 0, 0], "normal": [0, 0, 1], "kind": "surface", "grip": null, "joint": null, "area": { "axes": ["x", "y"], "frac": [1, 1] } },
+        "switch": { "at": [0.5, 0.55, 0.4], "offset_m": [0.01, 0, 0], "normal": [1, 0, 0], "kind": "contact", "grip": "button", "joint": null }
+      },
+      "joints": {}
+    },
+    "screen": {
+      "description": "A display on a stand: its display plane shows content and is the touch area.",
+      "points": {
+        "display": { "at": [0, 0.69, 0.25], "offset_m": [0, 0, 0.002], "normal": [0, 0, 1], "kind": "surface", "grip": null, "joint": null, "area": { "axes": ["x", "y"], "frac": [0.94, 0.5704] } },
+        "touch": { "at": [0, 0.69, 0.25], "offset_m": [0, 0, 0.002], "normal": [0, 0, 1], "kind": "contact", "grip": "point", "joint": null, "area": { "axes": ["x", "y"], "frac": [0.94, 0.5704] } }
+      },
+      "joints": {}
+    },
+    "door": {
+      "description": "A door leaf in its frame (size [width, height, thickness]): the leaf turns on its hinge post at -X (joint swing, the opening angle of the leaf toward -Z, 0 closed; with no mechanism it stands at the opening the set gives it, the param open_deg), a handle near its free edge on each face.",
+      "points": {
+        "swing_handle": { "at": [0.5, 0, 0], "offset_m": [-0.16, 1.0, 0.04], "normal": [0, 0, 1], "kind": "grip", "grip": "power", "joint": "swing" },
+        "swing_handle_back": { "at": [0.5, 0, 0], "offset_m": [-0.16, 1.0, -0.04], "normal": [0, 0, -1], "kind": "grip", "grip": "power", "joint": "swing" }
+      },
+      "joints": {
+        "swing": { "type": "revolute", "axis": [0, 1, 0], "pivot_at": [-0.4, 0, 0], "pivot_offset_m": [0, 0, 0], "range": [0, 120], "default": 0, "default_param": "open_deg", "unit": "deg", "parent": null, "node": "leaf", "max_speed": 120, "states": { "closed": 0, "open": 90 } }
+      }
+    }
+  }
+}

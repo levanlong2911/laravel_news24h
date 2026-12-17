@@ -62,6 +62,44 @@ export function revealProgress(surface, t) {
 }
 
 /**
+ * @param {{cumulative:number[], total:number}} lengths pathLengths() of the path of an along_path mark
+ * @param {number} start the start of the mark, in whole ms
+ * @param {number} end its end, in whole ms
+ * @return {number[]} the whole ms at which the mark reaches each vertex of its path: the start for the first, start + round((end − start) × run / length) for the next ones, the end for the last (Moto3DBehaviorCompiler::vertexTimes())
+ */
+export function vertexTimes(lengths, start, end) {
+    const last = lengths.cumulative.length - 1;
+    return lengths.cumulative.map((run, i) => (i === 0 ? start : (i === last ? end : (lengths.total > 0 ? start + Math.round(((end - start) * run) / lengths.total) : start))));
+}
+
+/**
+ * The share of the length of an along_path mark revealed at t. A mark of a compiler that keys what draws it on the
+ * whole ms of its vertices (wholeMs: Moto3DBehaviorCompiler v6 and later) reaches each vertex at its whole ms
+ * (vertexTimes()) and runs at an even speed from one vertex to the next — a vertex reached at the same ms as the next
+ * one is passed at once —, so the tool keyed on the same times (Moto3DBehaviorCompiler::revealShareAt()) and the head
+ * of the mark are at one point at every time; any other mark runs at an even speed over its window (revealProgress()).
+ * @param {{reveal:string, start_ms:number, end_ms:number}} surface
+ * @param {{cumulative:number[], total:number}} lengths pathLengths() of its path
+ * @param {number} t
+ * @param {boolean} wholeMs
+ * @return {number} in [0, 1]
+ */
+export function revealShare(surface, lengths, t, wholeMs = false) {
+    const even = revealProgress(surface, t);
+    if (!wholeMs || surface.reveal !== 'along_path' || !(surface.end_ms > surface.start_ms) || !lengths || !(lengths.total > 0) || !Array.isArray(lengths.cumulative) || lengths.cumulative.length < 2) return even;
+    if (t <= surface.start_ms) return 0;
+    if (t >= surface.end_ms) return 1;
+    const times = vertexTimes(lengths, surface.start_ms, surface.end_ms);
+    for (let i = 1; i < times.length; i++) {
+        if (times[i - 1] <= t && t < times[i]) {
+            const step = lengths.cumulative[i] - lengths.cumulative[i - 1];
+            return (lengths.cumulative[i - 1] + (step * (t - times[i - 1])) / (times[i] - times[i - 1])) / lengths.total;
+        }
+    }
+    return 1;
+}
+
+/**
  * Cumulative arc lengths of a polyline.
  * @param {Array<number[]>} path
  * @return {{cumulative:number[], total:number}}

@@ -55,9 +55,7 @@ final class Moto3DExecutionDraft
         $kinds = self::partKinds($design);
 
         foreach (array_values(array_filter((array) ($shot['action_timeline'] ?? []), 'is_array')) as $index => $step) {
-            $actors = array_values(array_filter((array) ($step['actor_ids'] ?? []), static fn (mixed $id): bool => is_string($id) && preg_match('/^CH[0-9]{2}$/', $id) === 1));
-
-            foreach ($actors === [] ? ['vehicle'] : $actors as $actor) {
+            foreach (Moto3DFilmShotAdapter::stepActors($step) as $actor) {
                 $binding = [
                     'binding_id' => $step['id'].'.'.$actor,
                     'step_id' => (string) $step['id'],
@@ -104,9 +102,9 @@ final class Moto3DExecutionDraft
                 'model_id' => (string) $model['id'],
                 'model_sha256' => 'sha256:'.preg_replace('/^sha256:/', '', (string) $model['sha256']),
                 'source_fingerprint' => (string) ($fingerprint ?? ''),
-                'behaviors' => Moto3DBehaviorCatalog::pin(),
-                'props' => Moto3DPropCatalog::pin(),
-                'tolerances' => ['version' => Moto3DTolerances::version(), 'sha256' => Moto3DTolerances::sha256()],
+                'behaviors' => Moto3DBehaviorCatalog::pin(is_array($shot['film_set'] ?? null) ? Moto3DBehaviorCatalog::filmSha256() : null),
+                'props' => Moto3DPropCatalog::pin(is_array($shot['film_set'] ?? null) ? Moto3DPropCatalog::filmSha256() : null),
+                'tolerances' => Moto3DTolerances::pin(is_array($shot['film_set'] ?? null) ? Moto3DTolerances::filmSha256() : null),
                 'compiler' => Moto3DBehaviorCompiler::VERSION,
                 'checker' => Moto3DExecutionCheck::VERSION,
             ],
@@ -147,6 +145,30 @@ final class Moto3DExecutionDraft
     }
 
     /**
+     * @param  array<string, mixed>  $shot  a shot of the film handoff, adapted
+     * @param  array<string, mixed>  $action  the source action of a step
+     * @param  list<array<string, mixed>>  $timeline  the timeline index of the handoff: each shot with the ids of its actions in their order
+     * @return ?array{shot_id: string, binding_id: string, progress_from: float} the binding of the next shot of the timeline that plays the same source action on (the step at the place of the action in that shot, the same actor), with the share of the action clock played up to it; null when the action completes in this shot or the next shot does not hold it
+     */
+    private static function actionContinues(array $shot, array $action, string $actor, array $timeline): ?array
+    {
+        if (($action['completes'] ?? true) === true || $actor === 'vehicle') {
+            return null;
+        }
+
+        $ids = array_map(static fn (mixed $row): string => is_array($row) ? (string) ($row['id'] ?? '') : '', $timeline);
+        $at = array_search((string) $shot['id'], $ids, true);
+        $next = $at === false ? null : ($timeline[$at + 1] ?? null);
+        $place = is_array($next) ? array_search((string) $action['action_id'], array_map('strval', (array) ($next['action_ids'] ?? [])), true) : false;
+
+        if ($place === false) {
+            return null;
+        }
+
+        return ['shot_id' => (string) $next['id'], 'binding_id' => sprintf('STEP%02d', $place + 1).'.'.$actor, 'progress_from' => round((int) $action['progress_end_ms'] / max(1, (int) $action['duration_ms']), 6)];
+    }
+
+    /**
      * @param  array<string, mixed>  $shot
      * @param  array<string, mixed>  $step
      * @param  list<array<string, mixed>>  $timeline  the shots of the approved shot plan in their order
@@ -154,6 +176,10 @@ final class Moto3DExecutionDraft
      */
     private static function continues(array $shot, array $step, string $actor, array $timeline): ?array
     {
+        if (is_array($step['source_action'] ?? null)) {
+            return self::actionContinues($shot, $step['source_action'], $actor, $timeline);
+        }
+
         $events = array_values(array_map('strval', (array) ($step['event_ids'] ?? [])));
 
         if ($events === [] || $actor === 'vehicle') {

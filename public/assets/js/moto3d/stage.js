@@ -182,7 +182,7 @@ export function createStage(options) {
     const height = options.height || (plan && plan.output ? plan.output.height : 1920);
     const camera = new THREE.PerspectiveCamera(50, width / height, 0.03, 200);
     const compiled = compileShot(manifest, plan, execution, propCatalog);
-    const fps = plan && plan.output ? plan.output.fps : 24;
+    const fps = compiled.fps;
     const durationMs = plan && plan.output ? plan.output.duration_ms : 0;
     const visuals = execution ? buildExecutionVisuals(execution, {
         scene,
