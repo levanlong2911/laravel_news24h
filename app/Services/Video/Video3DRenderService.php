@@ -54,7 +54,6 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -186,14 +185,17 @@ final class Video3DRenderService implements MotionReferenceApprovals
         private readonly VideoProviderCheckpointService $checkpoints,
         private readonly RenderCheckpointService $checkpoint,
         private readonly RenderFailureService $failures,
-        private readonly VideoRenderExecutionService $execution,
         private readonly Moto3DExportRunner $runner,
         private readonly Moto3DProcessLauncher $launcher,
         private readonly FilesystemFactory $storage,
         private readonly Clock $clock,
-        private readonly Video3DSourceService $sources,
-        private readonly Video3DShotService $video3DShotService,
     ) {}
+
+    /** @return Video3DSourceService the approved sources of now, made only when an export or a strict check reads them */
+    private function sources(): Video3DSourceService
+    {
+        return app(Video3DSourceService::class);
+    }
 
     /**
      * Starts the export of the motion reference video of an approved 3D shot plan, or returns the row that already exports or
@@ -231,7 +233,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
             throw new RuntimeException($invalid);
         }
 
-        $current = $this->sources->forShot($projectId, (string) $plan->shot_id);
+        $current = $this->sources()->forShot($projectId, (string) $plan->shot_id);
         $assets = self::assetPins($plan, $current);
 
         if (($tools = $this->runner->problem()) !== null) {
@@ -324,7 +326,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
             $this->launch((string) $render->id, $projectId, $baseUrl);
         }
 
-        return $this->progressOf($this->renders->refreshRender($render)) + ['reused' => $reused];
+        return self::progressOf($this->renders->refreshRender($render)) + ['reused' => $reused];
     }
 
     /**
@@ -341,16 +343,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
             $render = $this->renders->refreshRender($render);
         }
 
-        return $this->progressOf($render);
-    }
-
-    /**
-     * @param  string  $shotId  the shot of the approved shot plan, SCnn_SHnn
-     * @return list<array<string, mixed>> progress() of every export of the shot, newest first (history)
-     */
-    public function historyOfShot(string $projectId, string $shotId): array
-    {
-        return $this->historyOfShots($projectId, [$shotId])[$shotId];
+        return self::progressOf($render);
     }
 
     /**
@@ -360,8 +353,9 @@ final class Video3DRenderService implements MotionReferenceApprovals
      * then grouped by shot in memory, each list keeping the order of the query.
      *
      * @param  list<string>  $shotIds  shots of the approved shot plan, SCnn_SHnn
-     * @return array<string, list<array<string, mixed>>> by shot id, progress() of every export of the shot, newest first; an empty
-     * list for a shot without exports, and for every shot while the 3D module is unavailable
+     * @return array<string, list<array<string, mixed>>> by shot id, progress() of every export of the shot, newest first, with its plan
+     * but without its model, its execution and its checks; an empty list for a shot without exports, and for every shot while the 3D
+     * module is unavailable
      */
     public function historyOfShots(string $projectId, array $shotIds): array
     {
@@ -379,7 +373,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
             $shotId = $shotIdByRevision[(string) $render->shot_id] ?? null;
 
             if ($shotId !== null) {
-                $histories[$shotId][] = $this->progressOf($render);
+                $histories[$shotId][] = self::progressOf($render);
             }
         }
 
@@ -427,7 +421,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
             @file_put_contents($dir.DIRECTORY_SEPARATOR.self::CANCEL_FILE, (string) time());
         }
 
-        return $this->progressOf($this->renders->refreshRender($render));
+        return self::progressOf($this->renders->refreshRender($render));
     }
 
     /**
@@ -459,7 +453,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
                 }
 
                 $progress = (array) ($render->provider_last_poll_response_json ?? []);
-                $where = $this->stageText($progress);
+                $where = self::stageText($progress);
                 $total = (int) $timeouts['total_seconds'] + (int) $timeouts['encode_seconds'] + 120;
                 $leaseOver = $render->lease_expires_at !== null && $render->lease_expires_at->getTimestamp() < $now->getTimestamp();
                 $neverStarted = $render->lease_expires_at === null && $render->execution_status === RenderStatus::QUEUED
@@ -676,7 +670,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
             $bytes = (int) filesize($mp4);
             $disk = (string) config('video.veo.disk');
             $path = 'video/'.$renderId.'/motion_reference.mp4';
-            $check = $this->execution->checkClipFile($mp4, (array) $spec['media_policy'], ['path' => $path, 'sha256' => $sha, 'bytes' => $bytes, 'mime' => 'video/mp4']);
+            $check = app(VideoRenderExecutionService::class)->checkClipFile($mp4, (array) $spec['media_policy'], ['path' => $path, 'sha256' => $sha, 'bytes' => $bytes, 'mime' => 'video/mp4']);
 
             if ($report !== null) {
                 $report['layers']['file'] = self::fileLayer($check, $frames, $output);
@@ -983,7 +977,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
     public function shotPreview(string $projectId, string $shotId, string $planId): ?array
     {
         return ModelSheetService::readOnce(function () use ($projectId, $shotId, $planId): ?array {
-            $planView = $this->video3DShotService->preview($projectId, $shotId, $planId);
+            $planView = app(Video3DShotService::class)->preview($projectId, $shotId, $planId);
 
             if ($planView === null) {
                 return null;
@@ -1090,7 +1084,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
             $plan->status !== Video3DShotPlan::STATUS_APPROVED || ! $plan->is_selected || $plan->shot_id !== $shotId => $refuse('motion_reference_unapproved', 'Video này được xuất từ kế hoạch 3D bản '.$plan->revision.', không phải kế hoạch 3D đã duyệt đang dùng của shot.'),
             $model->status !== Video3DModel::STATUS_APPROVED => $refuse('motion_reference_unapproved', 'Mô hình 3D bản '.$model->revision.' của video này chưa được duyệt hoặc đã bị thay.'),
             (string) $plan->plan_sha256 !== $pins['plan']['sha256'] || (string) $model->model_sha256 !== $pins['model']['sha256'] => $refuse('motion_reference_stale', 'Kế hoạch hoặc mô hình 3D đã khác bản video này ghim.'),
-            default => ['pins' => $pins, 'problem' => null],
+            default => ['pins' => $pins, 'problem' => null, 'diagnostic' => Video3DShotService::contentOf($plan)],
         };
 
         if (! $strict || $answer['problem'] !== null || ($changed = $this->sourceChange($projectId, $plan, $model)) === null) {
@@ -1130,7 +1124,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
             return [];
         }
 
-        $now = $this->sources->forShots($projectId, array_map(static fn (array $pair): string => (string) $pair[0]->shot_id, $records));
+        $now = $this->sources()->forShots($projectId, array_map(static fn (array $pair): string => (string) $pair[0]->shot_id, $records));
         $modelNow = null;
         $changed = [];
         $stale = ['models' => [], 'plans' => []];
@@ -1238,12 +1232,6 @@ final class Video3DRenderService implements MotionReferenceApprovals
         return self::$renderer = ['version' => self::RENDERER, 'three' => $three, 'files' => count($lines), 'sha256' => hash('sha256', $text), 'supports' => self::SUPPORTS];
     }
 
-    /** Forgets the memoised renderer version (tests, and a long process after a deploy). */
-    public static function forgetRendererVersion(): void
-    {
-        self::$renderer = null;
-    }
-
     /**
      * @return int how many frames a shot of $durationMs exports at $fps, as capture.js frameCount() counts them: floor(duration × fps / 1000), frame n showing n*1000/fps ms (3000 ms at 24 fps → 72, frames 0…71; the state at exactly 3000 ms is checked apart, never frame 72)
      */
@@ -1276,7 +1264,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
         }
 
         try {
-            $migrated = Schema::hasTable('video_3d_models') && Schema::hasTable('video_3d_shot_plans')
+            $migrated = Video3DTaskSupport::offline() === null
                 && DB::table('migrations')->where('migration', '2026_11_28_100200_allow_motion_reference_render_purpose')->exists();
         } catch (Throwable) {
             $migrated = false;
@@ -1364,14 +1352,14 @@ final class Video3DRenderService implements MotionReferenceApprovals
      */
     private function sourceChange(string $projectId, Video3DShotPlan $plan, Video3DModel $model, ?array $current = null, ?array &$modelNow = null): ?array
     {
-        $current ??= $this->sources->forShot($projectId, (string) $plan->shot_id);
+        $current ??= $this->sources()->forShot($projectId, (string) $plan->shot_id);
         $pinned = (string) $plan->source_fingerprint;
 
         if ($current['ready'] && $pinned !== '' && hash_equals((string) $current['source_fingerprint'], $pinned)) {
             return null;
         }
 
-        $modelNow ??= $this->sources->forModel($projectId);
+        $modelNow ??= $this->sources()->forModel($projectId);
 
         if (! $modelNow['ready'] || (string) $model->source_fingerprint === '' || ! hash_equals((string) $modelNow['source_fingerprint'], (string) $model->source_fingerprint)) {
             $what = [...self::changedModelSources($model, (array) $modelNow['sources']), ...array_values((array) $modelNow['missing'])];
@@ -1697,7 +1685,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
         $execution = is_array($view['execution'] ?? null) ? $view['execution'] : null;
         $projectId = $view['plan']['project_id'] ?? null;
         $shotId = $view['plan']['shot_id'] ?? null;
-        $sources = is_string($projectId) && is_string($shotId) ? $this->sources->forShot($projectId, $shotId) : null;
+        $sources = is_string($projectId) && is_string($shotId) ? $this->sources()->forShot($projectId, $shotId) : null;
         $assets = self::assetPins($view, $sources);
         $people = $execution === null || ! is_array($sources['shot'] ?? null) ? [] : (array) (Moto3DCameraCheck::sourceContext($sources['shot'])['people'] ?? []);
 
@@ -1921,7 +1909,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
     private function stopped(string $renderId, string $token, array $watch): array
     {
         if ($watch['stop'] === 'timeout') {
-            return $this->fail($renderId, $token, RenderFailureClass::INTERNAL, self::TIMED_OUT, 'Xuất video quá thời gian cho phép (đang '.$this->stageText($watch).') — đã dừng Chrome và FFmpeg của lượt này.');
+            return $this->fail($renderId, $token, RenderFailureClass::INTERNAL, self::TIMED_OUT, 'Xuất video quá thời gian cho phép (đang '.self::stageText($watch).') — đã dừng Chrome và FFmpeg của lượt này.');
         }
 
         if ($watch['stop'] === 'cancelled') {
@@ -1967,7 +1955,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
      * @param  array<string, mixed>  $progress
      * @return string where an export is, in words: its stage and, while rendering frames, the frame
      */
-    private function stageText(array $progress): string
+    private static function stageText(array $progress): string
     {
         $stage = (string) ($progress['stage'] ?? 'queued');
         $text = mb_strtolower(self::STAGE_TEXT[$stage] ?? $stage);
@@ -1978,7 +1966,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
     /**
      * @return array<string, mixed> progress() of a row
      */
-    private function progressOf(VideoRender $render): array
+    public static function progressOf(VideoRender $render): array
     {
         $spec = json_decode((string) $render->render_request_json, true);
         $spec = is_array($spec) ? $spec : [];
@@ -2026,7 +2014,7 @@ final class Video3DRenderService implements MotionReferenceApprovals
                 'succeeded' => 'Đã xuất xong '.self::LABEL.' ('.$frames.' khung).',
                 'failed' => (string) $render->failure_message,
                 'cancelled' => 'Đã huỷ.',
-                default => $this->stageText($stored + ['stage' => $stage]),
+                default => self::stageText($stored + ['stage' => $stage]),
             },
             'heartbeat_at' => $render->heartbeat_at?->format(DATE_ATOM),
             'started_at' => $render->execution_started_at?->format(DATE_ATOM),

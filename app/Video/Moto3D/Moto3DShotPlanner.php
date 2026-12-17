@@ -10,25 +10,6 @@ use App\Video\Superyacht\Support\CanonicalJson;
 use ReflectionMethod;
 use Throwable;
 
-/**
- * The code planner of a 3D shot (moto-3d-shot-planner-v1): makes the plan and the execution of one approved shot from
- * its approved sources with no AI call, then reuses the drafts (Moto3DShotDraft, Moto3DExecutionDraft), the behavior
- * compiler and every check. For each (step, actor) of the approved timeline it reads the situation from structured
- * data first (the work of the step's events, the operating state and the supports, the configurations, the set) and
- * the step's action text second, through the versioned rules (Moto3DPlanningRules); it accepts one clear reading only.
- * It assigns the roles from the model, the design points, the set and the props, the parameters the rules decide, the
- * evidence and the phase; it hands the layout (people, vehicle, props, stances, paths, camera) to the layout solver;
- * it compiles, writes the final state, and runs the gate of the stored path. The result is full (every check passes),
- * layout_only (every remaining error is on a binding proven not performable as the sources time it — proven by the
- * solver after trying its options, or a step shorter than the behavior needs with everything in hand — and no camera,
- * plan or data problem: those actions are listed as not performed) or blocked, every failure classified: our
- * capability (planner.unsupported_action, planner.ambiguous_binding, planner.role_missing, planner.solver_missing,
- * planner.solver_limit, planner.engine_error and the engine codes), a limit of our animation policy the source step
- * is shorter than (planner.policy_limit, with the pointer, the numbers and the policy version: never evidence that the
- * source is wrong) or a proven source conflict (planner.source_conflict: source-fixed values against engine limits
- * only, with the pointer and the numbers). The same sources, continuity, model, libraries, rules and versions always
- * give the same planning key and the same documents.
- */
 final class Moto3DShotPlanner
 {
     public const VERSION = 'moto-3d-shot-planner-v11';
@@ -71,6 +52,15 @@ final class Moto3DShotPlanner
 
     /** @var string a light of the operating state: the light Pnn-Lnn of part Pnn, or the part itself */
     public const LIGHT_ID = '/^(P[0-9]{2,3})(-L[0-9]{2})?$/';
+
+    /** @var list<string> the pose words of the first frame that stand a flat prop on its edge instead of laying it on its support */
+    public const ON_EDGE_WORDS = ['upright', 'vertical', 'standing'];
+
+    /** @var float how near the ground the lowest point of a side stand is drawn when the model draws it down, in millimetres */
+    public const STAND_GROUND_MM = 20.0;
+
+    /** @var float how far the leg of a side stand that is folded up falls from its pivot at most, as a share of its length (about 20 degrees off level) */
+    public const STAND_LEVEL_SHARE = 0.35;
 
     /** @var float clearance of a generated groove from the design face boundary, in metres */
     public const GROOVE_EDGE_M = 0.001;
@@ -122,6 +112,7 @@ final class Moto3DShotPlanner
         }
 
         $build['first_frame'] = $seen['first_frame'];
+        $build['execution_version'] = $seen['execution_draft']['document']['schema_version'] ?? null;
         $rows = $seen['rows'];
         $seen['problems'] = Moto3DRenderPolicy::apply($seen['problems'], $mode);
         [$stopped, $carried] = Moto3DRenderPolicy::split($seen['problems']);
@@ -160,6 +151,7 @@ final class Moto3DShotPlanner
         }
 
         $build['tried'] = is_array($answer) ? (int) ($answer['tried'] ?? 0) : 0;
+        $build['search'] = is_array($answer['search'] ?? null) ? $answer['search'] : null;
         $plan = is_array($answer['fill']['plan'] ?? null) ? $answer['fill']['plan'] : null;
         $execution = is_array($answer['fill']['execution'] ?? null) ? $answer['fill']['execution'] : null;
 
@@ -217,20 +209,11 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * The result of a shot in a relaxed mode of the render policy (Moto3DRenderPolicy): the best candidate the solver
-     * found is compiled and checked under the policy, every binding performed in full inside its step (compressed when the
-     * step is shorter than its natural speed needs: timing.compressed with the speed factor), and what the checks, the
-     * solver and its runtime check found is kept as warnings with their evidence. Only an error the policy blocks refuses
-     * the shot: a structure the checks refuse, a fixed source value changed, a binding with no compiled motion, an engine
-     * error. An error of the block class content (a mandatory requirement of the source: Moto3DRenderPolicy::contentSplit())
-     * is kept as an error with the plan, which is full: its file is the diagnostic of a shot that has not passed its content.
-     * Never layout_only: no action is left out and no step time is moved.
-     *
      * @param  list<array<string, mixed>>  $rows  the recognition of every binding
      * @param  list<array<string, mixed>>  $solverProblems  what the solver reported (its limits, its proofs, the runtime check of the candidate it kept)
      * @param  list<array<string, mixed>>  $carried  the warnings of the recognition
      * @param  array<string, mixed>  $manifest
-     * @return array<string, mixed> plan(): full with warnings, or blocked
+     * @return array<string, mixed> plan(): full with warnings, or blocked; blocked on what the solver reported alone when it found no place for the vehicle (planner.no_room at /vehicle), the compile and the camera checks of a plan with no valid placement of the vehicle never run
      */
     private static function performed(array $seen, array $rows, ?array $plan, ?array $execution, array $solverProblems, array $carried, array $manifest, string $mode, string $key, array $build): array
     {
@@ -243,6 +226,10 @@ final class Moto3DShotPlanner
 
         if ($plan === null || $execution === null) {
             return $refuse([self::problem('planner.engine_error', 'Bộ giải bố cục không trả kế hoạch và kế hoạch thực thi đầy đủ.', ['shot_id' => $shotId])]);
+        }
+
+        if (array_filter($solverProblems, static fn (array $problem): bool => ($problem['code'] ?? null) === 'planner.no_room' && ($problem['path'] ?? null) === '/vehicle') !== []) {
+            return $refuse(Moto3DRenderPolicy::apply(array_map(static fn (array $problem): array => Moto3DExecutionCheck::problem($problem + ['shot_id' => $shotId]), $solverProblems), $mode));
         }
 
         $owned = self::ownedChanges($rows, $execution, $shotId);
@@ -292,10 +279,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * One timing.compressed warning per binding: the compiler, the checks and the solver each say in their own words that
-     * a step is shorter than its action needs; they are folded into the first, whose actual becomes the speed factor (the
-     * largest measured) and every reason with its numbers.
-     *
      * @param  list<array<string, mixed>>  $problems  problems as the render policy treats them
      * @return list<array<string, mixed>>
      */
@@ -333,7 +316,7 @@ final class Moto3DShotPlanner
 
         foreach ($at as $id => $index) {
             $factor = $out[$index]['actual']['speed_factor'];
-            $out[$index]['message'] = "{$id}: hành động được diễn đủ trong đúng thời lượng bước của nguồn, nén lại".($factor === null ? '' : ' (nhanh gấp '.round((float) $factor, 2).' lần tốc độ tự nhiên)').' — không bỏ hành động, không dời thời gian bước. '.$out[$index]['actual']['reasons'][0]['message'];
+            $out[$index]['message'] = "{$id}: hành động được diễn đủ trong đúng thời lượng bước của nguồn, nén lại".($factor === null ? '' : ' (nhanh gấp '.round((float) $factor, 2).' lần tốc độ tự nhiên)').' — không bỏ hành động, không dời thời gian bước. '.implode(' ', array_unique(array_column($out[$index]['actual']['reasons'], 'message')));
         }
 
         return $out;
@@ -363,10 +346,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * The recognition of every binding of a shot, without the solver: the drafts, the situation of each (step, actor), the behavior read from it, the roles, the parameters the rules decide and the ones left to the solver.
-     * The gate before the solver: when a source leaves the shot open (preflight()), every binding is still read and the first
-     * frame still read for the state it holds, so a problem of the camera hides no problem of a geometry, a state or an action.
-     *
      * @param  array<string, mixed>  $source  one shot of Video3DSourceService::forExecutions()
      * @param  array{id: string, sha256: string, manifest: array<string, mixed>}  $model
      * @param  array<string, mixed>  $context  project_id
@@ -443,11 +422,13 @@ final class Moto3DShotPlanner
             }
             unset($component);
         }
+        self::settleStand($w);
         $w['execution_draft']['document'] = self::filled($w);
+        $w['execution_draft']['fixed']['values']['/schema_version'] = $w['execution_draft']['document']['schema_version'];
 
         return [
             'ready' => true,
-            'problems' => [...$first['errors'], ...$staged, ...self::draftSchemaProblems($w), ...self::visibilityProblems($w, 'warning')],
+            'problems' => [...$first['errors'], ...$staged, ...self::draftSchemaProblems($w), ...self::visibilityProblems($w, 'warning'), ...self::standProblems($w)],
             'first_frame' => $first['reading'],
             'shot_id' => $w['shot_id'],
             'shot' => $w['shot'],
@@ -462,10 +443,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * Every independent condition the sources of a film shot (moto-shots-handoff) leave open before any layout is tried, each
-     * on its own reference: an actor the renderer does not know, a camera reference with no resolved geometry, a prop or an
-     * object with no resolved profile, a part whose first-frame state no source establishes. None hides another.
-     *
      * @param  array<string, mixed>  $w  world()
      * @return list<array<string, mixed>> the problems, empty when the shot may be laid out
      */
@@ -474,6 +451,10 @@ final class Moto3DShotPlanner
         $shot = $w['shot'];
         $shotId = (string) $w['shot_id'];
         $problems = [];
+
+        foreach ((array) ($shot['native_shape_faults'] ?? []) as $fault) {
+            $problems[] = self::problem('source.shape', "{$fault['path']}: cần {$fault['expected']}, nguồn ({$fault['format']}) cho {$fault['actual']} — {$fault['resolution']}", ['shot_id' => $shotId, 'path' => '/'.$fault['path'], 'expected' => $fault['expected'], 'actual' => $fault['actual'], 'format' => $fault['format']]);
+        }
 
         foreach ((array) ($shot['native_unknown_actors'] ?? []) as $row) {
             $problems[] = self::problem('planner.role_missing', "{$row['source_action_id']}: nguồn không khai actor mà bộ dựng biết (".implode(', ', $row['actor_refs']).') — không coi actor chưa nhận diện là xe.', ['shot_id' => $shotId, 'source_action_id' => $row['source_action_id'], 'path' => '/'.$row['path'], 'actual' => $row['actor_refs']]);
@@ -491,7 +472,23 @@ final class Moto3DShotPlanner
             $problems[] = self::problem('planner.first_frame_conflict', "Hai nguồn nói khác nhau về {$conflict['key']} ở khung đầu: shot ghi ".json_encode($conflict['shot_value'], JSON_UNESCAPED_UNICODE).', scene ghi '.json_encode($conflict['scene_value'], JSON_UNESCAPED_UNICODE).' — không tự chọn một bên.', ['shot_id' => $shotId, 'semantic_ref' => explode('|', (string) $conflict['key'])[0], 'path' => '/'.$conflict['shot_path'], 'expected' => $conflict['scene_value'], 'actual' => $conflict['shot_value']]);
         }
 
+        $contradicted = [];
+
+        foreach ((array) ($shot['native_derived_conflicts'] ?? []) as $conflict) {
+            $contradicted[$conflict['ref']] = true;
+            $elsewhere = match ($conflict['kind']) {
+                'previous_detached' => "cuối shot {$conflict['from_shot']} nguồn ghi {$conflict['ref']} đã tháo (".json_encode($conflict['value'], JSON_UNESCAPED_UNICODE).')',
+                'previous_placement' => "cuối shot {$conflict['from_shot']} nguồn đặt {$conflict['ref']} ở chỗ khác (".json_encode($conflict['value'], JSON_UNESCAPED_UNICODE).')',
+                default => "shot {$conflict['from_shot']} sau đó mới lắp {$conflict['ref']} bằng {$conflict['value']['action']}",
+            };
+            $problems[] = self::problem('planner.first_frame_conflict', "Khung đầu không ghi {$conflict['ref']}; cuối shot nguồn ghi xe hoàn thiện ({$conflict['moment']}) và không động tác nào của shot đổi {$conflict['ref']}, nên chỉ suy được là ".($conflict['derived'] === 'installed' ? 'đã lắp trên xe' : "đi cùng {$conflict['carried_by']}")." từ khung đầu — nhưng {$elsewhere}. Hai nguồn mâu thuẫn: giữ trạng thái chưa xác định, không tự chọn một bên; cần nguồn ghi trạng thái khung đầu của {$conflict['ref']}.", ['shot_id' => $shotId, 'semantic_ref' => (string) $conflict['ref'], 'path' => '/'.$conflict['path'], 'expected' => ['derived' => $conflict['derived'], 'from' => $conflict['derived_from']], 'actual' => ['kind' => $conflict['kind'], 'shot_id' => $conflict['from_shot']] + (array) $conflict['value']]);
+        }
+
         foreach ((array) ($shot['native_unplaced'] ?? []) as $ref) {
+            if (isset($contradicted[$ref])) {
+                continue;
+            }
+
             $problems[] = self::problem('planner.sources_not_ready', "Khung đầu chưa xác định được trạng thái của {$ref} từ placements/connections/states của nguồn hay trạng thái nguồn đã xác lập trước đó — không suy ra đã lắp từ danh mục thiết kế.", ['shot_id' => $shotId, 'semantic_ref' => (string) $ref, 'path' => '/states/before']);
         }
 
@@ -516,6 +513,110 @@ final class Moto3DShotPlanner
     }
 
     /**
+     * @param  array<string, mixed>  $w  world() once its bindings are read; on return stand holds the side stand of the model, how its joint at rest draws it (down when the part reaches within STAND_GROUND_MM of the ground, else up), the position each edge of the shot needs (the one the source gives up or down, else up while the vehicle moves, else none) and the one it shows, and the plan draft turns the joint to the position the shot opens in when the model draws another and an end of its range reaches it. A shot that deploys the stand opens with it up and leaves the joint to that action
+     */
+    private static function settleStand(array &$w): void
+    {
+        $stand = array_values(array_filter($w['model_parts'], static fn (array $part): bool => ($part['kind'] ?? null) === Moto3DModelDraft::STAND_KIND && is_numeric($part['extent_mm']['z_min'] ?? null)))[0] ?? null;
+
+        if ($stand === null || $w['presentation'] !== 'physical') {
+            return;
+        }
+
+        $drawn = (float) $stand['extent_mm']['z_min'] <= self::STAND_GROUND_MM ? 'down' : 'up';
+        $deploys = array_filter($w['execution_draft']['document']['bindings'], static fn (array $binding): bool => ($binding['behavior_id'] ?? null) === 'deploy_sidestand') !== [];
+        $needs = [];
+
+        foreach (['first' => 'operating_start', 'last' => 'operating_end'] as $frame => $edge) {
+            $state = $w['shot'][$edge]['side_stand'] ?? null;
+            $needs[$frame] = match (true) {
+                in_array($state['value'] ?? null, ['up', 'down'], true) => ['value' => $state['value'], 'basis' => (string) ($state['basis'] ?? '')],
+                ($w['shot'][$edge]['vehicle_motion'] ?? null) === 'moving' => ['value' => 'up', 'basis' => 'vehicle_motion=moving'],
+                default => null,
+            };
+        }
+
+        $need = $deploys ? ['value' => 'up', 'basis' => 'deploy_sidestand'] : $needs['first'] ?? $needs['last'];
+        $joint = self::joint($w, (string) $stand['part_id'], 'kickstand');
+        $turned = $need === null || $need['value'] === $drawn || $joint === null ? null : self::standAngle($stand, $joint, $need['value']);
+        $opens = $turned === null ? $drawn : $need['value'];
+        $w['stand'] = ['part' => $stand, 'joint' => $joint, 'drawn' => $drawn, 'needs' => $needs, 'shown' => ['first' => $opens, 'last' => $deploys ? 'down' : $opens]];
+
+        if ($turned === null || $deploys) {
+            return;
+        }
+
+        $target = "joint:{$stand['part_id']}.{$joint['id']}";
+        $w['draft']['document']['tracks'][] = ['target' => $target, 'property' => 'value', 'interpolation' => 'linear', 'keys' => [['t_ms' => 0, 'value' => $turned]]];
+        $w['draft']['document']['assumptions'][] = ['path' => "tracks.{$target}.value", 'value' => $turned,
+            'basis' => "The shot needs the side stand {$need['value']} (basis {$need['basis']}) and the model draws it {$drawn} with its joint at 0: the joint {$joint['id']} of {$stand['part_id']} is held at {$turned} {$joint['unit']}, the end of its range that shows it {$need['value']}."];
+    }
+
+    /**
+     * @param  array<string, mixed>  $stand  the side stand of the model
+     * @param  array<string, mixed>  $joint  its joint of the role kickstand
+     * @param  string  $position  up or down
+     * @return ?float the end of the range of the joint that shows the stand in that position: up when the leg falls from its pivot by no more than STAND_LEVEL_SHARE of its length, else down; null when neither end does
+     */
+    private static function standAngle(array $stand, array $joint, string $position): ?float
+    {
+        foreach ([$joint['min'] ?? null, $joint['max'] ?? null] as $end) {
+            if (! is_numeric($end) || (float) $end === 0.0) {
+                continue;
+            }
+
+            $leg = Moto3DProceduralModelBuilder::standLeg($stand, $joint, (float) $end);
+
+            if ($leg !== null && (-$leg[1] <= self::STAND_LEVEL_SHARE * sqrt($leg[0] ** 2 + $leg[1] ** 2 + $leg[2] ** 2) ? 'up' : 'down') === $position) {
+                return (float) $end;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $w  world() once settleStand() read the side stand
+     * @return list<array<string, mixed>> each edge of the shot that needs the side stand in another position than the one it shows: an error when the source gives that position, a warning when a staging assumption or the moving vehicle does; a position nothing gives is not compared
+     */
+    private static function standProblems(array $w): array
+    {
+        $words = ['up' => 'gập lên', 'down' => 'chống xuống đất'];
+        $problems = [];
+
+        foreach (isset($w['stand']) ? ['first' => 'khung đầu', 'last' => 'khung cuối'] : [] as $frame => $where) {
+            ['part' => $stand, 'joint' => $joint, 'drawn' => $drawn] = $w['stand'];
+            $need = $w['stand']['needs'][$frame];
+            $shown = $w['stand']['shown'][$frame];
+
+            if ($need === null || $need['value'] === $shown) {
+                continue;
+            }
+
+            $range = $joint === null ? 'part không có khớp chân chống' : "khớp {$joint['id']} quay {$joint['min']}–{$joint['max']} độ";
+            $given = $need['basis'] === 'vehicle_motion=moving' ? "Xe đang chạy ở {$where} nên chống nghiêng phải {$words[$need['value']]}" : "Nguồn ghi chống nghiêng {$words[$need['value']]} ở {$where} (basis {$need['basis']})";
+            $why = self::standReached($w['stand'], $need['value'])
+                ? 'không động tác nào của shot đưa nó về tư thế đó'
+                : "không góc nào của khớp cho thấy nó {$words[$need['value']]}; cần một revision mô hình 3D có tư thế đó";
+            $problems[] = self::problem('state.operating_mismatch', "{$given} nhưng mô hình 3D đã duyệt dựng {$stand['part_id']} {$words[$drawn]} khi khớp ở 0 độ (điểm thấp nhất cách đất {$stand['extent_mm']['z_min']} mm; {$range}), nên {$where} cho thấy nó {$words[$shown]} — {$why}.", [
+                'severity' => $need['basis'] === 'source' ? 'error' : 'warning', 'shot_id' => (string) $w['shot_id'], 'semantic_ref' => 'part:'.$stand['part_id'], 'path' => "/states/frames/{$frame}/states/vehicle|side_stand",
+                'expected' => ['side_stand' => $need['value'], 'basis' => $need['basis']], 'actual' => ['side_stand' => $shown, 'z_min_mm' => $stand['extent_mm']['z_min']],
+            ]);
+        }
+
+        return $problems;
+    }
+
+    /**
+     * @param  array<string, mixed>  $stand  what settleStand() read
+     * @return bool whether the model can show the side stand in that position: with its joint at rest or at an end of its range
+     */
+    private static function standReached(array $stand, string $position): bool
+    {
+        return $stand['drawn'] === $position || ($stand['joint'] !== null && self::standAngle($stand['part'], $stand['joint'], $position) !== null);
+    }
+
+    /**
      * @param  array<string, mixed>  $w  world() once its drafts are filled
      * @return list<array<string, mixed>> the violations of the plan draft against its released schema, found where the draft is made, before the solver tries any layout
      */
@@ -527,10 +628,8 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * What the first_frame of the shot says each person holds at 0 ms (Moto3DFirstFrameState, its versioned rules), made the start state of the shot: a held part is parented to that hand in the plan draft (its centre at the wrist, as the runtime places a part in a hand with no place), a held prop's resource starts in that hand; each with the pointer and the quoted span as evidence. The hand the text names is used; when it names none, the first hand of the person no other prop holds (planner allocation hands), recorded as an assumption. Undetermined readings change nothing (the solver and the seeds keep deciding) and are returned as evidence. A conflict of the text with itself or with the structured shot data blocks. A conflict with the end of the shot before is ours unless that end is source-fixed (continuity_in basis source): the previous plan placed the object (a fill), the source wins, the hold is applied and the problem is kept as a warning.
-     *
      * @param  array<string, mixed>  $context  continuity_in
-     * @return array{errors: list<array<string, mixed>>, reading: array{rules_sha256: string, held: list<array<string, mixed>>, undetermined: list<array<string, mixed>>, warnings: list<array<string, mixed>>}}
+     * @return array{errors: list<array<string, mixed>>, reading: array{rules_sha256: string, held: list<array<string, mixed>>, undetermined: list<array<string, mixed>>, warnings: list<array<string, mixed>>}} what the first frame of the shot puts in a hand: what its first_frame text says (Moto3DFirstFrameState::extract()) and every part the source of a film shot holds at its first frame by the start condition of the action that fits it (held_parts status first_frame_held, Moto3DFilmShotAdapter::firstFrameParts()), each put in that hand at 0 ms
      */
     private static function firstFrame(array &$w, array $context): array
     {
@@ -546,6 +645,14 @@ final class Moto3DShotPlanner
         $held = $found['held'];
         $errors = [];
         $warnings = [];
+
+        foreach ((array) ($w['shot']['held_parts'] ?? []) as $partId => $row) {
+            if (! is_array($row) || ($row['status'] ?? null) !== 'first_frame_held' || ! is_string($row['actor'] ?? null) || in_array('part:'.$partId, array_column($held, 'object'), true)) {
+                continue;
+            }
+
+            $held[] = ['actor' => $row['actor'], 'object' => 'part:'.$partId, 'hand' => $row['hand'] ?? null, 'evidence' => ['pointer' => (string) ($row['source']['pointer'] ?? self::shotPointer($w)), 'span' => (string) ($row['source']['span'] ?? '')]];
+        }
 
         foreach ($found['problems'] as $problem) {
             if ($problem['code'] === Moto3DFirstFrameState::CONTINUITY_CONFLICT && ($continuity['basis'] ?? null) !== 'source' && is_string($problem['actual']['object'] ?? null)) {
@@ -564,7 +671,7 @@ final class Moto3DShotPlanner
             $actor = (string) $row['actor'];
             $ref = (string) $row['object'];
             $evidence = ['source' => 'shot', 'pointer' => (string) $row['evidence']['pointer'], 'value' => (string) $row['evidence']['span']];
-            $side = in_array($row['hand'] ?? null, ['l', 'r'], true) ? (string) $row['hand'] : null;
+            $side = in_array($row['hand'] ?? null, ['l', 'r'], true) ? (string) $row['hand'] : (self::namedHands($w)[$ref]['hand'] ?? null);
 
             if ($side !== null) {
                 $w['hands'][$actor][$side] = $ref;
@@ -579,6 +686,19 @@ final class Moto3DShotPlanner
                 continue;
             }
 
+            $both = self::heldByBothHands($w, $actor, $ref);
+            $other = substr($parent, -1) === 'l' ? 'r' : 'l';
+
+            if ($both && isset($w['hands'][$actor][$other]) && $w['hands'][$actor][$other] !== $ref) {
+                $errors[] = self::problem(Moto3DFirstFrameState::CONFLICT, "Khung đầu của {$w['shot_id']}: nguồn ghi {$actor} giữ {$ref} bằng hai tay, nhưng tay ".($other === 'l' ? 'trái' : 'phải')." của {$actor} đã cầm {$w['hands'][$actor][$other]} ở khung đầu.", ['shot_id' => $w['shot_id'], 'actor' => $actor, 'path' => $evidence['pointer'], 't_ms' => 0, 'frame' => 0, 'actual' => ['object' => $ref, 'held' => $w['hands'][$actor][$other]]]);
+
+                continue;
+            }
+
+            if ($both) {
+                $w['hands'][$actor][$other] = $ref;
+            }
+
             if (str_starts_with($ref, 'part:')) {
                 $partId = substr($ref, 5);
                 $part = $w['model_parts'][$partId] ?? null;
@@ -591,7 +711,7 @@ final class Moto3DShotPlanner
                     $centre = Moto3DCoordinates::extentToThreeBox($part['extent_mm'], $w['anchor'])['center'];
                     $origin = array_map('floatval', (array) ($part['transform']['position'] ?? [0, 0, 0]));
                     $w['draft']['document']['initial_state']['parts'][$index] = ['part_id' => $partId, 'parent' => $parent, 'position' => array_map([self::class, 'r6'], [$origin[0] - $centre[0], $origin[1] - $centre[1], $origin[2] - $centre[2]]), 'rotation_deg' => [0.0, 0.0, 0.0]] + $state;
-                    $w['draft']['document']['assumptions'][] = ['path' => "initial_state.parts.{$partId}", 'value' => $parent, 'basis' => "first_frame ({$evidence['pointer']}) ghi \"{$evidence['value']}\": {$actor} cầm {$partId} ở 0 ms".($side === null ? '; nguồn không nói tay, chọn tay còn trống đầu tiên theo bộ luật' : '')."; tâm của phần ở cổ tay."];
+                    $w['draft']['document']['assumptions'][] = ['path' => "initial_state.parts.{$partId}", 'value' => $parent, 'basis' => "first_frame ({$evidence['pointer']}) ghi \"{$evidence['value']}\": {$actor} cầm {$partId} ở 0 ms".($side === null ? '; nguồn không nói tay, chọn tay còn trống đầu tiên theo bộ luật' : '').($both ? '; action nguồn ghi hai tay cùng giữ: hai điểm cầm và hướng của phần do bộ biên dịch giải từ thế đứng lắp, ghi ở ràng buộc two_hand_hold.' : '; tâm của phần ở cổ tay.')];
                     $applied[] = $row + ['parent' => $parent];
                 }
             } elseif (isset($w['resources'][$ref])) {
@@ -602,6 +722,20 @@ final class Moto3DShotPlanner
         }
 
         return ['errors' => $errors, 'reading' => ['rules_sha256' => (string) $found['rules_sha256'], 'held' => $applied, 'undetermined' => $found['undetermined'], 'warnings' => $warnings]];
+    }
+
+    private static function heldByBothHands(array $w, string $actor, string $ref): bool
+    {
+        foreach ((array) ($w['rows'] ?? []) as $row) {
+            $held = Moto3DBehaviorCatalog::held((array) self::pinnedBehavior($w, (string) $row['behavior_id']));
+            $carried = array_map(static fn (string $role): mixed => $row['objects'][$role] ?? null, $held === null ? [] : $held['roles']);
+
+            if ($row['actor'] === $actor && in_array($ref, $carried, true)) {
+                return $row['problems'] === [] && ($row['parameters']['hands'] ?? null) === 'two';
+            }
+        }
+
+        return false;
     }
 
     /** @return ?string the hand of the actor that already holds a reference at the start (an earlier role or gear gave it), null when none */
@@ -652,14 +786,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * Everything that changes what the code planner makes of a shot, as pins: the sources (their fingerprint), the 3D model, the
-     * state the shot inherits (the state the shot before it leaves, continuity_in, and the state the handoff carries in from the
-     * shots before it, inherited_state), the profiles and catalogues (behaviors, props, tolerances, environment, the film-set
-     * rules that hold the profiles and recipes, with the version of the resolver that reads them), the rules of the layout and of
-     * the first frame, the planner, the solver, the behavior compiler, the camera compiler and the camera bindings, the checkers
-     * (the execution check, the runtime check and the categories of their problems) and the render policy. A change of any of
-     * them is another key, so nothing made under the old one is reused; the same key is the same plan.
-     *
      * @param  array<string, mixed>  $source  Video3DSourceService::forExecution() of the shot
      * @param  array<string, mixed>  $model  the 3D model in use
      * @param  array<string, mixed>  $context  continuity_in and policy of plan()
@@ -700,8 +826,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * The final state a compiled plan reaches: each part as the tracks and attachments leave it at the end, each person where the tracks leave them — a person seated on the vehicle from the start, with no mount, dismount or position track of their own, where the vehicle its tracks move carries them (the same place and turn relative to it, at the place and heading its tracks leave it) — sit_vehicle after a mount (or seated from the start without a dismount), stand after a dismount, crouch while the last action holding a pose at the end is crouch_inspect (or a crouching start with none), else stand.
-     *
      * @param  array<string, mixed>  $plan  a compiled plan
      * @param  array<string, mixed>  $manifest  the manifest of the 3D model the plan pins
      * @return array<string, mixed> the plan with its final_state
@@ -863,12 +987,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * The runtime reference of a prop or an object a film shot names, read from the registry of its film set
-     * (Moto3DFilmSet): an object is the component the set builds for it; a prop is its tool, made once with the prop and
-     * the scale of its profile and the place the first frame of the shot gives it (held in a free hand of the person
-     * holding it, worn on the hand its side names, in or on the support point of an object), else left in the world for
-     * the solver to place.
-     *
      * @return ?string the runtime reference, null when the registry has none or the set does not build it
      */
     private static function filmRef(array &$w, string $ref): ?string
@@ -934,7 +1052,7 @@ final class Moto3DShotPlanner
             if ($hand !== null) {
                 $w['carried']['held'][] = ['character' => $match[1], 'hand' => $hand, 'item' => $id, 'from' => $before['from'] ?? $firstFrame];
             }
-        } elseif (str_starts_with($anchor, 'object:') && in_array($relation, ['in', 'on'], true)) {
+        } elseif (str_starts_with($anchor, 'object:') && in_array($relation, (array) (Moto3DFilmSet::rules()['workpiece']['relations'] ?? ['in', 'on']), true)) {
             $support = $w['film_set'][$anchor] ?? null;
             $componentId = is_array($support) && is_string($support['runtime_ref'] ?? null) ? substr($support['runtime_ref'], 7) : null;
             $component = $componentId === null ? null : ($w['components'][$componentId] ?? null);
@@ -945,6 +1063,13 @@ final class Moto3DShotPlanner
                 $resource['position'] = $point;
                 $resource['rotation_deg'] = [0, 0, 0];
                 $basis = "Khung đầu của shot đặt {$ref} {$relation} {$anchor}; chỗ đặt là điểm đỡ của {$anchor} theo profile của nó.";
+                $edge = self::onEdge((string) $record['prop_id'], (string) ($placement['pose'] ?? ''), $resource['scale']);
+
+                if ($edge !== null) {
+                    $resource['position'][1] = round($point[1] + $edge['lift_m'], 6);
+                    $resource['rotation_deg'] = $edge['rotation_deg'];
+                    $basis .= " Nguồn ghi nó dựng đứng ({$placement['pose']}): tấm đứng trên cạnh dài, mặt làm việc quay ra phía trước của {$anchor}.";
+                }
             }
         }
 
@@ -981,6 +1106,27 @@ final class Moto3DShotPlanner
     }
 
     /**
+     * @param  string  $pose  the pose word the first frame gives the prop
+     * @return ?array{lift_m: float, rotation_deg: list<int>} how a flat prop (its worked face up in the prop library) stands on its long edge with that face to the front of what holds it; null when the source does not say it stands or the prop has no such face
+     */
+    private static function onEdge(string $propId, string $pose, float $scale): ?array
+    {
+        $prop = Moto3DPropCatalog::prop($propId);
+
+        if (array_intersect(Moto3DFilmSet::words($pose), self::ON_EDGE_WORDS) === [] || ! is_numeric($prop['size_m'][2] ?? null)) {
+            return null;
+        }
+
+        foreach ((array) ($prop['points'] ?? []) as $point) {
+            if (($point['kind'] ?? null) === 'surface' && array_map('floatval', (array) ($point['normal'] ?? [])) === [0.0, 1.0, 0.0]) {
+                return ['lift_m' => (float) $prop['size_m'][2] * $scale / 2, 'rotation_deg' => [90, 0, 0]];
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * @param  array<string, mixed>  $component  a component of the environment instance
      * @return ?list<float> the support point of the component (its support anchor of the prop library, else the middle of its top), in the frame of the component
      */
@@ -1003,23 +1149,17 @@ final class Moto3DShotPlanner
         return [0.0, round($size[1], 6), 0.0];
     }
 
-    /**
-     * Places every part of a film shot that starts off the vehicle with no place (parent world, no position) and that its
-     * first frame puts in or on an object of the set (workpiece of the film-set rules): parented to the component of that
-     * object, its bottom on the support point, its middle over it, its longest horizontal side along the longest one of
-     * the support; with the assumption naming the placement it rests on. A part it puts on another design part (anchor
-     * part:Pnn) is parented to that part (filmMountedPart).
-     */
     private static function filmParts(array &$w): void
     {
         $workpiece = (array) (Moto3DFilmSet::rules()['workpiece'] ?? []);
+        $rest = self::vehicleRest($w);
 
         foreach ($w['draft']['document']['initial_state']['parts'] as $index => $state) {
             $ref = 'part:'.$state['part_id'];
             $placement = $w['placements'][$ref] ?? null;
             $anchor = is_array($placement) ? (string) ($placement['anchor_ref'] ?? '') : '';
 
-            if ($state['parent'] !== 'world' || isset($state['position']) || ! in_array($placement['relation'] ?? null, (array) ($workpiece['relations'] ?? []), true)) {
+            if ($state['parent'] !== 'world' || isset($state['position']) || ! in_array($placement['relation'] ?? null, (array) ($workpiece['relations'] ?? []), true) || $ref === ($rest['ref'] ?? null)) {
                 continue;
             }
 
@@ -1047,14 +1187,106 @@ final class Moto3DShotPlanner
             $w['draft']['document']['assumptions'][] = ['path' => "initial_state.parts.{$state['part_id']}", 'value' => 'object:'.$componentId,
                 'basis' => "Khung đầu của shot ghi {$ref} {$placement['relation']} {$anchor}: đặt đáy part lên điểm đỡ của {$anchor}, cạnh dài theo cạnh dài của vật đỡ (film-set workpiece, ".Moto3DFilmSet::VERSION.').'];
         }
+
+        if ($rest !== null) {
+            self::restVehicle($w, $rest);
+        }
     }
 
     /**
-     * Parents a part the first frame of a film shot puts on another design part (a workpiece relation, anchor part:Pnn) to
-     * that part at the pose the design fits it in: its design position less that of the host, in the frame of the host;
-     * only when the first frame shows the host and both parts turn about the vertical alone. The assumption names the
-     * placement it follows.
+     * @return ?array{ref: string, root: ?string, anchor: string, relation: string, shots: list<string>, views: list<array<string, mixed>>, component: array<string, mixed>, point: list<float>} what holds the vehicle at the first frame (Moto3DFilmSet::restView(), over the shots of the group when the context gives it) with the component built for it and its support point, in the frame of that component; null when the source puts neither the vehicle nor the part it is built on in or on an object of the set, or (for the vehicle itself) on one no profile says carries anything
      */
+    private static function vehicleRest(array $w): ?array
+    {
+        $native = $w['shot']['native_source'] ?? null;
+        $rest = is_array($native) && $w['presentation'] === 'physical' ? ($w['group']['rest'] ?? Moto3DFilmSet::restView((string) $w['shot_id'], [$native], array_values($w['model_parts']))) : null;
+        $support = is_array($rest) ? ($w['film_set'][$rest['anchor']] ?? null) : null;
+        $ref = (string) ($support['runtime_ref'] ?? '');
+        $component = str_starts_with($ref, 'object:') ? ($w['components'][substr($ref, 7)] ?? null) : null;
+        $name = (string) ($support['profile']['support_anchor'] ?? '');
+        $point = is_array($component) ? self::supportPoint($component, $name) : null;
+
+        return $point === null || ($rest['ref'] === 'vehicle' && $name === '') ? null : $rest + ['component' => $component, 'point' => $point];
+    }
+
+    /**
+     * Stands the vehicle on the object that holds it: the middle of the whole vehicle over the support point, the lowest
+     * of what is mounted on it at the first frame on that point, its length along the length of the object, its front to
+     * the end the texts of the shots on that object ask for. The part the vehicle is built on goes to its own place on
+     * it, so everything fitted to either meets in one frame.
+     *
+     * @param  array<string, mixed>  $rest  vehicleRest()
+     */
+    private static function restVehicle(array &$w, array $rest): void
+    {
+        $states = array_column($w['draft']['document']['initial_state']['parts'], null, 'part_id');
+        $aboard = static function (string $id) use ($states, $rest): bool {
+            $seen = [];
+
+            while (($states[$id]['visible'] ?? false) === true && ! isset($seen[$id])) {
+                $seen[$id] = true;
+
+                if ($id === $rest['root'] || $states[$id]['parent'] === 'vehicle') {
+                    return true;
+                }
+
+                $id = str_starts_with((string) $states[$id]['parent'], 'part:') ? substr((string) $states[$id]['parent'], 5) : '';
+            }
+
+            return false;
+        };
+        $boxes = array_map(static fn (array $part): array => Moto3DCoordinates::extentToThreeBox($part['extent_mm'], $w['anchor']), array_filter($w['model_parts'], static fn (array $part): bool => is_array($part['extent_mm'] ?? null)));
+        $mounted = array_filter($boxes, static fn (string $id): bool => $aboard($id), ARRAY_FILTER_USE_KEY);
+
+        if ($mounted === []) {
+            return;
+        }
+
+        $edge = static fn (string $side, int $axis): float => $side === 'min' ? min(array_map(static fn (array $box): float => $box['min'][$axis], $boxes)) : max(array_map(static fn (array $box): float => $box['max'][$axis], $boxes));
+        $low = min(array_map(static fn (array $box): float => $box['min'][1], $mounted));
+        $middle = [($edge('min', 0) + $edge('max', 0)) / 2, $low, ($edge('min', 2) + $edge('max', 2)) / 2];
+        $component = $rest['component'];
+        $base = (float) ($component['heading_deg'] ?? 0);
+        $yaw = Moto3DFilmSet::workpieceYaw($edge('max', 0) - $edge('min', 0), $edge('max', 2) - $edge('min', 2), (float) $component['size'][0], (float) $component['size'][2]);
+        $ends = [];
+
+        foreach ([$yaw, $yaw + 180.0] as $turn) {
+            $heading = round(Moto3DCoordinates::normalizeDeg($base + $turn), 4);
+            $off = array_map(static fn (array $view): array => [min(array_map(static fn (float $wanted): float => abs(fmod(fmod($heading - $wanted, 360.0) + 540.0, 360.0) - 180.0), $view['headings'])), (float) $view['tolerance_deg']], $rest['views']);
+            $ends[] = ['turn' => $turn, 'heading' => $heading, 'rank' => [count(array_filter($off, static fn (array $row): bool => $row[0] > $row[1])), round(array_sum(array_column($off, 0)), 4)]];
+        }
+
+        $decided = $ends[0]['rank'] !== $ends[1]['rank'];
+        $end = $ends[0]['rank'] <= $ends[1]['rank'] ? $ends[0] : $ends[1];
+        $turned = Moto3DCoordinates::rotateByHeading($middle, $end['turn']);
+        $origin = [$rest['point'][0] - $turned[0], $rest['point'][1] - $turned[1], $rest['point'][2] - $turned[2]];
+        $carried = Moto3DCoordinates::rotateByHeading($origin, $base);
+        $position = array_map([self::class, 'r6'], [(float) $component['position'][0] + $carried[0], (float) $component['position'][1] + $carried[1], (float) $component['position'][2] + $carried[2]]);
+        $w['draft']['document']['vehicle'] = array_replace($w['draft']['document']['vehicle'], ['position' => $position, 'heading_deg' => $end['heading']]);
+        $w['draft']['fixed']['values'] = array_replace($w['draft']['fixed']['values'], ['/vehicle/position' => $position, '/vehicle/heading_deg' => $end['heading']]);
+        $words = $rest['ref'] === 'vehicle' ? 'xe' : "{$rest['ref']} (part mang cả xe)";
+        $w['draft']['document']['assumptions'][] = ['path' => 'vehicle.position', 'value' => $position,
+            'basis' => "Khung đầu của shot ghi {$words} {$rest['relation']} {$rest['anchor']}: cả xe đứng trên điểm đỡ của {$rest['anchor']}, giữa xe trên điểm đó, chi tiết thấp nhất đang lắp trên xe chạm mặt đỡ (film-set workpiece, ".Moto3DFilmSet::VERSION.').'];
+        $w['draft']['document']['assumptions'][] = ['path' => 'vehicle.heading_deg', 'value' => $end['heading'],
+            'basis' => "Chiều dài xe theo chiều dài của {$rest['anchor']}; ".($decided
+                ? 'đầu xe quay về phía lời nguồn của các shot trên vật đỡ này cần: '.implode('; ', array_map(static fn (array $view): string => "{$view['shot_id']} \"".implode('", "', array_unique(array_column($view['evidence'], 'phrase'))).'"', $rest['views'])).'.'
+                : 'nguồn không cho biết đầu xe quay về đầu nào của vật đỡ, nên giữ chiều mặc định.').' (film-set workpiece, subject_views, '.Moto3DFilmSet::VERSION.').'];
+
+        foreach ($w['draft']['document']['initial_state']['parts'] as $index => $state) {
+            if ('part:'.$state['part_id'] !== $rest['ref'] || $state['parent'] !== 'world' || ! is_array($w['model_parts'][$state['part_id']]['transform']['position'] ?? null)) {
+                continue;
+            }
+
+            $transform = $w['model_parts'][$state['part_id']]['transform'];
+            $at = Moto3DCoordinates::rotateByHeading(array_map('floatval', $transform['position']), $end['turn']);
+            $w['draft']['document']['initial_state']['parts'][$index]['parent'] = 'object:'.$component['id'];
+            $w['draft']['document']['initial_state']['parts'][$index]['position'] = array_map([self::class, 'r6'], [$origin[0] + $at[0], $origin[1] + $at[1], $origin[2] + $at[2]]);
+            $w['draft']['document']['initial_state']['parts'][$index]['rotation_deg'] = [0.0, self::r6(Moto3DCoordinates::normalizeDeg((float) ($transform['rotation_deg'][1] ?? 0) + $end['turn'])), 0.0];
+            $w['draft']['document']['assumptions'][] = ['path' => "initial_state.parts.{$state['part_id']}", 'value' => 'object:'.$component['id'],
+                'basis' => "Khung đầu của shot ghi {$rest['ref']} {$rest['relation']} {$rest['anchor']}: part mang cả xe nên đứng đúng chỗ của nó trên xe, cùng một hệ với mọi chi tiết đang lắp trên xe (film-set workpiece, ".Moto3DFilmSet::VERSION.').'];
+        }
+    }
+
     private static function filmMountedPart(array &$w, int $index, string $partId, string $anchor, string $relation): void
     {
         $hostId = substr($anchor, 5);
@@ -1083,11 +1315,6 @@ final class Moto3DShotPlanner
             'basis' => "Khung đầu của shot ghi part:{$partId} {$relation} {$anchor}: gắn part vào {$anchor} đúng chỗ lắp của thiết kế (vị trí thiết kế của part trừ vị trí thiết kế của {$anchor}, trong khung của {$anchor}) (film-set workpiece, ".Moto3DFilmSet::VERSION.').'];
     }
 
-    /**
-     * Makes the tool of every prop of a film shot that its first frame shows and no binding used, so the set shows what
-     * the source places in it: each prop of in_frame, and each prop the first frame puts on or in the hands of a person
-     * of the shot (worn_by, held_by), which goes where that person goes.
-     */
     private static function filmProps(array &$w): void
     {
         $people = array_map('strval', (array) ($w['draft']['context']['characters'] ?? []));
@@ -1106,14 +1333,6 @@ final class Moto3DShotPlanner
         }
     }
 
-    /**
-     * What the shot before leaves on the people and the targets of this shot (continuity_in carried,
-     * Video3DShotService::carriedAt()) and this shot opens with, before any binding takes a hand: a prop a person of
-     * this shot holds at that end stays in that hand when the first frame of this shot puts it in their hands too
-     * (held_by them); a piece of gear they wear stays on its slot unless the first frame of this shot says where that
-     * prop is (filmProps() reads it then); a mark stays on its target (kept by carriedOut() when the target is there).
-     * Each keeps where it comes from.
-     */
     private static function carriedIn(array &$w): void
     {
         $carried = (array) ($w['continuity']['carried'] ?? []);
@@ -1155,14 +1374,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * Puts what the shot opens with into initial_state.carried of the plan draft (plan 1.3.0) once the first frame is
-     * applied: a prop still held when its resource starts in that hand, a piece of gear when its resource is there, a
-     * mark when its target is there (a part of the model, a prop resource of the shot, a component of the set when
-     * the shot before stands in the same set). The plan of another contract has no such field and is left as it is.
-     * A prop the first frame of this shot puts on or in the hands of a person whom the shot before ends without it,
-     * across a boundary that carries state in (continuity_in), is a planner.continuity_conflict at that placement: the
-     * sources stage it anew between the two shots; the source wins, and the render policy decides whether it refuses.
-     *
      * @return list<array<string, mixed>> the planner.continuity_conflict problems
      */
     private static function carriedOut(array &$w): array
@@ -1300,7 +1511,7 @@ final class Moto3DShotPlanner
             return $row;
         }
 
-        $behavior = (array) Moto3DBehaviorCatalog::behavior((string) $read['behavior_id']);
+        $behavior = (array) self::pinnedBehavior($w, (string) $read['behavior_id']);
         $plan = $recipe === null ? (array) Moto3DPlanningRules::behavior((string) $read['behavior_id']) : ['roles' => [], 'parameters' => [], 'open' => (array) $recipe['open']];
         $ctx = ['clause' => $clause, 'step' => $step, 'step_index' => $stepIndex, 'actor' => $actor, 'binding' => $binding, 'about' => $about, 'situation' => $situation];
         if ($native === null) {
@@ -1347,6 +1558,14 @@ final class Moto3DShotPlanner
             }
         }
 
+        if ($row['problems'] === [] && $native !== null && $recipe === null && $native['phase'] !== 'whole') {
+            self::actionClock($w, $row, $native, $stepIndex, $about);
+        }
+
+        if ($row['problems'] === [] && $native !== null) {
+            self::sourceHands($w, $row, $behavior, $native, $about, $stepIndex);
+        }
+
         if ($row['problems'] === [] && $recipe === null) {
             self::parameters($w, $row, (array) $plan['parameters'], $ctx);
             self::rideOnFrom($w, $row, $ctx);
@@ -1359,7 +1578,11 @@ final class Moto3DShotPlanner
 
         if ($row['behavior_id'] === 'draw_stroke') {
             $tool = $row['objects']['tool'] ?? null;
-            if (is_string($tool) && isset($w['resources'][$tool]) && ! isset($w['resources'][$tool]['rotation_deg'])) {
+            if (is_string($tool) && self::heldAsFitted($w, $tool)) {
+                $w['execution_version'] = Moto3DExecutionCheck::HOLDS_VERSION;
+                self::strokeWidth($w, $row, $tool);
+                $w['resources'][$tool]['assumption'] = trim((string) ($w['resources'][$tool]['assumption'] ?? '').' Tư thế cầm để viết: các ngón cầm đúng chỗ cầm của đạo cụ trong thư viện động tác, bút nghiêng '.(int) Moto3DBehaviorCompiler::WRITING_LEAN_DEG.'° so với pháp tuyến của mặt vẽ, về phía vai của tay cầm bút; bàn tay ở phía trước mặt vẽ.');
+            } elseif (is_string($tool) && isset($w['resources'][$tool]) && ! isset($w['resources'][$tool]['rotation_deg'])) {
                 $w['resources'][$tool]['rotation_deg'] = (array) (Moto3DPlanningRules::allocation()['geometry']['writing_rotation_deg'] ?? [0, 0, 45]);
                 $w['resources'][$tool]['assumption'] = trim((string) ($w['resources'][$tool]['assumption'] ?? '').' Tư thế cầm để viết: thân bút nghiêng lên 45°, đầu bút vẫn đi theo nét vẽ.');
             }
@@ -1373,20 +1596,143 @@ final class Moto3DShotPlanner
     }
 
     /**
+     * @param  array<string, mixed>  $row  a draw_stroke binding whose tool is held as fitted; its line becomes as wide as the tip of the tool where neither the source nor the rules say a width and the tip is wider than the width the library draws with
+     */
+    private static function strokeWidth(array &$w, array &$row, string $tool): void
+    {
+        $range = (array) (self::pinnedBehavior($w, 'draw_stroke')['parameters']['properties']['width_m'] ?? []);
+        $prop = (string) $w['resources'][$tool]['prop_id'];
+        $tip = Moto3DPropCatalog::tipWidth($prop, (float) ($w['resources'][$tool]['scale'] ?? 1.0));
+
+        if (isset($row['parameters']['width_m']) || $tip === null || ! isset($range['default'], $range['maximum']) || $tip <= (float) $range['default']) {
+            return;
+        }
+
+        $row['parameters']['width_m'] = self::r6(min($tip, (float) $range['maximum']));
+        $w['execution_draft']['document']['assumptions'][] = ['path' => "/bindings/{$row['index']}/parameters/width_m", 'basis' => 'Nguồn không ghi bề rộng nét: nét rộng bằng đầu của đạo cụ '.$prop.' trong thư viện ('.round($tip * 1000, 2).' mm).'];
+    }
+
+    /** @return bool whether the behavior library of the shot says where one hand holds a prop of the shot, for a drawing behavior that takes it there (draw_stroke 2) */
+    private static function heldAsFitted(array $w, string $tool): bool
+    {
+        $holds = Moto3DBehaviorCatalog::propHolds(is_array($w['shot']['film_set'] ?? null) ? Moto3DBehaviorCatalog::filmSha256() : null);
+
+        return (int) (self::pinnedBehavior($w, 'draw_stroke')['version'] ?? 1) >= 2 && isset($w['resources'][$tool]['prop_id'], $holds['props'][(string) $w['resources'][$tool]['prop_id']]['one']);
+    }
+
+    /**
+     * @param  array<string, mixed>  $row  the binding being read
+     * @param  array<string, mixed>  $native  a source action the behavior the source pins plays on a range of its clock across a cut (Moto3DFilmSet::carriesAcrossCut())
+     * @param  array<string, mixed>  $about
+     */
+    private static function actionClock(array $w, array &$row, array $native, int $stepIndex, array $about): void
+    {
+        $pointer = self::shotPointer($w)."/actions/{$stepIndex}";
+
+        foreach (['action_id', 'phase', 'progress_start_ms', 'progress_end_ms', 'duration_ms'] as $field) {
+            $row['evidence'][] = ['source' => 'shot', 'pointer' => "{$pointer}/{$field}", 'value' => $native[$field]];
+        }
+
+        $start = (int) $native['progress_start_ms'];
+
+        if ($start === 0) {
+            return;
+        }
+
+        $duration = max(1, (int) $native['duration_ms']);
+        $said = "{$native['action_id']} {$native['operation']} của {$row['binding_id']} tiếp đồng hồ action ở {$start}/{$duration} ms ({$native['phase']})";
+
+        if (! is_array($w['continuity'] ?? null)) {
+            $row['problems'][] = self::problem('planner.sources_not_ready', "{$said} nhưng chưa có trạng thái cuối của shot trước để nối (shot trước chưa có kế hoạch): chỗ đứng, hướng xe, máy và đèn phải lấy từ đó — không tự dựng lại, không diễn lại từ đầu; lập kế hoạch shot trước rồi lập lại shot này.", ['path' => "{$pointer}/progress_start_ms", 'source_action_id' => $native['action_id'], 'expected' => $start, 'actual' => null] + $about);
+
+            return;
+        }
+
+        $previous = (string) ($w['continuity']['shot_id'] ?? '');
+        $tolerance = (float) (Moto3DTolerances::get('continuity', $w['film_set'] === [] ? null : Moto3DTolerances::filmSha256())['progress'] ?? 0.0);
+        $links = array_values(array_filter((array) ($w['continuity']['links'] ?? []), static fn (mixed $link): bool => is_array($link)
+            && ($link['continues']['shot_id'] ?? null) === $w['shot_id'] && ($link['continues']['binding_id'] ?? null) === $row['binding_id']));
+
+        if ($links === []) {
+            $row['problems'][] = self::problem('planner.continuity_conflict', "{$said} nhưng shot trước {$previous} không có binding nào nối tới nó: shot trước không giữ action này (action khác) — không coi là một action, không diễn lại từ đầu.", ['path' => "{$pointer}/progress_start_ms", 'source_action_id' => $native['action_id'], 'expected' => $start, 'actual' => null] + $about);
+
+            return;
+        }
+
+        foreach ($links as $link) {
+            $carried = (float) ($link['continues']['progress_from'] ?? -1.0);
+            $gap = $carried - $start / $duration;
+
+            if (abs($gap) > $tolerance) {
+                $row['problems'][] = self::problem('planner.continuity_conflict', "{$said} nhưng {$link['binding_id']} của shot {$previous} dừng ở ".(int) round($carried * $duration)."/{$duration} ms: hai đoạn ".($gap > 0 ? 'trùng nhau' : 'hở nhau').' '.abs((int) round($gap * $duration)).' ms — hai shot phải lấy hai khoảng liền nhau của cùng một action.', ['path' => "{$pointer}/progress_start_ms", 'source_action_id' => $native['action_id'], 'expected' => $start, 'actual' => (int) round($carried * $duration)] + $about);
+            }
+        }
+    }
+
+    private static function pinnedBehavior(array $w, string $id): ?array
+    {
+        return Moto3DBehaviorCatalog::behavior($id, is_array($w['shot']['film_set'] ?? null) ? Moto3DBehaviorCatalog::filmSha256() : null);
+    }
+
+    private static function sourceHands(array &$w, array &$row, array $behavior, array $native, array $about, int $stepIndex): void
+    {
+        $hand = $native['hand'] ?? null;
+
+        if (! in_array($hand, ['both', 'left', 'right'], true)) {
+            return;
+        }
+
+        $held = Moto3DBehaviorCatalog::held($behavior);
+        $carried = array_values(array_filter(array_map(static fn (string $role): mixed => $row['objects'][$role] ?? null, $held === null ? [] : $held['roles']), 'is_string'));
+        $properties = (array) ($behavior['parameters']['properties'] ?? []);
+        $modes = (array) ($properties['hands']['enum'] ?? []);
+        $evidence = ['source' => 'shot', 'pointer' => self::shotPointer($w)."/actions/{$stepIndex}/hand", 'value' => $hand];
+
+        if ($hand !== 'both') {
+            if (count($carried) === 1 && in_array('one', $modes, true) && isset($properties['hand'])) {
+                $row['parameters']['hands'] = 'one';
+                $row['parameters']['hand'] = $hand === 'left' ? 'hand_l' : 'hand_r';
+                $row['evidence'][] = $evidence;
+            }
+
+            return;
+        }
+
+        if (in_array('two', $modes, true)) {
+            if (count($carried) <= 1) {
+                $row['parameters']['hands'] = 'two';
+                $row['evidence'][] = $evidence;
+            }
+
+            return;
+        }
+
+        if (isset($properties['hand'])) {
+            $row['problems'][] = self::problem('planner.unsupported_action', "{$native['action_id']} {$native['operation']}: nguồn ghi hai tay cùng làm (hand both), động tác {$behavior['id']} của thư viện chỉ điều khiển một tay — chưa hỗ trợ, không lặng lẽ bỏ một tay.", ['path' => $evidence['pointer'], 'source_action_id' => $native['action_id'], 'actual' => $hand] + $about);
+        }
+    }
+
+    /**
      * @param  ?array<string, mixed>  $recipe  the runtime recipe of the film set rules that plays the operation, null when none
      */
     private static function nativeReading(array $action, ?array $recipe = null): array
     {
         if ($recipe !== null) {
-            $reason = $action['phase'] !== 'whole' && ($recipe['continuation'] ?? false) !== true ? 'Recipe '.$recipe['id'].' không giữ được action qua cut; không chạy lại từ đầu.' : null;
+            $reason = match (true) {
+                ! in_array($recipe['behavior_id'] ?? null, Moto3DBehaviorCatalog::ids(Moto3DBehaviorCatalog::filmSha256()), true) => 'Recipe '.$recipe['id'].' trỏ tới behavior '.json_encode($recipe['behavior_id'] ?? null).' mà thư viện động tác '.Moto3DBehaviorCatalog::version(Moto3DBehaviorCatalog::filmSha256()).' của execution không có.',
+                ! Moto3DBehaviorCompiler::compiles($recipe['behavior_id']) => 'Recipe '.$recipe['id'].' trỏ tới behavior '.$recipe['behavior_id'].' mà bộ biên dịch 3D chưa dựng được.',
+                $action['phase'] !== 'whole' && ($recipe['continuation'] ?? false) !== true => 'Recipe '.$recipe['id'].' không giữ được action qua cut; không chạy lại từ đầu.',
+                default => null,
+            };
 
             return ['status' => $reason === null ? 'ok' : 'unsupported', 'behavior_id' => (string) $recipe['behavior_id'], 'rule_id' => 'film_recipe:'.$recipe['id'], 'reason' => $reason ?? (string) $recipe['basis'], 'matches' => []];
         }
 
         $behavior = $action['execution']['behavior_id'] ?? null;
         $reason = match (true) {
-            $action['phase'] !== 'whole' => 'Bộ thực thi chưa giữ được hình học trung gian của action qua cut; không chạy lại từ đầu.',
-            ! is_string($behavior) || ! in_array($behavior, Moto3DBehaviorCatalog::ids(), true) => 'Operation chưa có behavior thực thi trong catalog đã ghim.',
+            $action['phase'] !== 'whole' && ! Moto3DFilmSet::carriesAcrossCut($behavior) => 'Bộ thực thi chưa giữ được hình học trung gian của action qua cut; không chạy lại từ đầu.',
+            ! is_string($behavior) || ! in_array($behavior, Moto3DBehaviorCatalog::ids(Moto3DBehaviorCatalog::filmSha256()), true) => 'Operation chưa có behavior thực thi trong catalog đã ghim.',
+            ! Moto3DBehaviorCompiler::compiles($behavior) => 'Behavior '.$behavior.' có trong catalog đã ghim nhưng bộ biên dịch 3D chưa dựng được.',
             ($action['execution']['missing'] ?? []) !== [] => 'Operation còn thiếu binding hoặc converter đã được nguồn ghi nhận.',
             default => null,
         };
@@ -1408,13 +1754,13 @@ final class Moto3DShotPlanner
             $type = $w['film_set'][$ref]['profile']['component_type'] ?? null;
 
             return is_string($type) ? $type : null;
-        });
+        }, (array) ($w['shot']['native_source'] ?? []));
     }
 
     /**
      * @param  array<string, mixed>  $recipe
      * @param  array<string, mixed>  $action  the source action
-     * @return array<string, mixed> what is kept beside the binding: the recipe and the behavior it plays, the source operation and behavior it stands for (unchanged), the release of the film set rules and of the behavior library, and the evidence
+     * @return array<string, mixed> what is kept beside the binding: the recipe and the behavior it plays, the source operation, behavior and support status it stands for (the assessment of the source, unchanged), the release of the film set rules and of the behavior library, and the evidence
      */
     private static function recipeRecord(array $recipe, array $action, string $pointer): array
     {
@@ -1423,6 +1769,7 @@ final class Moto3DShotPlanner
             'behavior_id' => (string) $recipe['behavior_id'],
             'source_operation' => (string) $action['operation'],
             'source_behavior_id' => $action['execution']['behavior_id'] ?? null,
+            'source_support_status' => $action['execution']['support_status'] ?? null,
             'film_set' => Moto3DFilmSet::pin(),
             'behaviors' => Moto3DBehaviorCatalog::pin(Moto3DBehaviorCatalog::filmSha256()),
             'evidence' => [$pointer, 'environment/film_set/recipes/'.$recipe['id']],
@@ -1431,11 +1778,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * The roles a recipe gives its behavior: a role of the source binding (source_role, its bound reference; a prop or an
-     * object through the film set), the staged reference of a source role (source_staging), the moving head a set
-     * component carries (machine_head: the prop of the recipe on the anchor of the component, made once), the object a
-     * part rests on (part_support), or a role the planning rules resolve (rider_point and the other kinds of roles()).
-     *
      * @param  array<string, mixed>  $behavior
      * @param  array<string, mixed>  $recipe
      * @param  array<string, mixed>  $action  the source action
@@ -1487,9 +1829,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * The moving head a set component carries for a recipe: the prop the recipe names, on the anchor of the component of
-     * the prop library, made once per prop (tool:<prop_id>).
-     *
      * @return ?string the tool, null when the role is not a component or its type has no such anchor
      */
     private static function machineHead(array &$w, string $machine, string $anchor, string $propId): ?string
@@ -1517,10 +1856,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * The parameters a recipe gives its behavior: the path on the top face of a part (face_path) and its normal
-     * (face_normal), the seat of a held material in the recess of a part (face_seat), the speed of the planning allocation
-     * (speed), the progress of the action clock the shot holds (action_progress), the turn of a ride (ride_turn).
-     *
      * @param  array<string, mixed>  $recipe
      * @param  array<string, mixed>  $ctx
      */
@@ -1628,9 +1963,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * The seat of a strip of material in a recess of a face: the line of the face path from its root nearest the middle of
-     * the face (the line a fan and a single recess share), with the length of the material at its scale centred on it.
-     *
      * @param  array{path: list<list<float>>}  $face
      * @return ?array{0: list<float>, 1: list<float>} the two ends of the material on the face, in the frame of the face; null when the material has no size
      */
@@ -1729,21 +2061,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * The group of shots a vehicle rides through without stopping: the run of shots of one set around a shot in which each
-     * opens on the one before it (its transition_in names that shot and is none of the STATE_BREAKS) with the vehicle carried
-     * on — an action that moves the vehicle goes on across the cut (the same source action in both, with the vehicle among
-     * its subjects) or the source opens it on the vehicle still moving (Moto3DFilmShotSource::opensMoving()). The group is
-     * solved as one: the heading of the vehicle is a function of the action clock alone (a ride turns evenly over its whole
-     * action, ride_paths), so the side an arc turns to (a text that names none) and the heading the first shot opens with
-     * are chosen so that the view the composition of every shot of the group names (Moto3DFilmSet::subjectView()) holds at
-     * the opening and the closing of that shot and a shot whose next shot opens in another zone of the set rides toward
-     * that zone (groupHeadings()): the default side of the rules when some heading holds all of it with it, else the other; the headings of the first shot are the ones within tolerance_deg of every view, the smallest largest
-     * deviation first (HEADING_STEP_DEG grid, at most GROUP_HEADINGS of them, spread over the range), or the one that leaves
-     * the views least when none holds them all. A ride that ends a shot whose next shot opens on the vehicle still moving
-     * without continuing it eases, as one profile of its action clock in every shot it plays, evenly from the start of the
-     * action to the end of that shot (the gentlest even ease; eases, the speed added by the caller: the speed that next
-     * shot enters at, Video3DShotService::groupFrom()), so the cut neither stops nor jumps it.
-     *
      * @param  string  $shotId  the shot being planned
      * @param  list<array<string, mixed>>  $shots  the shots of the handoff (Video3DSourceService::forExecution() shot) of the run of one set around it, in film order
      * @return ?array{shots: list<string>, first: string, turns: array<string, array{side: string, deg: float, basis: string}>, headings: ?array{values: list<float>, deviation_deg: float, tolerance_deg: float, holds: bool, views: list<array<string, mixed>>, basis: string}, eases: array<string, array{from_ms: int, to_ms: int, shot_id: string, into: string}>} headings for the first shot only; null when the shot is in no group (no vehicle is carried across a cut into or out of it)
@@ -1765,7 +2082,7 @@ final class Moto3DShotPlanner
 
             $moves = static fn (array $shot): array => array_values(array_map(static fn (array $action): string => (string) $action['source_action_id'], array_filter((array) ($shot['actions'] ?? []), static fn (mixed $action): bool => is_array($action) && is_string($action['source_action_id'] ?? null) && in_array('vehicle', (array) ($action['subject_refs'] ?? []), true))));
             $continues = array_intersect($moves($before), $moves($after)) !== [];
-            $moving = Moto3DFilmShotSource::opensMoving($after, (string) $before['id']);
+            $moving = Moto3DFilmShotSource::opensMoving($after, (string) $before['id'], $before);
 
             return ['carries' => $continues || $moving, 'continues' => $continues, 'moving' => $moving];
         };
@@ -2105,8 +2422,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * Resolves every role the rules give the behavior: props first (they need only the clause), then the others in the order of the rules, a role waiting on another one until that one is resolved.
-     *
      * @param  array<string, mixed>  $behavior  the library entry
      * @param  array<string, list<array<string, mixed>>>  $roles  the role options of the rules
      */
@@ -2238,7 +2553,7 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * @param  array<string, mixed>  $option  one way to fill a role (from: prop, set_object, set_joint, seat_support, character_named, vehicle_named, vehicle, vehicle_if, light, work_part, work_connection, camera_part_connection, joint_child_part, frame_point, support, rider_point, gear, worn, earlier_resource, earlier_support, earlier_destination, part_kind, joint_part, part_connection)
+     * @param  array<string, mixed>  $option  one way to fill a role (from: prop, set_object, set_joint, seat_support, character_named, vehicle_named, vehicle, vehicle_if, light, work_part, work_connection, camera_part_connection, joint_child_part, frame_point, support, rider_point, subject_point, gear, worn, earlier_resource, earlier_support, earlier_destination, part_kind, joint_part, part_connection)
      * @return array{status: 'ok'|'missing'|'ambiguous', ref?: string, evidence?: list<array<string, mixed>>, candidates?: list<string>, why?: string, resource?: string, hint?: string, unplaced?: array<string, mixed>}
      */
     private static function resolve(array &$w, array &$row, string $role, array $option, array $behavior, array $ctx): array
@@ -2404,6 +2719,9 @@ final class Moto3DShotPlanner
             case 'rider_point':
                 return self::riderPoint($w, (string) ($option['kind'] ?? ''), is_string($option['side'] ?? null) ? $option['side'] : null);
 
+            case 'subject_point':
+                return self::subjectPoint($w, array_values(array_map('strval', (array) ($option['kinds'] ?? []))), $ctx);
+
             case 'gear':
                 return self::gear($w, $row, (string) ($option['slot'] ?? ''), $ctx, false);
 
@@ -2494,8 +2812,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * A prop of the shot, made once per prop (id tool:<prop_id>, the same in every shot) with the parent the rules suggest for its first use: the actor's free hand, the object or part of another role (filled once that role is resolved), the vehicle, else the world for the solver to place.
-     *
      * @return array{status: 'ok', ref: string, evidence: list<array<string, mixed>>, resource: string, hint: string}
      */
     private static function prop(array &$w, array $row, string $propId, string $start, array $ctx): array
@@ -2543,9 +2859,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * The hand the source names for the tool of an action of a film shot (its native source): an action whose hand is
-     * left or right holds the prop its tool role binds (execution.bindings, behavior_role tool, status bound) in that hand.
-     *
      * @return array<string, array{hand: string, action_id: string, pointer: string}> by the runtime reference of the prop (the film set registry)
      */
     private static function namedHands(array $w): array
@@ -2559,9 +2872,13 @@ final class Moto3DShotPlanner
                 default => null,
             };
 
+            $behavior = $hand !== null && is_string($action['execution']['behavior_id'] ?? null) ? self::pinnedBehavior($w, $action['execution']['behavior_id']) : null;
+            $held = $behavior === null ? null : Moto3DBehaviorCatalog::held($behavior);
+            $roles = ['tool', ...($held === null ? [] : $held['roles'])];
+
             foreach ($hand === null ? [] : (array) ($action['execution']['bindings'] ?? []) as $binding) {
-                $runtime = is_array($binding) && ($binding['behavior_role'] ?? null) === 'tool' && ($binding['status'] ?? null) === 'bound' && is_string($binding['staging_ref'] ?? null)
-                    ? ($w['film_set'][$binding['staging_ref']]['runtime_ref'] ?? null)
+                $runtime = is_array($binding) && in_array($binding['behavior_role'] ?? null, $roles, true) && ($binding['status'] ?? null) === 'bound' && is_string($binding['staging_ref'] ?? null)
+                    ? ($w['film_set'][$binding['staging_ref']]['runtime_ref'] ?? (str_starts_with($binding['staging_ref'], 'part:') ? $binding['staging_ref'] : null))
                     : null;
 
                 if (is_string($runtime) && ! isset($named[$runtime])) {
@@ -2636,11 +2953,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * A seat of the set to sit down on or stand up from: the chairs and stools of the instance (seat_kind), kept to the one
-     * the clause names (narrowNamed()), then, for occupied (stand_up), to the one the actor sits on (their sit_down earlier
-     * in the shot, else the seat the shot before left them on), else to one nobody else sits on. Seats still alike are
-     * ambiguous; none is missing. The support point is the centre of the seat pan, at seat_height_m (else the height of the seat).
-     *
      * @param  array<string, mixed>  $option  occupied (bool)
      * @return array{status: 'ok'|'missing'|'ambiguous', ref?: string, evidence?: list<array<string, mixed>>, candidates?: list<string>, why?: string}
      */
@@ -2683,8 +2995,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * An object of the set for a role: of the kinds the rules accept (any when none), kept by the preferences of the rules in order — destination (the object the actor walked to earlier in the shot), named (most words of the clause in its name), shot (an object an earlier binding of the shot uses), presentation (its name has the word of how the vehicle is shown), props (its name shares a word with a prop of the binding), condition (in use) — until one is left. Names and conditions are compared as labels (equal tokens), never read for meaning.
-     *
      * @return array{status: 'ok'|'missing'|'ambiguous', ref?: string, evidence?: list<array<string, mixed>>, candidates?: list<string>, why?: string, unplaced?: array<string, mixed>}
      */
     private static function setObject(array $w, array $row, array $option, string $clause): array
@@ -2791,8 +3101,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * The design connection of a part — with that parent when one is given, else the only one of the part (of the kinds given) — as its interaction point in the vehicle frame (point:Jnn) or in the frame of the part (point:Jnn_Pnn).
-     *
      * @param  list<string>  $kinds
      * @return array{status: 'ok'|'missing'|'ambiguous', ref?: string, evidence?: list<array<string, mixed>>, candidates?: list<string>, why?: string}
      */
@@ -2872,14 +3180,8 @@ final class Moto3DShotPlanner
      */
     private static function riderPoint(array &$w, string $kind, ?string $side): array
     {
-        $hasSeat = array_filter($w['points'], static fn (array $point): bool => ($point['kind'] ?? null) === 'seat') !== [];
-
-        if ($kind === 'seat' && ! $hasSeat && isset($w['shot']['native_source'])) {
-            $seat = Moto3DInteractionPoints::seatOf(['parts' => array_values($w['model_parts']), 'coordinate' => ['x_anchor_mm' => $w['anchor']]]);
-
-            if ($seat !== null) {
-                $w['points'][$seat['id']] = $seat;
-            }
+        if ($kind === 'seat') {
+            self::seatPoint($w);
         }
 
         $found = [];
@@ -2906,9 +3208,65 @@ final class Moto3DShotPlanner
         return ['status' => 'ok', 'ref' => $found[0], 'evidence' => [['source' => 'design', 'pointer' => '/'.ltrim((string) ($from['pointer'] ?? ''), '/'), 'value' => $from['value'] ?? null]]];
     }
 
+    /** Adds the seat point the model gives its single seat part (Moto3DInteractionPoints::seatOf()) to the points of a film shot whose design gives none */
+    private static function seatPoint(array &$w): void
+    {
+        $hasSeat = array_filter($w['points'], static fn (array $point): bool => ($point['kind'] ?? null) === 'seat') !== [];
+
+        if (! $hasSeat && isset($w['shot']['native_source'])) {
+            $seat = Moto3DInteractionPoints::seatOf(['parts' => array_values($w['model_parts']), 'coordinate' => ['x_anchor_mm' => $w['anchor']]]);
+
+            if ($seat !== null) {
+                $w['points'][$seat['id']] = $seat;
+            }
+        }
+    }
+
     /**
-     * The gear of a slot (head, hand_l, hand_r): for a binding that puts it on, the gear the clause names or the actor wears at the end of the shot, held at the start in the hand the allocation gives; for a worn role, the gear the actor wears from the start (continuity_start), on the vehicle for a rider seated at the start, the gloves on the hands.
-     *
+     * @param  list<string>  $kinds  the kinds of point the role takes
+     * @param  array<string, mixed>  $ctx  with the source action (native) and its index (step_index)
+     * @return array{status: 'ok'|'missing'|'ambiguous', ref?: string, evidence?: list<array<string, mixed>>, candidates?: list<string>, why?: string} the one point of those kinds on a part the source action names as a subject (subject_refs), with the subject it was read from and the design evidence of the point
+     */
+    private static function subjectPoint(array &$w, array $kinds, array $ctx): array
+    {
+        $parts = [];
+
+        foreach ((array) (($ctx['native'] ?? [])['subject_refs'] ?? []) as $index => $ref) {
+            if (is_string($ref) && str_starts_with($ref, 'part:')) {
+                $parts[$ref] ??= (int) $index;
+            }
+        }
+
+        if ($parts === []) {
+            return ['status' => 'missing', 'why' => 'nguồn không nêu part nào là chủ thể của trạng thái'];
+        }
+
+        if (in_array('seat', $kinds, true)) {
+            self::seatPoint($w);
+        }
+
+        $found = [];
+
+        foreach ($w['points'] as $id => $point) {
+            if (in_array($point['kind'] ?? null, $kinds, true) && ! str_starts_with((string) $id, 'point:J') && isset($parts[(string) ($point['frame'] ?? '')])) {
+                $found[] = (string) $id;
+            }
+        }
+
+        if (count($found) !== 1) {
+            return $found === [] ? ['status' => 'missing', 'why' => 'part chủ thể '.implode(', ', array_keys($parts)).' không có điểm '.implode('/', $kinds)] : ['status' => 'ambiguous', 'candidates' => $found];
+        }
+
+        $frame = (string) $w['points'][$found[0]]['frame'];
+        $from = (array) (((array) ($w['points'][$found[0]]['evidence'] ?? []))[0] ?? []);
+
+        return ['status' => 'ok', 'ref' => $found[0], 'evidence' => [
+            ['source' => 'shot', 'pointer' => self::shotPointer($w).'/actions/'.(int) ($ctx['step_index'] ?? 0).'/subject_refs/'.$parts[$frame], 'value' => $frame],
+            ['source' => 'design', 'pointer' => '/'.ltrim((string) ($from['pointer'] ?? ''), '/'), 'value' => $from['value'] ?? null],
+        ]];
+    }
+
+    /**
      * @return array{status: 'ok'|'missing'|'ambiguous', ref?: string, evidence?: list<array<string, mixed>>, why?: string, resource?: string, hint?: string}
      */
     private static function gear(array &$w, array $row, string $slot, array $ctx, bool $worn): array
@@ -3008,9 +3366,6 @@ final class Moto3DShotPlanner
         return null;
     }
 
-    /**
-     * The parameters the rules decide for a binding: from the clause (choices), from the structured sources (engine, lights, seated, continues, portion and speed, joint id and limit, joint axis), and the screen state carried from an earlier gesture on the same screen. A value the rules cannot read is a problem; a value the rules leave at null is not written (the library default holds).
-     */
     private static function parameters(array &$w, array &$row, array $rules, array $ctx): void
     {
         $clause = (string) $ctx['clause'];
@@ -3244,11 +3599,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * Where a ride_in_stop that opens the shot at the speed the shot before hands the vehicle over at (carriedSpeed()) stops:
-     * the vehicle starts where that shot leaves it and rides on along its heading for the distance the ride covers
-     * (Moto3DBehaviorCompiler::rideInDistance()), so stop_at is that point. The compiler works the ride back from it to the
-     * place it was handed over at.
-     *
      * @param  array<string, mixed>  $ctx  binding: the binding of the execution draft
      */
     private static function rideOnFrom(array &$w, array &$row, array $ctx): void
@@ -3291,8 +3641,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * A seed for the solver, in the frame of the surface: a stroke on a design sketch (the shot presents the vehicle as a drawing) is the top profile of the drawn body parts from the approved design on the paper of the surface (Moto3DSketchPath; null when the design cannot define it), a signature on a sheet prop and any other stroke the geometry template of the allocation (a stroke across the top of an object of the set: along its width, a quarter of its depth toward its front edge); null when the surface gives no size (an object the set does not place).
-     *
      * @return ?list<list<float>>
      */
     private static function drawPath(array $w, string $surface, string $mark, string $clause = ''): ?array
@@ -3342,8 +3690,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * A seed for the solver: the path a cloth runs on a part, in the frame of the part — a ring on its outer face (the face of its thinnest side away from the middle of the vehicle) when the clause says it goes around, else a strip along its top from the design point of the part the clause names (or its front end) to its other design point (or its rear end).
-     *
      * @return ?array{path: list<list<float>>, normal: list<float>}
      */
     private static function wipePath(array $w, string $surface, string $clause): ?array
@@ -3414,8 +3760,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * A seed for the solver: an arc seam across the top of a part, in its frame, from the geometry template of the allocation.
-     *
      * @return ?list<list<float>>
      */
     private static function seamPath(array $w, string $target): ?array
@@ -3442,8 +3786,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * A seed for the solver on a screen of the set, in its frame, from the touch point the prop catalogue gives the screen component and the screen template of the allocation (offsets as shares of its width and height): touch_at (the touch point, the start of the measure for a drag), trace (a turn), measure_from / measure_to (a drag); null when the screen has no size in the set or the gesture does not use it.
-     *
      * @return list<float>|list<list<float>>|null
      */
     private static function screenSeed(array $w, array $row, string $from, string $end): ?array
@@ -3468,8 +3810,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * A seed for the solver: where a slide across the support ends, in the frame of the support (its top, a share of its depth past the middle), and the start of the object on the support when it has none (the same share on the other side).
-     *
      * @return ?list<float>
      */
     private static function slideTo(array &$w, array $row): ?array
@@ -3492,8 +3832,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * The rings a groove may cut on the face of each part it targets: the outer radius inside the face (the circle the face holds around the origin of the part, in the plane across the face normal, less GROOVE_EDGE_M), so the tool tip never leaves the part; the inner radius kept below it. The library defaults stay when the face is larger; a part with no extent keeps them too.
-     *
      * @param  array<string, mixed>  $behavior  the catalogue entry of machine_groove
      */
     private static function grooveRadii(array $w, array &$row, array $behavior): void
@@ -3531,9 +3869,6 @@ final class Moto3DShotPlanner
         }
     }
 
-    /**
-     * The parts a machine works on (machine_groove targets off the motorcycle) held by the machine at the first frame: parent the machine, each face at the tool tip at its carriage travel of the allocation (the face toward the face normal seed, the cross travel of the allocation), as the prop catalogue gives the tool tip on the machine top. Where a part stands the sources leave open; the solver does not derive a part held by a machine.
-     */
     private static function holdOnMachine(array &$w, array $row): void
     {
         $machine = (string) ($row['objects']['machine'] ?? '');
@@ -3569,8 +3904,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * An object of the set a role names that the environment instance lacks (no footprint), placed from its kind, its zone and the structured set: in a zone with an object it can stand on (a table, a bench), on that object — the one nearest the middle of the zone when there are several — its height on top of it, facing as the set says, its width and depth from the allocation; else, for a kind the allocation hangs on a wall (a screen) with a facing, against the inner face of the wall it backs onto (the wall whose outward heading is the opposite of its facing), centred along the wall on its zone, else on the work zone nearest that wall, its top, width and depth from the allocation. Each with an assumption naming the source fields it rests on. Appended to the plan draft; else it stays unplaced for the solver.
-     *
      * @param  array<string, mixed>  $unplaced  setObject() unplaced
      * @return bool whether it was placed
      */
@@ -3614,8 +3947,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * A set object of a kind the allocation hangs on a wall (allocation.unplaced.wall), with no support in its zone or no zone: against the inner face of the wall of the instance whose outward heading is the opposite of its facing, its middle along the wall on its zone, else on the work zone of the set nearest that wall, else the middle of the wall, kept inside the wall; its top at wall.top_m (at least its height), its width its height times wall.width_per_height, its depth wall.depth_m. Appended with an assumption.
-     *
      * @param  array<string, mixed>  $object  the set object of the location
      * @param  array<string, mixed>  $policy  allocation.unplaced
      * @return bool whether it was placed
@@ -3784,7 +4115,7 @@ final class Moto3DShotPlanner
 
             $document['bindings'][$row['index']] = array_merge($document['bindings'][$row['index']], [
                 'behavior_id' => $row['behavior_id'],
-                'behavior_version' => (int) (Moto3DBehaviorCatalog::behavior($row['behavior_id'])['version'] ?? 1),
+                'behavior_version' => (int) (self::pinnedBehavior($w, (string) $row['behavior_id'])['version'] ?? 1),
                 'phase' => $row['phase'],
                 'objects' => (object) $row['objects'],
                 'parameters' => (object) ($row['parameters'] + ($row['seeds'] ?? [])),
@@ -3792,7 +4123,7 @@ final class Moto3DShotPlanner
             ]);
 
             if (is_array($row['recipe'] ?? null)) {
-                $document['assumptions'][] = ['path' => "/bindings/{$row['index']}/behavior_id", 'basis' => "Recipe {$row['recipe']['recipe_id']} ({$row['recipe']['film_set']['version']}, {$row['recipe']['film_set']['sha256']}) chơi operation nguồn {$row['recipe']['source_operation']} bằng {$row['recipe']['behavior_id']} của thư viện động tác {$row['recipe']['behaviors']['version']} ({$row['recipe']['behaviors']['sha256']}); operation, execution_gap, missing và limits của nguồn giữ nguyên làm lịch sử. Dẫn chứng: ".implode(', ', $row['recipe']['evidence']).'.'];
+                $document['assumptions'][] = ['path' => "/bindings/{$row['index']}/behavior_id", 'basis' => "Recipe {$row['recipe']['recipe_id']} ({$row['recipe']['film_set']['version']}, {$row['recipe']['film_set']['sha256']}) chơi operation nguồn {$row['recipe']['source_operation']} (nguồn đánh giá behavior ".json_encode($row['recipe']['source_behavior_id']).', support_status '.json_encode($row['recipe']['source_support_status']).") bằng {$row['recipe']['behavior_id']} của thư viện động tác {$row['recipe']['behaviors']['version']} ({$row['recipe']['behaviors']['sha256']}); operation, đánh giá, execution_gap, missing và limits của nguồn giữ nguyên làm lịch sử. Dẫn chứng: ".implode(', ', $row['recipe']['evidence']).'.'];
             }
 
             foreach ($row['objects'] as $ref) {
@@ -3802,6 +4133,7 @@ final class Moto3DShotPlanner
             }
         }
 
+        $document['schema_version'] = $w['execution_version'] ?? $document['schema_version'];
         $document['resources'] = array_values($w['resources']);
         $document['interaction_points'] = array_values($points);
 
@@ -3838,8 +4170,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * The gate of the stored path on what the solver filled: the fixed values of the execution draft, the compile, the final state, the plan check against its draft and the plan gate, and the data, executable and camera layers.
-     *
      * @param  ?string  $mode  the mode of the render policy the compiler and the checks run in (Moto3DRenderPolicy); strict when null. A fixed value changed and a problem of the plan check stay errors in every mode
      * @return array{plan: array<string, mixed>, execution: array<string, mixed>, errors: list<array<string, mixed>>, warnings: list<array<string, mixed>>, compile: list<array<string, mixed>>}
      */
@@ -3889,8 +4219,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * The bindings the shot cannot perform as the sources time them, when they carry every error left: no camera problem, no plan or data problem, every compile and executable error on one of them. Proven means either the solver proved it after trying the options it is allowed (a problem of PROOF_CODES with the binding: walks, carries, supports apart), or the approved step is shorter than the least the behavior needs with every object already in hand. That last one is a source number against a minimum of our animation policy (the library), never evidence that the source is wrong: planner.policy_limit. A solver proof is planner.source_conflict only when every limit of its basis is a source number or an engine limit (proofCode()); one resting on an animation policy is planner.policy_limit. Both may make the shot layout-only, each under its own code. A duration problem of the compiler that neither proves (a walk the solver did not prove too long) stays our capability.
-     *
      * @param  array<string, array<string, mixed>>  $proven  the proof problems of the solver (PROOF_CODES), by binding id
      * @return ?array<string, array<string, mixed>> a planner.policy_limit or planner.source_conflict problem by binding id, null when the shot is not layout-only
      */
@@ -3900,7 +4228,7 @@ final class Moto3DShotPlanner
         $short = [];
 
         foreach ($rows as $row) {
-            $behavior = Moto3DBehaviorCatalog::behavior((string) $row['behavior_id']);
+            $behavior = self::pinnedBehavior($seen, (string) $row['behavior_id']);
 
             if ($behavior === null || isset($proven[$row['binding_id']])) {
                 continue;
@@ -3978,8 +4306,6 @@ final class Moto3DShotPlanner
     }
 
     /**
-     * The code of a proof that a binding cannot be performed as the sources time it, from the basis of its limits.
-     *
      * @param  array<string, string>  $basis  by limit, its basis (Moto3DBehaviorCatalog::BASES keys, or solver for a value the search chose)
      * @param  string  $given  the code the proof came with, kept when the basis names nothing
      * @return string planner.policy_limit when a limit of the proof is an animation policy of ours, planner.source_conflict when every limit is a source number or an engine limit (geometric impossibility of source-fixed values at the engine's limits)
@@ -3999,6 +4325,6 @@ final class Moto3DShotPlanner
      */
     private static function problem(string $code, string $message, array $fields): array
     {
-        return Moto3DExecutionCheck::problem(['code' => $code, 'severity' => 'error', 'message' => $message] + $fields);
+        return Moto3DExecutionCheck::problem(['code' => $code, 'message' => $message] + $fields + ['severity' => 'error']);
     }
 }

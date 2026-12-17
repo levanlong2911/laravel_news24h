@@ -153,7 +153,8 @@ class VideoShotsCameraRevision extends Command
 
     /**
      * Prints the camera options of the shots of --search (Video3DShotService::cameraSearch()) and writes the best option of
-     * each shot that has one to the patch path: a camera revision file a preview of this command reads.
+     * each shot that has one to the patch path: a camera revision file a preview of this command reads. The whole film is
+     * planned again with those options together first; nothing is written when a shot gains a mandatory error.
      */
     private function search(Video3DShotService $video3DShotService): int
     {
@@ -169,16 +170,19 @@ class VideoShotsCameraRevision extends Command
         $this->line('Mode: SEARCH (read-only, nothing stored, no AI called)');
         $found = $video3DShotService->cameraSearch((string) $this->argument('project'), $shots, $budget);
         $rows = [];
+        $changes = [];
 
         foreach ($found as $shotId => $result) {
             $this->newLine();
-            $this->info("{$shotId}: ".count($result['before']).' lỗi trước, '.$result['tried'].'/'.$budget.' phương án đã lập');
 
             if ($result['blocked'] !== null) {
+                $this->error("{$shotId}: not searched, no error count — {$result['tried']}/{$budget} options planned");
                 $this->error('  '.$result['blocked']);
 
                 continue;
             }
+
+            $this->info("{$shotId}: ".count($result['before']).' lỗi trước, '.$result['tried'].'/'.$budget.' phương án đã lập'.(isset($result['search']) ? " (cặp {$result['search']['pairs']}, bộ số trùng bỏ qua {$result['search']['reused']}, {$result['search']['elapsed_ms']} ms)" : ''));
 
             foreach ($result['before'] as $problem) {
                 $this->line('  trước: ['.$problem['code'].'] '.($problem['requirement_id'] ?? '').' '.mb_substr((string) ($problem['message'] ?? ''), 0, 160));
@@ -194,7 +198,12 @@ class VideoShotsCameraRevision extends Command
                 $this->warn('  '.$result['limit']['message']);
             }
 
-            $rows = [...$rows, ...self::bestCameraPatch($result)];
+            $best = self::bestCameraPatch($result);
+
+            if ($best !== []) {
+                $rows = [...$rows, ...$best];
+                $changes[$shotId] = $result['options'][0]['changes'];
+            }
         }
 
         if ($rows === []) {
@@ -203,22 +212,38 @@ class VideoShotsCameraRevision extends Command
             return self::SUCCESS;
         }
 
+        $film = $video3DShotService->cameraFilmCheck((string) $this->argument('project'), $changes);
+        $this->newLine();
+        $this->info("Whole film with the best option of each shot: lỗi {$film['errors']['before']} → {$film['errors']['after']}, thêm {$film['added']}");
+
+        foreach ($film['shots'] as $shotId => $shot) {
+            $this->line("  {$shotId}".($shot['changed'] ? ' (đổi camera)' : '').': '.count($shot['before']).' → '.count($shot['after']).($shot['reused'] ? ' · không đổi' : '').($shot['added'] === [] ? '' : ' · thêm: '.implode(', ', $shot['added'])));
+        }
+
+        $refusal = self::filmRefusal($film);
+
+        if ($refusal !== null) {
+            $this->error($refusal);
+
+            return self::FAILURE;
+        }
+
         $path = (string) $this->argument('patch');
         $path = str_starts_with($path, '/') || preg_match('/^[a-z]:[\\\\\/]/i', $path) ? $path : base_path($path);
 
-        try {
-            $written = file_put_contents($path, json_encode(['reason' => 'Phương án camera tìm bằng code ('.Video3DShotService::CAMERA_SEARCH_VERSION.'): giảm lỗi runtime và không thêm lỗi bắt buộc mới; chưa đo khung render, cần xem trước và duyệt.', 'camera' => $rows], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
-        } catch (\Throwable $e) {
-            $this->error('Cannot write camera revision: '.$e->getMessage());
+        $content = json_encode(['reason' => 'Phương án camera tìm bằng code ('.Video3DShotService::CAMERA_SEARCH_VERSION.'): giảm lỗi runtime và không thêm lỗi bắt buộc mới; lập lại cả phim với mọi phương án cùng lúc: lỗi '.$film['errors']['before'].' → '.$film['errors']['after'].'; chưa đo khung render, cần xem trước và duyệt.', 'camera' => $rows], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $refused = VideoMotoShotCoverage::createFile($path, $content);
+
+        if ($refused !== null) {
+            $this->error(match ($refused) {
+                'exists' => "{$path} already exists: a search writes only a new file — give a path no run has used.",
+                'incomplete' => "The camera revision was NOT written whole to {$path}: the incomplete file this run created was removed.",
+                default => "Cannot create the camera revision file {$path}.",
+            });
 
             return self::FAILURE;
         }
 
-        if ($written === false) {
-            $this->error("Cannot write camera revision to {$path}.");
-
-            return self::FAILURE;
-        }
         $this->newLine();
         $this->info("Best options written to {$path}: preview it with this command without --search, then approve with --apply.");
 
@@ -237,5 +262,18 @@ class VideoShotsCameraRevision extends Command
         }
 
         return array_values((array) ($best['patch'] ?? []));
+    }
+
+    /**
+     * @param  array{blocked: ?string, added: int}  $film  Video3DShotService::cameraFilmCheck()
+     * @return ?string why the options are not written as one revision; null when the whole film was checked again and no shot gains a mandatory error
+     */
+    private static function filmRefusal(array $film): ?string
+    {
+        return match (true) {
+            $film['blocked'] !== null => "The whole film could not be checked again with these options, no revision file written: {$film['blocked']}",
+            $film['added'] > 0 => 'These options together add mandatory errors to the film, no revision file written.',
+            default => null,
+        };
     }
 }

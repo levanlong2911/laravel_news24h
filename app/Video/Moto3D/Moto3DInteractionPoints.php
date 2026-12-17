@@ -6,14 +6,6 @@ namespace App\Video\Moto3D;
 
 use InvalidArgumentException;
 
-/**
- * The interaction points of a vehicle as the approved design gives them, in the form of execution.interaction_points: every
- * connection of the design with a whole point becomes point:<Jnn> in the vehicle frame and point:<Jnn>_<Pnn> in the frame of
- * each present part it joins; every named point of a present part becomes point:<Pnn>_<name> in the frame of that part. The
- * positions are the design millimetres through Moto3DCoordinates (design-mm-v1) and the model manifest (x_anchor_mm, the rest
- * transform of each part); the kind of a joint point follows the kind of its connection, the kind and normal of a part point
- * follow the anchor of the model. A point the design does not give whole is left out and named in gaps(): nothing is invented.
- */
 final class Moto3DInteractionPoints
 {
     /** @var array<string, string> the kind of an anchor of the model (Moto3DModel@1.0.0) to the kind of an interaction point */
@@ -35,9 +27,6 @@ final class Moto3DInteractionPoints
     }
 
     /**
-     * The seat point of a vehicle whose design names no point of kind seat: on the one present part of the model of kind
-     * seat, its anchor named seat (else its only anchor), else the middle of the top of its box, in the frame of that part.
-     *
      * @param  array<string, mixed>  $model  the model manifest (Moto3DModel@1.0.0)
      * @return ?array{id: string, frame: string, position: array{0: float, 1: float, 2: float}, normal: null, kind: string, evidence: list<array{source: string, pointer: string, value: string|int|float|null}>} null when the model has no single seat part
      */
@@ -238,7 +227,7 @@ final class Moto3DInteractionPoints
      * @param  list<float|int>  $degrees  Euler [x, y, z], intrinsic XYZ (Three.js order 'XYZ')
      * @return array{0: array{0: float, 1: float, 2: float}, 1: array{0: float, 1: float, 2: float}, 2: array{0: float, 1: float, 2: float}} the rotation matrix Rx * Ry * Rz by rows
      */
-    private static function matrix(array $degrees): array
+    public static function matrix(array $degrees): array
     {
         $x = Moto3DCoordinates::sinCosDeg((float) $degrees[0]);
         $y = Moto3DCoordinates::sinCosDeg((float) $degrees[1]);

@@ -4,44 +4,6 @@ declare(strict_types=1);
 
 namespace App\Video\Moto3D;
 
-/**
- * The layout solver of the code planner (VERSION). Given the plan draft and the execution draft of one
- * approved shot, with the behaviors and roles the planner recognised, it fills what the sources leave open and nothing
- * else: the heading of the vehicle (and its position when no support fixes it), where every person stands and faces at
- * the first frame (a seated rider on the seat, a person on the stance of the work they do first), the stance of every
- * binding around its work point (stand_azimuth_deg, stand_distance_m; the last one of a person the opening frame of the
- * shot that opens in place after this one frames, with what it frames of them in that frame: context.group.opening_after), the slide of a stand left without a destination,
- * the position of a prop or of a part off the motorcycle the planner left unplaced, the heading on its support of a prop
- * the first frame puts in or on a set object without one when a mandatory visibility requirement reads it (turnVariants():
- * the turn the approved camera frames it best in) or when the people fall short of the work a binding does on it
- * (reachTurns(): a path no source or rule gives a direction run from the other end first, reversedPaths(), then the turn
- * they reach it best in; a candidate that reaches is compiled before one that frames more), and
- * the opening camera with the
- * parameters of each camera function from the approved height, distance, azimuth, elevation, target and moves. The
- * runtime problems rank candidates in the order of priority of the solver: fixed data, the actions and their states,
- * the contacts, the mandatory visibility requirements, then the rest (runtimeRank()).
- *
- * The search is bounded and deterministic: candidates are generated in a stable order (headings, then stances on a fixed
- * grid, then camera looks and move amounts), rejected early by numbers (outside the room, inside the vehicle, a set
- * object or another person, a walk crossing one, a walk longer than the step allows at the speed limit, a camera out of
- * the room or of every camera zone of the set), and only the best few are compiled and checked (Moto3DBehaviorCompiler,
- * Moto3DShotPlanCheck, Moto3DCameraCheck, Moto3DExecutionCheck), a stance a check names being repaired from its other
- * candidates; context.runtime_check, when given, is asked about up to budget.runtime_checks candidates that pass them,
- * the first it passes kept. A shot with a typed camera is judged there under its approved camera (context.camera_plan
- * compiles it on the candidate), and a ride speed taken from the planning allocation is slowed when that camera cannot
- * hold the vehicle (runtimeSlower()); its stances are scored against the approved camera, a stance whose working arm
- * reaches along the line that camera films the work on (stanceArmBlocks()) coming after one whose arm does not. A layout
- * laid out again against the sight lines of the camera keeps the camera of the candidate it comes from when its own
- * camera search finds none (the budget spent there), so no candidate is compiled without its opening camera. Running out of the budget is planner.solver_limit, never evidence against the sources; a
- * quantity the sources fix that no allowed option satisfies is planner.source_conflict, with the numbers and the pointers
- * of the sources that fix it, only when every limit it rests on is a source number or an engine limit — one that rests on
- * an animation policy of ours (a minimum step, a speed, a stage share) is planner.policy_limit (proof()); a layout value
- * the solver does not derive is planner.unsupported_action. Source numbers
- * (step times, camera numbers, footprints, fixed positions, the focal length) are never moved and no tolerance is used as
- * room. Every limit a planner problem names is labelled with its basis (Moto3DBehaviorCatalog::BASES: source,
- * animation_policy, engine_limit). The solver writes no binding: a person moves only inside their own steps (the
- * compiler holds the root between them), so two people act at once only where the approved steps overlap.
- */
 final class Moto3DShotLayoutSolver
 {
     public const VERSION = 'moto-3d-layout-solver-v15';
@@ -55,8 +17,19 @@ final class Moto3DShotLayoutSolver
     /** @var array{max_candidates: int, max_compiles: int, runtime_checks: int, keep: int} the search budget when the context gives none (config video.moto3d.planner.budget holds the same) */
     public const BUDGET = ['max_candidates' => 20000, 'max_compiles' => 16, 'runtime_checks' => 3, 'keep' => 6];
 
+    public const BUDGET_GROUPS = ['layout' => 3000, 'stance' => 6000, 'pose' => 4000, 'visibility' => 5000, 'repair' => 2000];
+
     /** @var float animation policy: how far the floor footprint of a standing person reaches from its root, in metres */
     public const BODY_RADIUS_M = 0.15;
+
+    /** @var float how much farther than that footprint the knees and the toes of a person who bends to its work reach on the side it faces, in metres (character-rig.js solveTwoBone: the knee poles ahead of the body) */
+    public const KNEE_AHEAD_M = 0.07;
+
+    /** @var float the highest top of a set object the knees still run into, as a share of the height of the person: a higher one stands over them, like a table over the legs of who works at it */
+    public const KNEE_TOP_SHARE = 0.34;
+
+    /** @var float how much a stance loses when the knees of the person would run into a low set object (kneesBlocked()): above the zone and distance terms of a stance, below a result hidden on every sample */
+    public const KNEE_PENALTY = 2.0;
 
     /** @var float animation policy: the least distance between the roots of two people at the same time, in metres */
     public const PERSON_GAP_M = 0.45;
@@ -67,6 +40,93 @@ final class Moto3DShotLayoutSolver
     /** @var list<float> the stance distances tried first, as shares of the default distance of the behavior, in order */
     public const STANCE_SHARES = [1.0, 0.8, 0.6, 1.2];
 
+    /** @var list<float> how far a person turns the body on the spot away from facing the point worked at, to both sides, in degrees: tried where facing it falls short of the work, hides something the source must show or turns a wanted face away, for a behavior whose pinned entry takes body_turn_deg */
+    public const BODY_TURNS_DEG = [20.0, 40.0, 60.0];
+
+    /** @var float how much a stance loses when its work is only in reach of a crouch while the source shows the person standing in the time of that work (composition.required, a region of kind pose): below what the source must show hidden on one sample of SIGHT_SAMPLES */
+    public const CROUCH_PENALTY = 0.4;
+
+    /** @var float how much a stance loses when the person who works there goes into a wall or a set object (bodyInSet()): more than a requirement of the source left unmet, as a camera can mend that and nothing mends a body in a wall */
+    public const IN_SET_PENALTY = 2.0;
+
+    /** @var float how far into the box of a set object the middle line of a body or an upper arm may go before the person counts as in it, in metres */
+    public const IN_SET_M = 0.02;
+
+    /** @var float how far a hand reaches past the end of its forearm (bodySolids()), in heights of the person */
+    public const HAND_REACH = 0.08;
+
+    /** @var float how far off the way a surface faces the shoulder of the hand that draws on it may lie, in degrees, seen from the middle of the stroke: past it the person stands level with that surface or behind it and the arm comes round its edge */
+    public const DRAWN_FROM_MAX_DEG = 75.0;
+
+    /** @var float the score a stance loses per degree the body is turned, so that of two stances as good the one that faces the work comes first */
+    public const TURN_PENALTY = 0.005;
+
+    /** @var float how far short of the work a stance that faces it may fall for a turned body to be tried on that place, in metres */
+    public const TURN_SHORT_M = 0.5;
+
+    /** @var int how many places of a binding are rated in full after the first pass: turned bodies (turnedStances()), and then the body as the camera check reads it (seenFirst()) */
+    public const RATED_PLACES = 240;
+
+    /** how finely seenFirst() looks around its best stances while the best one still hides what the source must show, falls short or turns a wanted face away: the steps of the azimuth, the distance, the turn of the body and the turn of a hand about the tool it draws with, around how many stances, how many times over */
+    public const FINE_STANCE = ['azimuth_deg' => 5.0, 'distance_m' => 0.05, 'turn_deg' => 10.0, 'hand_turn_deg' => 15.0, 'around' => 4, 'rounds' => 3];
+
+    /** @var float how far a wrist may bend for a hand turned about its tool, in degrees, from the forearm in line with the knuckles: short of the 70 to 80 degrees a wrist bends at the most */
+    public const WRIST_BEND_MAX_DEG = 60.0;
+
+    /** @var array<string, float> the radii of the capsules the camera check reads a body as, in heights of the person (camera-check.js frameSolids) */
+    public const BODY_SOLIDS = ['torso' => 0.08, 'chest' => 0.075, 'neck' => 0.038, 'head' => 0.062, 'arm' => 0.03, 'forearm' => 0.025, 'leg' => 0.042, 'hand' => 0.0115];
+
+    /** @var array<string, list<float>> where the trunk lies, in shares of the height (camera-check.js TRUNK): pelvis in the frame of the pelvis, every other point in the frame of the chest, [to the left, up, ahead], the two of a side of the chest given for the left one */
+    public const TRUNK = ['pelvis' => [0.0, 0.0, 0.013], 'waist' => [0.0, 0.0, 0.035], 'rib' => [0.045, 0.04, 0.045], 'shoulder' => [0.055, 0.085, 0.045], 'neck' => [0.0, 0.12, 0.03]];
+
+    /** @var array<string, float> where the joints of those capsules are, in heights of the person (character-rig.js characterDimensions): the hips of an upright person and the ankles over the floor, the neck and the middle of the head along the chest from the top of the spine */
+    public const BODY_JOINTS = ['hip' => 0.522, 'ankle' => 0.039, 'neck' => 0.175, 'head' => 0.24];
+
+    /** @var list<string> the postures of Moto3DBehaviorCompiler::POSES a person crouches in: the work of a binding is done crouched only where no lean reaches all of it */
+    public const CROUCHES = ['crouch', 'deep_crouch'];
+
+    /** @var list<float> where the wrist of a hand without work is beside a person who stands or leans, in heights of the person: how far out, up and ahead (character-rig.js poseTargets stand, timeline-evaluator.js freeHands) */
+    public const FREE_HAND = [0.17, 0.47, 0.03];
+
+    /** @var list<float> the same for a person who crouches (character-rig.js poseTargets crouch) */
+    public const CROUCHED_HAND = [0.1, 0.325, 0.115];
+
+    /** @var int how many times the depth of a working posture is halved to find the shallowest that reaches (bodySolids()) */
+    public const DEPTH_STEPS = 5;
+
+    /** @var float the height over the feet, in heights of the person, a hand on a fitted hold is pushed away from to find how deep the body bends for it (timeline-evaluator.js heldReachWrists) */
+    public const HELD_REACH_FROM = 0.932;
+
+    /** @var float how far past the point it holds the fingers of a hand that draws reach toward the tip of its tool, in heights of the person */
+    public const FINGERS_AHEAD = 0.017;
+
+    /** @var list<float> where a hand that draws is read, as shares of the way from its wrist to the end of its fingers */
+    public const DRAWN_HAND_AT = [0.48, 0.68, 0.88];
+
+    /** @var list<float> where the touch of a tool that draws is read, in metres from its tip along the two sides of the surface; TOUCH_OFF_M before that surface (camera-check.js contactElements) */
+    public const TOUCH_SIDES_M = [-0.02, -0.01, 0.0, 0.01, 0.02];
+
+    /** @var list<float> how far before the surface the points of that square are read, in metres */
+    public const TOUCH_OFF_M = [0.0, 0.01, 0.02];
+
+    /** @var float how far off, as a share, the body of bodySolids() reads a subject from the body the frames draw: what it hides counts from that much under the limit on, and is lost for sure that much over it */
+    public const BODY_MARGIN = 0.07;
+
+    /** @var float the least share a requirement of the source counts for once the bodies leave it fewer clear samples than it asks for: more than the posture, the turn and the distance of a stance weigh together, so a stance that meets it goes first */
+    public const UNMET_SHARE = 0.5;
+
+    /** @var array{m: float, turn_deg: float} how far a stance has to be from the ones the runtime check refused to be worth a check: nearer, the body hides the same */
+    public const RETRY_APART = ['m' => 0.03, 'turn_deg' => 10.0];
+
+    /** @var int at how many times of its window a subject is read against a body */
+    public const SIGHT_SAMPLES = 6;
+
+    /** @var list<float> the sides of a box under which the grid it is read on takes one point, then three, along them, in metres (finePoints()) */
+    public const FINE_SIDES_M = [0.06, 0.3];
+
+    /** @var list<string> the roles of a binding that name a thing worked on where it stands: a prop on a set object no binding of the shot names in another role stays there */
+    public const WORKED_IN_PLACE = ['surface', 'target', 'contact', 'support', 'screen', 'socket', 'machine', 'switch'];
+
     /** @var int how many other stances the repair tries for one binding a check names */
     public const REPAIR_TRIES = 12;
 
@@ -75,6 +135,10 @@ final class Moto3DShotLayoutSolver
 
     /** @var float how close a wrist key of a binding comes to its twin in the other probe (stance azimuth 0 and 180, roots at least 0.5 m apart; the same hand, the key of the same order, else the nearest) to count as work that does not move with the stance: the wrist sits off the tool point by the grip and two hands straddle what they hold, both turning with the person, and the probes may time the stages differently; the middle of the two keys is taken, in metres */
     public const FIXED_KEY_M = 0.35;
+
+    public const NUDGE_STEP_M = 0.05;
+
+    public const NUDGE_MAX_M = 0.5;
 
     /** @var float the score a stance loses per metre beyond REACH_M of its farthest wrist key on the floor, when no reach can be measured (no working pose or no key that stays with the work) */
     public const FAR_PENALTY = 4.0;
@@ -105,6 +169,9 @@ final class Moto3DShotLayoutSolver
 
     /** @var float the step of the open vehicle positions across a floor with no subject zone, in metres */
     public const FLOOR_STEP_M = 0.5;
+
+    /** @var int how many starts of the vehicle rideCorridor() keeps on each heading whose rides fit the floor, nearest the start that centres them first */
+    public const CORRIDOR_STARTS = 9;
 
     /** @var list<int> the headings tried when no subject axis of the set fixes the direction of the vehicle */
     public const FREE_HEADINGS = [0, 45, 90, 135, 180, 225, 270, 315];
@@ -142,6 +209,7 @@ final class Moto3DShotLayoutSolver
         'receive_object' => 'from', 'roll_sheet' => 'machine', 'machine_groove' => 'machine', 'bend_tube' => 'former', 'lift_transfer' => 'load',
         'fasten' => 'target', 'fit_part' => 'mount', 'wipe_surface' => 'surface', 'sew_stitch' => 'support', 'plug_connector' => 'socket',
         'carry_place' => 'mount', 'press_switch' => 'switch', 'mill_recess' => 'machine', 'fit_material' => 'mount',
+        'rest_hand' => 'contact',
     ];
 
     /** @var list<string> the parameters of an amount of work (counts, then lengths) the solver may lessen, one step at a time, when the planner left them open and the binding is too short for them; never a speed, a step time or a source number */
@@ -155,6 +223,12 @@ final class Moto3DShotLayoutSolver
 
     /** @var list<float> the shares of the allocated speed a slower ride tries, fastest first; never above the allocated speed, never at or below the speed the ride ends at */
     public const SLOWER_SHARES = [0.8, 0.6, 0.45, 0.3, 0.2, 0.16, 0.12, 0.08];
+
+    /** @var float the step slowerForRoom() finds the fastest ride the floor holds to, and rounds each speed down to */
+    public const ROOM_SPEED_STEP_MPS = 0.01;
+
+    /** @var float the share of the speed slowerForRoom() keeps at each step down from the fastest ride the floor holds, while that ride leaves no placement clear of the set */
+    public const ROOM_SPEED_DESCENT = 0.95;
 
     /** @var list<string> the problems of the compiled typed camera a slower ride may clear: the vehicle out of a framing or cut by a whole one, the camera past a motion limit of its profile */
     public const RIDE_CAMERA_CODES = ['camera.framing_out_of_view', 'camera.subject_cut', 'camera.motion_limit'];
@@ -216,7 +290,7 @@ final class Moto3DShotLayoutSolver
     /** @var float animation policy: how far toward the point a person works at the top of their body leans, as the sight lines see it (the lean of a working pose carries the head and shoulders over the work), in metres */
     public const SIGHT_LEAN_M = 0.35;
 
-    /** @var float how much the last stance of a person in the shot loses when what the opening frame of the shot that opens in place after it frames of them shows outside that frame (group.opening_after: its approved camera at its first frame, and the box of each thing its check frames of them there, placed as that shot planned on its own places it on their body; boxOut()), and one more per half frame outside up to OPENING_OUT_MAX: that shot cannot open on a thing its frame misses (camera.framing_out_of_view blocks it) while a hidden result or face only weakens this one, so above the work zone and distance terms, the face penalty and the sight penalty of one result; under a reach miss of a few centimetres and the cutaway penalty. Among the stances the work allows the person is left where the next shot opens on them, or nearest to it */
+    /** @var float how much the last stance of a person in the shot loses when what the opening frame of the shot that opens in place after it frames of them shows outside that frame (group.opening_after: its approved camera at its first frame, and the box of each thing its check frames of them there, placed as that shot planned on its own places it on their body; boxOut()), and one more per half frame outside up to OPENING_OUT_MAX: that shot cannot open on a thing its frame misses (camera.framing_out_of_view blocks it) while a hidden result or face only weakens this one, so above the work zone and distance terms, the face penalty and the sight penalty of one result; under a reach miss of a few centimetres and the cutaway penalty. Among the stances the work allows the person is left where the next shot opens on them, or nearest to it. The same for a stance outside the frame of the camera of the shot itself where that camera frames the person (framedOut()) */
     public const OPENING_PENALTY = 5.0;
 
     /** @var float the half frames outside the opening frame of the next shot past which a stance loses no more (OPENING_PENALTY) */
@@ -224,6 +298,9 @@ final class Moto3DShotLayoutSolver
 
     /** @var float how much a stance loses when the camera of the sight lines is inside the body of the person standing there on every sample while they stand there (the share otherwise): above a reach miss of several metres, so that a stance the camera films from inside a person comes after every stance that falls short of the work */
     public const CUTAWAY_PENALTY = 1000.0;
+
+    /** @var ?array{at: list<mixed>, grip: array<string, mixed>} the last place writingGrip() was asked for and what it gave: every key of a stroke asks for the same one */
+    private static ?array $written = null;
 
     /** @var list<string> the stage the walk to the work stance of a behavior is played in (the first of these the behavior has) */
     private const WALK_STAGES = ['travel', 'approach'];
@@ -244,7 +321,14 @@ final class Moto3DShotLayoutSolver
         $s = self::setup($planDraft, $executionDraft, $bindings, $model, $context);
         $s['tried'] = 0;
         $s['notes'] = [];
-        $vehicles = self::vehicles($s);
+        $s['dropped_vehicles'] = [];
+        $s['stage'] = 'layout';
+        $s['stats'] = ['groups' => array_fill_keys(array_keys(self::BUDGET_GROUPS), 0), 'ms' => [], 'duplicates' => 0, 'rejected' => ['geometry' => 0, 'reach' => 0, 'collision' => 0, 'visibility' => 0], 'runtime_checked' => 0];
+        $vehicles = self::timed($s, 'layout', static function () use (&$s): array {
+            $found = self::vehicles($s);
+
+            return $found === [] && self::slowerForRoom($s) ? self::vehicles($s) : $found;
+        });
         $problems = $s['notes'];
         $candidates = [];
 
@@ -277,47 +361,64 @@ final class Moto3DShotLayoutSolver
                 $s['execution'] = $variant;
                 $s['sight'] = [];
                 $s['typed_frames'] = [];
-                $s['face_sight'] = self::sightOf($s, $vehicle, self::camera($s, $vehicle, ['options' => [], 'points' => []])['best']);
-                $layout = self::layout($s, $vehicle);
+                $s['face_sight'] = self::timed($s, 'visibility', static function () use (&$s, $vehicle): array {
+                    return self::sightOf($s, $vehicle, self::camera($s, $vehicle, ['options' => [], 'points' => []])['best']);
+                });
+                $layout = self::timed($s, 'stance', static function () use (&$s, $vehicle): array {
+                    return self::layout($s, $vehicle);
+                });
                 $short = self::reachShort($layout);
 
                 if ($v >= count($variants) && $short > $baseShort + 1e-6) {
                     continue;
                 }
 
-                $camera = self::camera($s, $vehicle, $layout);
+                $camera = self::timed($s, 'visibility', static function () use (&$s, $vehicle, $layout): array {
+                    return self::camera($s, $vehicle, $layout);
+                });
                 $score = $vehicle['score'] + $layout['score'] + ($camera['best']['ok'] ?? false ? 10.0 : 0.0) + (float) ($camera['best']['margin'] ?? -10.0);
                 $ok = (int) ($camera['best']['ok'] ?? false);
-                $typed = self::typedSight($s, $vehicle, $layout, $camera);
+                $typed = self::timed($s, 'visibility', static function () use (&$s, $vehicle, $layout, $camera): array {
+                    return self::typedSight($s, $vehicle, $layout, $camera);
+                });
                 $framed = self::framedShare($s, $variant, $s['typed_frames'], $turnKeys);
 
                 if ($v === 0) {
                     $baseShort = $short;
                     $framing = self::turnVariants($s, $variant, $s['typed_frames']);
+                    $s['stage'] = 'stance';
                     $reaching = self::reachTurns($s, $vehicle, $variant, $s['typed_frames'], $short);
                     $s['tried'] = $reaching['tried'];
+                    $s['stats'] = $reaching['stats'];
+                    $s['stage'] = 'layout';
                     $queue = [...$queue, ...self::turnQueue($framing, $reaching['variants'])];
                 }
 
                 $sight = $typed !== [] ? $typed : self::sightOf($s, $vehicle, $camera['best']);
                 $s['face_sight'] = $typed !== [] ? $typed : $s['face_sight'];
-                $hidden = (float) (self::sighted($s, ['options' => array_slice($layout['options'], 0, 1)] + $layout, $sight, $vehicle)['options'][0]['blocked'] ?? 0.0);
+                $hidden = (float) (self::timed($s, 'visibility', static function () use (&$s, $layout, $sight, $vehicle): array {
+                    return self::sighted($s, ['options' => array_slice($layout['options'], 0, 1)] + $layout, $sight, $vehicle);
+                })['options'][0]['blocked'] ?? 0.0);
                 $sibling = ($hidden > 0.0 || $typed !== []) && $s['runtime_check'] !== null;
                 $group = $v >= count($variants) ? 'turn:'.$v : 'base';
                 $candidates[] = ['vehicle' => $vehicle, 'layout' => $layout, 'camera' => $camera, 'execution' => $variant, 'score' => $score, 'order' => [-$short, $ok, $framed, $score, 1], 'one_clean' => $sibling, 'sibling' => false, 'typed_sight' => $typed, 'group' => $group];
 
                 if ($sibling && ! self::spent($s)) {
                     $s['sight'] = $sight;
-                    $again = self::layout($s, $vehicle);
+                    $again = self::timed($s, 'stance', static function () use (&$s, $vehicle): array {
+                        return self::layout($s, $vehicle);
+                    });
                     $s['sight'] = [];
-                    $seen = self::camera($s, $vehicle, $again);
+                    $seen = self::timed($s, 'visibility', static function () use (&$s, $vehicle, $again): array {
+                        return self::camera($s, $vehicle, $again);
+                    });
                     $seen = $seen['best'] === null ? $camera : $seen;
                     $again = self::sighted($s, $again, $typed !== [] ? $typed : self::sightOf($s, $vehicle, $seen['best']), $vehicle);
 
                     $informed = $typed !== [] && ($again['options'] ?? []) !== [] && $seen['best'] !== null && (int) ($seen['best']['ok'] ?? false) >= $ok;
 
                     if (($again['options'][0]['blocked'] ?? INF) < $hidden || $informed) {
-                        $candidates[] = ['vehicle' => $vehicle, 'layout' => $again, 'camera' => $seen, 'execution' => $variant, 'score' => $vehicle['score'] + $again['score'] + ($seen['best']['ok'] ?? false ? 10.0 : 0.0) + (float) ($seen['best']['margin'] ?? -10.0), 'order' => [-self::reachShort($again), $ok, $framed, $score, $informed ? 2 : 0], 'one_clean' => false, 'sibling' => true, 'typed_sight' => $typed, 'group' => $group];
+                        $candidates[] = ['vehicle' => $vehicle, 'layout' => $again, 'camera' => $seen, 'execution' => $variant, 'score' => $vehicle['score'] + $again['score'] + ($seen['best']['ok'] ?? false ? 10.0 : 0.0) + (float) ($seen['best']['margin'] ?? -10.0), 'order' => [-($informed ? min($short, self::reachShort($again)) : self::reachShort($again)), $ok, $framed, $score, $informed ? 2 : 0], 'one_clean' => false, 'sibling' => true, 'typed_sight' => $typed, 'group' => $group];
                     }
                 }
             }
@@ -326,10 +427,18 @@ final class Moto3DShotLayoutSolver
         usort($candidates, static fn (array $a, array $b): int => $b['order'] <=> $a['order']);
         $candidates = self::interleaved($candidates);
 
+        if ($candidates === [] && $vehicles === [] && ($s['dropped_vehicles'] ?? []) !== []) {
+            $dropped = $s['dropped_vehicles'];
+            $locked = array_values(array_unique(array_column(array_filter($dropped, static fn (array $row): bool => $row['fixed']), 'basis')));
+            $problems[] = self::problem($s, 'planner.no_room', '/vehicle', 'không còn chỗ đặt xe nào: ở cả '.count($dropped).' chỗ đã thử'.($locked === [] ? '' : ' (vị trí khoá theo '.implode(', ', $locked).')').' xe '.implode('; ', array_values(array_unique(array_map(static fn (array $row): string => (isset($row['ride']) ? 'khi chạy theo '.$row['ride']['binding_id'].' ' : '').($row['floor_margin_m'] < 0 ? 'ra khỏi sàn '.abs($row['floor_margin_m']).' m' : '').($row['blocked_by'] === [] ? '' : ($row['floor_margin_m'] < 0 ? ', ' : '').'chạm '.implode(', ', $row['blocked_by'])), $dropped)))).($s['ride_room'] === [] ? '' : self::rideRoomText($s)).' — không dời vật, không cắt xe; trình vị trí khoá và số đo để quyết.', ['floor_margin_m' => 0, 'clear_of' => 'components'], ['tried' => $dropped] + ($s['ride_room'] === [] ? [] : ['ride_room' => $s['ride_room']]));
+
+            return ['fill' => ['plan' => $s['plan'], 'execution' => $s['execution']], 'tried' => $s['tried'], 'problems' => $problems, 'chosen' => [], 'search' => self::searchReport($s, 0, null, 'no_room')];
+        }
+
         if ($candidates === []) {
             $problems[] = self::problem($s, 'planner.solver_limit', '/vehicle', 'bộ giải hết ngân sách trước khi thử được một chỗ đặt xe nào.', ['budget' => $s['budget']], ['tried' => $s['tried']]);
 
-            return ['fill' => ['plan' => $s['plan'], 'execution' => $s['execution']], 'tried' => $s['tried'], 'problems' => $problems, 'chosen' => []];
+            return ['fill' => ['plan' => $s['plan'], 'execution' => $s['execution']], 'tried' => $s['tried'], 'problems' => $problems, 'chosen' => [], 'search' => self::searchReport($s, 0, null, 'budget')];
         }
 
         $best = null;
@@ -338,6 +447,10 @@ final class Moto3DShotLayoutSolver
         $runtime = $s['runtime_check'];
         $wanted = $runtime === null ? 1 : max(1, (int) $s['budget']['runtime_checks']);
         $grouped = count(array_unique(array_column($candidates, 'group'))) > 1;
+        $s['search_capped'] = self::spent($s);
+        $s['repairing'] = true;
+        $s['stage'] = 'repair';
+        $compileStarted = hrtime(true);
 
         foreach ($candidates as $candidate) {
             $s['execution'] = $candidate['execution'];
@@ -354,8 +467,6 @@ final class Moto3DShotLayoutSolver
                 if ((Moto3DRenderPolicy::document()['modes'][$s['policy']]['follow_work_transition'] ?? false) === true
                     && count($s['plan']['camera']['functions']) === 1 && $s['plan']['camera']['functions'][0]['kind'] === 'pan'
                     && ! self::spent($s)) {
-                    // Repair may select a different working stance. Score and route the camera against THAT stance,
-                    // not the first layout option that happened to be probed before the deep checks.
                     $camera = self::camera($s,$candidate['vehicle'],['options'=>[$option]]+$candidate['layout']);
                     if ($camera['best'] !== null) {
                         $candidate['camera'] = $camera;
@@ -384,7 +495,9 @@ final class Moto3DShotLayoutSolver
             }
         }
 
+        $s['stats']['ms']['compile'] = round(($s['stats']['ms']['compile'] ?? 0) + (hrtime(true) - $compileStarted) / 1e6, 1);
         $runtimeTried = [];
+        $runtimeStarted = hrtime(true);
 
         if ($runtime !== null && $clean !== []) {
             $fewest = null;
@@ -433,11 +546,14 @@ final class Moto3DShotLayoutSolver
             }
 
             $best = $fewest;
+            $s['stats']['runtime_checked'] = $runtimeRuns;
             $problems = [...$problems, ...array_filter($best['runtime'], static fn (array $problem): bool => ($problem['severity'] ?? 'error') === 'error')];
-        } elseif ($s['camera_plan'] !== null && $best !== null && $best['rank'][0] === 0) {
+        } elseif ($s['camera_plan'] !== null && $best !== null && $best['rank'][1] === 0) {
             $best = self::slowerForCamera($s, $best, $runtimeTried, $compiles);
             $problems = [...$problems, ...array_filter($best['camera_problems'], static fn (array $problem): bool => ($problem['severity'] ?? 'error') === 'error')];
         }
+
+        $s['stats']['ms']['runtime'] = round(($s['stats']['ms']['runtime'] ?? 0) + (hrtime(true) - $runtimeStarted) / 1e6, 1);
 
         if ($s['camera_plan'] !== null && $best !== null) {
             $problems = [...$problems, ...self::cameraClass($s, $best['runtime'] ?? $best['camera_problems'] ?? [], $runtimeTried, $compiles), ...self::armClass($s, $best)];
@@ -456,8 +572,9 @@ final class Moto3DShotLayoutSolver
                 'actual'=>['reference_position_keys'=>$best['candidate']['camera']['best']['position_track']['keys']],
                 'message'=>'Camera tham chiếu có thêm đường đi theo bước chuyển sang bàn làm việc để thấy thao tác; đường này khác pan gốc. ShotSpec, hành động và mốc thời gian không đổi.']);
         }
-        if ((self::spent($s) && ! $validated) || ($compiles >= (int) $s['budget']['max_compiles'] && $open !== [])) {
-            $problems[] = self::problem($s, 'planner.solver_limit', '', 'bộ giải dừng ở giới hạn tìm kiếm ('.$s['tried'].' phương án, '.$compiles.' lần biên dịch) — đây là giới hạn của bộ giải, không phải bằng chứng nguồn sai.', ['budget' => $s['budget']], ['tried' => $s['tried'], 'compiles' => $compiles]);
+        if (((self::spent($s) || $s['search_capped']) && ! $validated) || ($compiles >= (int) $s['budget']['max_compiles'] && $open !== [])) {
+            $limit = (int) $s['budget']['max_candidates'];
+            $problems[] = self::problem($s, 'planner.solver_limit', '', 'bộ giải dừng ở giới hạn tìm kiếm: đã thử '.$s['tried'].'/'.$limit.' phương án (giới hạn cứng, mỗi lần thử được kiểm trước khi làm; phần tìm trước khi sửa dừng ở '.self::searchLimit($s).($s['search_capped'] ? ' và đã chạm mức đó' : '').', phần còn lại giữ cho sửa lỗi sau lượt kiểm đầu) và '.$compiles.'/'.(int) $s['budget']['max_compiles'].' lần biên dịch — đây là giới hạn của bộ giải, không phải bằng chứng nguồn sai, chưa kết luận vô nghiệm.', ['budget' => $s['budget'], 'search_limit' => self::searchLimit($s), 'checked' => 'every_try'], ['tried' => $s['tried'], 'search_capped' => $s['search_capped'], 'compiles' => $compiles]);
         }
 
         $problems = [...$problems, ...self::setRoom($s, $best['built']['plan'] ?? $s['plan'])];
@@ -467,15 +584,53 @@ final class Moto3DShotLayoutSolver
             'tried' => $s['tried'],
             'problems' => array_values($problems),
             'chosen' => $best === null ? [] : ['vehicle' => $best['candidate']['vehicle'], 'camera' => $best['candidate']['camera']['best'] ?? null, 'stances' => $best['option']['stances'], 'starts' => $best['option']['starts'], 'compiles' => $compiles, 'errors' => $best['checked']['errors'], 'runtime_checked' => isset($best['runtime'])],
+            'search' => self::searchReport($s, $compiles, $best, match (true) {
+                $validated => 'clean',
+                self::spent($s) || $s['search_capped'] => 'budget',
+                $compiles >= (int) $s['budget']['max_compiles'] => 'compiles',
+                default => 'candidates',
+            }),
+        ];
+    }
+
+    private static function timed(array &$s, string $stage, \Closure $work): mixed
+    {
+        $was = $s['stage'] ?? 'layout';
+        $s['stage'] = $stage;
+        $started = hrtime(true);
+
+        try {
+            return $work();
+        } finally {
+            $s['stats']['ms'][$stage] = round(($s['stats']['ms'][$stage] ?? 0) + (hrtime(true) - $started) / 1e6, 1);
+            $s['stage'] = $was;
+        }
+    }
+
+    private static function searchReport(array $s, int $compiles, ?array $best, string $stop): array
+    {
+        $errors = $best === null ? null : array_values(array_filter($best['runtime'] ?? $best['checked']['errors'], static fn (array $problem): bool => ($problem['severity'] ?? 'error') === 'error'));
+
+        return [
+            'candidate_count' => $s['tried'],
+            'budget' => (int) $s['budget']['max_candidates'],
+            'search_limit' => self::searchLimit($s),
+            'groups' => array_map(static fn (string $group, int $allotted): array => ['group' => $group, 'allotted' => $allotted, 'used' => (int) ($s['stats']['groups'][$group] ?? 0)], array_keys(self::BUDGET_GROUPS), self::BUDGET_GROUPS),
+            'duplicate_count' => $s['stats']['duplicates'],
+            'rejected_geometry' => $s['stats']['rejected']['geometry'],
+            'rejected_reach' => $s['stats']['rejected']['reach'],
+            'rejected_collision' => $s['stats']['rejected']['collision'],
+            'rejected_visibility' => $s['stats']['rejected']['visibility'],
+            'compiled_count' => $compiles,
+            'runtime_checked_count' => $s['stats']['runtime_checked'],
+            'best_candidate' => $best === null ? null : ['vehicle' => ['position' => $best['candidate']['vehicle']['position'], 'heading' => $best['candidate']['vehicle']['heading']], 'stances' => array_map(static fn (array $stance): array => array_intersect_key($stance, array_flip(['azimuth', 'distance', 'position', 'heading'])), (array) $best['option']['stances'])],
+            'remaining_errors' => $errors === null ? null : count($errors),
+            'stop_reason' => $stop,
+            'ms' => $s['stats']['ms'],
         ];
     }
 
     /**
-     * The candidates in the order they are compiled when a prop is turned (turnVariants()): the best of every group (the
-     * props as the planner placed them, each turn) before the second of any, and so on, best first within each round, so
-     * that the runtime check reads each group and ranks them by the priority of runtimeRank() (a contact before what the
-     * frames show). Unchanged with one group.
-     *
      * @param  list<array<string, mixed>>  $candidates  best first
      * @return list<array<string, mixed>>
      */
@@ -499,15 +654,25 @@ final class Moto3DShotLayoutSolver
     /**
      * @param  list<array<string, mixed>>  $errors  the errors a candidate keeps after its checks
      * @param  ?array<string, mixed>  $camera  the camera of the candidate
-     * @return list<float|int> how a checked candidate ranks, smaller first: the errors that refuse it in the policy mode of the search (every error in strict; in a relaxed mode only the ones the render policy blocks), then every error, then (relaxed) how far its approved camera stands outside the room and the camera zones, then its score
+     * @return list<float|int> how a checked candidate ranks, smaller first: the lost contacts among the errors that refuse it (an action whose hand or tool misses its work is not performed at all; runtimeRank() keeps the same order), then the errors that refuse it in the policy mode of the search (every error in strict; in a relaxed mode only the ones the render policy blocks), then every error, then (relaxed) how far its approved camera stands outside the room and the camera zones, then its score
      */
     private static function rank(array $s, array $errors, float $score, ?array $camera = null): array
     {
         $mode = (string) ($s['policy'] ?? Moto3DRenderPolicy::STRICT);
         $outside = ($s['relaxed'] ?? false) && $camera !== null ? round(max(0.0, -(float) ($camera['margin'] ?? 0.0)), 3) : 0.0;
-
+        $blocking = array_values(array_filter($errors, static fn (array $error): bool => Moto3DRenderPolicy::blocks($error, $mode)));
         $readability = ($s['relaxed'] ?? false) ? (float) ($camera['readability'] ?? 0.0) : 0.0;
-        return [count(array_filter($errors, static fn (array $error): bool => Moto3DRenderPolicy::blocks($error, $mode))), $mode === Moto3DRenderPolicy::READABLE ? $outside : 0.0, -$readability, count($errors), $outside, -(float) ($camera['motion_intent'] ?? 0.0), -$score];
+
+        return [self::lostContacts($blocking), count($blocking), $mode === Moto3DRenderPolicy::READABLE ? $outside : 0.0, -$readability, count($errors), $outside, -(float) ($camera['motion_intent'] ?? 0.0), -$score];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $errors
+     * @return int how many of the errors are lost contacts (execution.contact_lost)
+     */
+    private static function lostContacts(array $errors): int
+    {
+        return count(array_filter($errors, static fn (array $error): bool => ($error['code'] ?? '') === 'execution.contact_lost'));
     }
 
     /**
@@ -517,7 +682,7 @@ final class Moto3DShotLayoutSolver
      */
     private static function passes(array $s, array $errors, array $rank): bool
     {
-        return $errors === [] || ($s['camera_plan'] !== null && $rank[0] === 0);
+        return $errors === [] || ($s['camera_plan'] !== null && $rank[1] === 0);
     }
 
     /** @return list<float|int> in the order of priority of the solver: prefer a candidate its approved camera compiles on (an error of that compile, under /camera/plan, refuses the shot: fixed data), then fewer errors of the actions and their states (execution.* but a contact), then fewer lost contacts (execution.contact_lost, an error or a warning the render policy keeps), then fewer mandatory visibility requirements failed (a problem of a requirement_id the render policy never relaxes, Moto3DRenderPolicy::mandatory()), then fewer errors, then fewer frames filmed from inside a person (camera.cutaway of a character), then fewer failures (the warnings the render policy allows count: each is what the film shows wrong), then the closest measured result, then the least the hands and tools fall short of the work (execution.contact_lost, in metres); equal error counts must not discard a less obstructed candidate */
@@ -533,7 +698,7 @@ final class Moto3DShotLayoutSolver
         $inside = 0;
         $short = 0.0;
         foreach ($problems as $problem) {
-            $missing += max(0, (int) ($problem['expected']['min_frames'] ?? 0) - (int) ($problem['actual']['readable_frames'] ?? 0));
+            $missing += max(0, (int) ($problem['expected']['min_frames'] ?? 0) - (int) ($problem['actual']['readable_frames'] ?? $problem['actual']['passed_frames'] ?? 0));
             $hidden += (float) ($problem['actual']['worst_occluded_frac'] ?? 0);
             $error = ($problem['severity'] ?? 'error') === 'error';
             $onCamera = $error && str_starts_with((string) ($problem['path'] ?? ''), '/camera/plan');
@@ -551,13 +716,7 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The best candidate under its approved camera when the runtime check did not see it (in a relaxed mode an error the
-     * policy keeps as a warning leaves it out of the clean ones): the typed camera is compiled on it (context.camera_plan)
-     * and, while that compile loses or cuts the vehicle or passes a motion limit, the ride is slowed (runtimeSlower()). A
-     * slower ride is kept only when its camera ranks better (runtimeRank(): fewer errors of the compile, then fewer
-     * problems); else the candidate stays as it was.
-     *
-     * @param  array<string, true>  $tried
+     * @param  array<string, true|array<string, mixed>>  $tried
      * @return array<string, mixed> the candidate kept, with camera_problems: the errors, then the warnings, of the compile of its camera
      */
     private static function slowerForCamera(array &$s, array $best, array &$tried, int &$compiles): array
@@ -590,25 +749,26 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * What a stance kept says when the approved camera films its work through the working arm (stanceArmBlocks() on at
-     * least ARM_COVERS_SHARE of the pairs) and every stance of its binding whose arms reach the work (no shortfall) does
-     * too: the solver kept reach over sight. One warning per binding with the numbers it measured — the stances that
-     * reach, the share of the kept one, the smallest shortfall of a stance whose arm stays clear — as planner.solver_limit;
-     * the camera is never moved, and the approved camera numbers or where the work stands are what would answer it.
-     *
-     * @param  array<string, mixed>  $best  the candidate kept
+     * @param  array<string, mixed>  $best  the candidate kept; its stances are measured again on its typed_sight, for a layout searched before the camera was known carries no measure of the arm
      * @return list<array<string, mixed>>
      */
     private static function armClass(array $s, array $best): array
     {
         $out = [];
+        $sight = (array) ($best['candidate']['typed_sight'] ?? []);
 
         foreach ((array) ($best['option']['stances'] ?? []) as $id => $stance) {
+            $binding = array_values(array_filter($s['rows'], static fn (array $row): bool => $row['binding']['binding_id'] === $id))[0]['binding'] ?? null;
+            $reach = $best['candidate']['layout']['points'][$id]['reach'] ?? null;
+            $measured = static fn (array $row): array => $sight === [] || $binding === null || ! isset($row['arm_covers']) ? $row
+                : ['arm_covers' => self::stanceArmBlocks(['sight' => $sight] + $s, $binding, $row['position'], (float) $row['heading'], $reach, self::heightOf($s, $binding['actor']))] + $row;
+            $stance = $measured($stance);
+
             if ((float) ($stance['arm_covers'] ?? 0.0) < self::ARM_COVERS_SHARE) {
                 continue;
             }
 
-            $pool = (array) ($best['candidate']['layout']['sets'][$id] ?? []);
+            $pool = array_map($measured, (array) ($best['candidate']['layout']['sets'][$id] ?? []));
             $reaching = array_values(array_filter($pool, static fn (array $row): bool => (float) ($row['short_m'] ?? 0.0) <= 1e-9));
             $clear = array_values(array_filter($pool, static fn (array $row): bool => (float) ($row['arm_covers'] ?? 0.0) < self::ARM_COVERS_SHARE));
 
@@ -617,7 +777,6 @@ final class Moto3DShotLayoutSolver
             }
 
             $nearest = $clear === [] ? null : round(min(array_map(static fn (array $row): float => (float) $row['short_m'], $clear)), 3);
-            $binding = array_values(array_filter($s['rows'], static fn (array $row): bool => $row['binding']['binding_id'] === $id))[0]['binding'] ?? null;
             $out[] = ['severity' => 'warning'] + self::problem($s, 'planner.solver_limit', '/bindings', "{$id}: camera đã duyệt quay chỗ làm việc qua cánh tay đang làm ở ".round(100 * (float) $stance['arm_covers']).'% mẫu (tay vươn dọc đường camera nhìn cổ tay); cả '.count($reaching).' chỗ đứng từ đó tay với tới đủ chỗ làm việc đều như vậy, '.($nearest === null ? 'không có chỗ đứng nào tay không che' : "chỗ đứng tay không che gần nhất thì tay hụt {$nearest} m").'. Bộ giải giữ chỗ đứng với tới; camera và số của nguồn không đổi — muốn vừa chạm vừa thấy phải đổi số camera của shot đã duyệt (khoảng cách, góc) hoặc chỗ đặt vật làm việc.', ['arm_covers_below' => self::ARM_COVERS_SHARE, 'short_m' => 0.0], ['binding_id' => $id, 'arm_covers' => $stance['arm_covers'], 'reaching_stances' => count($reaching), 'clear_stances' => count($clear), 'nearest_clear_short_m' => $nearest], $binding);
         }
 
@@ -625,13 +784,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * What the problems of the compiled typed camera a candidate is kept with (RIDE_CAMERA_CODES) say of their cause.
-     * When the shot rides nothing and its approved camera is placed by the vehicle (its target and its frame both of
-     * VEHICLE_REFS), nothing the solver places changes what the camera frames: the approved camera numbers do not hold
-     * the subject as the framing of the shot states, planner.source_conflict, with the numbers. Else the search found no
-     * ride slow enough or no ride to slow, planner.solver_limit, with the speeds it tried. A warning when every problem
-     * it classes is one, else an error.
-     *
      * @param  list<array<string, mixed>>  $problems  the problems of the runtime phase or of the camera of the candidate kept
      * @param  array<string, true>  $tried  what the runtime repairs tried, the slower rides keyed speed|layout|binding|value
      * @return list<array<string, mixed>>
@@ -661,16 +813,11 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The runtime problems of a checked candidate. A shot whose camera is typed is judged under the camera it is stored
-     * with: context.camera_plan compiles the approved camera on the candidate, an error of that compile is the answer
-     * (the runtime check is not spent on it), else the warnings of that compile come first and the runtime check runs on
-     * the plan that carries the compiled camera.
-     *
-     * @param  array{plan: array<string, mixed>, execution: array<string, mixed>}  $built
+     * @param  array{plan: array<string, mixed>, execution: array<string, mixed>}  $built  its execution is set to the one the camera was solved on, so the candidate kept is compiled as it was measured
      * @param  int  $runs  the runtime checks spent, one more when the runtime check ran
      * @return list<array<string, mixed>>
      */
-    private static function runtimeProblems(array $s, array $built, callable $runtime, int &$runs): array
+    private static function runtimeProblems(array $s, array &$built, callable $runtime, int &$runs): array
     {
         $plan = $built['plan'];
         $warnings = [];
@@ -683,6 +830,7 @@ final class Moto3DShotLayoutSolver
             }
 
             $plan = is_array($typed['plan'] ?? null) ? $typed['plan'] : $plan;
+            $built['execution'] = is_array($typed['execution'] ?? null) ? $typed['execution'] : $built['execution'];
             $warnings = array_values(array_filter((array) ($typed['warnings'] ?? []), 'is_array'));
         }
 
@@ -692,13 +840,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * A slower ride for a candidate the approved camera cannot follow: when the compiled typed camera loses the vehicle
-     * out of its framing or passes a motion limit of its profile, or the frames show the vehicle leave its safe area
-     * (rideOutOfCamera()), the next lower share of
-     * SLOWER_SHARES of a ride speed the planner took from the planning allocation and left open (RIDE_SPEEDS). The
-     * camera, the step times and the source numbers stay; the speed is a library number, never a source one, and the
-     * plan says what it was and why it changed.
-     *
      * @param  array<string, true>  $tried
      * @return ?array<string, mixed> the candidate with the slower ride when it adds no error to the compile and the checks (none the policy blocks, none at all), null when no ride is left to slow
      */
@@ -731,7 +872,13 @@ final class Moto3DShotLayoutSolver
                 $value = round($allocated * $share, 4);
                 $key = "speed|{$layout}|{$id}|{$value}";
 
-                if ($value >= $current - 1e-9 || $value <= $floor + 1e-9 || isset($tried[$key])) {
+                if (isset($tried[$key])) {
+                    $s['stats']['duplicates'] = ($s['stats']['duplicates'] ?? 0) + 1;
+
+                    continue;
+                }
+
+                if ($value >= $current - 1e-9 || $value <= $floor + 1e-9) {
                     continue;
                 }
 
@@ -740,8 +887,12 @@ final class Moto3DShotLayoutSolver
                 }
 
                 $tried[$key] = true;
+
+                if (! self::tick($s)) {
+                    return null;
+                }
+
                 $compiles++;
-                $s['tried']++;
                 $trial = $row['option'];
                 $trial['params'][$id][$name] = $value;
                 $built = self::assemble($s, $candidate['vehicle'], $trial, $candidate['camera']['best'] ?? null);
@@ -749,12 +900,12 @@ final class Moto3DShotLayoutSolver
                 $rank = self::rank($s, $checked['errors'], (float) $trial['score'], $candidate['camera']['best'] ?? null);
                 $before = self::rank($s, $row['checked']['errors'], (float) $row['option']['score'], $candidate['camera']['best'] ?? null);
 
-                if ($rank[0] > $before[0] || count($checked['errors']) > count($row['checked']['errors'])) {
+                if ($rank[0] > $before[0] || $rank[1] > $before[1] || count($checked['errors']) > count($row['checked']['errors'])) {
                     continue;
                 }
 
                 $built['plan']['assumptions'][] = ['path' => 'execution.bindings.'.$id.'.parameters.'.$name, 'value' => $value,
-                    'basis' => 'Tốc độ '.$allocated.' m/s là số của thư viện (planning allocation, nguồn không ghi số); ở tốc độ đó camera đã duyệt báo '.implode(', ', $codes).', nên bộ giải cho xe chạy '.$value.' m/s. Camera, mốc thời gian và số của nguồn không đổi.'];
+                    'basis' => 'Tốc độ '.$allocated.' m/s là '.(isset($s['room_speeds'][$id]) ? 'tốc độ bộ giải đã hạ cho quãng chạy vừa sàn từ '.$s['room_speeds'][$id]['library'].' m/s của thư viện' : 'số của thư viện').' (planning allocation, nguồn không ghi số); ở tốc độ đó camera đã duyệt báo '.implode(', ', $codes).', nên bộ giải cho xe chạy '.$value.' m/s. Camera, mốc thời gian và số của nguồn không đổi.'];
 
                 return ['rank' => $rank, 'built' => $built, 'checked' => $checked, 'candidate' => $candidate, 'option' => $trial, 'repair_kind' => 'speed'];
             }
@@ -788,7 +939,13 @@ final class Moto3DShotLayoutSolver
         $current = $candidate['camera']['best'] ?? null;
         foreach ($candidate['camera']['options'] ?? [] as $camera) {
             $key = 'camera|'.hash('sha256', json_encode([$camera['position'], $camera['look_at'], $camera['functions']]));
-            if (! $camera['ok'] || $camera === $current || isset($tried[$key])) continue;
+            if (isset($tried[$key])) {
+                $s['stats']['duplicates'] = ($s['stats']['duplicates'] ?? 0) + 1;
+
+                continue;
+            }
+
+            if (! $camera['ok'] || $camera === $current) continue;
             $tried[$key] = true;
             if ($compiles >= (int) $s['budget']['max_compiles']) break;
             $compiles++;
@@ -801,19 +958,32 @@ final class Moto3DShotLayoutSolver
         return null;
     }
 
-    /** @return ?array<string, mixed> another source-permitted stance for the measured occluding actor (a person the runtime finds hiding a result, or the camera inside), away from the camera the shot is stored with when it is typed, within the existing compile/runtime budgets; fixed starts, camera and working positions stay fixed */
+    /** @return ?array<string, mixed> another source-permitted stance for the measured occluding actor (a person the runtime finds hiding a result, or the camera inside) or for the person whose own hand a part hides, away from the camera the shot is stored with when it is typed, within the existing compile/runtime budgets; fixed starts, camera and working positions stay fixed */
     private static function runtimeStance(array &$s, array $row, array $problems, array &$tried, int &$compiles): ?array
     {
         $candidate = $row['candidate'];
         $s['execution'] = $candidate['execution'];
         foreach ($problems as $problem) {
-            $by = match ($problem['code'] ?? '') {
-                'camera.obstructed' => $problem['actual']['by'] ?? '',
+            $by = (string) match ($problem['code'] ?? '') {
+                'camera.obstructed' => $problem['actual']['by'] ?? $problem['actual']['occluded_by'][0]['ref'] ?? '',
                 'camera.cutaway' => $problem['expected']['ref'] ?? '',
                 default => '',
             };
-            if (! preg_match('/^character:(CH[0-9]+)$/', (string) $by, $match)) continue;
-            $actor = $match[1];
+            $actor = preg_match('/^character:(CH[0-9]+)$/', $by, $match) === 1 ? $match[1] : null;
+            $shaded = false;
+
+            if ($actor === null && ($problem['code'] ?? '') === 'camera.obstructed' && str_starts_with($by, 'part:')) {
+                foreach ([...(array) ($problem['expected']['subjects'] ?? []), (string) ($problem['expected']['subject'] ?? '')] as $subject) {
+                    if (preg_match('/^(?:effector|character):(CH[0-9]+)(?:\.hand_[lr])?$/', (string) $subject, $match) === 1) {
+                        $actor = $match[1];
+                        $shaded = str_starts_with((string) $subject, 'character:');
+
+                        break;
+                    }
+                }
+            }
+
+            if ($actor === null) continue;
             $time = (float) ($problem['t_ms'] ?? INF);
             $typed = (array) ($candidate['typed_sight'] ?? []);
             usort($typed, static fn (array $a, array $b): int => abs($a['t'] - $time) <=> abs($b['t'] - $time));
@@ -829,10 +999,27 @@ final class Moto3DShotLayoutSolver
                 $away = self::unit(self::sub($work, $camera));
                 $depth = static fn (array $stance): float => ($stance['position'][0] - $work[0]) * $away[0] + ($stance['position'][2] - $work[2]) * $away[2];
                 usort($pool, static fn (array $a, array $b): int => [(float) ($a['short_m'] ?? 0) > 0.0, -round($depth($a), 4), (float) ($a['short_m'] ?? 0), -(float) $a['score']] <=> [(float) ($b['short_m'] ?? 0) > 0.0, -round($depth($b), 4), (float) ($b['short_m'] ?? 0), -(float) $b['score']]);
+
+                $measured = array_filter($pool, static fn (array $stance): bool => ($stance['measured'] ?? false) === true) !== [];
+
+                if ($shaded || $measured) {
+                    usort($pool, static fn (array $a, array $b): int => [(float) ($a['short_m'] ?? 0) > 0.0, -(float) $a['score']] <=> [(float) ($b['short_m'] ?? 0) > 0.0, -(float) $b['score']]);
+                }
+
+                $refused = $row['option']['stances'][$id];
+                $tried[$id.'|'.self::stanceKey($refused)] = $refused;
+
                 foreach ($pool as $stance) {
                     if ($compiles >= (int) $s['budget']['max_compiles']) return null;
-                    $key = $id.'|'.$stance['azimuth'].'|'.$stance['distance'];
-                    if (isset($tried[$key]) || $stance['position'] === $row['option']['stances'][$id]['position']) continue;
+                    $key = $id.'|'.self::stanceKey($stance);
+                    if (isset($tried[$key])) {
+                        $s['stats']['duplicates'] = ($s['stats']['duplicates'] ?? 0) + 1;
+
+                        continue;
+                    }
+
+                    if ($stance['position'] === $refused['position'] && $stance['heading'] === $refused['heading'] && ($stance['hand_turn'] ?? 0.0) === ($refused['hand_turn'] ?? 0.0)) continue;
+                    if ($measured && self::nearRefused($tried, (string) $id, $stance)) continue;
                     $tried[$key] = true;
                     $clear = true;
                     foreach ($row['option']['starts'] as $other => $start) {
@@ -842,12 +1029,15 @@ final class Moto3DShotLayoutSolver
                     $trial = $row['option'];
                     $trial['stances'][$id] = $stance;
                     if (($trial['starts'][$actor]['basis'] ?? '') === 'first_stance' && self::firstStanceOf($s, $actor) === $id) $trial['starts'][$actor] = ['position' => $stance['position'], 'heading' => $stance['heading'], 'pose' => 'stand', 'basis' => 'first_stance'];
-                    $s['tried']++;
+                    if (! self::tick($s)) return null;
                     $compiles++;
                     $built = self::assemble($s, $candidate['vehicle'], $trial, $candidate['camera']['best'] ?? null);
                     $checked = self::validate($s, $built);
                     $rank = self::rank($s, $checked['errors'], (float) $trial['score'], $candidate['camera']['best'] ?? null);
-                    if (self::passes($s, $checked['errors'], $rank)) return ['rank' => $rank, 'built' => $built, 'checked' => $checked, 'candidate' => $candidate, 'option' => $trial, 'repair_kind' => 'stance'];
+                    if (! self::passes($s, $checked['errors'], $rank)) continue;
+                    $tried[$key] = $stance;
+
+                    return ['rank' => $rank, 'built' => $built, 'checked' => $checked, 'candidate' => $candidate, 'option' => $trial, 'repair_kind' => 'stance'];
                 }
             }
         }
@@ -855,13 +1045,24 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The executions tried for the props the shot leaves in the world with no place (parent_at_start world, no position:
-     * the planner leaves where they lie open), best first: each on the top of a table of the set, at a spot of a grid on
-     * its top (PROP_SPOT_SHARES along its longer side and across it, inset by half the prop and PROP_INSET_M), the tables
-     * nearest the object the person who uses it worked on before in the shot first, then the spots nearest a camera zone
-     * of the set (the work is staged toward the camera); at most budget.keep of them. One execution, unchanged, when the
-     * shot has no such prop.
-     *
+     * @param  array<string, true|array<string, mixed>>  $tried  what the runtime repairs tried; the stances the runtime check saw, keyed binding|stanceKey()
+     * @return bool whether a stance of the binding is no farther than RETRY_APART from one the runtime check refused
+     */
+    private static function nearRefused(array $tried, string $id, array $stance): bool
+    {
+        foreach ($tried as $key => $was) {
+            if (is_array($was) && str_starts_with((string) $key, $id.'|')
+                && hypot($was['position'][0] - $stance['position'][0], $was['position'][2] - $stance['position'][2]) < self::RETRY_APART['m']
+                && abs(Moto3DCoordinates::normalizeDeg((float) $was['heading'] - (float) $stance['heading'] + 180.0) - 180.0) < self::RETRY_APART['turn_deg']
+                && abs((float) ($was['hand_turn'] ?? 0.0) - (float) ($stance['hand_turn'] ?? 0.0)) < self::RETRY_APART['turn_deg']) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * @return list<array<string, mixed>>
      */
     private static function propVariants(array $s): array
@@ -946,14 +1147,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The props of an execution whose heading on their support is left to the solver: a resource the first frame of the
-     * shot alone places in or on a set object (parented to that object at its support point and not turned: the
-     * placement of the source names a relation and an anchor, never a heading) that a mandatory visibility requirement of
-     * the plan reads on the frames (composition.required, TURN_SCOPES); for the reach of the people (reachTurns()), one
-     * a binding works on where it stands instead: the object of the role that frames its stance (STANCE_ROLES) — a part
-     * a binding carries away is worked at its mount, so its heading on the support never brings the work nearer. A prop
-     * the shot before leaves there (continuity_in) is not one: its heading is the one that shot ends with.
-     *
      * @param  bool  $forReach  whether a prop counts when a binding works on it where it stands rather than when a requirement reads it
      * @return array<int, array<string, mixed>> those resources, by their index in the execution
      */
@@ -1018,13 +1211,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The executions with one prop of turnable() turned on its support, one per such prop: of PROP_TURNS_DEG that keep
-     * the prop wholly on its support (fitsSupport()), the turn under which the approved camera frames the prop most
-     * (framedShare()), when it frames it more than the heading the planner gave; the prop keeps its place and its
-     * assumption says the turn and the shares measured. None without the samples of a typed camera. A turn is searched
-     * only when the people still reach their work as well as under the heading the planner gave (reachShort() no
-     * larger): a contact comes before what the frames show.
-     *
      * @param  list<array{frame: int, position: list<float>, look_at: list<float>, focal_mm: float}>  $frames  typed_frames of the search
      * @return list<array<string, mixed>>
      */
@@ -1067,17 +1253,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The executions that bring the people to their work when they fall short of it as the planner gave it (the
-     * shortfall of the base layout, reachShort(), above 0). First the execution with the free paths run from the other
-     * end (reversedPaths()), when that falls short less: nothing the source places moves. Then one per prop a binding
-     * works on where it stands (turnable() for reach), turned on its support: of PROP_TURNS_DEG that keep the prop wholly on its support
-     * (fitsSupport()), the turn whose layout — laid out again on the turned prop, so its work points, stances and wrist
-     * keys are compiled again — falls short least, strictly less than the base and than the reversed paths (a turn the
-     * next shot inherits is kept only when it reaches better); at one shortfall the one the approved camera frames most
-     * (framedShare()), then the first of PROP_TURNS_DEG.
-     * The prop keeps its place; its assumption says the turn and both shortfalls. A contact comes before what the frames
-     * show: turnVariants() searches the framing alone.
-     *
      * @param  array<string, mixed>  $s  the search, as a copy: the layouts tried leave it as it was but for the stance candidates they count
      * @param  list<array{frame: int, position: list<float>, look_at: list<float>, focal_mm: float}>  $frames  typed_frames of the search
      * @param  float  $baseShort  reachShort() of the layout of the execution as the planner gave it
@@ -1086,11 +1261,12 @@ final class Moto3DShotLayoutSolver
     private static function reachTurns(array $s, array $vehicle, array $execution, array $frames, float $baseShort): array
     {
         if ($baseShort <= 1e-6) {
-            return ['variants' => [], 'tried' => $s['tried']];
+            return ['variants' => [], 'tried' => $s['tried'], 'stats' => $s['stats'] ?? []];
         }
 
         $reversed = self::reversedPaths($s, $vehicle, $execution, $baseShort);
         $s['tried'] = $reversed['tried'];
+        $s['stats'] = $reversed['stats'];
         $floor = $reversed['execution'] === null ? $baseShort : $reversed['short'];
         $out = $reversed['execution'] === null ? [] : [$reversed['execution']];
 
@@ -1128,16 +1304,10 @@ final class Moto3DShotLayoutSolver
             $out[] = $best['execution'];
         }
 
-        return ['variants' => $out, 'tried' => $s['tried']];
+        return ['variants' => $out, 'tried' => $s['tried'], 'stats' => $s['stats'] ?? []];
     }
 
     /**
-     * The execution with the paths of FREE_DIRECTION run from the other end, one binding at a time in their order: a
-     * path is reversed when the planner left it open (a seed of the solver, its open parameters: no source number fixes
-     * it) and the layout laid out again on the reversed path (its work points, stances and wrist keys compiled again)
-     * falls short of the work less than without it (reachShort()). An assumption at the pointer of each reversed path
-     * says so.
-     *
      * @param  array<string, mixed>  $s  the search, as a copy
      * @param  float  $baseShort  reachShort() of the layout of the execution as the planner gave it
      * @return array{execution: ?array<string, mixed>, short: float, tried: int} the execution with its paths reversed (null when no reversal falls short less), its shortfall, and the stance candidates counted after the search
@@ -1172,7 +1342,7 @@ final class Moto3DShotLayoutSolver
             }
         }
 
-        return ['execution' => $changed ? $execution : null, 'short' => $short, 'tried' => $s['tried']];
+        return ['execution' => $changed ? $execution : null, 'short' => $short, 'tried' => $s['tried'], 'stats' => $s['stats'] ?? []];
     }
 
     /**
@@ -1334,10 +1504,7 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * Repairs a checked layout one stance at a time: a binding whose stance the solver chose and that a check names
-     * (execution.contact_lost: out of reach; execution.duration_conflict: a walk too long for its stage) takes the next
-     * of its candidates (shorter distances first for a reach, nearer the stance before for a walk); the change is kept
-     * when the errors become fewer. Bounded by the compile budget.
+     * A stance that loses its contact gives way to the best of those in reach that were rated under the approved camera (seenFirst()), then to the place nearest its wrists
      *
      * @return array{0: array<string, mixed>, 1: array<string, mixed>, 2: array<string, mixed>} the option, its documents and its check
      */
@@ -1352,14 +1519,18 @@ final class Moto3DShotLayoutSolver
 
             if ($less !== null) {
                 [$id, $name, $value] = $less;
+
+                if (! self::tick($s)) {
+                    break;
+                }
+
                 $compiles++;
-                $s['tried']++;
                 $trial = $option;
                 $trial['params'][$id][$name] = $value;
                 $tryBuilt = self::assemble($s, $candidate['vehicle'], $trial, $candidate['camera']['best'] ?? null);
                 $tryChecked = self::validate($s, $tryBuilt);
 
-                if (count($tryChecked['errors']) < count($checked['errors'])) {
+                if (self::repaired($tryChecked['errors'], $checked['errors'])) {
                     [$option, $built, $checked] = [$trial, $tryBuilt, $tryChecked];
                 } else {
                     $spent[$id][$name] = true;
@@ -1369,14 +1540,18 @@ final class Moto3DShotLayoutSolver
             }
 
             $target = null;
+            $contactFirst = [
+                ...array_filter($checked['errors'], static fn (array $error): bool => ($error['code'] ?? '') === 'execution.contact_lost'),
+                ...array_filter($checked['errors'], static fn (array $error): bool => ($error['code'] ?? '') !== 'execution.contact_lost'),
+            ];
 
-            foreach ($checked['errors'] as $error) {
+            foreach ($contactFirst as $error) {
                 $id = $error['binding_id'] ?? null;
 
                 $stepShort = $error['code'] === 'execution.duration_conflict' && is_array($error['expected'] ?? null) && array_key_exists('min', $error['expected']);
 
                 if (is_string($id) && ! $stepShort && in_array($error['code'], ['execution.contact_lost', 'execution.duration_conflict'], true) && isset($option['stances'][$id]) && ! ($option['stances'][$id]['given'] ?? false) && ! isset($used[$id]['done']) && count($used[$id] ?? []) < self::REPAIR_TRIES) {
-                    $target = [$id, $error['code']];
+                    $target = [$id, $error['code'], $error];
 
                     break;
                 }
@@ -1386,14 +1561,17 @@ final class Moto3DShotLayoutSolver
                 break;
             }
 
-            [$id, $code] = $target;
+            [$id, $code, $error] = $target;
             $current = $option['stances'][$id];
             $previous = self::previousPlace($option, $s, $id);
-            $wrists = $code === 'execution.contact_lost' ? self::wristTargets($s, $checked['compiled']['plan'], $id) : [];
-            $pool = array_values(array_filter($s['sets'][$id] ?? [], static fn (array $stance): bool => ! isset($used[$id][$stance['azimuth'].'|'.$stance['distance']]) && ($stance['azimuth'] !== $current['azimuth'] || $stance['distance'] !== $current['distance'])));
+            $effector = explode('.', (string) ($error['actual']['effector'] ?? ''));
+            $miss = count($effector) === 2 && is_numeric($error['t_ms'] ?? null) ? ['hand' => $effector[1], 't_ms' => (int) $error['t_ms']] : null;
+            $wrists = $code === 'execution.contact_lost' ? (self::wristTargets($s, $checked['compiled']['plan'], $id, $miss) ?: self::wristTargets($s, $checked['compiled']['plan'], $id)) : [];
+            $pool = array_values(array_filter($s['sets'][$id] ?? [], static fn (array $stance): bool => ! isset($used[$id][self::stanceKey($stance)]) && self::stanceKey($stance) !== self::stanceKey($current)));
             $far = static fn (array $stance): float => $wrists === [] ? $stance['distance'] : max(array_map(static fn (array $wrist): float => hypot($wrist[0] - $stance['position'][0], $wrist[2] - $stance['position'][2]), $wrists));
+            $seen = static fn (array $stance): array => ($stance['measured'] ?? false) === true && ($stance['short_m'] ?? 0.0) <= 0.0 ? [0, -$stance['score']] : [1, 0.0];
             usort($pool, static fn (array $a, array $b): int => $code === 'execution.contact_lost'
-                ? [round($far($a), 4), $a['distance'], $a['azimuth']] <=> [round($far($b), 4), $b['distance'], $b['azimuth']]
+                ? [...$seen($a), round($far($a), 4), $a['distance'], $a['azimuth']] <=> [...$seen($b), round($far($b), 4), $b['distance'], $b['azimuth']]
                 : [$previous === null ? 0 : round(hypot($a['position'][0] - $previous[0], $a['position'][2] - $previous[2]), 4), $a['azimuth']] <=> [$previous === null ? 0 : round(hypot($b['position'][0] - $previous[0], $b['position'][2] - $previous[2]), 4), $b['azimuth']]);
             $next = $pool[0] ?? null;
 
@@ -1403,9 +1581,13 @@ final class Moto3DShotLayoutSolver
                 continue;
             }
 
-            $used[$id][$next['azimuth'].'|'.$next['distance']] = true;
+            $used[$id][self::stanceKey($next)] = true;
+
+            if (! self::tick($s)) {
+                break;
+            }
+
             $compiles++;
-            $s['tried']++;
             $trial = $option;
             $trial['stances'][$id] = $next;
 
@@ -1418,7 +1600,7 @@ final class Moto3DShotLayoutSolver
             $tryBuilt = self::assemble($s, $candidate['vehicle'], $trial, $candidate['camera']['best'] ?? null);
             $tryChecked = self::validate($s, $tryBuilt);
 
-            if (count($tryChecked['errors']) < count($checked['errors'])) {
+            if (self::repaired($tryChecked['errors'], $checked['errors'])) {
                 [$option, $built, $checked] = [$trial, $tryBuilt, $tryChecked];
             }
         }
@@ -1427,11 +1609,16 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The next smaller amount of work to try for a binding a duration conflict names: the first of REDUCIBLE the planner
-     * left open for it (its open parameters) that is above the minimum of its schema and not tried in vain yet, one step
-     * down (a count by one, a length to REDUCE_SHARE of it). A speed limit is never raised and the step is never moved;
-     * only how much the open work does is lessened, as a solver choice of an open value.
-     *
+     * @param  list<array<string, mixed>>  $after  the errors of the trial
+     * @param  list<array<string, mixed>>  $before  the errors of the option it repairs
+     * @return bool whether the trial is kept: fewer lost contacts, or as many and fewer errors (the order of rank())
+     */
+    private static function repaired(array $after, array $before): bool
+    {
+        return [self::lostContacts($after), count($after)] < [self::lostContacts($before), count($before)];
+    }
+
+    /**
      * @param  list<array<string, mixed>>  $errors
      * @param  array<string, array<string, true>>  $spent  parameters whose reduction did not lessen the errors, by binding
      * @return ?array{0: string, 1: string, 2: int|float} binding id, parameter, value
@@ -1471,8 +1658,11 @@ final class Moto3DShotLayoutSolver
         return null;
     }
 
-    /** @return list<list<float>> where the wrists of the person of a binding are keyed inside it in a compiled plan (the work the hands do: it does not move with the stance) */
-    private static function wristTargets(array $s, array $plan, string $bindingId): array
+    /**
+     * @param  ?array{hand: string, t_ms: int}  $miss  the hand and the instant a lost contact names: only its key counts (the pick-up of a part, keyed far from where the work is done, must not rank the stances that reach the work)
+     * @return list<list<float>> where the wrists of the person of a binding are keyed inside it in a compiled plan (the work the hands do: it does not move with the stance)
+     */
+    private static function wristTargets(array $s, array $plan, string $bindingId, ?array $miss = null): array
     {
         $rows = array_values(array_filter($s['rows'], static fn (array $row): bool => $row['binding']['binding_id'] === $bindingId));
 
@@ -1484,9 +1674,11 @@ final class Moto3DShotLayoutSolver
         $out = [];
 
         foreach ((array) $plan['tracks'] as $track) {
-            if (in_array($track['target'], ["effector:{$binding['actor']}.hand_l", "effector:{$binding['actor']}.hand_r"], true) && $track['property'] === 'position') {
+            $hands = $miss === null ? ["effector:{$binding['actor']}.hand_l", "effector:{$binding['actor']}.hand_r"] : ["effector:{$binding['actor']}.{$miss['hand']}"];
+
+            if (in_array($track['target'], $hands, true) && $track['property'] === 'position') {
                 foreach ($track['keys'] as $key) {
-                    if ($key['t_ms'] > $binding['start_ms'] && $key['t_ms'] < $binding['end_ms'] && is_array($key['value'])) {
+                    if ($key['t_ms'] > $binding['start_ms'] && $key['t_ms'] < $binding['end_ms'] && is_array($key['value']) && ($miss === null || (int) $key['t_ms'] === $miss['t_ms'])) {
                         $out[] = self::vec($key['value']);
                     }
                 }
@@ -1569,7 +1761,9 @@ final class Moto3DShotLayoutSolver
             $behavior = is_string($binding['behavior_id'] ?? null) ? Moto3DBehaviorCatalog::behavior($binding['behavior_id']) : null;
 
             if ($behavior !== null && ($status[$binding['binding_id']] ?? 'performed') === 'performed') {
-                $rows[] = ['index' => $index, 'binding' => $binding, 'behavior' => $behavior];
+                $properties = Moto3DBehaviorCatalog::behavior($binding['behavior_id'], Moto3DBehaviorCatalog::pinOf($execution))['parameters']['properties'] ?? [];
+                $free = static fn (string $name): ?array => is_array($properties[$name] ?? null) && ! array_key_exists($name, (array) ($binding['parameters'] ?? [])) ? [(float) ($properties[$name]['minimum'] ?? 0), (float) ($properties[$name]['maximum'] ?? 0)] : null;
+                $rows[] = ['index' => $index, 'binding' => $binding, 'behavior' => $behavior, 'turns' => $free('body_turn_deg'), 'hand_turns' => $free('hand_turn_deg')];
             }
         }
 
@@ -1584,6 +1778,8 @@ final class Moto3DShotLayoutSolver
         }
 
         $runtime = $context['runtime_check'] ?? null;
+        $native = is_array($context['shot']['native_source'] ?? null) ? $context['shot']['native_source'] : ($context['source']['shot']['native_source'] ?? null);
+        $people = array_values(array_map(static fn (array $person): string => (string) $person['id'], (array) ($plan['initial_state']['characters'] ?? [])));
 
         return [
             'plan' => $plan,
@@ -1606,13 +1802,15 @@ final class Moto3DShotLayoutSolver
             'continuity' => is_array($context['continuity_in'] ?? null) ? $context['continuity_in'] : null,
             'group_headings' => is_array($context['group']['headings']['values'] ?? null) ? $context['group']['headings'] : null,
             'opening_after' => self::openingAfter($context['group']['opening_after'] ?? null),
+            'footprint' => is_array($context['group']['footprint'] ?? null) && ($context['group']['footprint']['parts'] ?? null) === 'all' && is_string($context['group']['footprint']['basis'] ?? null) ? $context['group']['footprint'] : null,
             'budget' => array_merge(self::BUDGET, array_intersect_key((array) ($context['budget'] ?? []), self::BUDGET)),
             'tolerances' => is_array($context['tolerances'] ?? null) ? $context['tolerances'] : Moto3DTolerances::document(),
             'runtime_check' => is_callable($runtime) ? $runtime : null,
             'camera_plan' => is_callable($context['camera_plan'] ?? null) ? $context['camera_plan'] : null,
             'policy' => Moto3DRenderPolicy::mode($context['policy'] ?? null, Moto3DRenderPolicy::STRICT),
             'relaxed' => Moto3DRenderPolicy::relaxed(Moto3DRenderPolicy::mode($context['policy'] ?? null, Moto3DRenderPolicy::STRICT)),
-            'people' => array_values(array_map(static fn (array $person): string => (string) $person['id'], (array) ($plan['initial_state']['characters'] ?? []))),
+            'people' => $people,
+            'sides' => is_array($native) ? array_filter(array_combine($people, array_map(static fn (string $person): ?array => Moto3DFilmSet::standingSide($native, $person), $people))) : [],
         ];
     }
 
@@ -1726,26 +1924,34 @@ final class Moto3DShotLayoutSolver
         return max(0.0, min(array_map(static fn (array $corner): float => max(self::frameOffset($camera, $look, $corner, $focal)), $corners)) - 1.0);
     }
 
-    /** @return bool whether the candidate budget is used up */
+    /** @return bool whether the candidate budget is used up: the search before the repair stops at searchLimit(), the repair goes on to the whole budget */
     private static function spent(array $s): bool
     {
-        return $s['tried'] >= (int) $s['budget']['max_candidates'];
+        return $s['tried'] >= (($s['repairing'] ?? false) ? (int) $s['budget']['max_candidates'] : self::searchLimit($s));
+    }
+
+    /** @return int the candidates the search before the repair may try: the budget less the share of it BUDGET_GROUPS keeps for the repair after the first checks */
+    private static function searchLimit(array $s): int
+    {
+        $total = (int) $s['budget']['max_candidates'];
+
+        return $total - (int) round($total * self::BUDGET_GROUPS['repair'] / array_sum(self::BUDGET_GROUPS));
+    }
+
+    private static function tick(array &$s): bool
+    {
+        if (self::spent($s)) {
+            return false;
+        }
+
+        $s['tried']++;
+        $stage = (string) ($s['stage'] ?? 'layout');
+        $s['stats']['groups'][$stage] = ($s['stats']['groups'][$stage] ?? 0) + 1;
+
+        return true;
     }
 
     /**
-     * The vehicle placements the sources allow, best first: the position the draft fixes (a support) or continuity_in
-     * gives, else the centre of each subject zone of the set; the heading continuity_in gives, else the one a ride handed
-     * over needs, else the headings that turn the side of the vehicle the composition of the shot names to the camera of
-     * the shot (Moto3DFilmSet::subjectView(), basis source_view: a source text wins over the axis the set library gives a
-     * zone; a continuity or a handoff heading that leaves the view is kept with a planner.source_conflict warning; when no
-     * view heading stands on the floor clear of the set, the next rule with a planner.solver_limit warning), else the two
-     * directions along the subject axis of the zone the vehicle stands in, else FREE_HEADINGS; at the place continuity_in gives, the
-     * distance it says the vehicle has rolled (its wheels go on turning from there). A vehicle the shot rides on into a
-     * next shot that opens in another zone of the same location starts where its ride hands it over inside that zone
-     * (handoff()) — the only placement kept when its footprint lies in the zone of this shot; else the centres stay, with
-     * a planner.source_conflict warning. A placement whose footprint leaves the floor or enters a set object other than
-     * its support is dropped. Score: how far the footprint stays inside its subject zone (negative outside).
-     *
      * @return list<array{position: list<float>, heading: float, position_fixed: bool, heading_basis: string, axis: ?string, zone: ?string, score: float, footprint_margin: float, distance_m: ?float}>
      */
     private static function vehicles(array &$s): array
@@ -1765,8 +1971,13 @@ final class Moto3DShotLayoutSolver
         $rolled = Moto3DStructure::vec3($continuity['position'] ?? null) && Moto3DCoordinates::finite($continuity['distance_m'] ?? null) ? (float) $continuity['distance_m'] : null;
         $handoff = null;
         $group = Moto3DCoordinates::finite($continuity['heading_deg'] ?? null) ? null : $s['group_headings'];
+        $view = is_array($s['shot']['native_source'] ?? null) && ! ($s['no_view'] ?? false) ? Moto3DFilmSet::subjectView((array) $s['shot']['native_source'], array_values(array_filter((array) ($s['shot']['film_set']['registry'] ?? []), 'is_array'))) : null;
+        $s['ride_room'] = [];
+        $s['ride_fit'] = [];
 
-        if (Moto3DStructure::vec3($continuity['position'] ?? null)) {
+        if (Moto3DStructure::vec3($fixed) && Moto3DCoordinates::finite($s['fixed']['/vehicle/heading_deg'] ?? null)) {
+            $positions[] = [self::vec($fixed), true, (float) $s['fixed']['/vehicle/heading_deg'], false, 'support'];
+        } elseif (Moto3DStructure::vec3($continuity['position'] ?? null)) {
             $positions[] = [self::vec($continuity['position']), true];
         } elseif (Moto3DStructure::vec3($fixed)) {
             $positions[] = [self::vec($fixed), true];
@@ -1785,6 +1996,17 @@ final class Moto3DShotLayoutSolver
                 $positions[] = [[(float) $zone['center'][0], (float) ($s['plan']['vehicle']['position'][1] ?? 0), (float) $zone['center'][1]], false];
             }
 
+            $own = self::ownZone($s) ?? ($subjects[0] ?? null);
+            $axis = $own === null ? null : ($s['axes'][$own['id']] ?? null);
+            [$headings, $basis] = match (true) {
+                $handoff !== null => [array_values(array_unique(array_column($handoff['placements'], 'heading'))), 'handoff'],
+                $group !== null => [array_map('floatval', $group['values']), 'group'],
+                $view !== null => [$view['headings'], 'source_view'],
+                $axis === 'x' => [[90.0, 270.0], 'subject_axis'],
+                $axis === 'y' => [[0.0, 180.0], 'subject_axis'],
+                default => [array_map('floatval', self::FREE_HEADINGS), 'free'],
+            };
+            $corridor = self::rideCorridor($s, $headings, $own === null ? null : [(float) $own['center'][0], (float) ($s['plan']['vehicle']['position'][1] ?? 0), (float) $own['center'][1]]);
             $floor = $s['zone']['floor'];
 
             if ($positions === [] && $floor !== null) {
@@ -1798,21 +2020,29 @@ final class Moto3DShotLayoutSolver
             if ($positions === []) {
                 $positions[] = [self::vec($s['plan']['vehicle']['position'] ?? [0, 0, 0]), false];
             }
+
+            foreach ($handoff === null ? $corridor : [] as $placed) {
+                $positions[] = [$placed['position'], false, $placed['heading'], false, $basis, true];
+            }
         }
 
         $out = [];
-        $view = is_array($s['shot']['native_source'] ?? null) && ! ($s['no_view'] ?? false) ? Moto3DFilmSet::subjectView((array) $s['shot']['native_source'], array_values(array_filter((array) ($s['shot']['film_set']['registry'] ?? []), 'is_array'))) : null;
         $warned = false;
 
         foreach ($positions as $entry) {
+            if (($entry[5] ?? false) === true && $out !== []) {
+                break;
+            }
+
             [$position, $positionFixed] = $entry;
             $given = $entry[2] ?? null;
             $handed = ($entry[3] ?? false) === true;
             $zone = self::zoneAt($subjects, $position);
             $axis = $zone === null ? null : ($s['axes'][$zone['id']] ?? null);
             [$headings, $basis] = match (true) {
+                ($entry[4] ?? null) === 'support' => [[(float) $given], 'support'],
                 Moto3DCoordinates::finite($continuity['heading_deg'] ?? null) => [[(float) $continuity['heading_deg']], 'continuity'],
-                $given !== null => [[(float) $given], $group === null ? 'handoff' : 'group'],
+                $given !== null => [[(float) $given], $entry[4] ?? ($group === null ? 'handoff' : 'group')],
                 $group !== null => [array_map('floatval', $group['values']), 'group'],
                 $view !== null => [$view['headings'], 'source_view'],
                 $axis === 'x' => [[90.0, 270.0], 'subject_axis'],
@@ -1820,42 +2050,60 @@ final class Moto3DShotLayoutSolver
                 default => [array_map('floatval', self::FREE_HEADINGS), 'free'],
             };
 
-            if ($view !== null && in_array($basis, ['continuity', 'handoff', 'group'], true) && ! $warned) {
+            if ($view !== null && in_array($basis, ['support', 'continuity', 'handoff', 'group'], true) && ! $warned) {
                 $off = min(array_map(static fn (float $deg): float => abs(fmod(fmod((float) $headings[0] - $deg, 360.0) + 540.0, 360.0) - 180.0), $view['headings']));
 
                 if ($off > $view['tolerance_deg']) {
                     $warned = true;
-                    $s['notes'][] = ['severity' => 'warning'] + self::problem($s, 'planner.source_conflict', '/vehicle/heading_deg', 'bố cục của shot cho camera thấy xe '.self::VIEW_NAMES[$view['view']].' ('.implode(', ', array_unique(array_column($view['evidence'], 'phrase'))).'; camera ở phương vị '.$view['camera_azimuth_deg'].'° trong thế giới) nên xe cần hướng '.implode(' hoặc ', $view['headings']).'°, nhưng '.($basis === 'continuity' ? 'shot trước để xe hướng ' : 'chuyến chạy nối sang shot sau cần xe hướng ').round((float) $headings[0], 2).'° (lệch '.round($off, 1).'°, cho phép '.$view['tolerance_deg'].'°) — giữ hướng nối cảnh, không xoay xe giữa hai shot; số camera của nguồn giữ nguyên.', ['view' => $view['view'], 'headings_deg' => $view['headings'], 'sources' => array_column($view['evidence'], 'pointer')], ['heading_deg' => round((float) $headings[0], 4), 'basis' => $basis]);
+                    $s['notes'][] = ['severity' => 'warning'] + self::problem($s, 'planner.source_conflict', '/vehicle/heading_deg', 'bố cục của shot cho camera thấy xe '.self::VIEW_NAMES[$view['view']].' ('.implode(', ', array_unique(array_column($view['evidence'], 'phrase'))).'; camera ở phương vị '.$view['camera_azimuth_deg'].'° trong thế giới) nên xe cần hướng '.implode(' hoặc ', $view['headings']).'°, nhưng '.(['support' => 'chiều dài vật đỡ xe để xe hướng ', 'continuity' => 'shot trước để xe hướng '][$basis] ?? 'chuyến chạy nối sang shot sau cần xe hướng ').round((float) $headings[0], 2).'° (lệch '.round($off, 1).'°, cho phép '.$view['tolerance_deg'].'°) — '.($basis === 'support' ? 'giữ xe trên vật đỡ nguồn ghi' : 'giữ hướng nối cảnh, không xoay xe giữa hai shot').'; số camera của nguồn giữ nguyên.', ['view' => $view['view'], 'headings_deg' => $view['headings'], 'sources' => array_column($view['evidence'], 'pointer')], ['heading_deg' => round((float) $headings[0], 4), 'basis' => $basis]);
                 }
             }
 
             foreach ($headings as $heading) {
-                $s['tried']++;
-                $boxes = self::vehicleBoxes($s, $position, $heading);
-                $floor = self::floorMargin($s, $boxes);
-                $support = self::componentUnder($s, $position);
-                $blocked = array_filter($s['zone']['components'], static function (array $solid) use ($boxes, $support): bool {
-                    if ($solid['ref'] === $support) {
-                        return false;
+                if (! self::tick($s)) {
+                    break 2;
+                }
+
+                $at = $position;
+                $boxes = self::vehicleBoxes($s, $at, $heading);
+                [$floor, $blocked] = self::vehicleRoom($s, $boxes, $at);
+                $nudge = null;
+
+                if ($floor >= 0 && $blocked === [] && $s['footprint'] !== null) {
+                    [$floor, $blocked] = self::vehicleRoom($s, self::vehicleBoxes($s, $at, $heading, true), $at);
+
+                    if (($floor < 0 || $blocked !== []) && ! $positionFixed) {
+                        $nudge = self::nudge($s, $at, $heading);
                     }
 
-                    foreach ($boxes as $box) {
-                        if (self::boxesOverlap($box, self::solidBox($solid))) {
-                            return true;
-                        }
+                    if ($nudge !== null) {
+                        $at = $nudge['position'];
+                        $boxes = self::vehicleBoxes($s, $at, $heading);
+                        [$floor, $blocked] = [$nudge['floor_margin_m'], []];
                     }
-
-                    return false;
-                });
+                }
 
                 if ($floor < 0 || $blocked !== []) {
+                    $s['stats']['rejected'][$blocked === [] ? 'geometry' : 'collision'] = ($s['stats']['rejected'][$blocked === [] ? 'geometry' : 'collision'] ?? 0) + 1;
+                    $s['dropped_vehicles'][] = ['position' => self::round6($at), 'heading' => $heading, 'fixed' => $positionFixed, 'basis' => $basis, 'floor_margin_m' => round($floor, 3), 'blocked_by' => $blocked] + ($s['footprint'] === null ? [] : ['footprint' => $s['footprint']['shot_id']]);
+
+                    continue;
+                }
+
+                $swept = self::rideSweep($s, $at, $heading);
+
+                if ($swept !== null) {
+                    $s['stats']['rejected']['ride_path'] = ($s['stats']['rejected']['ride_path'] ?? 0) + 1;
+                    $s['dropped_vehicles'][] = ['position' => self::round6($at), 'heading' => $heading, 'fixed' => $positionFixed, 'basis' => $basis, 'floor_margin_m' => $swept['floor_margin_m'], 'blocked_by' => $swept['blocked_by'], 'ride' => $swept] + ($s['footprint'] === null ? [] : ['footprint' => $s['footprint']['shot_id']]);
+
                     continue;
                 }
 
                 $inside = $zone === null ? 0.0 : self::insideZone($boxes, $zone);
-                $out[] = ['position' => $position, 'heading' => $heading, 'position_fixed' => $positionFixed, 'heading_basis' => $basis, 'axis' => $axis, 'zone' => $zone['id'] ?? null, 'score' => min(0.0, $inside), 'footprint_margin' => round($inside, 4), 'distance_m' => $rolled, 'handed' => $handed]
+                $out[] = ['position' => $at, 'heading' => $heading, 'position_fixed' => $positionFixed, 'heading_basis' => $basis, 'axis' => $axis, 'zone' => $zone['id'] ?? null, 'score' => min(0.0, $inside), 'footprint_margin' => round($inside, 4), 'distance_m' => $rolled, 'handed' => $handed]
                     + ($basis === 'source_view' ? ['view' => $view] : [])
-                    + ($basis === 'group' ? ['group' => $group] : []);
+                    + ($basis === 'group' ? ['group' => $group] : [])
+                    + ($nudge === null ? [] : ['nudge' => ['from' => self::round6($position), 'shift_m' => $nudge['shift_m'], 'basis' => $s['footprint']['basis']]]);
             }
         }
 
@@ -1863,7 +2111,7 @@ final class Moto3DShotLayoutSolver
             $s['notes'][] = ['severity' => 'warning'] + self::problem($s, 'planner.source_conflict', '/vehicle/heading_deg', 'xe chạy liền qua các shot của nhóm nhưng không hướng mở nào giữ được góc nhìn nguồn ghi ở mọi shot của nhóm: hướng '.implode(', ', $group['values']).'° lệch ít nhất, lệch lớn nhất '.$group['deviation_deg'].'° (cho phép '.$group['tolerance_deg'].'°) — giữ hướng lệch ít nhất; số camera của nguồn giữ nguyên.', ['views' => array_column($group['views'], 'view'), 'tolerance_deg' => $group['tolerance_deg']], ['deviation_deg' => $group['deviation_deg']]);
         }
 
-        if ($view !== null && $handoff === null && $group === null && ! Moto3DCoordinates::finite($continuity['heading_deg'] ?? null) && array_filter($out, static fn (array $row): bool => $row['heading_basis'] === 'source_view') === []) {
+        if ($view !== null && $handoff === null && $group === null && ! Moto3DCoordinates::finite($continuity['heading_deg'] ?? $s['fixed']['/vehicle/heading_deg'] ?? null) && array_filter($out, static fn (array $row): bool => $row['heading_basis'] === 'source_view') === []) {
             $s['no_view'] = true;
             $again = self::vehicles($s);
             unset($s['no_view']);
@@ -1893,16 +2141,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * Where the vehicle starts so that a ride of the shot that goes on into the next shot hands it over inside the zone
-     * that shot opens in, when that zone is another zone of the same location (timeline_index location and zone of both
-     * shots). The ride is the one the compiler plays (Moto3DBehaviorCompiler::rideTravel()): from the centre of the zone of
-     * this shot, along each heading its subject axis allows (or each heading its group hands over), it ends at some point;
-     * the end is moved the least way that puts the footprint of the vehicle, at its heading there, inside the next zone,
-     * and the start is that end less the ride, so the ride itself is unchanged. The heading kept is the one that needs the
-     * least move; placements lists the start of every heading that fits, in the order of the headings — for a heading of a
-     * group whose approved typed camera opens at a fixed offset from the vehicle (openingOffset()), the end within the
-     * range the next zone allows that keeps that camera on the floor of the set (handoffEnd()).
-     *
      * @param  ?list<float>  $given  the headings the group of the shot hands its opening (rideGroup() headings), null for the axis of the zone
      * @return ?array{position: list<float>, heading: float, own: string, next: array{shot_id: string, zone: string}, binding: array<string, mixed>, placements: list<array{position: list<float>, heading: float}>} null when no ride of the shot goes on into another zone of this location
      */
@@ -2071,12 +2309,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * Where the people stand for one vehicle placement: the work point of every stance binding (probed with the
-     * compiler at distance 0), its stance candidates around it (STANCE_STEP_DEG, STANCE_SHARES of the default distance)
-     * that stay on the floor clear of the vehicle, the set objects and the obstacle zones, and the chains of stances of
-     * each person whose walks are clear and fit their stage at the walk limit, combined across people so that no two
-     * stand closer than PERSON_GAP_M at once. A seated rider starts on the seat; continuity_in fixes a start.
-     *
      * @return array{options: list<array{stances: array<string, array{azimuth: float, distance: float, position: list<float>}>, starts: array<string, array<string, mixed>>, score: float}>, score: float, points: array<string, array<string, mixed>>, problems: list<array<string, mixed>>}
      */
     private static function layout(array &$s, array $vehicle): array
@@ -2099,7 +2331,7 @@ final class Moto3DShotLayoutSolver
             $at = $probe['work'][$binding['binding_id']] ?? null;
 
             if ($at === null) {
-                $problems[] = self::problem($s, 'planner.unsupported_action', "/bindings/{$row['index']}", "bộ giải không tìm được điểm làm việc của {$binding['binding_id']} ({$behavior['id']}) qua bộ biên dịch — thiếu vai hoặc tham số mà bộ giải không tự lập.", null, ['binding_id' => $binding['binding_id']], $binding);
+                $problems[] = self::problem($s, 'planner.unsupported_action', "/bindings/{$row['index']}", "bộ giải không tìm được điểm làm việc của {$binding['binding_id']} ({$behavior['id']}) qua bộ biên dịch — thiếu vai hoặc tham số mà bộ giải không tự lập.".(isset($probe['refusals'][$binding['binding_id']]) ? ' Bộ biên dịch báo: '.$probe['refusals'][$binding['binding_id']] : ''), null, ['binding_id' => $binding['binding_id']], $binding);
 
                 continue;
             }
@@ -2115,7 +2347,10 @@ final class Moto3DShotLayoutSolver
             $people[$person] = self::chains($s, $vehicle, $person, $points, $probe);
         }
 
+        $was = $s['stage'] ?? 'stance';
+        $s['stage'] = 'pose';
         $options = self::combine($s, $people);
+        $s['stage'] = $was;
 
         return ['options' => $options, 'score' => $options[0]['score'] ?? -100.0, 'points' => $points, 'problems' => $problems, 'probe' => $probe, 'sets' => $s['sets']];
     }
@@ -2148,11 +2383,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * Compiles the draft twice with every open stance at the shortest distance the behavior takes, once at azimuth 0
-     * and once at 180 (Moto3DBehaviorCompiler standPose): the middle of the two roots of a person at the end of a stance
-     * binding is its work point, the direction from it to the first is the heading of the frame its stance is measured
-     * in. Also reads the vehicle at 0 ms and the seat of the rider interface there.
-     *
      * @return array{work: array<string, list<float>>, frames: array<string, float>, seat: ?list<float>, vehicle_start: list<float>}
      */
     private static function probe(array &$s, array $vehicle): array
@@ -2162,12 +2392,17 @@ final class Moto3DShotLayoutSolver
         $tracks = [];
         $placed = [];
         $picks = [];
+        $swung = [];
+        $refusals = [];
         $wrists = [];
         $hands = [];
         $poses = [];
+        $writing = [];
+
+        $rested = self::placeResources($s, $s['execution'], $plan);
 
         foreach ([0, 180] as $azimuth) {
-            $execution = $s['execution'];
+            $execution = $rested;
 
             foreach ($s['rows'] as $row) {
                 if (isset(self::STANCE_ROLES[$row['behavior']['id']])) {
@@ -2181,13 +2416,16 @@ final class Moto3DShotLayoutSolver
             }
 
             $compiled = Moto3DBehaviorCompiler::compile($plan, $execution, $s['manifest'], ['bodies' => $s['bodies'] ?? []]);
-            $refused = array_fill_keys(array_map(static fn (array $problem): string => (string) $problem['binding_id'], array_filter($compiled['problems'], static fn (array $problem): bool => in_array($problem['code'], ['execution.ref_missing', 'execution.parameter_invalid', 'execution.unsupported_behavior'], true))), true);
+            $refusing = array_values(array_filter($compiled['problems'], static fn (array $problem): bool => in_array($problem['code'], ['execution.ref_missing', 'execution.parameter_invalid', 'execution.unsupported_behavior'], true)));
+            $refused = array_fill_keys(array_map(static fn (array $problem): string => (string) $problem['binding_id'], $refusing), true);
+            $refusals += array_column($refusing, 'message', 'binding_id');
             $tracks = [];
 
             foreach ($compiled['plan']['tracks'] as $track) {
                 $tracks[$track['target'].'|'.$track['property']] = array_column($track['keys'], 'value', 't_ms');
             }
 
+            $writing += $compiled['writing'] ?? [];
             $segments = array_column(array_map(static fn (array $row): array => ['id' => $row['binding_id'], 'stages' => array_column((array) $row['segments'], null, 'stage')], (array) $compiled['execution']['bindings']), 'stages', 'id');
 
             foreach ($s['rows'] as $row) {
@@ -2209,21 +2447,28 @@ final class Moto3DShotLayoutSolver
                     $wrists[$row['binding']['binding_id']] = self::wristTargets($s, $compiled['plan'], (string) $row['binding']['binding_id']);
                 }
 
+                $leave = $walk === null ? (int) $row['binding']['start_ms'] : (int) ($segments[$row['binding']['binding_id']][$walk]['start_ms'] ?? $row['binding']['start_ms']);
+                $arrive = $walk === null ? (int) $row['binding']['start_ms'] : (int) ($segments[$row['binding']['binding_id']][$walk]['end_ms'] ?? $row['binding']['start_ms']);
+
                 if (! isset($refused[$row['binding']['binding_id']])) {
-                    $leave = $walk === null ? (int) $row['binding']['start_ms'] : (int) ($segments[$row['binding']['binding_id']][$walk]['start_ms'] ?? $row['binding']['start_ms']);
-                    $arrive = $walk === null ? (int) $row['binding']['start_ms'] : (int) ($segments[$row['binding']['binding_id']][$walk]['end_ms'] ?? $row['binding']['start_ms']);
-                    $hands[$azimuth][$row['binding']['binding_id']] = array_values(array_map(static fn (array $key): array => $key + ['share' => $key['t'] >= $arrive ? null : round(($key['t'] - $leave) / max(1, $arrive - $leave), 6)], array_filter(self::handKeys($compiled['plan'], $row['binding']), static fn (array $key): bool => $key['t'] > $leave || $key['t'] >= $arrive)));
+                    $walked = self::walkedShare(is_array($keys) ? $keys : [], $leave, $arrive);
+                    $tipped = $compiled['writing'][$row['binding']['binding_id']] ?? null;
+                    $hands[$azimuth][$row['binding']['binding_id']] = array_values(array_map(static fn (array $key): array => ($tipped !== null && $key['hand'] === $tipped['hand'] ? ['position' => self::sub($key['position'], $tipped['off'])] : []) + $key + ['share' => $key['t'] >= $arrive ? null : round($walked($key['t']), 6)], array_filter(self::betweenHeldHands(self::handKeys($compiled['plan'], $row['binding']), (array) ($compiled['execution']['constraints'] ?? []), (string) $row['binding']['binding_id']), static fn (array $key): bool => $key['t'] > $leave || $key['t'] >= $arrive)));
                     $poses[$row['binding']['binding_id']][] = self::workingPose($row['behavior'], $row['binding'], $hands[$azimuth][$row['binding']['binding_id']]);
                 }
 
-                if (in_array($row['behavior']['id'], self::CARRIES, true) && is_array($keys) && $azimuth === 0) {
-                    $inside = array_filter($keys, static fn (int|string $t): bool => (int) $t >= (int) $row['binding']['start_ms'] && (int) $t <= $end, ARRAY_FILTER_USE_KEY);
+                if (in_array($row['behavior']['id'], self::CARRIES, true) && is_array($keys)) {
+                    $inside = array_filter($keys, static fn (int|string $t): bool => (int) $t >= (int) $row['binding']['start_ms'] && (int) $t <= $end && ((int) $t <= $leave || (int) $t >= $arrive), ARRAY_FILTER_USE_KEY);
                     ksort($inside);
                     $first = reset($inside);
 
                     foreach ($inside as $value) {
                         if ($first !== false && self::distance(self::vec($value), self::vec($first)) > Moto3DBehaviorCompiler::SAME_M) {
-                            $picks[$row['binding']['binding_id']] = [(float) $value[0], 0.0, (float) $value[2]];
+                            if ($azimuth === 0) {
+                                $picks[$row['binding']['binding_id']] = [(float) $value[0], 0.0, (float) $value[2]];
+                            } else {
+                                $swung[$row['binding']['binding_id']] = [(float) $value[0], 0.0, (float) $value[2]];
+                            }
 
                             break;
                         }
@@ -2242,9 +2487,19 @@ final class Moto3DShotLayoutSolver
             }
         }
 
+        $pickTurns = [];
+
+        foreach ($picks as $id => $pick) {
+            if (isset($swung[$id], $work[$id], $ends[$id][0]) && self::distance($pick, $swung[$id]) > Moto3DBehaviorCompiler::SAME_M) {
+                $centre = self::scale(self::add($pick, $swung[$id]), 0.5);
+                $pickTurns[$id] = ['centre' => $centre, 'arm' => self::sub($pick, $centre), 'heading' => Moto3DCoordinates::directionToAzimuth(self::sub($work[$id], $ends[$id][0]))];
+            }
+        }
+
         $start = isset($tracks['vehicle|position']) ? self::vec(reset($tracks['vehicle|position'])) : $vehicle['position'];
         $seat = self::seat($s, $start, $vehicle['heading']);
         $reach = [];
+        $rowsById = array_column(array_map(static fn (array $row): array => ['id' => (string) $row['binding']['binding_id'], 'row' => $row], $s['rows']), 'row', 'id');
 
         foreach ($hands[0] ?? [] as $id => $keys) {
             $other = $hands[180][$id] ?? [];
@@ -2267,19 +2522,40 @@ final class Moto3DShotLayoutSolver
                     }
 
                     if ($twin !== null && self::distance($twin['position'], $key['position']) <= self::FIXED_KEY_M) {
-                        $fixed[] = ['position' => self::scale(self::add($key['position'], $twin['position']), 0.5)] + $key;
+                        $middle = self::scale(self::add($key['position'], $twin['position']), 0.5);
+                        $off = isset($ends[$id][0], $work[$id]) ? Moto3DCoordinates::rotateByHeading(self::sub($key['position'], $middle), -self::facing($ends[$id][0], $work[$id], 0.0)) : [0.0, 0.0, 0.0];
+                        $fixed[] = ['position' => $middle] + (($writing[$id]['hand'] ?? null) === $hand ? ['writing' => $writing[$id]] : (hypot($off[0], $off[2]) > Moto3DBehaviorCompiler::SAME_M ? ['off_m' => self::round6($off)] : [])) + $key;
                     }
                 }
             }
+
+            if (isset($writing[$id])) {
+                $drawn = array_keys(array_filter($fixed, static fn (array $key): bool => isset($key['writing'])));
+                $kept = array_map(static fn (int $n): int => $drawn[(int) round($n * (count($drawn) - 1) / 4)], $drawn === [] ? [] : range(0, 4));
+
+                foreach (array_diff($drawn, $kept) as $n) {
+                    $fixed[$n]['between'] = true;
+                }
+            }
+
             $named = array_values(array_unique(array_filter($poses[$id] ?? [], 'is_string')));
             $pose = in_array('lean', $named, true) ? 'lean' : ($named[0] ?? null);
+            $own = $rowsById[$id] ?? null;
+            $upright = $own !== null && Moto3DBehaviorCompiler::mustStand($s['plan'], $own['behavior'], $own['binding']) !== [];
+            $rest = ($own['behavior']['id'] ?? null) === 'rest_hand' ? self::restSurface($s, $own['binding'], $vehicle) : null;
+            $fixed = $rest === null ? $fixed : array_map(static fn (array $key): array => ['rest' => $rest] + $key, $keys);
 
             if ($fixed !== [] && $pose !== null) {
-                $reach[$id] = ['keys' => $fixed, 'poses' => $pose === 'lean' ? ['lean', 'deep_lean', 'crouch', 'deep_crouch'] : [$pose, 'deep_crouch']];
+                $rests = $rest === null ? [] : [Moto3DBehaviorCompiler::REST_POSE];
+                $reach[$id] = ['keys' => $fixed, 'poses' => match (true) {
+                    $upright => ['lean', 'deep_lean', ...$rests],
+                    $pose === 'lean' => ['lean', 'deep_lean', ...$rests, 'crouch', 'deep_crouch'],
+                    default => [$pose, 'deep_crouch'],
+                }];
             }
         }
 
-        return ['work' => $work, 'frames' => $frames, 'placed' => $placed, 'picks' => $picks, 'wrists' => $wrists, 'reach' => $reach, 'seat' => $seat, 'vehicle_start' => $start, 'vehicle_track' => $tracks['vehicle|position'] ?? []];
+        return ['work' => $work, 'frames' => $frames, 'placed' => $placed, 'picks' => $picks, 'pick_turns' => $pickTurns, 'refusals' => $refusals, 'wrists' => $wrists, 'reach' => $reach, 'seat' => $seat, 'vehicle_start' => $start, 'vehicle_track' => $tracks['vehicle|position'] ?? []];
     }
 
     /**
@@ -2310,6 +2586,100 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
+     * @param  array<string, mixed>  $binding  a rest_hand binding
+     * @param  array<string, mixed>  $vehicle  the placement of the vehicle
+     * @return ?list<array{middle: list<float>, normal: list<float>, gap: float}> the places of the part the hand can rest on (Moto3DBehaviorCompiler::restPlaces()), in the world; null when the contact is no point of a part the model builds
+     */
+    private static function restSurface(array $s, array $binding, array $vehicle): ?array
+    {
+        $point = $s['points'][(string) ($binding['objects']['contact'] ?? '')] ?? null;
+        $frame = is_array($point) ? (string) ($point['frame'] ?? '') : '';
+        $part = str_starts_with($frame, 'part:') ? ($s['parts'][substr($frame, 5)] ?? null) : null;
+
+        if (! is_array($part['part']['generator'] ?? null) || ! $part['built']) {
+            return null;
+        }
+
+        $places = Moto3DBehaviorCompiler::restPlaces($part['part'], Moto3DBehaviorCompiler::partAtRest($part['part'], $vehicle), self::heightOf($s, (string) $binding['actor']));
+
+        return $places === [] ? null : $places;
+    }
+
+    /**
+     * @param  array<string, mixed>  $key  a wrist key of the work (reachMiss())
+     * @param  list<float>  $root  where the person stands
+     * @param  float  $h  the height of the person (heightOf())
+     * @param  ?list<float>  $shoulder  the shoulder of that arm in the posture of the work: a hand that draws turns on about its tool where that shoulder would not reach its wrist (drawnHand())
+     * @return list<float> where that wrist is for a person who stands there: a hand that rests on a part lies at the place of it nearest the shoulder, the hands of a load keep their width across the person, a wrist off the thing it works with (off_m, for a heading of 0) turns around it with the person, the wrist of a hand that draws with a tool in its fingers (writing) lies where that person holds it from the point drawn, any other key stays where it is. A key marked between lies among others of the same stroke, which the reach is read at (reachMiss())
+     */
+    private static function wristAt(array $key, array $root, float $heading, float $h, ?array $shoulder = null): array
+    {
+        if (isset($key['rest'])) {
+            return Moto3DBehaviorCompiler::restOn($key['rest'], $root, $heading, (string) $key['hand'], $h)['wrist'];
+        }
+
+        if (isset($key['writing'])) {
+            return self::drawnHand($key, $root, $heading, $h, $shoulder)['wrist'];
+        }
+
+        $position = isset($key['off_m']) ? self::add(self::vec($key['position']), Moto3DCoordinates::rotateByHeading(self::vec($key['off_m']), $heading)) : self::vec($key['position']);
+
+        return isset($key['side_m']) ? self::add($position, Moto3DCoordinates::rotateByHeading([(float) $key['side_m'], 0.0, 0.0], $heading)) : $position;
+    }
+
+    /**
+     * @param  array<string, mixed>  $key  a wrist key that draws (wristAt())
+     * @param  ?list<float>  $shoulder  the shoulder of that arm, in the world
+     * @return array{wrist: list<float>, back: list<float>} where its wrist is and which way its knuckles point away from it (Moto3DBehaviorCompiler::writingHand())
+     */
+    private static function drawnHand(array $key, array $root, float $heading, float $h, ?array $shoulder): array
+    {
+        $tip = self::vec($key['position']);
+        $hand = Moto3DBehaviorCompiler::writingHand(self::gripAt($key, $root, $heading, $h), $shoulder === null ? null : self::sub($shoulder, $tip), self::armLength($h));
+
+        return ['wrist' => self::add($tip, $hand['wrist'])] + $hand;
+    }
+
+    /** @return array{off: list<float>, axes: list<list<float>>, pocket: list<float>, back: list<float>, roll: float} how a person who stands there holds the tool of a wrist key that draws (Moto3DBehaviorCompiler::writingGrip()) */
+    private static function gripAt(array $key, array $root, float $heading, float $h): array
+    {
+        $at = [$key['writing']['hold']['resource'], $key['writing']['hand'], $key['writing']['path'][0], $key['writing']['turn_deg'] ?? 0.0, $root, $heading, $h];
+        self::$written = (self::$written['at'] ?? null) === $at ? self::$written : ['at' => $at, 'grip' => Moto3DBehaviorCompiler::writingGrip($key['writing'], $root, $heading, $h)];
+
+        return self::$written['grip'];
+    }
+
+    /** @return float the length of the arm of a person of that height, in metres */
+    private static function armLength(float $h): float
+    {
+        return (Moto3DBehaviorCompiler::BODY['upper_arm'] + Moto3DBehaviorCompiler::BODY['lower_arm']) * $h;
+    }
+
+    private static function betweenHeldHands(array $keys, array $constraints, string $bindingId): array
+    {
+        foreach ($constraints as $hold) {
+            if (($hold['binding_id'] ?? null) !== $bindingId || ($hold['kind'] ?? null) !== 'two_hand_hold' || ! isset($hold['params']['offset_l'], $hold['params']['offset_r'])) {
+                continue;
+            }
+
+            $wrists = [];
+
+            foreach ($keys as $key) {
+                $wrists[$key['t']][$key['hand']] = $key['position'];
+            }
+
+            foreach ($keys as $n => $key) {
+                if ($key['t'] >= $hold['start_ms'] && $key['t'] <= $hold['end_ms'] && isset($wrists[$key['t']]['hand_l'], $wrists[$key['t']]['hand_r'])) {
+                    $keys[$n]['position'] = self::scale(self::add($wrists[$key['t']]['hand_l'], $wrists[$key['t']]['hand_r']), 0.5);
+                    $keys[$n]['side_m'] = ($key['hand'] === 'hand_l' ? 0.5 : -0.5) * self::distance($wrists[$key['t']]['hand_l'], $wrists[$key['t']]['hand_r']);
+                }
+            }
+        }
+
+        return $keys;
+    }
+
+    /**
      * @param  list<array{hand: string, t: int, position: list<float>}>  $keys  handKeys() of the binding
      * @return ?string the working pose of the action a binding compiles to before the compiler turns a lean it cannot reach into a crouch (Moto3DBehaviorCatalog::actionKind() at the height of the first wrist key at the work, Moto3DBehaviorCompiler::KIND_POSE), null when it has none (the reach of its arms is not measured)
      */
@@ -2322,15 +2692,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * How far the arms of a person standing at a root and facing a work point fall short of the wrist keys of a binding
-     * that do not move with the stance, in the best working pose the compiler may turn to (Moto3DBehaviorCompiler reach():
-     * the pose of the action, a lean that becomes a crouch, the full squat): the largest distance from the shoulder of the
-     * side to a key less the arm, negative when every key is in reach. The shoulder is the compiler's (pelvis, spine at 0.4
-     * of the pitch, chest at the pitch of the pose). A key the hands reach while the person still walks to the stance
-     * (its share of the walk stage) is measured from the root on the straight walk from where they stood before (the
-     * compiler moves the root and turns the heading linearly over the walk); without that place only the keys at the
-     * stance count. Engine limit; no reach measured gives -INF.
-     *
      * @param  ?array{keys: list<array{hand: string, t: int, position: list<float>, share: ?float}>, poses: list<string>}  $reach
      * @param  ?array{position: list<float>, heading: float}  $before  where the person stands before the walk to the stance
      * @param  float  $h  the height of the person (heightOf())
@@ -2341,12 +2702,15 @@ final class Moto3DShotLayoutSolver
             return -INF;
         }
 
-        $body = Moto3DBehaviorCompiler::BODY;
-        $arm = ($body['upper_arm'] + $body['lower_arm']) * $h;
+        $arm = self::armLength($h);
         $best = INF;
         $keys = [];
 
         foreach ($reach['keys'] as $key) {
+            if (($key['between'] ?? false) === true) {
+                continue;
+            }
+
             $share = $key['share'] ?? null;
 
             if ($share === null) {
@@ -2361,11 +2725,16 @@ final class Moto3DShotLayoutSolver
             return -INF;
         }
 
+        $wrists = array_map(static fn (array $row): ?array => isset($row[0]['writing']) ? null : self::wristAt($row[0], $row[1], $row[2], $h), $keys);
+
         foreach ($reach['poses'] as $pose) {
             $worst = -INF;
 
-            foreach ($keys as [$key, $root, $heading]) {
-                $worst = max($worst, self::distance($key['position'], self::shoulderAt($root, $heading, $pose, (string) $key['hand'], $h)) - $arm);
+            foreach ($keys as $n => [$key, $root, $heading]) {
+                $shoulder = self::shoulderAt($root, $heading, $pose, (string) $key['hand'], $h);
+                $worst = max($worst, $wrists[$n] === null
+                    ? self::distance(self::wristAt($key, $root, $heading, $h, $shoulder), $shoulder) + Moto3DBehaviorCompiler::HOLD_REACH_MARGIN_M - $arm
+                    : self::distance($wrists[$n], $shoulder) - $arm);
             }
 
             $best = min($best, $worst);
@@ -2376,15 +2745,15 @@ final class Moto3DShotLayoutSolver
 
     /**
      * @param  list<float>  $root  where the person stands
-     * @param  string  $pose  a working pose of Moto3DBehaviorCompiler::POSES
+     * @param  string|array{0: list<float>, 1: float}  $pose  a working pose of Moto3DBehaviorCompiler::POSES, or one between two of them
      * @param  string  $hand  hand_l or hand_r: the side of the shoulder
      * @param  float  $h  the height of the person (heightOf())
      * @return list<float> the world shoulder joint of that side, as the compiler places it (pelvis, spine at 0.4 of the pitch, chest at the pitch of the pose)
      */
-    private static function shoulderAt(array $root, float $heading, string $pose, string $hand, float $h): array
+    private static function shoulderAt(array $root, float $heading, string|array $pose, string $hand, float $h): array
     {
         $body = Moto3DBehaviorCompiler::BODY;
-        [$pelvis, $pitch] = Moto3DBehaviorCompiler::POSES[$pose];
+        [$pelvis, $pitch] = is_array($pose) ? $pose : Moto3DBehaviorCompiler::POSES[$pose];
         $spine = deg2rad(0.4 * $pitch);
         $chest = deg2rad($pitch);
         $rise = $body['shoulder_rise'] * $h;
@@ -2398,23 +2767,15 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * How much the working arm of a person standing at a stance covers the work from the approved camera of a shot whose
-     * camera is typed: on each sample of $s['sight'] while the person stands there (from the start of the binding to the
-     * start of their next one) and each wrist key of the work at the stance, whether the arm — from the shoulder of its
-     * side in the first pose of the work to the wrist, the last SIGHT_NEAR_M at the wrist left out (the hand at the work
-     * reads in the frame) — passes within ARM_SIGHT_RADIUS_M of the line the camera films that wrist on, the last
-     * SIGHT_NEAR_M left out: an arm reaching along that line from a shoulder by the lens fills the frame with the sleeve.
-     * The camera is never moved; only where the person stands answers it.
-     *
      * @param  array<string, mixed>  $binding  the stance binding of the person
      * @param  list<float>  $position  a stance of it
      * @param  ?array{keys: list<array{hand: string, position: list<float>, share?: ?float}>, poses: list<string>}  $reach  the wrist keys of its work (reachMiss())
      * @param  float  $h  the height of the person (heightOf())
-     * @return float the share of the pairs of a camera sample and a wrist key on which the arm covers the work; 0 when the camera is not typed or without a sight or keys
+     * @return float the share of the pairs of a camera sample and a wrist key on which the arm covers the work; 0 when the camera is not typed or without a sight or keys. A hand that draws is left to requiredHands(), which reads it where the fingers hold the tool
      */
     private static function stanceArmBlocks(array $s, array $binding, array $position, float $heading, ?array $reach, float $h): float
     {
-        $keys = array_values(array_filter((array) ($reach['keys'] ?? []), static fn (array $key): bool => ($key['share'] ?? null) === null && in_array($key['hand'] ?? null, ['hand_l', 'hand_r'], true)));
+        $keys = array_values(array_filter((array) ($reach['keys'] ?? []), static fn (array $key): bool => ($key['share'] ?? null) === null && ! isset($key['writing']) && in_array($key['hand'] ?? null, ['hand_l', 'hand_r'], true)));
         $pose = (string) ($reach['poses'][0] ?? '');
 
         if ($s['camera_plan'] === null || $keys === [] || ! isset(Moto3DBehaviorCompiler::POSES[$pose])) {
@@ -2443,10 +2804,11 @@ final class Moto3DShotLayoutSolver
             return $length <= self::SIGHT_NEAR_M ? $from : self::add($from, self::scale(self::sub($to, $from), ($length - self::SIGHT_NEAR_M) / $length));
         };
         $covered = 0;
+        $wrists = array_map(static fn (array $key): array => self::wristAt($key, $position, $heading, $h), $keys);
 
         foreach ($samples as $row) {
-            foreach ($keys as $key) {
-                $wrist = self::vec($key['position']);
+            foreach ($keys as $n => $key) {
+                $wrist = $wrists[$n];
                 $shoulder = $shoulders[$key['hand']];
 
                 if (self::segmentGap($row['position'], $short($row['position'], $wrist), $shoulder, $short($shoulder, $wrist)) < self::ARM_SIGHT_RADIUS_M) {
@@ -2501,10 +2863,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The stance chains of one person, best first: for each stance binding the candidates around its work point, then
-     * the sequence with clear walks that fit their stage at the walk limit (from the start: continuity_in, the seat of a
-     * seated rider, else the first stance itself). A binding with its stance given keeps it.
-     *
      * @param  array<string, array<string, mixed>>  $points
      * @return list<array{stances: array<string, array<string, mixed>>, start: array<string, mixed>, score: float, walks: list<array<string, mixed>>}>
      */
@@ -2523,6 +2881,8 @@ final class Moto3DShotLayoutSolver
         }
 
         $placed = $own !== [] ? ($probe['placed'][$own[0]['binding']['binding_id']] ?? null) : null;
+        $atWork = $own !== [] && self::opensAtWork($s, $own[0]);
+        $continued = $atWork && ! self::heldBefore($s, $own[0]) ? null : $continued;
         $start = $continued ?? match (true) {
             $seated && $probe['seat'] !== null => ['position' => $probe['seat'], 'heading' => $vehicle['heading'], 'pose' => 'sit_vehicle', 'basis' => 'seat'],
             $placed !== null => ['position' => [$placed['position'][0], 0.0, $placed['position'][2]], 'heading' => $placed['heading'], 'pose' => 'stand', 'basis' => $own[0]['behavior']['id']],
@@ -2552,37 +2912,58 @@ final class Moto3DShotLayoutSolver
 
         $chains = [['stances' => [], 'last' => $start['position'] ?? null, 'score' => 0.0, 'walks' => [], 'start' => $start]];
 
-        if ($start === null && $head === $own[0] && ($head['behavior']['id'] === 'walk_to' || $carry)) {
+        if ($start === null && $head === $own[0] && ! $atWork && ($head['behavior']['id'] === 'walk_to' || $carry)) {
             $chains = self::walkStarts($s, $vehicle, $head, $sets[$headId], $points[$headId]['point']);
         }
+
+        $turning = ($start['basis'] ?? null) === 'pick' ? ($probe['pick_turns'][$headId] ?? null) : null;
+        $boxes = $turning === null ? [] : self::vehicleBoxes($s, $vehicle['position'], (float) $vehicle['heading']);
 
         foreach ($stanceRows as $at => $row) {
             $id = $row['binding']['binding_id'];
             $next = [];
             $pool = self::stancePool($sets[$id], isset($stanceRows[$at + 1]) ? $points[$stanceRows[$at + 1]['binding']['binding_id']]['point'] : null, max(1, 4 * (int) $s['budget']['keep']));
+            $origins = [];
+
+            foreach ($at === 0 && $turning !== null ? $pool : [] as $n => $stance) {
+                $from = self::round6(self::add($turning['centre'], Moto3DCoordinates::rotateByHeading($turning['arm'], (float) $stance['heading'] - (float) $turning['heading'])));
+                $origins[$n] = ['position' => $from, 'heading' => self::facing($from, $turning['centre'], (float) $stance['heading'] + 180.0), 'pose' => 'stand', 'basis' => 'pick', 'clear' => self::blocked($s, $boxes, $from, self::BODY_RADIUS_M) === null];
+            }
 
             foreach ($chains as $chain) {
-                foreach ($pool as $stance) {
-                    $s['tried']++;
-                    $walk = $chain['last'] === null ? null : self::walk($s, $vehicle, $row, $chain['last'], $stance['position']);
+                foreach ($pool as $n => $stance) {
+                    if (! self::tick($s)) {
+                        break 2;
+                    }
+
+                    $origin = $origins[$n] ?? null;
+
+                    if ($origin !== null && ! $origin['clear']) {
+                        continue;
+                    }
+
+                    $last = $origin['position'] ?? $chain['last'];
+                    $walk = $last === null ? null : self::walk($s, $vehicle, $row, $last, $stance['position']);
 
                     if ($walk !== null && ! $walk['ok']) {
                         continue;
                     }
 
-                    $was = $chain['heading'] ?? ($chain['start']['heading'] ?? null);
-                    $underway = $chain['last'] === null || $was === null ? -INF : self::reachMiss($points[$id]['reach'] ?? null, $stance['position'], (float) $stance['heading'], ['position' => $chain['last'], 'heading' => (float) $was], self::heightOf($s, $person));
+                    $was = $origin['heading'] ?? $chain['heading'] ?? ($chain['start']['heading'] ?? null);
+                    $underway = $last === null || $was === null ? -INF : self::reachMiss(self::handTurned((array) ($points[$id]['reach'] ?? []), (float) ($stance['hand_turn'] ?? 0.0)) ?: null, $stance['position'], (float) $stance['heading'], ['position' => $last, 'heading' => (float) $was], self::heightOf($s, $person));
                     $late = is_finite($underway) ? max(0.0, max(0.0, $underway - Moto3DBehaviorCompiler::REACH_SLACK_M) - (float) ($stance['short_m'] ?? 0.0)) : 0.0;
                     $spin = $was !== null && self::spins((float) $was, (float) $stance['heading']) ? self::SPIN_PENALTY : 0.0;
-                    $next[] = ['stances' => $chain['stances'] + [$id => $stance], 'last' => $stance['position'], 'heading' => $stance['heading'], 'score' => $chain['score'] + $stance['score'] - self::REACH_PENALTY * $late - $spin - ($walk === null ? 0.0 : $walk['metres'] * 0.2), 'walks' => $walk === null ? $chain['walks'] : [...$chain['walks'], $walk], 'start' => $chain['start']];
+                    $next[] = ['stances' => $chain['stances'] + [$id => $stance], 'last' => $stance['position'], 'heading' => $stance['heading'], 'score' => $chain['score'] + $stance['score'] - self::REACH_PENALTY * $late - $spin - ($walk === null ? 0.0 : $walk['metres'] * 0.2), 'walks' => $walk === null ? $chain['walks'] : [...$chain['walks'], $walk], 'start' => $origin === null ? $chain['start'] : array_diff_key($origin, ['clear' => true])];
                 }
             }
 
             if ($next === []) {
                 foreach ($chains as $chain) {
-                    foreach ($pool as $stance) {
-                        $walk = $chain['last'] === null ? null : self::walk($s, $vehicle, $row, $chain['last'], $stance['position']);
-                        $next[] = ['stances' => $chain['stances'] + [$id => $stance], 'last' => $stance['position'], 'score' => $chain['score'] - 50.0 - ($walk === null ? 0.0 : $walk['metres']), 'walks' => $walk === null ? $chain['walks'] : [...$chain['walks'], $walk], 'start' => $chain['start'], 'unfit' => [...($chain['unfit'] ?? []), $id]];
+                    foreach ($pool as $n => $stance) {
+                        $origin = $origins[$n] ?? null;
+                        $last = $origin['position'] ?? $chain['last'];
+                        $walk = $last === null ? null : self::walk($s, $vehicle, $row, $last, $stance['position']);
+                        $next[] = ['stances' => $chain['stances'] + [$id => $stance], 'last' => $stance['position'], 'score' => $chain['score'] - 50.0 - ($origin !== null && ! $origin['clear'] ? 50.0 : 0.0) - ($walk === null ? 0.0 : $walk['metres']), 'walks' => $walk === null ? $chain['walks'] : [...$chain['walks'], $walk], 'start' => $origin === null ? $chain['start'] : array_diff_key($origin, ['clear' => true]), 'unfit' => [...($chain['unfit'] ?? []), $id]];
                     }
                 }
             }
@@ -2609,6 +2990,32 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
+     * @param  array<string, mixed>  $row  the first binding of a person
+     * @return bool whether the source opens the shot with the person already at that work: it sets a part (CARRIES) the person holds at the first frame (holdsPart()) while standing at the vehicle (Moto3DFilmSet::standsAtVehicle()), so no walk brings it there
+     */
+    private static function opensAtWork(array $s, array $row): bool
+    {
+        return in_array($row['behavior']['id'], self::CARRIES, true) && self::holdsPart($s, $row) && is_array($s['shot']['native_source'] ?? null)
+            && Moto3DFilmSet::standsAtVehicle($s['shot']['native_source'], (string) $row['binding']['actor'], array_values((array) ($s['manifest']['parts'] ?? [])));
+    }
+
+    /** @return bool whether the shot before ended with every part of the binding already in the hands of its person: the hold goes on across the cut, so does the place of the person; a part that came to them in between says they moved off the screen */
+    private static function heldBefore(array $s, array $row): bool
+    {
+        $parents = array_column(array_filter((array) ($s['continuity']['parts'] ?? []), 'is_array'), 'parent', 'part_id');
+
+        foreach (['part', 'part_2'] as $role) {
+            $ref = $row['binding']['objects'][$role] ?? null;
+
+            if (is_string($ref) && ! str_starts_with((string) ($parents[substr($ref, 5)] ?? ''), 'hand:'.$row['binding']['actor'].'.')) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * @param  list<array<string, mixed>>  $stances  stances() of a binding, best first
      * @param  ?list<float>  $then  the work point of the next stance binding of the same person, when there is one
      * @return list<array<string, mixed>> the stances a chain tries for the binding: the $size best, then the $size nearest the next work point (the shortest walks on), without repeats, in that order
@@ -2618,12 +3025,12 @@ final class Moto3DShotLayoutSolver
         $pool = array_slice($stances, 0, $size);
 
         if ($then !== null) {
-            $near = $stances;
+            $near = array_values(array_filter($stances, static fn (array $stance): bool => (float) ($stance['turn'] ?? 0.0) === 0.0));
             usort($near, static fn (array $a, array $b): int => [round(hypot($a['position'][0] - $then[0], $a['position'][2] - $then[2]), 4), $a['distance'], $a['azimuth']] <=> [round(hypot($b['position'][0] - $then[0], $b['position'][2] - $then[2]), 4), $b['distance'], $b['azimuth']]);
-            $seen = array_fill_keys(array_map(static fn (array $stance): string => $stance['azimuth'].'|'.$stance['distance'], $pool), true);
+            $seen = array_fill_keys(array_map(self::stanceKey(...), $pool), true);
 
             foreach (array_slice($near, 0, $size) as $stance) {
-                if (! isset($seen[$stance['azimuth'].'|'.$stance['distance']])) {
+                if (! isset($seen[self::stanceKey($stance)])) {
                     $pool[] = $stance;
                 }
             }
@@ -2632,12 +3039,51 @@ final class Moto3DShotLayoutSolver
         return $pool;
     }
 
+    /** @return string what tells one stance of a binding from another: where it stands and how far the body, and a hand about its tool, are turned there */
+    private static function stanceKey(array $stance): string
+    {
+        return $stance['azimuth'].'|'.$stance['distance'].'|'.(float) ($stance['turn'] ?? 0.0).'|'.(float) ($stance['hand_turn'] ?? 0.0);
+    }
+
     /**
-     * Whether turning from one heading to the heading of a stance makes the compiled root turn a full circle while the
-     * person stands at it: Moto3DBehaviorCompiler goTo() keys the arrival with the equivalent of the stance heading nearest
-     * the heading before (it may leave 0–360), while the hold key at the end of the binding carries the stance heading as
-     * 0–360, so the root turns 360° in between when the two differ (engine limit, reported to the compiler owner).
+     * @param  array<string, mixed>  $reach  reachMiss(), or nothing
+     * @return array<string, mixed> the same work with the hand that draws turned that far about its tool; a hand that is not turned keeps the turn its work was compiled with
      */
+    private static function handTurned(array $reach, float $turn): array
+    {
+        foreach ($turn === 0.0 ? [] : (array) ($reach['keys'] ?? []) as $n => $key) {
+            if (isset($key['writing'])) {
+                $reach['keys'][$n]['writing']['turn_deg'] = $turn;
+            }
+        }
+
+        return $reach;
+    }
+
+    /**
+     * @param  array<string, mixed>  $place  placeOf()
+     * @return float how far the wrist of a hand that draws bends at the most, in degrees, over the work of a person who stands there; 0 for a work that draws nothing
+     */
+    private static function wristBend(array $place): float
+    {
+        $most = 0.0;
+
+        foreach (array_filter($place['keys'], static fn (array $key): bool => isset($key['tip'])) as $key) {
+            $forearm = null;
+
+            foreach (self::bodySolids($place, (float) $key['t'], $place['height_m']) as $solid) {
+                if ($solid[3] === 'hand' && $solid[4] === $key['hand']) {
+                    $along = self::unit(self::sub($forearm[0], $solid[0]));
+                    $most = max($most, rad2deg(acos(max(-1.0, min(1.0, array_sum(array_map(static fn (float $a, float $b): float => $a * $b, $along, $solid[5])))))));
+                }
+
+                $forearm = $solid;
+            }
+        }
+
+        return $most;
+    }
+
     public static function spins(float $was, float $heading): bool
     {
         $target = Moto3DCoordinates::normalizeDeg($heading);
@@ -2686,9 +3132,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * Where a person whose first step is a walk starts: WALK_START_SHARES of the longest walk its stage allows before
-     * a stance of the destination, on a line away from the work point that is clear and ends on free floor.
-     *
      * @param  list<array<string, mixed>>  $stances  stances() of the walk
      * @return list<array{stances: array, last: list<float>, score: float, walks: list, start: array<string, mixed>}>
      */
@@ -2705,7 +3148,10 @@ final class Moto3DShotLayoutSolver
                 $away = self::unit([$stance['position'][0] - $point[0], 0.0, $stance['position'][2] - $point[2]]);
 
                 foreach ([0.0, 45.0, -45.0, 90.0, -90.0] as $turn) {
-                    $s['tried']++;
+                    if (! self::tick($s)) {
+                        break 3;
+                    }
+
                     $direction = Moto3DCoordinates::rotateByHeading($away, $turn);
                     $from = [$stance['position'][0] + $direction[0] * $metres, 0.0, $stance['position'][2] + $direction[2] * $metres];
 
@@ -2724,12 +3170,7 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The stance candidates of a binding around its work point, best first: a given stance alone; else every
-     * STANCE_STEP_DEG azimuth at STANCE_SHARES of the default distance that stays on the floor, clear of the vehicle, the
-     * set objects and the obstacle zones (BODY_RADIUS_M). Score: in a work zone of the set, near the default distance;
-     * the last stance of a person with what the opening frame of the shot that opens in place after this one frames of them in that frame (openingAhead(), openingOut(), OPENING_PENALTY).
-     *
-     * @return list<array{azimuth: float, distance: float, position: list<float>, heading: float, score: float, zone: ?string}>
+     * @return list<array{azimuth: float, distance: float, position: list<float>, heading: float, score: float, zone: ?string}> best first
      */
     private static function stances(array &$s, array $vehicle, array $work, string $person): array
     {
@@ -2751,11 +3192,16 @@ final class Moto3DShotLayoutSolver
             $direction = Moto3DCoordinates::azimuthToDirection($azimuth + $work['frame']);
             $position = [$point[0] + $direction[0] * $distance, 0.0, $point[2] + $direction[2] * $distance];
 
-            return [['azimuth' => $azimuth, 'distance' => $distance, 'position' => $position, 'heading' => self::facing($position, $point, $azimuth + $work['frame']), 'score' => 0.0, 'zone' => null, 'given' => true]];
+            return [['azimuth' => $azimuth, 'distance' => $distance, 'position' => $position, 'heading' => Moto3DCoordinates::normalizeDeg(self::facing($position, $point, $azimuth + $work['frame']) + (float) ($binding['parameters']['body_turn_deg'] ?? 0)), 'score' => 0.0, 'zone' => null, 'given' => true]];
         }
 
-        $works = array_values(array_filter((array) ($s['instance_zones']['subject'] ?? []), static fn (mixed $zone): bool => is_array($zone) && ($zone['kind'] ?? null) === 'work'));
-        $boxes = self::vehicleBoxes($s, $vehicle['position'], $vehicle['heading']);
+        $scene = [
+            'works' => array_values(array_filter((array) ($s['instance_zones']['subject'] ?? []), static fn (mixed $zone): bool => is_array($zone) && ($zone['kind'] ?? null) === 'work')),
+            'boxes' => self::vehicleBoxes($s, $vehicle['position'], $vehicle['heading']),
+            'ahead' => self::openingAhead($s, $binding),
+            'side' => $s['sides'][$person] ?? null,
+            'upright' => self::shownUpright($s, $person, $binding),
+        ];
         $out = [];
 
         $distances = array_map(static fn (float $share): float => round(min($work['range'][1], max($work['range'][0], $work['default'] * $share)), 4), self::STANCE_SHARES);
@@ -2765,61 +3211,400 @@ final class Moto3DShotLayoutSolver
         }
 
         $step = ($s['sight'] ?? []) === [] ? self::STANCE_STEP_DEG : self::SIGHT_STANCE_STEP_DEG;
-        $ahead = self::openingAhead($s, $binding);
 
         foreach (array_values(array_unique($distances)) as $distance) {
-            $share = $distance / max(1e-9, $work['default']);
-
             for ($k = 0; $k < 360 / $step; $k++) {
-                $s['tried']++;
-                $world = (float) ($k * $step);
-                $direction = Moto3DCoordinates::azimuthToDirection($world);
-                $position = [$point[0] + $direction[0] * $distance, 0.0, $point[2] + $direction[2] * $distance];
-
-                if (self::blocked($s, $boxes, $position, self::BODY_RADIUS_M) !== null) {
-                    continue;
+                if (! self::tick($s)) {
+                    break 2;
                 }
 
-                $zone = self::zoneAt($works, $position);
-                $far = $work['wrists'] === [] ? 0.0 : max(array_map(static fn (array $wrist): float => hypot($wrist[0] - $position[0], $wrist[2] - $position[2]), $work['wrists']));
-                $heading = self::facing($position, $point, $world);
-                $miss = self::reachMiss($work['reach'] ?? null, $position, $heading, null, self::heightOf($s, $person));
-                $short = is_finite($miss) ? max(0.0, $miss - Moto3DBehaviorCompiler::REACH_SLACK_M) : 0.0;
-                $beyond = is_finite($miss) || $work['wrists'] === [] ? 0.0 : max(0.0, $far - self::REACH_M);
-                $hidden = self::stanceBlocks($s, $binding, $position, $point);
-                $holds = self::stanceHoldsCamera($s, $binding, $position, $point);
-                $arm = self::stanceArmBlocks($s, $binding, $position, $heading, $work['reach'] ?? null, self::heightOf($s, $person));
-                $away = self::faceAway($s, $binding, $position, $heading);
-                $next = $ahead === null ? null : self::openingOut($ahead, $position, $heading);
-                $late = $next === null || $next <= 0.0 ? 0.0 : self::OPENING_PENALTY + min(self::OPENING_OUT_MAX, $next);
-                $out[] = [
-                    'azimuth' => round(Moto3DCoordinates::normalizeDeg($world - $work['frame']), 4),
-                    'distance' => $distance,
-                    'position' => [round($position[0], 6), 0.0, round($position[2], 6)],
-                    'heading' => $heading,
-                    'face_away' => $away,
-                    'score' => round(($zone === null ? 0.0 : 1.0) - abs($share - 1.0) * 0.5 - self::REACH_PENALTY * $short - self::FAR_PENALTY * $beyond - self::SIGHT_PENALTY * ($hidden + $arm) - self::FACE_PENALTY * $away - self::CUTAWAY_PENALTY * $holds - $late, 6),
-                    'next_opening_out' => $next === null ? null : (is_finite($next) ? round($next, 4) : 1e6),
-                    'holds_camera' => $holds,
-                    'arm_covers' => $arm,
-                    'zone' => $zone['id'] ?? null,
-                    'reach_m' => round($far, 4),
-                    'miss_m' => is_finite($miss) ? round($miss, 4) : null,
-                    'short_m' => round($short, 6),
-                ];
+                $stance = self::stanceAt($s, $work, $person, $scene, (float) ($k * $step), $distance, 0.0);
+
+                if ($stance !== null) {
+                    $out[] = $stance;
+                }
             }
         }
 
-        usort($out, static fn (array $a, array $b): int => [$b['score'], $a['distance'], $a['azimuth']] <=> [$a['score'], $b['distance'], $b['azimuth']]);
+        usort($out, self::betterStance(...));
+
+        return self::seenFirst($s, $work, $person, $scene, [...$out, ...self::turnedStances($s, $work, $person, $scene, $out)]);
+    }
+
+    /** @return int the order of two stances of a binding: the higher score, then the nearer, then the lower azimuth, then the body turned less, then the hand turned less about its tool */
+    private static function betterStance(array $a, array $b): int
+    {
+        [$mine, $other] = [(float) ($a['hand_turn'] ?? 0.0), (float) ($b['hand_turn'] ?? 0.0)];
+
+        return [$b['score'], $a['distance'], $a['azimuth'], abs($a['turn']), $a['turn'], abs($mine), $mine] <=> [$a['score'], $b['distance'], $b['azimuth'], abs($b['turn']), $b['turn'], abs($other), $other];
+    }
+
+    /**
+     * @param  array<string, mixed>  $work  layout() points of the binding
+     * @param  array{works: list<array<string, mixed>>, boxes: list<array<string, mixed>>, ahead: ?array<string, mixed>, side: ?array<string, mixed>, upright: bool}  $scene  what every place of the binding is rated against
+     * @param  float  $world  the world azimuth of the place around the point worked at
+     * @param  float  $turn  how far the body is turned on the spot from facing that point (positive to the left of the person)
+     * @return ?array<string, mixed> the stance with its score, null when a solid takes the place or the person would draw on a surface from its back
+     */
+    private static function stanceAt(array &$s, array $work, string $person, array $scene, float $world, float $distance, float $turn, float $handTurn = 0.0): ?array
+    {
+        $work['reach'] = self::handTurned((array) ($work['reach'] ?? []), $handTurn) ?: null;
+        $point = $work['point'];
+        $binding = $work['row']['binding'];
+        $side = $scene['side'];
+        $direction = Moto3DCoordinates::azimuthToDirection($world);
+        $position = [$point[0] + $direction[0] * $distance, 0.0, $point[2] + $direction[2] * $distance];
+
+        if (self::blocked($s, $scene['boxes'], $position, self::BODY_RADIUS_M) !== null) {
+            $s['stats']['rejected']['collision'] = ($s['stats']['rejected']['collision'] ?? 0) + 1;
+
+            return null;
+        }
+
+        $height = self::heightOf($s, $person);
+        $facing = self::facing($position, $point, $world);
+        $heading = $turn === 0.0 ? $facing : Moto3DCoordinates::normalizeDeg($facing + $turn);
+
+        if (self::behindDrawing($work['reach'] ?? null, $position, $heading, $height)) {
+            $s['stats']['rejected']['geometry'] = ($s['stats']['rejected']['geometry'] ?? 0) + 1;
+
+            return null;
+        }
+
+        $share = $distance / max(1e-9, $work['default']);
+        $zone = self::zoneAt($scene['works'], $position);
+        $far = $work['wrists'] === [] ? 0.0 : max(array_map(static fn (array $wrist): float => hypot($wrist[0] - $position[0], $wrist[2] - $position[2]), $work['wrists']));
+        $toward = $turn === 0.0 ? $point : self::add($position, Moto3DCoordinates::rotateByHeading([0.0, 0.0, $distance], $heading));
+        $miss = self::reachMiss($work['reach'] ?? null, $position, $heading, null, $height);
+        $short = is_finite($miss) ? max(0.0, $miss - Moto3DBehaviorCompiler::REACH_SLACK_M) : 0.0;
+        $beyond = is_finite($miss) || $work['wrists'] === [] ? 0.0 : max(0.0, $far - self::REACH_M);
+        $covered = self::stanceBlocks($s, $binding, $position, $toward);
+        $holds = self::stanceHoldsCamera($s, $binding, $position, $toward);
+        $knees = self::kneesBlocked($s, $position, $toward, $height);
+        $low = $scene['upright'] && array_intersect(self::posturesAt($work['reach'] ?? null, $position, $heading, $height), self::CROUCHES) !== [];
+        $arm = self::stanceArmBlocks($s, $binding, $position, $heading, $work['reach'] ?? null, $height);
+        $s['stats']['rejected']['reach'] = ($s['stats']['rejected']['reach'] ?? 0) + ($short > 0.0 || $beyond > 0.0 ? 1 : 0);
+        $s['stats']['rejected']['visibility'] = ($s['stats']['rejected']['visibility'] ?? 0) + ($covered + $arm > 0.0 ? 1 : 0);
+        $away = self::faceAway($s, $binding, $position, $heading);
+        $next = $scene['ahead'] === null ? null : self::openingOut($scene['ahead'], $position, $heading);
+        $late = $next === null || $next <= 0.0 ? 0.0 : self::OPENING_PENALTY + min(self::OPENING_OUT_MAX, $next);
+        $aside = $side === null ? null : self::besideBy($side, $position);
+
+        return [
+            'azimuth' => round(Moto3DCoordinates::normalizeDeg($world - $work['frame']), 4),
+            'distance' => $distance,
+            'position' => [round($position[0], 6), 0.0, round($position[2], 6)],
+            'heading' => $heading,
+            'turn' => $turn,
+            'hand_turn' => $handTurn,
+            'toward' => $turn === 0.0 ? null : self::round6($toward),
+            'world' => $world,
+            'face_away' => $away,
+            'covered' => $covered,
+            'score' => round(($zone === null ? 0.0 : 1.0) - abs($share - 1.0) * 0.5 - self::REACH_PENALTY * $short - self::FAR_PENALTY * $beyond - self::SIGHT_PENALTY * ($covered + $arm) - self::FACE_PENALTY * $away - self::CUTAWAY_PENALTY * $holds - ($knees ? self::KNEE_PENALTY : 0.0) - ($low ? self::CROUCH_PENALTY : 0.0) - $late - ($aside === null || $aside >= $side['min_offset_m'] ? 0.0 : $side['penalty']) - self::TURN_PENALTY * (abs($turn) + abs($handTurn)), 6),
+            'knees_blocked' => $knees,
+            'aside_m' => $aside,
+            'next_opening_out' => $next === null ? null : (is_finite($next) ? round($next, 4) : 1e6),
+            'holds_camera' => $holds,
+            'arm_covers' => $arm,
+            'zone' => $zone['id'] ?? null,
+            'reach_m' => round($far, 4),
+            'miss_m' => is_finite($miss) ? round($miss, 4) : null,
+            'short_m' => round($short, 6),
+        ];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $straight  the stances that face the point worked at, best first
+     * @return list<array<string, mixed>> stances of the same places with the body turned (BODY_TURNS_DEG), for a behavior that takes body_turn_deg when its best stance facing the work falls short, hides what the source must show or turns a wanted face away: the turns that reach no less, the RATED_PLACES most promising
+     */
+    private static function turnedStances(array &$s, array $work, string $person, array $scene, array $straight): array
+    {
+        $limits = $work['row']['turns'] ?? null;
+        $flawed = static fn (array $stance): bool => $stance['short_m'] > 0.0 || $stance['covered'] + $stance['arm_covers'] > 0.0 || $stance['face_away'] > 0.0;
+
+        if ($limits === null || $straight === [] || ! $flawed($straight[0])) {
+            return [];
+        }
+
+        $height = self::heightOf($s, $person);
+        $hopes = [];
+
+        foreach ($straight as $stance) {
+            if (! $flawed($stance) || $stance['short_m'] > self::TURN_SHORT_M || fmod($stance['world'], self::STANCE_STEP_DEG) > 1e-9) {
+                continue;
+            }
+
+            foreach (self::BODY_TURNS_DEG as $size) {
+                foreach ([$size, -$size] as $turn) {
+                    if ($turn < $limits[0] || $turn > $limits[1]) {
+                        continue;
+                    }
+
+                    if (! self::tick($s)) {
+                        break 3;
+                    }
+
+                    $miss = self::reachMiss($work['reach'] ?? null, $stance['position'], Moto3DCoordinates::normalizeDeg($stance['heading'] + $turn), null, $height);
+                    $short = is_finite($miss) ? max(0.0, $miss - Moto3DBehaviorCompiler::REACH_SLACK_M) : 0.0;
+
+                    if ($short <= $stance['short_m'] + 1e-9) {
+                        $hopes[] = ['stance' => $stance, 'turn' => $turn, 'hope' => round($stance['score'] + self::REACH_PENALTY * ($stance['short_m'] - $short) + self::SIGHT_PENALTY * ($stance['covered'] + $stance['arm_covers']) + self::FACE_PENALTY * $stance['face_away'] - self::TURN_PENALTY * $size, 6)];
+                    }
+                }
+            }
+        }
+
+        usort($hopes, static fn (array $a, array $b): int => [$b['hope'], $a['stance']['distance'], $a['stance']['azimuth'], abs($a['turn']), $a['turn']] <=> [$a['hope'], $b['stance']['distance'], $b['stance']['azimuth'], abs($b['turn']), $b['turn']]);
+        $out = [];
+
+        foreach (array_slice($hopes, 0, self::RATED_PLACES) as $row) {
+            if (! self::tick($s)) {
+                break;
+            }
+
+            $turned = self::stanceAt($s, $work, $person, $scene, $row['stance']['world'], $row['stance']['distance'], $row['turn']);
+
+            if ($turned !== null) {
+                $out[] = ['straight' => array_intersect_key($row['stance'], array_flip(['short_m', 'covered', 'arm_covers', 'face_away']))] + $turned;
+            }
+        }
 
         return $out;
     }
 
     /**
-     * A walk of a person from one root to the stance of a binding: its straight length, whether the straight line
-     * stays clear of the vehicle and the set objects (the compiler walks straight; engine limit) and whether it fits the
-     * longest walk stage the binding can be given at the walk limit (Moto3DBehaviorCatalog::allocate() with a demand).
-     *
+     * @param  list<array<string, mixed>>  $stances  the stances of a binding, as stanceAt() rates them
+     * @return list<array<string, mixed>> the stances best first, once the body is read as the camera check reads it (bodySolids()): what stands there hides of the subjects (SIGHT_PENALTY on the share of the samples over the limit, plus the share hidden on average), and, for a person the source must show unhidden (composition.required of the plan), what the vehicle and the set hide of them. Measured from the most promising down, at most RATED_PLACES: a place left unmeasured keeps the rating of stanceAt() and counts as a person hidden on every sample
+     */
+    private static function seenFirst(array &$s, array $work, string $person, array $scene, array $stances): array
+    {
+        if (($s['sight'] ?? []) === []) {
+            usort($stances, self::betterStance(...));
+
+            return $stances;
+        }
+
+        $binding = $work['row']['binding'];
+        [$from, $to] = self::standingTime($s, $binding);
+        $samples = self::shownSamples($s, $person, $from, $to);
+        $boxes = $samples === [] ? [] : [...$scene['boxes'], ...array_map(self::solidBox(...), (array) $s['zone']['components'])];
+        $most = self::mostHidden($s);
+
+        foreach ($stances as $k => $stance) {
+            $stances[$k]['hope'] = round($stance['score'] + self::SIGHT_PENALTY * $stance['covered'], 6);
+        }
+
+        usort($stances, static fn (array $a, array $b): int => self::betterStance(['score' => $a['hope']] + $a, ['score' => $b['hope']] + $b));
+        $measure = static function (array $stance) use (&$s, $work, $person, $from, $to, $samples, $boxes, $most): array {
+            $place = self::placeOf($s, $work, $stance);
+            $hides = self::subjectsHidden($s['sight'], (array) ($s['subjects'] ?? []), static fn (float $t): array => [$place], $from, $to, $most);
+            $shade = $samples === [] ? ['over' => 0.0, 'mean' => 0.0] : self::shadeOf($samples, $boxes, $place, $most);
+            $within = self::bodyInSet($s, $place);
+            $frame = self::framedOut($s['sight'], $person, $place, $from, $to);
+
+            return ['covered' => round($hides['over'], 6), 'hidden_mean' => round($hides['mean'], 6), 'shade' => $samples === [] ? null : $shade, 'measured' => true, 'in_set' => $within, 'frame_out' => $frame['out'],
+                'score' => round($stance['hope'] - self::SIGHT_PENALTY * ($hides['over'] + $shade['over']) - $hides['mean'] - $shade['mean'] - $frame['mean'] - ($frame['out'] > 0.0 ? self::OPENING_PENALTY + $frame['out'] : 0.0) - ($within ? self::IN_SET_PENALTY : 0.0), 6)] + $stance;
+        };
+
+        foreach ($stances as $k => $stance) {
+            $stances[$k] = $k < self::RATED_PLACES && self::tick($s)
+                ? $measure($stance)
+                : ['score' => round($stance['score'] - ($samples === [] ? 0.0 : self::SIGHT_PENALTY + 1.0), 6)] + $stance;
+        }
+
+        usort($stances, self::betterStance(...));
+
+        return self::finerStances($s, $work, $person, $scene, $stances, $measure);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $stances  best first
+     * @return list<array<string, mixed>> the best of them, at most $count, that are each farther than two steps of FINE_STANCE from the ones before in azimuth, distance or turn: a search around them looks at different places
+     */
+    private static function apartStances(array $stances, int $count): array
+    {
+        $fine = self::FINE_STANCE;
+        $out = [];
+
+        foreach ($stances as $stance) {
+            $near = array_filter($out, static fn (array $was): bool => abs(Moto3DCoordinates::normalizeDeg($was['azimuth'] - $stance['azimuth'] + 180.0) - 180.0) <= 2 * $fine['azimuth_deg']
+                && abs($was['distance'] - $stance['distance']) <= 2 * $fine['distance_m'] + 1e-9 && abs($was['turn'] - $stance['turn']) <= 2 * $fine['turn_deg']);
+
+            if ($near === []) {
+                $out[] = $stance;
+            }
+
+            if (count($out) >= $count) {
+                break;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $stances  the stances of a binding, best first
+     * @param  \Closure(array<string, mixed>): array<string, mixed>  $measure  the measured rating of a stance of stanceAt()
+     * @return list<array<string, mixed>> the stances best first, with the places FINE_STANCE finds around the best ones the arms reach the work from, and around half as many of the best ones that fall short; once the best one has nothing wrong, around that one alone, once, for a place that hides less; unchanged when the best one has nothing left to gain
+     */
+    private static function finerStances(array &$s, array $work, string $person, array $scene, array $stances, \Closure $measure): array
+    {
+        $flawed = static fn (array $stance): bool => $stance['short_m'] > 0.0 || $stance['covered'] + ($stance['shade']['over'] ?? 0.0) + $stance['arm_covers'] > 0.0 || $stance['face_away'] > 0.0 || ($stance['in_set'] ?? false) || ($stance['frame_out'] ?? 0.0) > 0.0;
+        $fine = self::FINE_STANCE;
+        $limits = $work['row']['turns'] ?? [0.0, 0.0];
+        $turns = $limits === [0.0, 0.0] ? [0.0] : [0.0, $fine['turn_deg'], -$fine['turn_deg']];
+        $hands = $work['row']['hand_turns'] ?? [0.0, 0.0];
+        $steps = [];
+
+        foreach ([0.0, $fine['azimuth_deg'], -$fine['azimuth_deg']] as $aside) {
+            foreach ([0.0, $fine['distance_m'], -$fine['distance_m']] as $away) {
+                foreach ($turns as $more) {
+                    $steps[] = [$aside, $away, $more, 0.0];
+                }
+            }
+        }
+
+        for ($about = $fine['hand_turn_deg']; $about <= max(-$hands[0], $hands[1]) + 1e-9; $about += $fine['hand_turn_deg']) {
+            $steps = [...$steps, [0.0, 0.0, 0.0, $about], [0.0, 0.0, 0.0, -$about]];
+        }
+
+        $known = [];
+
+        foreach ($stances as $stance) {
+            $known[self::stanceKey($stance)] = true;
+        }
+
+        for ($round = 0; $round < $fine['rounds'] && $stances !== [] && ($round > 0 || $flawed($stances[0])); $round++) {
+            $found = [];
+            $settled = ! $flawed($stances[0]);
+            $reaching = array_values(array_filter($stances, static fn (array $stance): bool => $stance['short_m'] <= 0.0));
+            $short = array_values(array_filter($stances, static fn (array $stance): bool => $stance['short_m'] > 0.0));
+
+            foreach ($settled ? [$stances[0]] : [...self::apartStances($reaching, $fine['around']), ...self::apartStances($short, intdiv($fine['around'], 2))] as $stance) {
+                foreach ($steps as [$aside, $away, $more, $about]) {
+                    $world = Moto3DCoordinates::normalizeDeg($stance['world'] + $aside);
+                    $distance = round(min($work['range'][1], max($work['range'][0], $stance['distance'] + $away)), 4);
+                    $turn = min($limits[1], max($limits[0], $stance['turn'] + $more));
+                    $hand = min($hands[1], max($hands[0], (float) ($stance['hand_turn'] ?? 0.0) + $about));
+                    $key = self::stanceKey(['azimuth' => round(Moto3DCoordinates::normalizeDeg($world - $work['frame']), 4), 'distance' => $distance, 'turn' => $turn, 'hand_turn' => $hand]);
+
+                    if (isset($known[$key])) {
+                        continue;
+                    }
+
+                    if (! self::tick($s)) {
+                        break 2;
+                    }
+
+                    $known[$key] = true;
+                    $near = self::stanceAt($s, $work, $person, $scene, $world, $distance, $turn, $hand);
+
+                    if ($near !== null && ($hand === 0.0 || self::wristBend(self::placeOf($s, $work, $near)) <= self::WRIST_BEND_MAX_DEG)) {
+                        $found[] = $measure(['hope' => round($near['score'] + self::SIGHT_PENALTY * $near['covered'], 6)] + $near);
+                    }
+                }
+            }
+
+            if ($found === []) {
+                break;
+            }
+
+            $stances = [...$stances, ...$found];
+            usort($stances, self::betterStance(...));
+
+            if ($settled) {
+                break;
+            }
+        }
+
+        return $stances;
+    }
+
+    /** @return array{0: float, 1: float} from when to when a person stands at the stance of a binding: its start to the start of their next one */
+    private static function standingTime(array $s, array $binding): array
+    {
+        $from = (float) $binding['start_ms'];
+        $to = INF;
+
+        foreach ($s['rows'] as $row) {
+            if ($row['binding']['actor'] === $binding['actor'] && (float) $row['binding']['start_ms'] > $from) {
+                $to = min($to, (float) $row['binding']['start_ms']);
+            }
+        }
+
+        return [$from, $to];
+    }
+
+    /** @return list<array{t: float, position: list<float>}> the samples of the camera of $s['sight'] from $from to $to inside a window the source must show a person unhidden in (composition.required: mandatory, with an occlusion check) */
+    private static function shownSamples(array $s, string $person, float $from, float $to): array
+    {
+        $windows = array_values(array_filter((array) ($s['plan']['composition']['required'] ?? []), static fn (mixed $required): bool => is_array($required) && ($required['runtime_ref'] ?? null) === 'character:'.$person && ($required['mandatory'] ?? null) === true && in_array('occlusion', (array) ($required['checks'] ?? []), true)));
+
+        if ($windows === []) {
+            return [];
+        }
+
+        return self::sightWindow(array_values(array_filter((array) ($s['sight'] ?? []), static fn (array $row): bool => array_filter($windows, static fn (array $window): bool => $row['t'] >= (float) $window['from_ms'] - 1e-6 && $row['t'] <= (float) $window['to_ms'] + 1e-6) !== [])), $from, $to);
+    }
+
+    /**
+     * @param  list<array{t: float, position: list<float>}>  $samples  shownSamples()
+     * @param  list<array<string, mixed>>  $boxes  the boxes of the vehicle and of the set
+     * @param  array<string, mixed>  $place  placeOf()
+     * @param  float  $most  the share of the person a frame may hide
+     * @return array{over: float, mean: float} the share of the samples on which the boxes hide more than $most of the body (the ends and the middle of each of its limbs and of its waist, its neck and its head), and the share hidden on average
+     */
+    private static function shadeOf(array $samples, array $boxes, array $place, float $most): array
+    {
+        $over = 0;
+        $sum = 0.0;
+
+        foreach ($samples as $row) {
+            $points = [];
+
+            foreach (self::bodySolids($place, $row['t'], $place['height_m']) as [$a, $b, $radius, $part]) {
+                $points = [...$points, ...match ($part) {
+                    'head' => [$a],
+                    'neck' => [$b],
+                    'chest' => [],
+                    default => [$a, self::scale(self::add($a, $b), 0.5), $b],
+                }];
+            }
+
+            $hidden = count(array_filter($points, static function (array $point) use ($row, $boxes): bool {
+                foreach ($boxes as $box) {
+                    if (self::sightHitsBox($row['position'], $point, $box)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }));
+            $sum += $hidden / count($points);
+            $over += $hidden / count($points) > $most ? 1 : 0;
+        }
+
+        return ['over' => round($over / count($samples), 6), 'mean' => round($sum / count($samples), 6)];
+    }
+
+    /**
+     * @param  array{side: ?string, at: list<float>, right: list<float>}  $side  Moto3DFilmSet::standingSide()
+     * @param  list<float>  $position
+     * @return float how far the place lies from the middle of the thing the person stands at, across the frame, to the side the source names (to either side when it names none)
+     */
+    private static function besideBy(array $side, array $position): float
+    {
+        $offset = ($position[0] - $side['at'][0]) * $side['right'][0] + ($position[2] - $side['at'][2]) * $side['right'][2];
+
+        return round(match ($side['side']) {
+            'left' => -$offset,
+            'right' => $offset,
+            default => abs($offset),
+        }, 4);
+    }
+
+    /**
      * @return array{ok: bool, metres: float, ms: int, need_ms: int, clear: bool, binding_id: string}
      */
     private static function walk(array $s, array $vehicle, array $row, array $from, array $to): array
@@ -2854,6 +3639,38 @@ final class Moto3DShotLayoutSolver
         }
 
         return null;
+    }
+
+    /**
+     * @param  array<int, list<float>>  $keys  the position keys of a person by time
+     * @return \Closure(int): float the share of the walk from leave to arrive that is done at a time, along the keys between the two; the share of the time when the walk has no key of its own in between
+     */
+    private static function walkedShare(array $keys, int $leave, int $arrive): \Closure
+    {
+        ksort($keys);
+        $inside = array_filter($keys, static fn (int $t): bool => $t >= $leave && $t <= $arrive, ARRAY_FILTER_USE_KEY);
+        $times = array_keys($inside);
+        $done = [0.0];
+
+        for ($i = 1; $i < count($times); $i++) {
+            $done[] = $done[$i - 1] + self::distance(self::vec($inside[$times[$i - 1]]), self::vec($inside[$times[$i]]));
+        }
+
+        $length = (float) end($done);
+
+        if (count($times) < 3 || $times[0] !== $leave || $times[count($times) - 1] !== $arrive || $length <= Moto3DBehaviorCompiler::SAME_M) {
+            return static fn (int $t): float => ($t - $leave) / max(1, $arrive - $leave);
+        }
+
+        return static function (int $t) use ($times, $done, $length): float {
+            $i = 1;
+
+            while ($i < count($times) - 1 && $t > $times[$i]) {
+                $i++;
+            }
+
+            return ($done[$i - 1] + ($done[$i] - $done[$i - 1]) * ($t - $times[$i - 1]) / ($times[$i] - $times[$i - 1])) / $length;
+        };
     }
 
     /** @return int the longest a stage of a binding can be made by a demand (Moto3DBehaviorCatalog::allocate()), by bisection on whole milliseconds */
@@ -2904,10 +3721,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The layouts of all people together, best first: one chain per person, the first combination (in the order of
-     * their chains) in which no two people stand closer than the larger of their two gaps (gapOf(): the person gap of
-     * the behavior each works at that place, else PERSON_GAP_M) while both are on their stances.
-     *
      * @param  array<string, list<array<string, mixed>>>  $people
      * @return list<array{stances: array<string, array<string, mixed>>, starts: array<string, array<string, mixed>>, score: float}>
      */
@@ -2921,7 +3734,10 @@ final class Moto3DShotLayoutSolver
 
             foreach ($combos as $combo) {
                 foreach ($chains as $chain) {
-                    $s['tried']++;
+                    if (! self::tick($s)) {
+                        break 2;
+                    }
+
                     $first = array_key_first($chain['stances']);
                     $places = [[$chain['start']['position'], self::gapOf($s, is_string($first) ? $first : null)]];
 
@@ -2960,13 +3776,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The opening camera and the parameters of each camera function for a vehicle placement and a layout, best first:
-     * the look point on the target of the shot (its part, the vehicle, the person, else the work of the first step) at
-     * the height looks() gives, the camera at the elevation elevationAt() gives and the approved azimuth around it from the
-     * front of the vehicle (every FREE_AZIMUTH_STEP_DEG when none), each function from its approved move with the
-     * amounts tried in order when the shot gives none; a candidate is ok when every frame the check places stays in the
-     * room and in a camera zone of the set (zone_margin_m). A tracking camera looks at the point it rides on.
-     *
      * @return array{best: ?array<string, mixed>, options: list<array<string, mixed>>, tried: int, looks: int, in_frame: int, source: array<string, mixed>}
      */
     private static function camera(array &$s, array $vehicle, array $layout, ?array $alternateAzimuths = null): array
@@ -2988,7 +3797,10 @@ final class Moto3DShotLayoutSolver
             $elevation = self::elevationAt($source, (float) $look['point'][1]);
 
             foreach ($elevation === null ? [] : $azimuths as $azimuth) {
-                $s['tried']++;
+                if (! self::tick($s)) {
+                    break 2;
+                }
+
                 $position = Moto3DCoordinates::cameraPositionFromAzimuth($look['point'], (float) $azimuth, $elevation, $source['distance_m']);
 
                 if (isset($look['target']) && ! self::inFrame($position, $look['point'], $look['target'], $focal)) {
@@ -2999,8 +3811,6 @@ final class Moto3DShotLayoutSolver
                 $inside = $margin >= $inZone;
                 $readability = $truest ? self::cameraReadability($s, $layout, $position, $look['point'], $focal) : 0.0;
                 if ($truest && count($plan['camera']['functions']) === 1 && $plan['camera']['functions'][0]['kind'] === 'pan') {
-                    // A pan can aim at later work, but cannot move around an intervening motorcycle.
-                    // Keep clear sight lines in the start shortlist before spending the deep-check budget.
                     $readability += self::panWorkSight($s, $layout, $vehicle, $position);
                 }
                 $starts[] = ['look' => $look, 'azimuth' => (float) $azimuth, 'position' => $position, 'rank' => $s['policy'] === Moto3DRenderPolicy::READABLE ? [(int) $inside, $readability, round($margin, 4), -$look['offset']] : ($truest ? [$readability, (int) $inside, round($margin, 4), -$look['offset']] : [round($margin, 4), -$look['offset']])];
@@ -3011,11 +3821,10 @@ final class Moto3DShotLayoutSolver
 
         foreach (array_slice($starts, 0, (int) $s['budget']['keep']) as ['look' => $look, 'azimuth' => $azimuth, 'position' => $position]) {
             foreach (self::functionOptions($s, $source, $position, $look, (float) $azimuth, $layout) as $functions) {
-                if (self::spent($s)) {
+                if (! self::tick($s)) {
                     break 2;
                 }
 
-                $s['tried']++;
                 $count++;
                 $candidate = $plan;
                 $candidate['camera']['start']['position'] = self::round6($position);
@@ -3054,8 +3863,6 @@ final class Moto3DShotLayoutSolver
                     $samples = [];
                     $row['readability'] = self::cameraActionReadability($s, $layout, $candidate, $vehicle, $samples);
                     $row['readability_samples'] = $samples;
-                    // Once a camera has clearance, extra empty space is not a cinematography benefit.
-                    // It used to select the shortest push/slide (often only 8–15 cm) on a tie.
                     $row['motion_intent'] = self::cameraMotionIntent($s, $candidate);
                     $row['score'] = 5 * $row['readability'] + $row['motion_intent']
                         + min(0.0, $margin['margin']) - $look['offset'] * 0.1;
@@ -3098,7 +3905,6 @@ final class Moto3DShotLayoutSolver
         return $result;
     }
 
-    /** Real camera access precedes aesthetics in readable references; legacy relaxed ranking is unchanged. */
     private static function cameraCandidateRank(array $s, array $camera): array
     {
         return ($s['relaxed'] ?? false) && ($s['policy'] ?? null) !== Moto3DRenderPolicy::READABLE
@@ -3107,12 +3913,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The results of a layout the camera must see past the people: for every stance binding whose behavior leaves a
-     * result checked on the render (check state+render), one subject per template, with the window it is read in
-     * (from the stage edge the template names to the end of the binding, by Moto3DBehaviorCatalog::allocate()) and the
-     * points it is read on as the camera check samples them: a 3 × 3 × 3 grid of the box of a set object or a built part
-     * it names, else the wrist keys of the probe (the hands are at the work), else the work point at chest height.
-     *
      * @param  array<string, array<string, mixed>>  $points  layout() points
      * @return list<array{binding_id: string, actor: string, ref: ?string, points: list<list<float>>, from: float, to: float}>
      */
@@ -3142,7 +3942,107 @@ final class Moto3DShotLayoutSolver
                 $from = (int) ($segments[$stage][$edge === 'start' ? 'start_ms' : 'end_ms'] ?? $start);
                 $ref = Moto3DBehaviorCatalog::expand((string) ($template['subject'] ?? ''), ['actor' => (string) $binding['actor'], 'objects' => (array) $binding['objects']]);
                 $box = self::subjectBox($s, $ref, $vehicle);
-                $out[] = ['binding_id' => (string) $id, 'actor' => (string) $binding['actor'], 'ref' => $ref, 'points' => $box === null ? $hands : self::boxPoints($box), 'from' => (float) min($from, $end), 'to' => (float) $end];
+                $out[] = ['binding_id' => (string) $id, 'actor' => (string) $binding['actor'], 'ref' => $ref, 'points' => $box === null ? $hands : self::boxPoints($box), 'from' => (float) min($from, $end), 'to' => (float) $end] + ($box === null ? [] : ['fine' => self::finePoints($box)]);
+            }
+        }
+
+        $required = self::requiredSubjects($s, $vehicle);
+
+        foreach ($out as $k => $row) {
+            $whole = $row['ref'] === null ? null : ($required[$row['ref']] ?? null);
+
+            if ($whole !== null && $whole['from'] <= $row['from'] && $whole['to'] >= $row['to']) {
+                unset($out[$k]);
+            } elseif ($whole !== null) {
+                unset($required[$row['ref']]);
+            }
+        }
+
+        return [...array_values($out), ...array_values($required), ...self::requiredHands($s, $points)];
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $points  layout() points
+     * @return list<array{binding_id: string, actor: string, ref: string, points: list<list<float>>, from: float, to: float, weight: float}> the hands the source must show unhidden (composition.required of the plan: mandatory, an occlusion check on a hand, or the contact of an action, which its hands make), each at SIGHT_SAMPLES of the wrist keys of their work that stay where they are with the stance, over the time around each: together the keys of a hand weigh as one subject; a hand that draws (drawn) is read where the body of each stance puts it (bodiesHide()), and the touch of its tool the contact must show (touch) at the same keys beside it
+     */
+    private static function requiredHands(array $s, array $points): array
+    {
+        $wanted = [];
+
+        foreach ((array) ($s['plan']['composition']['required'] ?? []) as $required) {
+            if (! is_array($required) || ($required['mandatory'] ?? null) !== true) {
+                continue;
+            }
+
+            $named = preg_match('/^effector:([^.]+)\.(hand_[lr])$/', (string) ($required['runtime_ref'] ?? ''), $match) === 1 && in_array('occlusion', (array) ($required['checks'] ?? []), true);
+            $steps = in_array('contact_visible', (array) ($required['checks'] ?? []), true) ? (array) ($required['region']['step_ids'] ?? []) : [];
+
+            foreach ($points as $work) {
+                $binding = $work['row']['binding'];
+
+                foreach (['hand_l', 'hand_r'] as $hand) {
+                    if ($named ? [$binding['actor'], $hand] !== [$match[1], $match[2]] : ! in_array($binding['step_id'] ?? null, $steps, true)) {
+                        continue;
+                    }
+
+                    foreach ((array) ($work['reach']['keys'] ?? []) as $key) {
+                        if (! $named && isset($key['writing'], $key['share'])) {
+                            continue;
+                        }
+
+                        if ($key['hand'] === $hand && ! isset($key['rest']) && ! isset($key['side_m']) && $key['t'] >= (float) $required['from_ms'] && $key['t'] <= (float) $required['to_ms']) {
+                            $ref = $binding['actor'].'.'.$hand;
+                            $wanted[$required['id'].'|'.$ref][$key['t']] = ['ref' => $ref, 'touch' => ! $named && isset($key['writing']), 'drawn' => $key['writing'] ?? null, 'position' => self::vec($key['position']), 't' => (float) $key['t'], 'to' => (float) $required['to_ms'], 'id' => (string) $required['id'], 'needed' => self::neededShare($required)];
+                        }
+                    }
+                }
+            }
+        }
+
+        $out = [];
+
+        foreach ($wanted as $keys) {
+            ksort($keys);
+            $last = count($keys) - 1;
+            $keys = array_values($keys);
+            $keys = $last < self::SIGHT_SAMPLES ? $keys : array_map(static fn (int $k): array => $keys[(int) round($k * $last / (self::SIGHT_SAMPLES - 1))], range(0, self::SIGHT_SAMPLES - 1));
+
+            foreach ($keys as $n => $key) {
+                $ref = $key['ref'];
+                $row = ['binding_id' => $key['id'], 'actor' => explode('.', $ref)[0], 'ref' => 'effector:'.$ref, 'points' => [$key['position']],
+                    'from' => isset($keys[$n - 1]) ? ($keys[$n - 1]['t'] + $key['t']) / 2 : $key['t'], 'to' => isset($keys[$n + 1]) ? ($keys[$n + 1]['t'] + $key['t']) / 2 : max($key['t'], $key['to']), 'weight' => 1 / count($keys)];
+                $row += ['hand' => $ref, 'at' => $key['t'], 'needed' => $key['needed']];
+                $out[] = ($key['drawn'] === null ? [] : ['drawn' => explode('.', $ref)[1]]) + $row;
+
+                if ($key['touch']) {
+                    $out[] = ['ref' => 'touch:'.$ref, 'touch' => $ref, 'points' => self::touchPoints($key['position'], self::vec($key['drawn']['normal'])), 'weight' => 1.0] + $row;
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /** @return float the share of its frames a requirement of the plan has to be met on: min_frames of them, all of them when it does not say */
+    private static function neededShare(array $required): float
+    {
+        $frames = max(1, (int) round(((float) $required['to_ms'] - (float) $required['from_ms']) * Moto3DShotDraft::FPS / 1000));
+
+        return min(1.0, max(1, (int) ($required['min_frames'] ?? $frames)) / $frames);
+    }
+
+    /** @return list<list<float>> where the touch of a tool on a surface that faces that way is read: the cube of camera-check.js contactElements() about its tip, its part before the surface (TOUCH_SIDES_M, TOUCH_OFF_M) */
+    private static function touchPoints(array $tip, array $normal): array
+    {
+        $along = abs($normal[1]) > 0.9 ? [1.0, 0.0, 0.0] : self::unit([$normal[2], 0.0, -$normal[0]]);
+        $up = [$normal[1] * $along[2] - $normal[2] * $along[1], $normal[2] * $along[0] - $normal[0] * $along[2], $normal[0] * $along[1] - $normal[1] * $along[0]];
+        $out = [];
+
+        foreach (self::TOUCH_OFF_M as $off) {
+            foreach (self::TOUCH_SIDES_M as $aside) {
+                foreach (self::TOUCH_SIDES_M as $above) {
+                    $out[] = self::add(self::add($tip, self::scale($normal, $off)), self::add(self::scale($along, $aside), self::scale($up, $above)));
+                }
             }
         }
 
@@ -3150,8 +4050,30 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
+     * @param  ?array<string, mixed>  $vehicle  the placement of the vehicle
+     * @return array<string, array{binding_id: string, actor: string, ref: string, points: list<list<float>>, from: float, to: float}> by reference, the parts, set objects and standing props the source must show unhidden (composition.required of the plan: mandatory, with an occlusion check), each over the longest of its windows
+     */
+    private static function requiredSubjects(array $s, ?array $vehicle): array
+    {
+        $out = [];
+
+        foreach ((array) ($s['plan']['composition']['required'] ?? []) as $required) {
+            $ref = is_array($required) && ($required['mandatory'] ?? null) === true && in_array('occlusion', (array) ($required['checks'] ?? []), true) ? ($required['runtime_ref'] ?? null) : null;
+            $box = is_string($ref) ? self::subjectBox($s, $ref, $vehicle) : null;
+
+            if ($box === null || (isset($out[$ref]) && $out[$ref]['to'] - $out[$ref]['from'] >= (float) $required['to_ms'] - (float) $required['from_ms'])) {
+                continue;
+            }
+
+            $out[$ref] = ['binding_id' => (string) $required['id'], 'actor' => '', 'ref' => $ref, 'points' => self::boxPoints($box), 'fine' => self::finePoints($box), 'from' => (float) $required['from_ms'], 'to' => (float) $required['to_ms'], 'needed' => self::neededShare($required)];
+        }
+
+        return $out;
+    }
+
+    /**
      * @param  ?array<string, mixed>  $vehicle  the placement of the vehicle (a part's box is in its frame)
-     * @return ?array{centre: list<float>, half: list<float>, heading: float, y: list<float>} the world box of a set object (object:<id>) or of a built part (part:<id>, at its rest place on the vehicle); null for anything else
+     * @return ?array{centre: list<float>, half: list<float>, heading: float, y: list<float>} the world box of a set object (object:<id>), of a built part (part:<id>, at its rest place on the vehicle) or of a prop that stays on a set object (tool:<id>, standingProp()); null for anything else
      */
     private static function subjectBox(array $s, ?string $ref, ?array $vehicle): ?array
     {
@@ -3167,6 +4089,10 @@ final class Moto3DShotLayoutSolver
             }
         }
 
+        if (str_starts_with($ref, 'tool:')) {
+            return self::standingProp($s, $ref);
+        }
+
         $part = str_starts_with($ref, 'part:') ? ($s['parts'][substr($ref, 5)] ?? null) : null;
 
         if ($vehicle === null || ! is_array($part['box'] ?? null) || ! ($part['built'] ?? false)) {
@@ -3177,6 +4103,43 @@ final class Moto3DShotLayoutSolver
         $size = self::vec($part['box']['size']);
 
         return ['centre' => [$centre[0], 0.0, $centre[2]], 'half' => [$size[0] / 2, $size[2] / 2], 'heading' => (float) $vehicle['heading'], 'y' => [$centre[1] - $size[1] / 2, $centre[1] + $size[1] / 2]];
+    }
+
+    /**
+     * @return ?array{centre: list<float>, half: list<float>, heading: float, y: list<float>} the world box of a prop that stands on a set object from the first frame and that no binding of the shot names but as the thing worked on (WORKED_IN_PLACE); null for any other
+     */
+    private static function standingProp(array $s, string $ref): ?array
+    {
+        $resource = array_values(array_filter((array) ($s['execution']['resources'] ?? []), static fn (mixed $row): bool => is_array($row) && ($row['id'] ?? null) === $ref))[0] ?? null;
+        $parent = (string) ($resource['parent_at_start'] ?? '');
+        $component = str_starts_with($parent, 'object:') ? (array_column((array) ($s['plan']['environment']['instance']['components'] ?? []), null, 'id')[substr($parent, 7)] ?? null) : null;
+        $box = $component === null ? null : self::propBox((string) ($resource['prop_id'] ?? ''), (float) ($resource['scale'] ?? 1));
+
+        if ($box === null) {
+            return null;
+        }
+
+        foreach ($s['rows'] as $row) {
+            if (array_diff(array_keys((array) $row['binding']['objects'], $ref, true), self::WORKED_IN_PLACE) !== []) {
+                return null;
+            }
+        }
+
+        $at = self::resourcePoint($resource, [substr($parent, 7) => $component]);
+        $turned = Moto3DInteractionPoints::matrix(self::vec($resource['rotation_deg'] ?? [0, 0, 0]));
+        $corners = [];
+
+        foreach ([0, 1, 2, 3, 4, 5, 6, 7] as $n) {
+            $corner = [$box[$n & 1 ? 'max' : 'min'][0], $box[$n & 2 ? 'max' : 'min'][1], $box[$n & 4 ? 'max' : 'min'][2]];
+            $corners[] = array_map(static fn (array $line): float => $line[0] * $corner[0] + $line[1] * $corner[1] + $line[2] * $corner[2], $turned);
+        }
+
+        $min = array_map(static fn (int $k): float => min(array_column($corners, $k)), [0, 1, 2]);
+        $max = array_map(static fn (int $k): float => max(array_column($corners, $k)), [0, 1, 2]);
+        $heading = (float) ($component['heading_deg'] ?? 0);
+        $middle = self::add($at, Moto3DCoordinates::rotateByHeading([($min[0] + $max[0]) / 2, 0.0, ($min[2] + $max[2]) / 2], $heading));
+
+        return ['centre' => [$middle[0], 0.0, $middle[2]], 'half' => [($max[0] - $min[0]) / 2, ($max[2] - $min[2]) / 2], 'heading' => $heading, 'y' => [$at[1] + $min[1], $at[1] + $max[1]]];
     }
 
     /**
@@ -3200,8 +4163,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The camera of a candidate as the sight lines read it.
-     *
      * @param  ?array<string, mixed>  $best  camera() best
      * @return list<array{t: float, position: list<float>}> its position on every SIGHT_FRAME_STEP-th exported frame (what only the runtime places left out); empty without a camera
      */
@@ -3231,20 +4192,14 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The sight of the approved camera of a shot whose camera is typed: the camera of the shot compiled (context.camera_plan)
-     * on the first option of a layout, sampled as sightOf() samples the camera of the search, so the stances are scored
-     * against the camera the shot is stored with; the same samples with where the camera looks and its focal length are
-     * kept in typed_frames of the search (framedShare() reads them). None when a reference the camera aims at or frames
-     * is a person (where the people stand moves that camera) or when the camera does not compile on the option.
-     *
      * @param  array<string, mixed>  $layout  layout()
      * @param  array<string, mixed>  $camera  camera()
-     * @return list<array{t: float, position: list<float>}>
+     * @return list<array{t: float, position: list<float>}> where the approved camera is on every SIGHT_FRAME_STEP-th exported frame; empty when the shot has no typed camera, or when a person places it (camera target_ref, frame_ref or a look_at_ref of its path: it moves with the stance the search is after). A person it only frames (framing_ref) does not move it: Moto3DCameraCompiler reads that reference to check the frame
      */
     private static function typedSight(array &$s, array $vehicle, array $layout, array $camera): array
     {
         $source = (array) ($s['shot']['camera'] ?? []);
-        $refs = [$source['target_ref'] ?? null, $source['framing_ref'] ?? null, ...array_map(static fn (mixed $segment): mixed => is_array($segment) ? ($segment['look_at_ref'] ?? null) : null, (array) ($source['path'] ?? []))];
+        $refs = [$source['target_ref'] ?? null, $source['frame_ref'] ?? null, ...array_map(static fn (mixed $segment): mixed => is_array($segment) ? ($segment['look_at_ref'] ?? null) : null, (array) ($source['path'] ?? []))];
 
         if ($s['camera_plan'] === null || ($layout['options'] ?? []) === [] || array_filter($refs, static fn (mixed $ref): bool => is_string($ref) && str_starts_with($ref, 'character:')) !== []) {
             return [];
@@ -3261,7 +4216,8 @@ final class Moto3DShotLayoutSolver
 
         foreach (Moto3DCameraCheck::path($typed['plan']) as $frame) {
             if ($frame['frame'] % self::SIGHT_FRAME_STEP === 0 && is_array($frame['position'])) {
-                $out[] = ['t' => (float) $frame['t_ms'], 'position' => self::vec($frame['position'])];
+                $out[] = ['t' => (float) $frame['t_ms'], 'position' => self::vec($frame['position'])]
+                    + (is_array($frame['look_at']) ? ['look_at' => self::vec($frame['look_at']), 'focal_mm' => (float) $frame['focal_mm'], 'frames' => self::framedAt($source, $typed['plan']['camera']['plan'], (int) $frame['frame'])] : []);
 
                 if (is_array($frame['look_at'])) {
                     $s['typed_frames'][] = ['frame' => (int) $frame['frame'], 'position' => self::vec($frame['position']), 'look_at' => self::vec($frame['look_at']), 'focal_mm' => (float) $frame['focal_mm']];
@@ -3270,6 +4226,49 @@ final class Moto3DShotLayoutSolver
         }
 
         return $out;
+    }
+
+    /**
+     * @param  array<string, mixed>  $source  the typed camera of the shot
+     * @param  array<string, mixed>  $camera  the compiled camera plan
+     * @return list<string> what the camera must have in its frame at a frame, as its check reads it (Moto3DCameraCompiler::framing()): what it opens on at the first one, what a segment frames on every one while the camera holds and on the last one read (SIGHT_FRAME_STEP) while it moves
+     */
+    private static function framedAt(array $source, array $camera, int $frame): array
+    {
+        $refs = $frame === 0 ? [$source['framing_ref'] ?? null] : [];
+
+        foreach ((array) ($camera['segments'] ?? []) as $segment) {
+            $last = intdiv((int) $segment['end_frame'] - 1, self::SIGHT_FRAME_STEP) * self::SIGHT_FRAME_STEP;
+
+            if (($segment['position']['kind'] ?? null) === 'hold' ? $frame >= (int) $segment['start_frame'] && $frame < (int) $segment['end_frame'] : $frame === $last) {
+                $refs[] = $segment['framing_ref'] ?? null;
+            }
+        }
+
+        return array_values(array_unique(array_filter($refs, 'is_string')));
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $sight  typedSight()
+     * @param  array<string, mixed>  $place  placeOf()
+     * @param  float  $from  with $to, the time the person stands there
+     * @return array{out: float, mean: float} how far outside the frame the middle of the person, the point the camera check frames them by, shows at worst on the samples the camera must frame them on, in half frames (0 in the frame; OPENING_OUT_MAX at most), and the share of the body outside the frame there on average
+     */
+    private static function framedOut(array $sight, string $person, array $place, float $from, float $to): array
+    {
+        $samples = array_values(array_filter($sight, static fn (array $row): bool => $row['t'] >= $from - 1e-6 && $row['t'] <= $to + 1e-6 && in_array('character:'.$person, (array) ($row['frames'] ?? []), true)));
+        $worst = 0.0;
+        $sum = 0.0;
+
+        foreach ($samples as $row) {
+            $solids = self::bodySolids($place, $row['t'], $place['height_m']);
+            $middle = self::scale(self::add($solids[0][0], $solids[0][1]), 0.5);
+            $worst = max($worst, min(self::OPENING_OUT_MAX, self::boxOut($row['position'], $row['look_at'], [$middle], $row['focal_mm'])));
+            $points = array_merge(...array_map(static fn (array $solid): array => [$solid[0], $solid[1]], $solids));
+            $sum += count(array_filter($points, static fn (array $point): bool => max(self::frameOffset($row['position'], $row['look_at'], $point, $row['focal_mm'])) > 1.0)) / count($points);
+        }
+
+        return ['out' => round($worst, 6), 'mean' => $samples === [] ? 0.0 : round($sum / count($samples), 6)];
     }
 
     /**
@@ -3297,21 +4296,45 @@ final class Moto3DShotLayoutSolver
         }
 
         $hit = 0;
+        $count = count($subject['points']);
+        $centre = $count === 0 ? [0.0, 0.0, 0.0] : self::scale(array_reduce($subject['points'], static fn (array $sum, array $point): array => self::add($sum, $point), [0.0, 0.0, 0.0]), 1 / $count);
+        $spread = $count === 0 ? 0.0 : max(array_map(static fn (array $point): float => hypot($point[0] - $centre[0], $point[2] - $centre[2]), $subject['points']));
+        $near = self::SIGHT_RADIUS_M + self::SIGHT_LEAN_M + $spread;
 
         foreach ($samples as $row) {
-            $bodies = array_map(static fn (array $place): array => self::bodyAxis($place), $places($row['t']));
+            $bodies = [];
+
+            foreach ($places($row['t']) as $place) {
+                if (self::floorGap($row['position'], $centre, $place['at'] ?? $place) <= $near) {
+                    [$low, $high] = self::bodyAxis($place);
+                    $bodies[] = [$low, $high, self::SIGHT_RADIUS_M + hypot($high[0] - $low[0], $high[2] - $low[2])];
+                }
+            }
+
             $hidden = 0;
+            $left = $bodies === [] ? 0 : $count;
 
             foreach ($subject['points'] as $point) {
+                if ($hidden > $most * $count || $hidden + $left <= $most * $count) {
+                    break;
+                }
+
+                $left--;
                 $length = self::distance($point, $row['position']);
 
                 if ($length <= self::SIGHT_NEAR_M) {
                     continue;
                 }
 
-                $end = self::add($row['position'], self::scale(self::sub($point, $row['position']), ($length - self::SIGHT_NEAR_M) / $length));
+                $end = null;
 
-                foreach ($bodies as [$low, $high]) {
+                foreach ($bodies as [$low, $high, $within]) {
+                    if (self::floorGap($row['position'], $point, $low) >= $within) {
+                        continue;
+                    }
+
+                    $end ??= self::add($row['position'], self::scale(self::sub($point, $row['position']), ($length - self::SIGHT_NEAR_M) / $length));
+
                     if (self::segmentGap($row['position'], $end, $low, $high) < self::SIGHT_RADIUS_M) {
                         $hidden++;
 
@@ -3320,12 +4343,361 @@ final class Moto3DShotLayoutSolver
                 }
             }
 
-            if ($subject['points'] !== [] && $hidden / count($subject['points']) > $most) {
+            if ($count > 0 && $hidden / $count > $most) {
                 $hit++;
             }
         }
 
         return $hit / count($samples);
+    }
+
+    /**
+     * @param  array{at: list<float>, heading: float, poses?: list<string>, until?: float, keys?: list<array{hand: string, t: int, position: list<float>, aim?: list<float>, tip?: array<string, mixed>}>}  $place  where a person stands, the working postures they go through in order (none: upright), when the work ends and its wrist keys in the world (placeOf())
+     * @param  float  $h  the height of the person (heightOf())
+     * @return list<array{0: list<float>, 1: list<float>, 2: float, 3: string, 4?: string, 5?: list<float>}> the body as the camera check reads it (camera-check.js frameSolids: capsules with the radii BODY_SOLIDS, the joints of character-rig.js), bent no deeper than its shoulders need to reach the wrist keys nearest the time (character-rig.js leanDepth, crouchDepth; the deepest when none does), each arm bent as character-rig.js bends it (Moto3DBehaviorCompiler::arm()) with its forearm ending short of the wrist, a hand without work hanging or, in a crouch, before the knees, a hand that draws from its wrist to the end of its fingers (4: which hand, 5: the way from its knuckles to its wrist), right after the forearm behind it; upright once the work is over
+     */
+    private static function bodySolids(array $place, float $t, float $h): array
+    {
+        $body = Moto3DBehaviorCompiler::BODY;
+        $wrists = [];
+
+        foreach ($t > ($place['until'] ?? INF) + 1e-6 ? [] : (array) ($place['keys'] ?? []) as $key) {
+            if (! isset($wrists[$key['hand']]) || abs($key['t'] - $t) < abs($wrists[$key['hand']]['t'] - $t)) {
+                $wrists[$key['hand']] = $key;
+            }
+        }
+
+        $working = null;
+        $shallow = null;
+        $reaches = static fn (array $pose): bool => array_filter($wrists, static fn (array $key): bool => self::distance(self::vec($key['aim'] ?? $key['position']), self::shoulderAt(self::vec($place['at']), (float) $place['heading'], $pose, $key['hand'], $h)) > self::armLength($h) + Moto3DBehaviorCompiler::REACH_SLACK_M) === [];
+
+        foreach ($wrists === [] ? [] : (array) ($place['poses'] ?? []) as $name) {
+            $working = Moto3DBehaviorCompiler::POSES[$name];
+
+            if ($reaches($working)) {
+                for ($half = 0; $shallow !== null && $half < self::DEPTH_STEPS; $half++) {
+                    $middle = [self::scale(self::add($shallow[0], $working[0]), 0.5), ($shallow[1] + $working[1]) / 2];
+                    [$shallow, $working] = $reaches($middle) ? [$shallow, $middle] : [$middle, $working];
+                }
+
+                break;
+            }
+
+            $shallow = $working;
+        }
+
+        $crouched = $working !== null && array_intersect((array) $place['poses'], self::CROUCHES) !== [];
+        [$pelvis, $pitch] = $working ?? [[0.0, self::BODY_JOINTS['hip'], 0.0], 2.0];
+        [$spine, $chest] = [deg2rad(0.4 * $pitch), deg2rad($pitch)];
+        $world = static fn (float $x, float $y, float $z): array => self::add(self::vec($place['at']), Moto3DCoordinates::rotateByHeading([$x * $h, $y * $h, $z * $h], (float) $place['heading']));
+        [$up, $out] = [$pelvis[1] + $body['spine_offset'] + $body['spine_length'] * cos($spine), $pelvis[2] + $body['spine_length'] * sin($spine)];
+        $along = static fn (float $x, float $rise, float $ahead = 0.0): array => $world($x, $up + $rise * cos($chest) - $ahead * sin($chest), $out + $rise * sin($chest) + $ahead * cos($chest));
+        $head = $along(0.0, self::BODY_JOINTS['head']);
+        $trunk = self::TRUNK;
+        $solids = [
+            [$world(0.0, $pelvis[1], $pelvis[2] + $trunk['pelvis'][2]), $along(...$trunk['waist']), self::BODY_SOLIDS['torso'] * $h, 'torso'],
+            [$along(...$trunk['rib']), $along(...$trunk['shoulder']), self::BODY_SOLIDS['chest'] * $h, 'chest'],
+            [$along(-$trunk['rib'][0], $trunk['rib'][1], $trunk['rib'][2]), $along(-$trunk['shoulder'][0], $trunk['shoulder'][1], $trunk['shoulder'][2]), self::BODY_SOLIDS['chest'] * $h, 'chest'],
+            [$along(...$trunk['neck']), $along(0.0, self::BODY_JOINTS['neck']), self::BODY_SOLIDS['neck'] * $h, 'neck'],
+            [$head, $head, self::BODY_SOLIDS['head'] * $h, 'head'],
+        ];
+
+        foreach (['hand_l' => 1.0, 'hand_r' => -1.0] as $hand => $side) {
+            $shoulder = $along($side * $body['shoulder_half_width'], $body['shoulder_rise']);
+            $drawn = isset($wrists[$hand]['tip']) ? self::drawnHand($wrists[$hand]['tip'], self::vec($place['at']), (float) $place['heading'], $h, $shoulder) : null;
+            $free = $crouched ? self::CROUCHED_HAND : self::FREE_HAND;
+            $arm = Moto3DBehaviorCompiler::arm($shoulder, $drawn['wrist'] ?? (isset($wrists[$hand]) ? self::vec($wrists[$hand]['position']) : $world($side * $free[0], $free[1], $free[2])), (float) $place['heading'], $hand, $h, $drawn['back'] ?? null);
+            $solids[] = [$shoulder, $arm['elbow'], self::BODY_SOLIDS['arm'] * $h, 'arm'];
+            $solids[] = [$arm['elbow'], self::add($arm['wrist'], self::scale(self::unit(self::sub($arm['elbow'], $arm['wrist'])), self::BODY_SOLIDS['forearm'] * $h)), self::BODY_SOLIDS['forearm'] * $h, 'arm'];
+
+            if ($drawn !== null) {
+                $solids[] = [$arm['wrist'], self::vec($wrists[$hand]['fingers']), self::BODY_SOLIDS['hand'] * $h, 'hand', $hand, $drawn['back']];
+            }
+
+            $solids[] = [$world($side * 0.05, $pelvis[1], $pelvis[2]), $world($side * 0.07, self::BODY_JOINTS['ankle'], 0.0), self::BODY_SOLIDS['leg'] * $h, 'leg'];
+        }
+
+        return $solids;
+    }
+
+    /**
+     * @param  list<array{t: float, position: list<float>}>  $sight
+     * @param  float  $from  with $to, the time the bodies stand there
+     * @return list<array{t: float, position: list<float>}> at most SIGHT_SAMPLES camera samples spread over the window (the sample nearest its middle when none falls in it)
+     */
+    private static function sightWindow(array $sight, float $from, float $to, int $most = self::SIGHT_SAMPLES): array
+    {
+        if ($sight === [] || $to < $from) {
+            return [];
+        }
+
+        $samples = array_values(array_filter($sight, static fn (array $row): bool => $row['t'] >= $from - 1e-6 && $row['t'] <= $to + 1e-6));
+
+        if ($samples === []) {
+            $middle = is_finite($to) ? ($from + $to) / 2 : $from;
+            usort($sight, static fn (array $a, array $b): int => [abs($a['t'] - $middle), $a['t']] <=> [abs($b['t'] - $middle), $b['t']]);
+
+            return [$sight[0]];
+        }
+
+        $last = count($samples) - 1;
+
+        return $last < $most ? $samples : array_map(static fn (int $k): array => $samples[(int) round($k * $last / ($most - 1))], range(0, $most - 1));
+    }
+
+    /**
+     * @param  array<string, mixed>  $subject  subjects(); one the plan requires is read at every sample of $sight, as one frame may lose it; a hand at work and its touch are read with the body at the time of their own key
+     * @param  \Closure(float): list<array<string, mixed>>  $places  the people standing at a time: bodySolids() places, each with its actor and height_m
+     * @param  float  $most  the share of a subject a frame may hide (tolerances camera.max_occluded_frac)
+     * @return list<array{over: float, share: float, lost: bool}> for each sample, how the bodies hide a subject from the camera while they stand there ([$from, $to]): the share of its points they hide, how much of that counts as over $most (none BODY_MARGIN under it, all of it BODY_MARGIN over it) and whether it is lost (all of it; a touch counts for nothing before that, as the fingers about it are read as one); the arms of the person whose hand the subject is are left out (stanceArmBlocks()), except for a hand that draws, which is read where its body puts it (DRAWN_HAND_AT)
+     */
+    private static function bodiesHide(array $sight, array $subject, \Closure $places, float $from, float $to, float $most): array
+    {
+        $points = $subject['fine'] ?? $subject['points'];
+        $samples = $points === [] ? [] : self::sightWindow($sight, max($subject['from'], $from), min($subject['to'], $to), isset($subject['needed']) && ! isset($subject['hand']) ? max(2, count($sight)) : self::SIGHT_SAMPLES);
+
+        $own = str_starts_with((string) ($subject['ref'] ?? ''), 'effector:') ? (string) $subject['actor'] : null;
+        $drawn = $subject['drawn'] ?? null;
+        $out = [];
+
+        foreach ($samples as $row) {
+            $bodies = [];
+            $time = $subject['at'] ?? $row['t'];
+
+            foreach ($places($time) as $place) {
+                foreach (self::bodySolids($place, $time, (float) $place['height_m']) as $solid) {
+                    if ($own === $place['actor'] && $solid[3] === 'hand') {
+                        $points = $drawn === $solid[4] ? array_map(static fn (float $share): array => self::add($solid[0], self::scale(self::sub($solid[1], $solid[0]), $share)), self::DRAWN_HAND_AT) : $points;
+                    } elseif ($own !== $place['actor'] || $solid[3] !== 'arm' || $drawn !== null) {
+                        $bodies[] = $solid;
+                    }
+                }
+            }
+
+            $centre = self::scale(array_reduce($points, static fn (array $sum, array $point): array => self::add($sum, $point), [0.0, 0.0, 0.0]), 1 / count($points));
+            $spread = max(array_map(static fn (array $point): float => self::distance($point, $centre), $points));
+            $solids = array_filter($bodies, static fn (array $solid): bool => self::segmentGap($row['position'], $centre, $solid[0], $solid[1]) <= $solid[2] + $spread);
+
+            $hidden = 0;
+
+            foreach ($solids === [] ? [] : $points as $point) {
+                foreach ($solids as [$a, $b, $radius]) {
+                    if (self::segmentGap($row['position'], $point, $a, $b) < $radius) {
+                        $hidden++;
+
+                        break;
+                    }
+                }
+            }
+
+            $share = $hidden / count($points);
+            $lost = $share > $most + self::BODY_MARGIN;
+            $out[] = ['over' => isset($subject['touch']) ? (float) $lost : min(1.0, max(0.0, ($share - $most + self::BODY_MARGIN) / (2 * self::BODY_MARGIN))), 'share' => $share, 'lost' => $lost];
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $subjects  subjects()
+     * @param  \Closure(float): list<array<string, mixed>>  $places  bodiesHide()
+     * @return array{over: float, mean: float} what the bodies hide of all of them: a result by its weight, a requirement of the plan on the samples it needs (neededShare()), the ones seen best, from UNMET_SHARE on when one of those is lost; a hand and the touch it makes are seen together or not at all
+     */
+    private static function subjectsHidden(array $sight, array $subjects, \Closure $places, float $from, float $to, float $most): array
+    {
+        $out = ['over' => 0.0, 'mean' => 0.0];
+        $together = [];
+
+        foreach ($subjects as $subject) {
+            $hidden = self::bodiesHide($sight, $subject, $places, $from, $to, $most);
+
+            if ($hidden === []) {
+                continue;
+            }
+
+            $over = array_sum(array_column($hidden, 'over')) / count($hidden);
+            $mean = array_sum(array_column($hidden, 'share')) / count($hidden);
+
+            if (! isset($subject['needed'])) {
+                $out['over'] += ($subject['weight'] ?? 1.0) * $over;
+                $out['mean'] += ($subject['weight'] ?? 1.0) * $mean;
+
+                continue;
+            }
+
+            $group = $subject['binding_id'].'|'.($subject['hand'] ?? $subject['ref']);
+            $together[$group]['needed'] = $subject['needed'];
+
+            if (! isset($subject['hand'])) {
+                $together[$group]['samples'] = $hidden;
+
+                continue;
+            }
+
+            $at = (string) $subject['from'];
+            $seen = $together[$group]['samples'][$at] ?? ['over' => 0.0, 'share' => 0.0, 'lost' => false];
+            $together[$group]['samples'][$at] = ['over' => max($seen['over'], $over), 'share' => max($seen['share'], $mean), 'lost' => $seen['lost'] || in_array(true, array_column($hidden, 'lost'), true)];
+        }
+
+        foreach ($together as ['needed' => $needed, 'samples' => $samples]) {
+            usort($samples, static fn (array $a, array $b): int => [$a['over'], $a['share']] <=> [$b['over'], $b['share']]);
+            $best = array_slice($samples, 0, max(1, (int) ceil($needed * count($samples) - 1e-6)));
+            $over = array_sum(array_column($best, 'over')) / count($best);
+            $out['over'] += in_array(true, array_column($best, 'lost'), true) ? self::UNMET_SHARE + (1 - self::UNMET_SHARE) * $over : $over;
+            $out['mean'] += array_sum(array_column($best, 'share')) / count($best);
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<string, mixed>  $place  placeOf()
+     * @return bool whether the person goes into the set while they work there: an arm or the hand at its end into a wall, or the body, the head or an upper arm more than IN_SET_M into a set object (its whole box: who reaches onto a stand reaches over it, not through its frame); the forearms and the hands are left out of the last, as the work itself may lie in there
+     */
+    private static function bodyInSet(array $s, array $place): bool
+    {
+        $walls = ['floor' => null, 'walls' => $s['zone']['walls'] ?? [], 'ceiling_m' => null, 'camera_zones' => [], 'obstacle_zones' => [], 'components' => []];
+        $solids = ['walls' => [], 'components' => (array) ($s['zone']['components'] ?? [])] + $walls;
+        $height = (float) $place['height_m'];
+
+        foreach (self::sightWindow(array_map(static fn (array $key): array => ['t' => (float) $key['t']], $place['keys']), -INF, INF) as ['t' => $time]) {
+            $elbow = null;
+
+            foreach (self::bodySolids($place, $time, $height) as [$from, $to, $radius, $kind]) {
+                if ($kind === 'hand') {
+                    continue;
+                }
+
+                $forearm = $kind === 'arm' && $from === $elbow;
+                $elbow = $kind === 'arm' ? $to : null;
+                $end = $forearm ? self::add($to, self::scale(self::unit(self::sub($to, $from)), self::HAND_REACH * $height)) : $to;
+
+                foreach ($kind === 'arm' ? Moto3DCameraCheck::margins($end, $walls) : [] as $margin) {
+                    if ($margin['margin_m'] < 0.0) {
+                        return true;
+                    }
+                }
+
+                foreach ($forearm ? [] : [0.0, 0.5, 1.0] as $share) {
+                    foreach (Moto3DCameraCheck::margins(self::add($from, self::scale(self::sub($to, $from), $share)), $solids) as $margin) {
+                        if ($margin['margin_m'] < -self::IN_SET_M) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  array<string, mixed>  $work  layout() points of the binding of the stance
+     * @param  array<string, mixed>  $stance  a stance of it
+     * @return array{actor: string, height_m: float, at: list<float>, heading: float, poses: list<string>, until: float, keys: list<array{hand: string, t: int, position: list<float>, tip?: array<string, mixed>, fingers?: list<float>, aim?: list<float>}>} the person as they work there (bodySolids()): the postures of the work they go through from that stance (standing when a lean reaches all of it, else crouched), when it ends, and each wrist where it is for that stance; for a hand that draws also the key itself (tip), where its fingers end and how far its shoulder has to come for it (aim: timeline-evaluator.js heldReachWrists)
+     */
+    private static function placeOf(array $s, array $work, array $stance): array
+    {
+        $work['reach'] = self::handTurned((array) ($work['reach'] ?? []), (float) ($stance['hand_turn'] ?? 0.0)) ?: null;
+        $binding = $work['row']['binding'];
+        $height = self::heightOf($s, (string) $binding['actor']);
+        $heading = (float) $stance['heading'];
+        $keys = array_values(array_filter((array) ($work['reach']['keys'] ?? []), static fn (array $key): bool => ($key['share'] ?? null) === null));
+
+        return ['actor' => (string) $binding['actor'], 'height_m' => $height, 'at' => $stance['position'], 'heading' => $heading, 'poses' => self::posturesAt($work['reach'] ?? null, $stance['position'], $heading, $height), 'until' => (float) $binding['end_ms'],
+            'keys' => array_map(static function (array $key) use ($stance, $heading, $height): array {
+                $out = ['hand' => $key['hand'], 't' => $key['t'], 'position' => self::wristAt($key, $stance['position'], $heading, $height)];
+
+                if (! isset($key['writing'])) {
+                    return $out;
+                }
+
+                $grip = self::gripAt($key, $stance['position'], $heading, $height);
+                $hold = self::add(self::vec($key['position']), $grip['off']);
+                $ahead = min(self::FINGERS_AHEAD * $height, self::distance($grip['off'], [0.0, 0.0, 0.0]));
+                $away = self::sub($hold, self::add($stance['position'], [0.0, self::HELD_REACH_FROM * $height, 0.0]));
+
+                return $out + ['tip' => $key, 'fingers' => self::sub($hold, self::scale(self::unit($grip['off']), $ahead)), 'aim' => self::add($hold, self::scale(self::unit($away), self::distance($grip['pocket'], [0.0, 0.0, 0.0])))];
+            }, $keys)];
+    }
+
+    /**
+     * @param  ?array{keys: list<array<string, mixed>>, poses: list<string>}  $reach  the wrist keys of a work and the postures it may take (reachMiss())
+     * @return list<string> the postures a person who stands there goes through for it: the standing ones when a lean reaches all of it, else the crouched ones
+     */
+    private static function posturesAt(?array $reach, array $position, float $heading, float $height): array
+    {
+        $poses = (array) ($reach['poses'] ?? []);
+        $standing = array_values(array_filter($poses, static fn (string $pose): bool => ! in_array($pose, self::CROUCHES, true)));
+        $crouched = array_values(array_diff($poses, $standing));
+
+        if ($standing === [] || $crouched === []) {
+            return $poses;
+        }
+
+        return self::reachMiss(['poses' => $standing] + $reach, $position, $heading, null, $height) <= Moto3DBehaviorCompiler::REACH_SLACK_M ? $standing : $crouched;
+    }
+
+    /**
+     * @param  ?array{keys: list<array<string, mixed>>, poses: list<string>}  $reach  reachMiss()
+     * @return bool whether a person who stands there would draw on a surface from its side or its back (DRAWN_FROM_MAX_DEG); false for a work that draws nothing
+     */
+    private static function behindDrawing(?array $reach, array $position, float $heading, float $height): bool
+    {
+        $drawing = array_column((array) ($reach['keys'] ?? []), 'writing')[0] ?? null;
+
+        if ($drawing === null) {
+            return false;
+        }
+
+        $middle = self::vec($drawing['path'][intdiv(count($drawing['path']), 2)]);
+        $way = self::unit(self::sub(self::shoulderAt($position, $heading, $reach['poses'][0], (string) $drawing['hand'], $height), $middle));
+
+        return array_sum(array_map(static fn (float $a, float $b): float => $a * $b, $way, self::vec($drawing['normal']))) < cos(deg2rad(self::DRAWN_FROM_MAX_DEG));
+    }
+
+    /** @return bool whether the source shows the person standing at a moment of that binding (composition.required of the plan, a region of kind pose) */
+    private static function shownUpright(array $s, string $person, array $binding): bool
+    {
+        return array_filter((array) ($s['plan']['composition']['required'] ?? []), static fn (mixed $required): bool => is_array($required)
+            && ($required['region']['kind'] ?? null) === 'pose' && $required['region']['pose'] === 'stand'
+            && ($required['runtime_ref'] ?? null) === 'character:'.$person
+            && (float) $required['from_ms'] < (float) $binding['end_ms'] && (float) $required['to_ms'] > (float) $binding['start_ms']) !== [];
+    }
+
+    /** @return list<list<float>> the grid of a box the share hidden is read on: the middles of one, three or five equal cells along each side by its length (FINE_SIDES_M), at most three along the shortest */
+    private static function finePoints(array $box): array
+    {
+        $sides = [2 * $box['half'][0], $box['y'][1] - $box['y'][0], 2 * $box['half'][1]];
+        $thin = array_search(min($sides), $sides, true);
+        $steps = array_map(static fn (float $side, int $k): array => match (true) {
+            $side < self::FINE_SIDES_M[0] => [0.0],
+            $side < self::FINE_SIDES_M[1] || $k === $thin => [-2 / 3, 0.0, 2 / 3],
+            default => [-0.8, -0.4, 0.0, 0.4, 0.8],
+        }, $sides, [0, 1, 2]);
+        $out = [];
+
+        foreach ($steps[0] as $x) {
+            foreach ($steps[1] as $y) {
+                foreach ($steps[2] as $z) {
+                    $local = Moto3DCoordinates::rotateByHeading([$x * $box['half'][0], 0.0, $z * $box['half'][1]], $box['heading']);
+                    $out[] = [$box['centre'][0] + $local[0], ($box['y'][0] + $box['y'][1]) / 2 + $y * $sides[1] / 2, $box['centre'][2] + $local[2]];
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /** @return float the shortest distance on the floor between a point and the segment [$from, $to] */
+    private static function floorGap(array $from, array $to, array $at): float
+    {
+        $x = $to[0] - $from[0];
+        $z = $to[2] - $from[2];
+        $square = $x * $x + $z * $z;
+        $share = $square < 1e-12 ? 0.0 : max(0.0, min(1.0, (($at[0] - $from[0]) * $x + ($at[2] - $from[2]) * $z) / $square));
+
+        return hypot($at[0] - $from[0] - $share * $x, $at[2] - $from[2] - $share * $z);
     }
 
     /**
@@ -3384,7 +4756,7 @@ final class Moto3DShotLayoutSolver
      * @param  array<string, mixed>  $binding  the stance binding of the person
      * @param  list<float>  $position  a stance of it
      * @param  ?list<float>  $toward  the point the person works at from there, which the top of their body leans to
-     * @return float how many results (in shares of their read windows) the body of the person standing there hides from the camera of $s['sight'] while they stand there (from the start of the binding to the start of their next one): 0 without a sight
+     * @return float how many results (in shares of their read windows) the body of the person standing there hides from the camera of $s['sight'] while they stand there (from the start of the binding to the start of their next one): 0 without a sight; a touch is left to subjectsHidden(), which knows the hand that makes it
      */
     private static function stanceBlocks(array $s, array $binding, array $position, ?array $toward = null): float
     {
@@ -3405,8 +4777,8 @@ final class Moto3DShotLayoutSolver
 
         $total = 0.0;
 
-        foreach ((array) ($s['subjects'] ?? []) as $subject) {
-            $total += self::hiddenShare($sight, $subject, static fn (float $t): array => [['at' => $position, 'toward' => $toward]], $from, $to, self::mostHidden($s));
+        foreach (array_filter((array) ($s['subjects'] ?? []), static fn (array $subject): bool => ! isset($subject['touch'])) as $subject) {
+            $total += ($subject['weight'] ?? 1.0) * self::hiddenShare($sight, $subject, static fn (float $t): array => [['at' => $position, 'toward' => $toward]], $from, $to, self::mostHidden($s));
         }
 
         return round($total, 6);
@@ -3451,11 +4823,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The options of a layout scored against the sight lines of a camera: each loses SIGHT_PENALTY for each result of
-     * the layout (subjects()) in the share of its read window a body of the option (every person where their start
-     * and stances put them at that time) hides it, carries that sum as blocked; best first again (the order of equal
-     * scores kept). Unchanged without a camera.
-     *
      * @param  array<string, mixed>  $layout  layout()
      * @param  list<array{t: float, position: list<float>}>  $sight  sightOf()
      * @return array<string, mixed>
@@ -3472,11 +4839,15 @@ final class Moto3DShotLayoutSolver
             $timelines = [];
 
             foreach ($s['people'] as $person) {
-                $line = isset($option['starts'][$person]) ? [[0.0, self::vec($option['starts'][$person]['position'])]] : [];
+                $start = $option['starts'][$person] ?? null;
+                $line = $start === null ? [] : [[0.0, ['actor' => $person, 'height_m' => self::heightOf($s, $person), 'at' => self::vec($start['position']), 'heading' => (float) ($start['heading'] ?? 0.0)]]];
 
                 foreach ($s['rows'] as $row) {
-                    if ($row['binding']['actor'] === $person && isset($option['stances'][$row['binding']['binding_id']])) {
-                        $line[] = [(float) $row['binding']['start_ms'], ['at' => self::vec($option['stances'][$row['binding']['binding_id']]['position']), 'toward' => $layout['points'][$row['binding']['binding_id']]['point'] ?? null]];
+                    $id = $row['binding']['binding_id'];
+
+                    if ($row['binding']['actor'] === $person && isset($option['stances'][$id])) {
+                        $line[] = [(float) $row['binding']['start_ms'], isset($layout['points'][$id]) ? self::placeOf($s, $layout['points'][$id], $option['stances'][$id])
+                            : ['actor' => $person, 'height_m' => self::heightOf($s, $person), 'at' => self::vec($option['stances'][$id]['position']), 'heading' => (float) $option['stances'][$id]['heading']]];
                     }
                 }
 
@@ -3490,9 +4861,9 @@ final class Moto3DShotLayoutSolver
                 foreach ($timelines as $line) {
                     $at = null;
 
-                    foreach ($line as [$from, $position]) {
+                    foreach ($line as [$from, $place]) {
                         if ($from <= $t + 1e-6) {
-                            $at = $position;
+                            $at = $place;
                         }
                     }
 
@@ -3503,14 +4874,9 @@ final class Moto3DShotLayoutSolver
 
                 return $out;
             };
-            $blocked = 0.0;
-
-            foreach ($subjects as $subject) {
-                $blocked += self::hiddenShare($sight, $subject, $places, 0.0, INF, self::mostHidden($s));
-            }
-
-            $layout['options'][$k]['blocked'] = round($blocked, 6);
-            $layout['options'][$k]['score'] = round((float) $option['score'] - self::SIGHT_PENALTY * $blocked, 6);
+            $hidden = self::subjectsHidden($sight, $subjects, $places, 0.0, INF, self::mostHidden($s));
+            $layout['options'][$k]['blocked'] = round($hidden['over'], 6);
+            $layout['options'][$k]['score'] = round((float) $option['score'] - self::SIGHT_PENALTY * $hidden['over'] - $hidden['mean'], 6);
         }
 
         usort($layout['options'], static fn (array $a, array $b): int => $b['score'] <=> $a['score']);
@@ -3522,15 +4888,14 @@ final class Moto3DShotLayoutSolver
     /** @return float the shortest distance between the segments [$p0, $p1] and [$q0, $q1] */
     private static function segmentGap(array $p0, array $p1, array $q0, array $q1): float
     {
-        $u = self::sub($p1, $p0);
-        $v = self::sub($q1, $q0);
-        $w = self::sub($p0, $q0);
-        $dot = static fn (array $a, array $b): float => $a[0] * $b[0] + $a[1] * $b[1] + $a[2] * $b[2];
-        $a = $dot($u, $u);
-        $b = $dot($u, $v);
-        $c = $dot($v, $v);
-        $d = $dot($u, $w);
-        $e = $dot($v, $w);
+        [$ux, $uy, $uz] = $u = self::sub($p1, $p0);
+        [$vx, $vy, $vz] = $v = self::sub($q1, $q0);
+        [$wx, $wy, $wz] = self::sub($p0, $q0);
+        $a = $ux * $ux + $uy * $uy + $uz * $uz;
+        $b = $ux * $vx + $uy * $vy + $uz * $vz;
+        $c = $vx * $vx + $vy * $vy + $vz * $vz;
+        $d = $ux * $wx + $uy * $wy + $uz * $wz;
+        $e = $vx * $wx + $vy * $wy + $vz * $wz;
         $clamp = static fn (float $x): float => max(0.0, min(1.0, $x));
 
         if ($a < 1e-12 && $c < 1e-12) {
@@ -3602,10 +4967,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * Where the camera of a film shot looks when its target is a prop, an object, a zone or a feature of the film set
-     * (Moto3DFilmSet registry): a feature is the box of the parts it unites, in the frame of the vehicle; an object the
-     * middle of its component; a zone the middle of its floor; a prop the place its tool starts on an object of the set.
-     *
      * @return ?array{box: ?array{center: list<float>, size: list<float>}, point: ?list<float>} null when the target is none of these or cannot be placed before the layout
      */
     /**
@@ -3696,12 +5057,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The look points tried, best first: the centre of the target and the middles of the sides of its horizontal box
-     * (a part of the shot, the vehicle), else the first stance of the person the shot shows first, else the work point
-     * of the first stance binding, else the centre of the vehicle; at the height the approved height, distance and
-     * elevation give, or at the height of the target under an approved height without an elevation (the camera aims
-     * at it from that height: elevationAt()). A tracking function rides the centre of its target (no other look).
-     *
      * @return list<array{point: list<float>, basis: string, offset: float, ref: string}>
      */
     private static function looks(array $s, array $vehicle, array $layout, array $source): array
@@ -3787,7 +5142,6 @@ final class Moto3DShotLayoutSolver
         return $out;
     }
 
-    /** Rank the *open* camera choices for readable work and all people, before room margin. No source number moves. */
     private static function cameraReadability(array $s, array $layout, array $camera, array $look, float $focal): float
     {
         $starts = $layout['options'][0]['starts'] ?? [];
@@ -3822,8 +5176,6 @@ final class Moto3DShotLayoutSolver
                 if (self::segmentGap($camera, $end, $low, $high) < 0.22) { $score -= 4.0; break; }
             }
         }
-        // Two people can both pass point-in-frame checks while one masks the other.
-        // Prefer a usable two-shot before compiling a side-on stack of bodies.
         if (in_array(self::cameraSource($s)['target'], ['person','screen'], true) && count($starts) > 1) {
             $forward = self::unit(self::sub($look, $camera));
             $right = self::unit([-$forward[2], 0.0, $forward[0]]);
@@ -3842,7 +5194,6 @@ final class Moto3DShotLayoutSolver
         return round($score, 4);
     }
 
-    /** Score a camera at each operation, rather than rewarding only a readable opening frame. */
     private static function panWorkSight(array $s, array $layout, array $vehicle, array $camera): float
     {
         $boxes = self::vehicleBoxes($s, $vehicle['position'], $vehicle['heading']);
@@ -3862,7 +5213,6 @@ final class Moto3DShotLayoutSolver
         return $score;
     }
 
-    /** Score a camera at each operation, rather than rewarding only a readable opening frame. */
     private static function cameraActionReadability(array $s, array $layout, array $plan, array $vehicle, array &$samples): float
     {
         $frames = Moto3DCameraCheck::path($plan);
@@ -3922,7 +5272,6 @@ final class Moto3DShotLayoutSolver
         return $count > 0 ? $score / $count : self::cameraReadability($s, $layout, $plan['camera']['start']['position'], $plan['camera']['start']['look_at'], $plan['camera']['start']['focal_mm']);
     }
 
-    /** Layout work points are on the floor for stance solving; camera aims use the actual probed wrists. */
     private static function workViewPoint(array $work): array
     {
         $wrists = (array) ($work['wrists'] ?? []);
@@ -3930,7 +5279,6 @@ final class Moto3DShotLayoutSolver
         return array_map(static fn (int $axis): float => array_sum(array_column($wrists, $axis)) / count($wrists), [0,1,2]);
     }
 
-    /** A three-dimensional ray/box screen, only for ranking; rendered pixels remain the visibility evidence. */
     private static function sightHitsBox(array $from, array $to, array $box): bool
     {
         $origin = [$box['centre'][0], 0.0, $box['centre'][2]];
@@ -3953,7 +5301,6 @@ final class Moto3DShotLayoutSolver
         return true;
     }
 
-    /** In readable-reference mode, follow a source walk to a second workstation instead of filming through the vehicle. */
     private static function workCameraTransfer(array &$s, array $layout, array $vehicle, array $opening): ?array
     {
         if ((Moto3DRenderPolicy::document()['modes'][$s['policy']]['follow_work_transition'] ?? false) !== true
@@ -4010,7 +5357,6 @@ final class Moto3DShotLayoutSolver
                     $at = [$route[$n][0],$opening[1]+($end[1]-$opening[1])*$share,$route[$n][2]];
                     $keys[] = ['t_ms'=>$t0+(int) round(($t1-$t0)*$share),'value'=>self::round6($at)];
                 }
-                // Continue a small pull after arriving; the pan's orientation also remains continuous.
                 $pull = self::unit(self::sub($end,$point));
                 $tail = self::add($end,self::scale($pull,0.04));
                 if (self::lineClear($s,$boxes,[$end[0],0.0,$end[2]],[$tail[0],0.0,$tail[2]],null)) {
@@ -4023,7 +5369,6 @@ final class Moto3DShotLayoutSolver
         return null;
     }
 
-    /** Open on the source frame, then keep a table operation readable instead of aiming above it. */
     private static function seatedWorkAimTrack(array $s, array $layout, array $opening): ?array
     {
         $functions = (array) $s['plan']['camera']['functions'];
@@ -4048,7 +5393,6 @@ final class Moto3DShotLayoutSolver
         return ['target'=>'camera', 'property'=>'look_at', 'interpolation'=>'smooth', 'keys'=>$keys];
     }
 
-    /** Whether the projected whole body overlaps the full image, rather than just its safe area or a few points. */
     private static function bodyInFrame(array $camera, array $look, array $root, float $height, float $focal): bool
     {
         $forward = self::unit(self::sub($look, $camera));
@@ -4067,13 +5411,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The set objects or props a camera target of the shot names by kind, in the order the bindings of the shot use them
-     * (the first binding first), each at the point of it the frame must show: a screen (target screen or model) at its
-     * display, the surface a drawing is made on (target drawing: the surface of a draw_stroke, an object of the set or a
-     * prop on one), a prop the bindings use (target tool); for an object of the set the first point of its component in
-     * the prop catalogue of kind surface, else support, else the middle of its box. A screen no binding names counts only
-     * when it is the only one of the set.
-     *
      * @return list<array{0: list<float>, 1: string}> world points with the reference they show
      */
     private static function targetObjects(array $s, string $target): array
@@ -4201,11 +5538,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The points a tracking camera may ride, best first: the target of the shot (the centre of the extent of its part,
-     * the centre of the rest boxes of the vehicle), then every built part of the vehicle whose centre lets the camera
-     * stand at the approved height (Moto3DShotPlanCheck::HEIGHT_SLACK_M at the approved elevation; under an approved
-     * height without one, any centre less than the distance below or above it: elevationAt()), nearest to the target first.
-     *
      * @return list<array{point: list<float>, basis: string, offset: float, ref: string}>
      */
     private static function trackLooks(array $s, array $vehicle, array $source, string $ref, ?array $box): array
@@ -4235,8 +5567,6 @@ final class Moto3DShotLayoutSolver
 
         usort($fits, static fn (array $a, array $b): int => [$a['offset'], $a['ref']] <=> [$b['offset'], $b['ref']]);
 
-        // A more spacious view of another part must not outrank the approved camera height.
-        // Keep the original invalid target only if no height-compatible target exists, to report the conflict.
         return $fits === [] ? $out : $fits;
     }
 
@@ -4253,7 +5583,6 @@ final class Moto3DShotLayoutSolver
             $next = [];
 
             foreach ($sets as $set) {
-                // Later segments start at the preceding segment's evaluated endpoint, not at frame zero.
                 $at = $position;
                 $aim = $look;
                 if ($index > 0) {
@@ -4333,8 +5662,6 @@ final class Moto3DShotLayoutSolver
             case 'tilt':
                 $ends = [];
 
-                // The work point of a lift is its pickup. A pan following the load must finish at its destination,
-                // otherwise it pans back to the empty jig while the carried frame leaves the picture.
                 if ($kind === 'pan' && ($s['relaxed'] ?? false)) {
                     foreach (array_reverse($s['rows']) as $row) {
                         if ($row['behavior']['id'] !== 'lift_transfer') continue;
@@ -4378,18 +5705,13 @@ final class Moto3DShotLayoutSolver
                 $out[] = [];
         }
 
-        // Read only explicit measurements/directions in the CAMERA block. No actor action is inferred here.
-        // Source-authored endpoints precede production defaults and remain subject to path/visibility checks.
         $end = self::cameraEndpoint($kind, $move, $position, $point);
         if ($end !== null && in_array($kind, ['dolly', 'truck', 'macro_slide', 'crane', 'pedestal'], true)) {
             $measured = ['from' => self::round6($position), 'to' => self::round6($end), 'look_at' => self::round6($point)];
-            // Do not silently replace an explicit final camera measurement with a shorter default move.
-            // If that endpoint exceeds a source zone, the normal check must expose the limitation.
             if (($s['policy'] ?? null) === Moto3DRenderPolicy::READABLE) $out = [$measured];
             else array_unshift($out, $measured);
         }
         if (($s['policy'] ?? null) === Moto3DRenderPolicy::READABLE) {
-            // A single rig move accelerates/decelerates; timing, lens and framing at 0 ms are unchanged.
             foreach ($out as &$params) {
                 if (in_array($kind, ['dolly', 'truck', 'macro_slide', 'crane', 'pedestal', 'orbit'], true)
                     && count($s['plan']['camera']['functions']) === 1) $params['ease'] = 'smooth';
@@ -4399,7 +5721,6 @@ final class Moto3DShotLayoutSolver
         return $out;
     }
 
-    /** Explicit camera endpoints only; ambiguous or conflicting measurements fall back to normal candidates. */
     private static function cameraEndpoint(string $kind, array $move, array $from, array $look): ?array
     {
         if (($move['value'] ?? null) !== null) return null; // Structured measurement is authoritative.
@@ -4430,7 +5751,6 @@ final class Moto3DShotLayoutSolver
         return self::distance($from, $end) > 0.001 ? $end : null;
     }
 
-    /** A measurement is used only when all matching explicit values agree. */
     private static function cameraMeasurement(string $text, string|array $patterns): ?float
     {
         $found = [];
@@ -4442,7 +5762,6 @@ final class Moto3DShotLayoutSolver
         return count($values) === 1 && $values[0] > 0 && $values[0] <= 50 ? $values[0] : null;
     }
 
-    /** Soft preference for an intentional move; never outranks a blocked source/pin/action check. */
     private static function cameraMotionIntent(array $s, array $plan): float
     {
         if (($s['policy'] ?? null) !== Moto3DRenderPolicy::READABLE) return 0.0;
@@ -4477,7 +5796,6 @@ final class Moto3DShotLayoutSolver
         return count($layout['probe']['vehicle_track'] ?? []) > 1 ? $layout['probe']['vehicle_track'] : [];
     }
 
-    /** Follow a transferred frame at its compiled times, even when the pan opens on another person's operation. */
     private static function liftPanTrack(array $s, array $layout, array $opening): ?array
     {
         if (count($s['plan']['camera']['functions']) !== 1 || $s['plan']['camera']['functions'][0]['kind'] !== 'pan') return null;
@@ -4507,7 +5825,6 @@ final class Moto3DShotLayoutSolver
         return null;
     }
 
-    /** A pan following a worker reaches the next workspace when the walk ends, rather than at the end of the shot. */
     private static function walkPanTrack(array $s, array $functions): ?array
     {
         if (count($functions) !== 1 || ($s['plan']['camera']['functions'][0]['kind'] ?? null) !== 'pan') return null;
@@ -4556,11 +5873,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The seated supports the shot before hands over (continuity_in characters with support, Video3DShotService::seatAt()):
-     * each person it left seated sits on that seat from 0 ms to the end of the shot (carried, persistent), unless a
-     * stand_up of the shot ends it; the constraint belongs to their first binding (else the first of the shot) and stands on
-     * the seat object, so a seat this set does not have is a reference problem of the execution check.
-     *
      * @param  array<string, mixed>  $execution  the execution being assembled
      * @return list<array<string, mixed>> the support constraints
      */
@@ -4646,6 +5958,34 @@ final class Moto3DShotLayoutSolver
             if ($stance !== null && ! ($stance['given'] ?? false)) {
                 $execution['bindings'][$row['index']]['parameters']['stand_azimuth_deg'] = $stance['azimuth'];
                 $execution['bindings'][$row['index']]['parameters']['stand_distance_m'] = $stance['distance'];
+                $side = $s['sides'][$row['binding']['actor']] ?? null;
+
+                if ($side !== null && is_float($stance['aside_m'] ?? null)) {
+                    $said = implode('; ', array_map(static fn (array $row): string => "{$row['pointer']} \"{$row['text']}\"", $side['evidence']));
+                    $where = match ($side['side']) {
+                        'left' => 'bên trái khung so với',
+                        'right' => 'bên phải khung so với',
+                        default => 'cạnh đầu của',
+                    };
+                    $execution['assumptions'][] = ['path' => "/bindings/{$row['index']}/parameters/stand_azimuth_deg", 'basis' => "Nguồn đặt {$row['binding']['actor']} {$where} {$side['anchor']} ({$said}); ".($stance['aside_m'] >= $side['min_offset_m'] ? "chỗ đứng của {$id} lệch {$stance['aside_m']} m về bên đó." : "không chỗ nào bên đó làm được {$id} mà vẫn thấy rõ những gì nguồn đòi: chỗ chọn chỉ lệch {$stance['aside_m']} m.")];
+                }
+
+                if ((float) ($stance['turn'] ?? 0.0) !== 0.0) {
+                    $execution['bindings'][$row['index']]['parameters']['body_turn_deg'] = $stance['turn'];
+                    $straight = (array) ($stance['straight'] ?? []);
+                    $why = array_filter([
+                        (float) ($straight['short_m'] ?? 0.0) > 0.0 ? 'tay thiếu '.round((float) $straight['short_m'], 3).' m' : null,
+                        (float) ($straight['covered'] ?? 0.0) > (float) $stance['covered'] ? 'thân che nhiều hơn thứ nguồn đòi thấy' : null,
+                        (float) ($straight['arm_covers'] ?? 0.0) > (float) $stance['arm_covers'] ? 'cánh tay che chỗ làm việc nhiều hơn' : null,
+                        (float) ($straight['face_away'] ?? 0.0) > (float) $stance['face_away'] ? 'mặt quay khỏi camera' : null,
+                    ]);
+                    $execution['assumptions'][] = ['path' => "/bindings/{$row['index']}/parameters/body_turn_deg", 'basis' => "Nguồn không định hướng thân của {$row['binding']['actor']} khi làm {$id}. Đứng tại chỗ này mà quay thẳng vào điểm làm việc thì ".($why === [] ? 'người đó khuất hơn' : implode(', ', $why)).'; thân xoay tại chỗ '.abs($stance['turn']).'° sang '.($stance['turn'] > 0 ? 'trái' : 'phải').' của người đó.'];
+                }
+
+                if ((float) ($stance['hand_turn'] ?? 0.0) !== 0.0) {
+                    $execution['bindings'][$row['index']]['parameters']['hand_turn_deg'] = $stance['hand_turn'];
+                    $execution['assumptions'][] = ['path' => "/bindings/{$row['index']}/parameters/hand_turn_deg", 'basis' => "Nguồn không ghi bàn tay của {$row['binding']['actor']} cầm {$row['binding']['objects']['tool']} theo hướng nào khi làm {$id}. Ở hướng gần tư thế cầm tự nhiên nhất, tay che thứ nguồn đòi thấy nhiều hơn; bàn tay xoay ".abs($stance['hand_turn']).'° quanh thân dụng cụ, cổ tay vẫn trong tầm gập '.self::WRIST_BEND_MAX_DEG.'°.'];
+                }
 
                 if (is_float($stance['next_opening_out'] ?? null)) {
                     $execution['assumptions'][] = ['path' => "/bindings/{$row['index']}/parameters/stand_azimuth_deg", 'basis' => 'Nguồn không định chỗ đứng của '.$row['binding']['actor'].' khi làm '.$id.'; đây là chỗ đứng cuối của người đó trong shot, '.$s['opening_after']['shot_id'].' mở tại chỗ ngay sau và camera mở đầu đã duyệt của nó phải thấy người đó (hộp của vật người đó cầm hoặc của chính người đó, đặt trên thân như khi lập riêng '.$s['opening_after']['shot_id'].'), nên trong các chỗ đứng việc cho phép bộ giải ưu tiên chỗ để hộp đó còn trong khung: '.($stance['next_opening_out'] <= 0.0 ? 'trong khung' : 'ra ngoài khung '.$stance['next_opening_out'].' nửa khung').' ('.self::VERSION.').'];
@@ -4735,9 +6075,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * Compiles and checks a candidate: the parts it found no free place for (planner.no_room), compile problems, the
-     * plan check against its draft, the camera check, the execution check (data and executable layers). Only errors count.
-     *
      * @return array{errors: list<array<string, mixed>>, compiled: array<string, mixed>}
      */
     private static function validate(array $s, array $built): array
@@ -4787,14 +6124,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The problems the search proves or cannot settle: a camera that no allowed placement keeps inside the room and a
-     * camera zone (planner.source_conflict, with the best numbers found and the pointers of the sources that fix them,
-     * only when every placement is fixed by the sources and no finer look point could stand inside; when the search
-     * merely ran out of the candidates it samples — sampledCamera() — it is planner.solver_limit, never a source conflict),
-     * a walk no allowed stance pair fits (provenDuration(): planner.policy_limit or planner.source_conflict by its basis), a check problem the best candidate keeps
-     * (passed through, with the binding it names); a check problem of a binding the search proved is kept with that proof
-     * (actual.also), since the binding cannot be performed as the sources time it.
-     *
      * @return list<array<string, mixed>>
      */
     private static function classify(array $s, array $candidates, ?array $best): array
@@ -4882,14 +6211,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * What the camera search only sampled, so that running out of candidates proves nothing against the sources: the
-     * azimuth when the shot gives none (a grid of FREE_AZIMUTH_STEP_DEG), the position of the vehicle when no support or
-     * continuity fixes it (a zone centre or a floor grid), its heading when no subject axis fixes it (FREE_HEADINGS), and
-     * the look point on the target (LOOK_RINGS, eight directions each) when the best start of a placement is less
-     * outside the room and the camera zones than the grid is coarse (look_cover_m: a look between two tried ones could
-     * still stand inside) or was never measured. Empty when every placement is fixed by the sources and no finer look can
-     * help: only then is a camera that stands in no zone a proven conflict of source numbers.
-     *
      * @param  array<string, mixed>  $source  cameraSource()
      * @param  list<array<string, mixed>>  $cameras  the best camera of every candidate, with its vehicle, start_margin and look_cover_m
      * @return array<string, string> the sampled dimension => what was tried
@@ -4923,14 +6244,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * A duration conflict whatever the solver chooses: the step is shorter than the shortest the behavior plays (the step
-     * a source number, the minimum an animation policy of the library), or the least walk any allowed stance gives (the
-     * distance between the work points, less the longest stance distance the behavior takes at each end; through the place
-     * the part is picked up from when it is not in hand) needs more than the longest the walk stages can be made at the
-     * walk limit. Its code comes from the basis of its limits (proof()): planner.policy_limit when one of them is an
-     * animation policy of ours (a minimum, a speed, a stage share), planner.source_conflict only when every one is a
-     * source number or an engine limit. Null when neither is proven.
-     *
      * @return ?array<string, mixed>
      */
     private static function provenDuration(array $s, array $best, array $error): ?array
@@ -4997,11 +6310,15 @@ final class Moto3DShotLayoutSolver
         }
 
         if ($pick !== null) {
+            $turning = $best['candidate']['layout']['probe']['pick_turns'][$id] ?? null;
+            $swing = $turning === null ? 0.0 : hypot($turning['arm'][0], $turning['arm'][2]);
+            $pick = $turning['centre'] ?? $pick;
+
             if ($start !== null) {
-                $legs[] = max(0.0, hypot($pick[0] - $start[0][0], $pick[2] - $start[0][2]) - $start[1]);
+                $legs[] = max(0.0, hypot($pick[0] - $start[0][0], $pick[2] - $start[0][2]) - $start[1] - $swing);
             }
 
-            $legs[] = max(0.0, hypot($points[$id]['point'][0] - $pick[0], $points[$id]['point'][2] - $pick[2]) - $points[$id]['range'][1]);
+            $legs[] = max(0.0, hypot($points[$id]['point'][0] - $pick[0], $points[$id]['point'][2] - $pick[2]) - $points[$id]['range'][1] - $swing);
         } else {
             $legs[] = max(0.0, hypot($points[$id]['point'][0] - $start[0][0], $points[$id]['point'][2] - $start[0][2]) - $start[1] - $points[$id]['range'][1]);
         }
@@ -5019,16 +6336,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * A carry of parts the sources stage on a support (placeParts() sourced: waiting to be installed, on the table or shelf
-     * of the staging zone) proven too long for its step whatever spot of that support the solver chose and wherever the
-     * person stands: to pick a part up the root comes within armFloor() of the footprint of the support, and to mount it
-     * within armFloor() of the mount (and of the work of the binding before), so the walk to the pick is at least the floor
-     * distance from the work before to the footprint less two arm reaches, and the carry at least the distance from the
-     * footprint to the mount less two. The walk is played in the approach stage at the walk limit, the carry in the travel
-     * stage at the carry limit of the behavior; proven when either needs more than the longest its stage can be made in the
-     * step (Moto3DBehaviorCatalog::allocate() with a demand). Null when the parts are not all on one staged support or
-     * nothing is proven.
-     *
      * @param  list<string>  $pointers  the step times of the binding
      * @param  ?array<string, mixed>  $before  the stance binding of the same person before it (layout points row)
      * @param  ?array<string, mixed>  $opening  where the person starts
@@ -5079,13 +6386,13 @@ final class Moto3DShotLayoutSolver
         return self::proof($s, $error['path'], "{$id}: ".implode(', ', $carried).' chờ lắp trên '.$supports[0].' (vùng tập kết của nguồn); dù đặt ở chỗ nào trên mặt đó và đứng ở đâu, quãng đi tới chỗ lấy ít nhất '.round($toPick, 3).' m (cần '.$walkMs." ms, chặng tiếp cận dài nhất {$approach} ms) và quãng mang tới chỗ lắp ít nhất ".round($toMount, 3)." m ở {$speed} m/s (cần {$carryMs} ms, chặng mang dài nhất {$travel} ms) trong bước {$span} ms (số nguồn)", 'sửa thời gian bước hoặc chỗ tập kết chi tiết.', ['arm_floor_m' => round($arm, 4), 'walk_mps' => Moto3DBehaviorCompiler::WALK_MAX_MPS, 'carry_mps' => $speed, 'approach_ms' => $approach, 'travel_ms' => $travel, 'sources' => array_values(array_unique($sources)), 'basis' => ['step_ms' => 'source', 'support' => 'source', 'arm_floor_m' => 'engine_limit', 'walk_mps' => 'animation_policy', 'carry_mps' => 'animation_policy', 'stage_ms' => 'animation_policy']], ['pick_m' => round($toPick, 4), 'carry_m' => round($toMount, 4), 'walk_ms' => $walkMs, 'carry_ms' => $carryMs, 'check' => $error], $binding, $row['behavior']);
     }
 
-    /** @return float engine limit: the farthest floor distance from its root at which a standing person's wrist can be in any working pose (the horizontal offset of the shoulder of Moto3DBehaviorCompiler, the arm and the reach slack), in metres */
+    /** @return float engine limit: the farthest floor distance from its root at which a standing person's wrist can be in any pose a part is handled in (every one but Moto3DBehaviorCompiler::REST_POSE: the horizontal offset of the shoulder of Moto3DBehaviorCompiler, the arm and the reach slack), in metres */
     public static function armFloor(float $h = Moto3DBehaviorCompiler::HEIGHT_M): float
     {
         $body = Moto3DBehaviorCompiler::BODY;
         $most = 0.0;
 
-        foreach (Moto3DBehaviorCompiler::POSES as [$pelvis, $pitch]) {
+        foreach (array_diff_key(Moto3DBehaviorCompiler::POSES, [Moto3DBehaviorCompiler::REST_POSE => true]) as [$pelvis, $pitch]) {
             $forward = $pelvis[2] * $h + $body['spine_length'] * $h * sin(deg2rad(0.4 * $pitch)) + $body['shoulder_rise'] * $h * sin(deg2rad($pitch));
             $most = max($most, hypot($body['shoulder_half_width'] * $h, $forward));
         }
@@ -5094,10 +6401,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * A lift between two set objects whose footprints the sources fix: the load travels at least the gap between the
-     * footprints, at the carry limit of the binding, inside the share of the operate stage the compiler carries in
-     * (LIFT_CARRY_SHARE of the longest operate stage the step allows). Proven when that is too short.
-     *
      * @param  list<string>  $pointers
      * @return ?array<string, mixed>
      */
@@ -5151,6 +6454,10 @@ final class Moto3DShotLayoutSolver
             $plan['assumptions'][] = ['path' => 'vehicle.heading_deg', 'value' => $plan['vehicle']['heading_deg'], 'basis' => (string) $vehicle['group']['basis']];
         }
 
+        if (is_array($vehicle['nudge'] ?? null)) {
+            $plan['assumptions'][] = ['path' => 'vehicle.position', 'value' => $plan['vehicle']['position'], 'basis' => $vehicle['nudge']['basis'].': dời '.$vehicle['nudge']['shift_m'].' m từ '.json_encode($vehicle['nudge']['from']).' giữ hướng xe, không dời vật, không cắt xe.'];
+        }
+
         if (in_array($plan['schema_version'] ?? null, Moto3DShotDraft::FILM_VERSIONS, true) && ($vehicle['distance_m'] ?? null) !== null) {
             $plan['vehicle']['distance_m'] = round((float) $vehicle['distance_m'], 6);
         }
@@ -5159,10 +6466,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The world destination of a stand a binding slides with no destination given: along the longer side of its
-     * footprint toward the nearest route zone of the set (else toward the middle of the floor), by SLIDE_SHARE of what
-     * the longest operate stage of the binding allows at the speed limit of the behavior, at most the length of that side.
-     *
      * @return ?list<float>
      */
     private static function standSlide(array $s, array $binding): ?array
@@ -5203,23 +6506,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * Parts the draft puts off the motorcycle (parent world) without a position: where continuity_in leaves them; on the
-     * support a binding works them on (sew_stitch support); else, for a part the shot holds as waiting to be installed
-     * (held_parts status awaiting_install or continuity_start.detached_parts), on a table or shelf of the staging zone of
-     * the set (a zone of kind staging: where the sources stage parts), the one nearest to where it is mounted; else on the
-     * top of the set object a part can rest on (a table, a shelf) nearest to where it is mounted. A top with no free span
-     * for the part passes it to the next one of the staging supports or of the zone of the set that first top stands in
-     * (the staging supports, then every table and shelf, each nearest the mount first); then to the floor (floorSpot())
-     * beside that first top, or beside its mount when the set has none; then to the tops of the other zones. A part a
-     * binding works on its support never leaves it. On a top: at the point of it nearest the
-     * mount (inset by half the part, at least PART_GAP_M / 2), clear along its longer side of the parts placed there and
-     * the objects and parts the plan already stands on it (topSpot()). The bottom of the part's extent rests on the top or
-     * the floor. A part put anywhere but the first support it was given is recorded as an assumption of the plan with the
-     * supports that had no room. A part with no free place anywhere is put on the floor below its mount and gets a
-     * planner.no_room error (a layout problem no mode lets through): never an overlap taken as solved. Where a part is mounted is in the
-     * frame it is fitted in (assemblyFrames: the part it is fitted onto where the plan places it), else in the frame of
-     * the vehicle. A part on a staging support is recorded with the source fields that put it there (sourced).
-     *
      * @return array{0: array<string, mixed>, 1: list<string>, 2: array<string, array{support: string, sources: list<string>}>, 3: list<array<string, mixed>>} the plan, the parts placed, those of them a source put on their support, and the planner.no_room errors
      */
     private static function placeParts(array $s, array $plan, array $vehicle): array
@@ -5466,11 +6752,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * The frame each part is fitted in when a binding fits it onto a part (its mount, followed from mount to mount) whose
-     * first frame the plan already places: the vehicle frame that puts that placed part where it stands (its heading less
-     * its design heading; its position less its design position turned by that heading), turned about the vertical only.
-     * A part with no such chain has none: it is fitted in the frame of the vehicle.
-     *
      * @param  array<string, array<string, mixed>>  $components  the components of the set by id
      * @return array<string, array{position: list<float>, heading: float}> by part id
      */
@@ -5625,9 +6906,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * Props the planner listed without a position: in a hand at its grip (the catalogue point of kind grip, mirrored to
-     * the wrist), on a set object at the middle of its top, on the vehicle or a part at the origin of that frame.
-     *
      * @return array<string, mixed>
      */
     private static function placeResources(array $s, array $execution, array $plan): array
@@ -5752,12 +7030,33 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * Whether the straight walk between two roots keeps the whole volume it sweeps clear of the vehicle and the set
-     * objects: the body of the person (BODY_RADIUS_M around the root, from the floor to the head) against every one of
-     * them, and, on a carry (carried()), the object carried as well (held at Moto3DBehaviorCompiler::CARRY_AT in front of
-     * the root: a circle of the hold distance plus half its floor extent, over the heights it spans) against every one
-     * whose heights it meets, except the place it is taken from and the place it is brought to.
-     *
+     * @param  list<float>  $position  where the person stands
+     * @param  list<float>  $point  the work it faces
+     * @param  float  $height  the height of the person
+     * @return bool whether its knees or toes would run into a set object low enough to meet them: the footprint moved KNEE_AHEAD_M toward the work touches one whose top is within KNEE_TOP_SHARE of the height
+     */
+    private static function kneesBlocked(array $s, array $position, array $point, float $height): bool
+    {
+        $toward = [$point[0] - $position[0], 0.0, $point[2] - $position[2]];
+
+        if (hypot($toward[0], $toward[2]) < 1e-6) {
+            return false;
+        }
+
+        $ahead = self::add($position, self::scale(self::unit($toward), self::KNEE_AHEAD_M));
+
+        foreach ($s['zone']['components'] as $solid) {
+            $box = self::solidBox($solid);
+
+            if ($box['y'][1] <= self::KNEE_TOP_SHARE * $height && self::circleBox($ahead, self::BODY_RADIUS_M, $box)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * @param  ?array{radius: float, band: array{0: float, 1: float}, to_vehicle: bool, to: ?string}  $carry
      */
     private static function walkingSolids(array $s): array
@@ -5873,10 +7172,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * Whether a volume swept along a straight floor segment stays clear of floor boxes: a vertical cylinder of a radius
-     * around the segment, over a band of heights, against each box whose heights meet the band (separation within
-     * SWEEP_EPS_M counts as touching, not as overlap).
-     *
      * @param  list<float>  $from
      * @param  list<float>  $to
      * @param  list<array{id: string, centre: list<float>, half: array{0: float, 1: float}, heading: float, y: array{0: float, 1: float}}>  $boxes
@@ -5954,7 +7249,334 @@ final class Moto3DShotLayoutSolver
     /**
      * @return list<array{id: string, centre: list<float>, half: array{0: float, 1: float}, heading: float, y: array{0: float, 1: float}}> the floor boxes of the built parts of the vehicle at a placement
      */
-    private static function vehicleBoxes(array $s, array $position, float $heading): array
+    private static function vehicleRoom(array $s, array $boxes, array $position): array
+    {
+        $support = self::componentUnder($s, $position);
+        $blocked = [];
+
+        foreach ($s['zone']['components'] as $solid) {
+            if ($solid['ref'] === $support) {
+                continue;
+            }
+
+            foreach ($boxes as $box) {
+                if (self::boxesOverlap($box, self::solidBox($solid))) {
+                    $blocked[] = (string) $solid['ref'];
+
+                    break;
+                }
+            }
+        }
+
+        return [self::floorMargin($s, $boxes), array_values(array_unique($blocked))];
+    }
+
+    /**
+     * @return bool whether a slower ride left a placement: when vehicles() found none and a ride of the shot is longer or wider than the floor (ride_room), the ride_through speeds the source leaves open (the planning allocation of the library, no number in the source) go down together by one share: first to the fastest at which the rides fit the floor on a heading (bisected to ROOM_SPEED_STEP_MPS), then on down by ROOM_SPEED_DESCENT while vehicles() finds no placement clear of the set through every ride, the edge between the last share without and the first with one bisected again; never below the catalogue minimum of the speed; those speeds go into the bindings with an assumption each; false, with the slowest tried kept in room_speed_tried, when none is open or even the slowest leaves no placement
+     */
+    private static function slowerForRoom(array &$s): bool
+    {
+        if (($s['ride_room'] ?? []) === []) {
+            return false;
+        }
+
+        $open = [];
+
+        foreach ($s['rows'] as $key => $row) {
+            $id = (string) $row['binding']['binding_id'];
+            $minimum = $row['behavior']['parameters']['properties']['speed_mps']['minimum'] ?? null;
+            $library = $row['binding']['parameters']['speed_mps'] ?? null;
+
+            if (($row['binding']['behavior_id'] ?? null) === 'ride_through' && in_array('speed_mps', $s['open'][$id] ?? [], true) && is_numeric($library) && is_numeric($minimum) && (float) $library > (float) $minimum) {
+                $open[$key] = ['binding_id' => $id, 'library' => (float) $library, 'minimum' => (float) $minimum];
+            }
+        }
+
+        if ($open === []) {
+            return false;
+        }
+
+        $kept = ['rows' => $s['rows'], 'execution' => $s['execution'], 'notes' => $s['notes'], 'stats' => $s['stats']];
+        $needed = $s['ride_room'];
+        $dropped = $s['dropped_vehicles'];
+        $least = max(array_map(static fn (array $ride): float => $ride['minimum'] / $ride['library'], $open));
+        $step = self::ROOM_SPEED_STEP_MPS / max(array_column($open, 'library'));
+        $low = $least;
+        $high = 1.0;
+        $trial = self::roomAt($s, $open, $low, $kept);
+
+        while ($trial['fits'] && $high - $low > $step && ! self::spent($s)) {
+            $middle = ($low + $high) / 2;
+            $at = self::roomAt($s, $open, $middle, $kept);
+
+            if ($at['fits']) {
+                [$low, $trial] = [$middle, $at];
+            } else {
+                $high = $middle;
+            }
+        }
+
+        $placed = $trial['placed'] ? $low : null;
+        $above = $low;
+
+        for ($share = $low; $placed === null && $share > $least + 1e-9 && ! self::spent($s);) {
+            $above = $share;
+            $share = max($least, $share * self::ROOM_SPEED_DESCENT);
+
+            if (self::roomAt($s, $open, $share, $kept)['placed']) {
+                $placed = $share;
+            }
+        }
+
+        if ($placed === null) {
+            $s['room_speed_tried'] = self::speedsAt($open, $least);
+            $s['ride_room'] = $needed;
+            $s['dropped_vehicles'] = $dropped;
+
+            return false;
+        }
+
+        while ($above - $placed > $step && ! self::spent($s)) {
+            $middle = ($placed + $above) / 2;
+
+            if (self::roomAt($s, $open, $middle, $kept)['placed']) {
+                $placed = $middle;
+            } else {
+                $above = $middle;
+            }
+        }
+
+        $speeds = self::speedsAt($open, $placed);
+        $s['rows'] = $kept['rows'];
+        $s['execution'] = $kept['execution'];
+        $s['notes'] = $kept['notes'];
+        $s['dropped_vehicles'] = [];
+        $shortest = $needed;
+        usort($shortest, static fn (array $a, array $b): int => max($a['needed_m']) <=> max($b['needed_m']));
+
+        foreach ($open as $key => $ride) {
+            $id = $ride['binding_id'];
+            $s['rows'][$key]['binding']['parameters']['speed_mps'] = $speeds[$id];
+            $s['execution']['bindings'][$s['rows'][$key]['index']]['parameters']['speed_mps'] = $speeds[$id];
+            $s['room_speeds'][$id] = ['library' => $ride['library'], 'value' => $speeds[$id]];
+            $s['plan']['assumptions'][] = ['path' => 'execution.bindings.'.$id.'.parameters.speed_mps', 'value' => $speeds[$id],
+                'basis' => 'Nguồn không ghi tốc độ của '.$id.': '.$ride['library'].' m/s là số của thư viện (planning allocation). Ở tốc độ đó quãng chạy cùng thân xe cần '.$shortest[0]['needed_m'][0].' × '.$shortest[0]['needed_m'][1].' m (hướng '.$shortest[0]['heading'].'°), sàn của địa điểm đã duyệt chỉ '.$shortest[0]['floor_m'][0].' × '.$shortest[0]['floor_m'][1].' m, nên bộ giải cho xe chạy '.$speeds[$id].' m/s — tốc độ lớn nhất (bước '.self::ROOM_SPEED_STEP_MPS.' m/s, không dưới mức thấp nhất '.$ride['minimum'].' m/s của thư viện) còn chỗ đặt xe trên sàn, không chạm vật của bối cảnh suốt quãng chạy. Thời lượng, mốc thời gian, camera và số của nguồn không đổi; xe vẫn chạy suốt shot.'];
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  array<int, array{binding_id: string, library: float, minimum: float}>  $open  the rides whose speed the source leaves open, by row
+     * @param  array{rows: list<array<string, mixed>>, execution: array<string, mixed>, notes: list<array<string, mixed>>, stats: array<string, mixed>}  $kept  the state before the first trial, put back after each
+     * @return array{fits: bool, placed: bool} with each open ride at speedsAt() of the share: whether the rides fit the floor on a heading rideCorridor() tried (fits), whether vehicles() places the vehicle clear of the set through them (placed); the candidates it tries count against the budget
+     */
+    private static function roomAt(array &$s, array $open, float $share, array $kept): array
+    {
+        $speeds = self::speedsAt($open, $share);
+
+        foreach ($open as $key => $ride) {
+            $s['rows'][$key]['binding']['parameters']['speed_mps'] = $speeds[$ride['binding_id']];
+        }
+
+        $s['dropped_vehicles'] = [];
+        $placed = self::vehicles($s) !== [];
+        $fits = ($s['ride_fit'] ?? []) !== [];
+        $s['rows'] = $kept['rows'];
+        $s['notes'] = $kept['notes'];
+        $s['stats']['rejected'] = $kept['stats']['rejected'];
+
+        return ['fits' => $fits, 'placed' => $placed];
+    }
+
+    /**
+     * @param  array<int, array{binding_id: string, library: float, minimum: float}>  $open
+     * @return array<string, float> the speed of each open ride at a share of its library speed, rounded down to ROOM_SPEED_STEP_MPS and never below its minimum, by binding
+     */
+    private static function speedsAt(array $open, float $share): array
+    {
+        $out = [];
+
+        foreach ($open as $ride) {
+            $out[$ride['binding_id']] = round(max($ride['minimum'], floor($ride['library'] * $share / self::ROOM_SPEED_STEP_MPS + 1e-9) * self::ROOM_SPEED_STEP_MPS), 4);
+        }
+
+        return $out;
+    }
+
+    /** @return string what the rides of the shot need of the floor on the headings rideCorridor() found them longer or wider than it, the speed of each ride and where that speed comes from */
+    private static function rideRoomText(array $s): string
+    {
+        $rides = [];
+
+        foreach ($s['rows'] as $row) {
+            $id = (string) $row['binding']['binding_id'];
+
+            if (($row['binding']['behavior_id'] ?? null) === 'ride_through') {
+                $rides[] = $id.' '.($row['binding']['parameters']['speed_mps'] ?? '?').' m/s trong '.((int) $row['binding']['end_ms'] - (int) $row['binding']['start_ms'] + (int) ($row['binding']['parameters']['continue_ms'] ?? 0)).' ms ('.(in_array('speed_mps', $s['open'][$id] ?? [], true) ? 'tốc độ của thư viện, nguồn không ghi số' : 'tốc độ không do bộ giải chọn').')';
+            }
+        }
+
+        $floor = $s['ride_room'][0]['floor_m'];
+
+        return '; thiếu không gian cho quãng chạy '.implode(', ', $rides).': theo trục sàn quãng chạy cùng thân xe cần '.implode(', ', array_map(static fn (array $row): string => $row['needed_m'][0].' × '.$row['needed_m'][1].' m (hướng '.$row['heading'].'°)', $s['ride_room'])).', sàn của địa điểm đã duyệt chỉ '.$floor[0].' × '.$floor[1].' m — '.(($s['room_speed_tried'] ?? []) === [] ? 'nguồn không để ngỏ tốc độ nào nên bộ giải không giảm tốc độ' : 'bộ giải đã thử hạ tốc độ thư viện tới '.implode(', ', array_map(static fn (string $id, float $speed): string => "{$id} {$speed} m/s", array_keys($s['room_speed_tried']), $s['room_speed_tried'])).' (mức thấp nhất của thư viện) vẫn không còn chỗ đặt xe').', không nới sàn';
+    }
+
+    /** @return ?array<string, mixed> the zone of the location instance the shot opens in (its row of the timeline), null when the timeline names none this location has */
+    private static function ownZone(array $s): ?array
+    {
+        $here = array_column($s['timeline'], null, 'id')[$s['plan']['shot_id'] ?? ''] ?? null;
+
+        if (! is_array($here) || ! is_string($here['zone'] ?? null) || ($here['location'] ?? null) !== ($s['location']['id'] ?? null)) {
+            return null;
+        }
+
+        foreach ($s['instance_zones'] as $kind) {
+            foreach ((array) $kind as $zone) {
+                if (is_array($zone) && ($zone['id'] ?? null) === $here['zone'] && isset($zone['center'][1], $zone['size'][1])) {
+                    return $zone;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  list<float>  $headings  the headings the vehicle may start the shot on
+     * @param  ?list<float>  $aim  where the middle of the rides should be: the centre of the zone the shot opens in, the centre of the floor when null
+     * @return list<array{position: list<float>, heading: float}> for each heading whose rides fit the floor, the starts that keep the vehicle (every built part, Moto3DBehaviorCompiler::ridePath() on the speed each binding holds) on the floor through every ride of the shot: the one that centres the rides on the aim, then those around it every FLOOR_STEP_M along and across the floor, CORRIDOR_STARTS at most; a heading whose rides are longer or wider than the floor goes to $s['ride_room'] with what they need and is not tried; empty when the shot has no ride or no floor
+     */
+    private static function rideCorridor(array &$s, array $headings, ?array $aim): array
+    {
+        $floor = $s['zone']['floor'];
+        $rides = array_values(array_filter($s['rows'], static fn (array $row): bool => ($row['binding']['behavior_id'] ?? null) === 'ride_through'));
+
+        if ($floor === null || $rides === []) {
+            return [];
+        }
+
+        usort($rides, static fn (array $a, array $b): int => (int) $a['binding']['start_ms'] <=> (int) $b['binding']['start_ms']);
+        $y = (float) ($s['plan']['vehicle']['position'][1] ?? 0);
+        $target = Moto3DCoordinates::rotateByHeading(self::sub($aim ?? $floor['origin'], $floor['origin']), -$floor['heading_deg']);
+        $out = [];
+
+        foreach ($headings as $heading) {
+            $low = [INF, INF];
+            $high = [-INF, -INF];
+            $at = [0.0, $y, 0.0];
+            $facing = (float) $heading;
+
+            foreach ($rides as $row) {
+                $path = Moto3DBehaviorCompiler::ridePath($row['binding'], $at, $facing);
+
+                foreach ($path as $point) {
+                    foreach (self::vehicleBoxes($s, $point['position'], (float) $point['heading_deg']) as $box) {
+                        foreach (self::corners($box) as $corner) {
+                            $local = Moto3DCoordinates::rotateByHeading([$corner[0], 0.0, $corner[2]], -$floor['heading_deg']);
+                            $low = [min($low[0], $local[0]), min($low[1], $local[2])];
+                            $high = [max($high[0], $local[0]), max($high[1], $local[2])];
+                        }
+                    }
+                }
+
+                if ($path !== []) {
+                    $at = $path[count($path) - 1]['position'];
+                    $facing = (float) $path[count($path) - 1]['heading_deg'];
+                }
+            }
+
+            if (! is_finite($low[0])) {
+                continue;
+            }
+
+            $range = [[-$floor['half'][0] - $low[0], $floor['half'][0] - $high[0]], [-$floor['half'][1] - $low[1], $floor['half'][1] - $high[1]]];
+
+            if ($range[0][0] > $range[0][1] || $range[1][0] > $range[1][1]) {
+                $s['ride_room'][] = ['heading' => (float) $heading, 'needed_m' => [round($high[0] - $low[0], 3), round($high[1] - $low[1], 3)], 'floor_m' => [round(2 * $floor['half'][0], 3), round(2 * $floor['half'][1], 3)]];
+
+                continue;
+            }
+
+            $s['ride_fit'][] = (float) $heading;
+            $centre = [max($range[0][0], min($range[0][1], $target[0] - ($low[0] + $high[0]) / 2)), max($range[1][0], min($range[1][1], $target[2] - ($low[1] + $high[1]) / 2))];
+            $starts = [$centre];
+
+            foreach ([0, 1] as $k) {
+                for ($v = $range[$k][0]; $v <= $range[$k][1] + 1e-9; $v += self::FLOOR_STEP_M) {
+                    for ($w = $range[1 - $k][0]; $w <= $range[1 - $k][1] + 1e-9; $w += self::FLOOR_STEP_M) {
+                        $starts[] = $k === 0 ? [$v, $w] : [$w, $v];
+                    }
+                }
+            }
+
+            usort($starts, static fn (array $a, array $b): int => hypot($a[0] - $centre[0], $a[1] - $centre[1]) <=> hypot($b[0] - $centre[0], $b[1] - $centre[1]));
+            $kept = [];
+
+            foreach ($starts as $start) {
+                $key = round($start[0], 3).'|'.round($start[1], 3);
+
+                if (! isset($kept[$key]) && count($kept) < self::CORRIDOR_STARTS) {
+                    $kept[$key] = true;
+                    $out[] = ['position' => self::round6(self::add([$floor['origin'][0], $y, $floor['origin'][2]], Moto3DCoordinates::rotateByHeading([$start[0], 0.0, $start[1]], $floor['heading_deg']))), 'heading' => (float) $heading];
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  list<float>  $position  where the vehicle stands at the start of the shot
+     * @param  float  $heading  its heading then
+     * @return ?array{binding_id: string, t_ms: int, position: list<float>, heading_deg: float, floor_margin_m: float, blocked_by: list<string>} the first instant a ride of the shot (Moto3DBehaviorCompiler::ridePath(), on the speed the binding holds, each ride from where the one before it ends) takes the vehicle off the floor or into a solid of the set; null when every ride stays clear
+     */
+    private static function rideSweep(array $s, array $position, float $heading): ?array
+    {
+        $rides = array_values(array_filter($s['rows'], static fn (array $row): bool => ($row['binding']['behavior_id'] ?? null) === 'ride_through'));
+        usort($rides, static fn (array $a, array $b): int => (int) $a['binding']['start_ms'] <=> (int) $b['binding']['start_ms']);
+        $at = $position;
+        $facing = $heading;
+
+        foreach ($rides as $row) {
+            $path = Moto3DBehaviorCompiler::ridePath($row['binding'], $at, $facing);
+
+            foreach ($path as $point) {
+                [$floor, $blocked] = self::vehicleRoom($s, self::vehicleBoxes($s, $point['position'], (float) $point['heading_deg']), $point['position']);
+
+                if ($floor < 0 || $blocked !== []) {
+                    return ['binding_id' => (string) $row['binding']['binding_id'], 't_ms' => $point['t_ms'], 'position' => self::round6($point['position']), 'heading_deg' => $point['heading_deg'], 'floor_margin_m' => round($floor, 3), 'blocked_by' => $blocked];
+                }
+            }
+
+            if ($path !== []) {
+                $at = $path[count($path) - 1]['position'];
+                $facing = (float) $path[count($path) - 1]['heading_deg'];
+            }
+        }
+
+        return null;
+    }
+
+    private static function nudge(array $s, array $position, float $heading): ?array
+    {
+        for ($step = 1; $step * self::NUDGE_STEP_M <= self::NUDGE_MAX_M + 1e-9; $step++) {
+            $shift = round($step * self::NUDGE_STEP_M, 4);
+
+            foreach ([[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] as [$x, $z]) {
+                $at = self::round6(self::add($position, Moto3DCoordinates::rotateByHeading([$x * $shift, 0.0, $z * $shift], $heading)));
+                [$floor, $blocked] = self::vehicleRoom($s, self::vehicleBoxes($s, $at, $heading, true), $at);
+
+                if ($floor >= 0 && $blocked === []) {
+                    return ['position' => $at, 'shift_m' => $shift, 'floor_margin_m' => $floor];
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static function vehicleBoxes(array $s, array $position, float $heading, bool $whole = false): array
     {
         $out = [];
 
@@ -5967,7 +7589,7 @@ final class Moto3DShotLayoutSolver
                 continue;
             }
 
-            $state = array_column((array) ($s['plan']['initial_state']['parts'] ?? []), null, 'part_id')[$id] ?? null;
+            $state = $whole ? null : array_column((array) ($s['plan']['initial_state']['parts'] ?? []), null, 'part_id')[$id] ?? null;
 
             if ($state !== null && (($state['parent'] ?? 'vehicle') !== 'vehicle' || ($state['visible'] ?? true) === false)) {
                 continue;
@@ -6046,9 +7668,11 @@ final class Moto3DShotLayoutSolver
     private static function corners(array $box): array
     {
         $out = [];
+        ['sin' => $sin, 'cos' => $cos] = Moto3DCoordinates::sinCosDeg($box['heading']);
 
         foreach ([[1, 1], [1, -1], [-1, -1], [-1, 1]] as [$a, $b]) {
-            $out[] = self::add($box['centre'], Moto3DCoordinates::rotateByHeading([$a * $box['half'][0], 0.0, $b * $box['half'][1]], $box['heading']));
+            [$x, $z] = [(float) ($a * $box['half'][0]), (float) ($b * $box['half'][1])];
+            $out[] = self::add($box['centre'], [$x * $cos + $z * $sin, 0.0, -$x * $sin + $z * $cos]);
         }
 
         return $out;
@@ -6138,16 +7762,22 @@ final class Moto3DShotLayoutSolver
     /** @return bool whether two floor boxes overlap (separating axes) */
     private static function boxesOverlap(array $a, array $b): bool
     {
+        if (hypot($a['centre'][0] - $b['centre'][0], $a['centre'][2] - $b['centre'][2]) > hypot($a['half'][0], $a['half'][1]) + hypot($b['half'][0], $b['half'][1]) + 1e-6) {
+            return false;
+        }
+
+        [$first, $second] = [self::corners($a), self::corners($b)];
+
         foreach ([$a, $b] as $box) {
             foreach ([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]] as $axis) {
                 $n = Moto3DCoordinates::rotateByHeading($axis, $box['heading']);
-                $project = static function (array $other) use ($n): array {
-                    $values = array_map(static fn (array $c): float => $c[0] * $n[0] + $c[2] * $n[2], self::corners($other));
+                $project = static function (array $corners) use ($n): array {
+                    $values = array_map(static fn (array $c): float => $c[0] * $n[0] + $c[2] * $n[2], $corners);
 
                     return [min($values), max($values)];
                 };
-                [$a0, $a1] = $project($a);
-                [$b0, $b1] = $project($b);
+                [$a0, $a1] = $project($first);
+                [$b0, $b1] = $project($second);
 
                 if ($a1 <= $b0 + 1e-9 || $b1 <= $a0 + 1e-9) {
                     return false;
@@ -6169,11 +7799,6 @@ final class Moto3DShotLayoutSolver
     }
 
     /**
-     * A proof that a binding cannot be performed as the sources time it, coded by the basis of its limits
-     * (Moto3DShotPlanner::proofCode()): planner.policy_limit, with the behavior's policy version and the closing words of a
-     * limit of ours, when one limit is an animation policy; planner.source_conflict, with the words that send the fix to
-     * the sources, when every limit is a source number or an engine limit.
-     *
      * @param  string  $message  what was proven, without its closing words
      * @param  string  $sourceFix  the closing words of a source conflict: what of the sources to change
      * @param  array<string, mixed>  $expected  the limits, with basis

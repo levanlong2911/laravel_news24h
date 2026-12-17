@@ -286,7 +286,7 @@
                             <input type="hidden" name="model_id" value="{{ $render['model_id'] }}">
                             <input type="hidden" name="resolution" value="{{ $render['resolution'] }}">
                             <input type="hidden" name="aspect_ratio" value="{{ $render['aspect_ratio'] }}">
-                            <input type="hidden" name="duration_seconds" value="{{ $render['duration_seconds'] }}">
+                            <input type="hidden" name="duration_ms" value="{{ $render['duration_ms'] }}">
                             <input type="hidden" name="confirm_cost" value="1">
                         </form>
                         <div class="vk-actions">
@@ -296,7 +296,7 @@
                         @include('modal.confirm_action', ['id' => 'confirm'.$renderForm, 'form' => $renderForm,
                             'content' => $render['local']
                                 ? 'Tạo clip Dynamic Crop của '.$shotId.' trên máy này từ ảnh master và đường crop đã lưu — không gọi provider, không tính tiền. Kết quả là một ứng viên; clip đang dùng không đổi.'
-                                : 'Gửi request render video của '.$shotId.' bằng '.$render['label'].' ở '.$render['resolution'].', file '.$render['duration_seconds'].' s (phim giữ '.$used['start_ms'].'–'.($used['start_ms'] + $used['duration_ms']).' ms) — TÁC VỤ NÀY TÍNH TIỀN. Kết quả là một ứng viên; clip đang dùng không đổi.',
+                                : 'Gửi request render video của '.$shotId.' bằng '.$render['label'].' ở '.$render['resolution'].', file '.$render['duration_ms'].' ms (phim giữ '.$used['start_ms'].'–'.($used['start_ms'] + $used['duration_ms']).' ms) — TÁC VỤ NÀY TÍNH TIỀN. Kết quả là một ứng viên; clip đang dùng không đổi.',
                             'detail' => $row['cost'] !== null ? 'Dự toán $'.number_format($row['cost']['usd'], 3).'.' : ''])
                     </div>
                 </div>

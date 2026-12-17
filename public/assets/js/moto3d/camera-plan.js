@@ -237,7 +237,7 @@ export function cameraPlanStateAt(plan, ms, resolve) {
 
 /**
  * @param {Object} plan a camera plan (moto-3d-camera-plan-v1)
- * @return {{frame:number, segment:string, relative:string, speed_m_s:number|null, angular_deg_s:number|null, accel_m_s2:number|null}[]} the motion of the camera the shot shows — the base camera with its effects, the handheld sway included — on every exported frame, by finite differences on the frames: against the target a segment keeps pace with, against the rig of a point of view, in the world otherwise; a measure starts again where that reference changes. The same measure as Moto3DCameraCompiler::limits()
+ * @return {{frame:number, segment:string, relative:string, speed_m_s:number|null, angular_deg_s:number|null, accel_m_s2:number|null}[]} the motion of the camera the shot shows — the base camera with its effects, the handheld sway included — on every exported frame, by finite differences on the frames: against the target a segment keeps pace with (the centre of an orbit too), against the rig of a point of view, in the world otherwise; a measure starts again where that reference changes. The same measure as Moto3DCameraCompiler::limits()
  */
 export function cameraPlanMotion(plan) {
     const angle = (a, b) => (Math.atan2(length(cross(a, b)), dot(a, b)) * 180) / Math.PI;
@@ -253,6 +253,9 @@ export function cameraPlanMotion(plan) {
         if (geometry.kind === 'world_offset' || geometry.kind === 'heading_offset') {
             key = `target:${geometry.target_ref}`;
             anchor = sampleTrack(plan.tracks[geometry.target_ref].samples, frame).position;
+        } else if (geometry.kind === 'orbit') {
+            key = `target:${geometry.centre_ref}`;
+            anchor = sampleTrack(plan.tracks[geometry.centre_ref].samples, frame).position;
         } else if (geometry.kind === 'rig') {
             key = `rig:${geometry.rig_ref}`;
             anchor = sampleTrack(plan.tracks[geometry.rig_ref].samples, frame).position;

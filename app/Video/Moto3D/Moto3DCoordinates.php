@@ -6,15 +6,6 @@ namespace App\Video\Moto3D;
 
 use InvalidArgumentException;
 
-/**
- * Design millimetre space to Three.js vehicle space (format `design-mm-v1`), the same arithmetic as
- * public/assets/js/moto3d/coordinates.js, both held to tests/Fixtures/moto3d/coordinates.json.
- * Design: x = mm rearward from the front axle centre, y = mm from the centreline (+ rider's left), z = mm above the ground.
- * Three.js: metres, +Y up, +Z vehicle front, +X rider's left: X = y / 1000, Y = z / 1000, Z = (x_anchor_mm - x) / 1000.
- * The map is a reflection (determinant -1), so a polygon converted point by point reverses its winding.
- * Azimuth in degrees, counter-clockwise seen from above: 0 front = +Z, 90 rider's left = +X, 180 rear = -Z, 270 rider's right = -X.
- * A location floor plan (x_m east, y_m north, metres) maps to world X = x_m, Y = height, Z = -y_m, which keeps the plan unmirrored.
- */
 final class Moto3DCoordinates
 {
     /** @var string the conversion a manifest names in coordinate.source */

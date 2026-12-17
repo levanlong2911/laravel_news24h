@@ -2,11 +2,18 @@
 
 namespace App\Repositories\Eloquent;
 
+use App\Enums\PlanningStageName;
+use App\Enums\VideoPlanningStageStatus;
 use App\Models\Video3DShotPlan;
 use App\Repositories\Interfaces\Video3DShotPlanRepositoryInterface;
+use App\Services\Video\MotoClipRenderService;
 use App\Video\Moto3D\Moto3DStructure;
+use App\Video\Render\Enums\RenderStatus;
+use App\Video\Render\Video\SceneClipDispatchService;
+use App\Video\Render\Video\SceneShotFactory;
 use App\Video\Superyacht\Support\CanonicalJson;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 class Video3DShotPlanRepository extends BaseRepository implements Video3DShotPlanRepositoryInterface
@@ -32,11 +39,6 @@ class Video3DShotPlanRepository extends BaseRepository implements Video3DShotPla
     public function findForProject(string $projectId, ?string $id): ?Video3DShotPlan
     {
         return $this->model->newQuery()->whereKey($id)->where('project_id', $projectId)->first();
-    }
-
-    public function findForProjectOrFail(string $projectId, ?string $id): Video3DShotPlan
-    {
-        return $this->model->newQuery()->whereKey($id)->where('project_id', $projectId)->firstOrFail();
     }
 
     public function lockRecord(string $id): ?Video3DShotPlan
@@ -80,19 +82,131 @@ class Video3DShotPlanRepository extends BaseRepository implements Video3DShotPla
         return $this->model->newQuery()->where('project_id', $projectId)->where('shot_id', $shotId)->orderByDesc('revision')->first();
     }
 
-    public function selectedShotPlan(string $projectId, string $shotId): ?Video3DShotPlan
-    {
-        return $this->model->newQuery()->where('project_id', $projectId)->where('shot_id', $shotId)->where('is_selected', true)->orderByDesc('revision')->first();
-    }
-
     public function shotPlansOfShot(string $projectId, string $shotId, array $columns = ['*']): Collection
     {
         return $this->model->newQuery()->where('project_id', $projectId)->where('shot_id', $shotId)->orderByDesc('revision')->get($columns);
     }
 
+    public function shotPlanHistory(string $projectId, string $shotId): Collection
+    {
+        return $this->shotPlansOfShot($projectId, $shotId, [
+            'id', 'project_id', 'shot_id', 'revision', 'model_id', 'status', 'is_selected', 'lock_version', 'plan_sha256', 'execution_sha256',
+            'source_fingerprint', 'based_on_id', 'feedback', 'stage_id', 'approved_by', 'approved_at', 'created_at',
+            DB::raw("JSON_REMOVE(validation_json, '$.execution', '$.build.warnings', '$.build.bindings') AS validation_json"),
+        ]);
+    }
+
     public function selectedShotPlansOfProject(string $projectId): Collection
     {
         return $this->model->newQuery()->where('project_id', $projectId)->where('is_selected', true)->orderBy('shot_id')->get();
+    }
+
+    public function motionReferenceRows(string $projectId): array
+    {
+        $rows = DB::select(<<<'SQL'
+            WITH approved AS (
+                SELECT q.id,
+                    JSON_EXTRACT(q.metadata_json, CONCAT('$.moto_clip_inputs."', s.id, '"')) AS inputs,
+                    JSON_EXTRACT(s.output_json, '$.derived.shots') AS shots,
+                    JSON_OBJECT(
+                        'title', q.title,
+                        'release', JSON_VALUE(q.metadata_json, '$.moto_pipeline_release'),
+                        'shots_selection', JSON_EXTRACT(q.metadata_json, '$.shots_selection'),
+                        'scenes_selection', JSON_EXTRACT(q.metadata_json, '$.scenes_selection'),
+                        'stage_id', s.id,
+                        'stage_hash', JSON_VALUE(s.output_json, '$.content_hash'),
+                        'stage_scenes', JSON_EXTRACT(s.input_json, '$._meta.source.scenes'),
+                        'plan', JSON_OBJECT(
+                            'version', JSON_VALUE(s.output_json, '$.derived.version'),
+                            'format', JSON_VALUE(s.output_json, '$.derived.format'),
+                            'film', JSON_OBJECT('fps', JSON_EXTRACT(s.output_json, '$.derived.film.fps'), 'aspect_ratio', JSON_VALUE(s.output_json, '$.derived.film.aspect_ratio'))
+                        )
+                    ) AS project
+                FROM video_projects q
+                LEFT JOIN video_planning_stages s ON s.id = JSON_VALUE(q.metadata_json, '$.shots_selection.stage_id') AND s.project_id = q.id AND s.stage = ? AND s.status = ?
+                    AND JSON_VALUE(s.input_json, '$.orphan_of_stage_id') IS NULL
+                WHERE q.id = ?
+            ), ranked AS (
+                SELECT r.id, n.id AS plan_id, ROW_NUMBER() OVER (PARTITION BY n.id, r.execution_status = ? ORDER BY r.created_at DESC, r.attempt_no DESC) AS place
+                FROM video_3d_shot_plans n
+                JOIN video_sessions e ON e.project_id = n.project_id
+                JOIN video_shots v ON v.session_id = e.id AND v.shot_code = n.shot_id AND v.shot_type = ? AND v.kind = ?
+                JOIN video_renders c ON c.shot_id = v.id AND c.execution_purpose = ? AND c.owner_deleted_at IS NULL AND c.created_at >= n.created_at
+                JOIN video_renders r ON r.id = c.id
+                WHERE n.project_id = ? AND n.is_selected = 1
+                    AND JSON_VALUE(r.render_request_json, '$.plan.id') = n.id AND JSON_VALUE(r.render_request_json, '$.plan.sha256') = n.plan_sha256
+                    AND IF(r.execution_status = ?, JSON_LENGTH(r.artifact_manifest, '$.artifacts[0]') > 0, ? NOT IN (r.execution_status, COALESCE(r.failure_code, '')))
+            )
+            SELECT IF(COALESCE(x.position, 1) = 1, p.project, NULL) AS project, x.*,
+                JSON_EXTRACT(p.inputs, CONCAT('$."', x.shot_id, '"')) AS clip_input,
+                pl.id AS plan_id, pl.revision AS plan_revision, pl.status AS plan_status, pl.is_selected, pl.plan_sha256,
+                JSON_OBJECT(
+                    'shot_id', JSON_VALUE(pl.plan_json, '$.shot_id'),
+                    'model_id', JSON_VALUE(pl.plan_json, '$.model_id'),
+                    'model_sha256', JSON_VALUE(pl.plan_json, '$.model_sha256'),
+                    'output', JSON_EXTRACT(pl.plan_json, '$.output'),
+                    'sources', JSON_OBJECT('shot_token', JSON_EXTRACT(pl.plan_json, '$.sources.shot_token'))
+                ) AS plan_json,
+                JSON_OBJECT(
+                    'build', JSON_OBJECT('warnings', (
+                        SELECT JSON_ARRAYAGG(JSON_OBJECT('code', w.code, 'severity', w.severity, 'binding_id', w.binding_id, 'path', w.path))
+                        FROM JSON_TABLE(pl.validation_json, '$.build.warnings[*]' COLUMNS (
+                            code VARCHAR(100) PATH '$.code', severity VARCHAR(20) PATH '$.severity', binding_id VARCHAR(100) PATH '$.binding_id', path VARCHAR(255) PATH '$.path'
+                        )) w
+                    )),
+                    'execution', JSON_OBJECT('policy', JSON_OBJECT('mode', JSON_VALUE(pl.validation_json, '$.execution.policy.mode')), 'gate', JSON_OBJECT('problems', (
+                        SELECT JSON_ARRAYAGG(JSON_OBJECT('code', g.code, 'severity', g.severity, 'binding_id', g.binding_id, 'path', g.path))
+                        FROM JSON_TABLE(pl.validation_json, '$.execution.gate.problems[*]' COLUMNS (
+                            code VARCHAR(100) PATH '$.code', severity VARCHAR(20) PATH '$.severity', binding_id VARCHAR(100) PATH '$.binding_id', path VARCHAR(255) PATH '$.path'
+                        )) g
+                    )))
+                ) AS validation_json,
+                m.id AS model_id, m.revision AS model_revision, m.status AS model_status, m.model_sha256, LENGTH(m.manifest_json) > 4 AS model_has_manifest,
+                (
+                    SELECT JSON_ARRAYAGG(JSON_OBJECT(
+                        'id', r.id, 'execution_status', r.execution_status, 'failure_code', r.failure_code, 'failure_message', r.failure_message, 'created_at', r.created_at,
+                        'render_request_json', CONCAT(JSON_OBJECT('plan', JSON_OBJECT('id', pl.id, 'revision', pl.revision, 'sha256', pl.plan_sha256))),
+                        'provider_last_poll_response_json', CONCAT(JSON_REMOVE(r.provider_last_poll_response_json, '$.report', '$.log', '$.seek_check')),
+                        'artifact_manifest', CONCAT(JSON_OBJECT('artifacts', JSON_ARRAY(JSON_REMOVE(JSON_EXTRACT(r.artifact_manifest, '$.artifacts[0]'), '$.media_check'))))
+                    ) ORDER BY r.created_at DESC, r.attempt_no DESC)
+                    FROM ranked k
+                    JOIN video_renders r ON r.id = k.id
+                    WHERE k.plan_id = pl.id AND (k.place = 1 OR k.id = JSON_VALUE(p.inputs, CONCAT('$."', x.shot_id, '".source_3d_render_id')))
+                ) AS exports
+            FROM approved p
+            LEFT JOIN JSON_TABLE(p.shots, '$[*]' COLUMNS (
+                position FOR ORDINALITY,
+                shot_id VARCHAR(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci PATH '$.id',
+                scene_id VARCHAR(50) PATH '$.scene',
+                purpose TEXT PATH '$.purpose',
+                film_start_ms INT PATH '$.timeline.film_start_ms',
+                film_duration_ms INT PATH '$.timeline.duration_ms',
+                used_start_ms INT PATH '$.used_start_ms',
+                used_duration_ms INT PATH '$.used_duration_ms',
+                render_duration_ms INT PATH '$.render_duration_ms'
+            )) x ON TRUE
+            LEFT JOIN video_3d_shot_plans pl ON pl.id = (
+                SELECT n.id FROM video_3d_shot_plans n
+                WHERE n.project_id = p.id AND n.shot_id = x.shot_id
+                ORDER BY n.is_selected DESC, n.revision DESC
+                LIMIT 1
+            )
+            LEFT JOIN video_3d_models m ON m.id = pl.model_id AND m.project_id = p.id
+            ORDER BY x.position
+            SQL, [
+            PlanningStageName::SHOTS->value,
+            VideoPlanningStageStatus::SUCCEEDED->value,
+            $projectId,
+            RenderStatus::SUCCEEDED->value,
+            MotoClipRenderService::SHOT_TYPE,
+            SceneShotFactory::KIND,
+            SceneClipDispatchService::PURPOSE_MOTION_REFERENCE,
+            $projectId,
+            RenderStatus::SUCCEEDED->value,
+            RenderStatus::CANCELLED->value,
+        ]);
+
+        return array_map(static fn (object $row): array => (array) $row, $rows);
     }
 
     public function shotPlansOfModel(string $modelId, array $columns = ['*']): Collection

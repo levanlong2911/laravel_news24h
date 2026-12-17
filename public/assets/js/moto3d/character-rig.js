@@ -1,6 +1,6 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { clamp, lerpValue, smoothstep } from './interpolation.js';
-import { buildHand, fingerTip, handKey, handPose, palmFrame, palmMatrix, setHandGlove, neutralGripPocket } from './hand-rig.js';
+import { barPocket, buildHand, fingerTip, handKey, handPose, palmFrame, palmMatrix, setHandGlove, neutralGripPocket, skinMatrix } from './hand-rig.js';
 import { heldHandRotation, heldHandRotationV1 } from './grip-fit.js';
 
 /**
@@ -141,6 +141,9 @@ export const LEAN = Object.freeze({ pelvis: Object.freeze([0, 0.512, -0.03]), pi
 /** @var {{pelvis:number[], pitch_deg:number}} the lean at depth 1: a hip hinge of 55° standing, knees soft (pelvis 1.7 % of the height lower), hips back for balance, the feet where they stand */
 export const DEEP_LEAN = Object.freeze({ pelvis: Object.freeze([0, 0.495, -0.06]), pitch_deg: 55 });
 
+/** @var {{pelvis:number[], pitch_deg:number}} the lean at depth 2, only to lay a palm on a low surface: past DEEP_LEAN, the line from the hips to the shoulders about 45° off the vertical, knees soft, the feet where they stand (Moto3DBehaviorCompiler REST_POSE) */
+export const DEEP_BEND = Object.freeze({ pelvis: Object.freeze([0, 0.48, -0.09]), pitch_deg: 75 });
+
 /**
  * The shoulder joint of one side for pose targets, placed as solveCharacter places it (pelvis, spine at 0.4 of the
  * pitch, chest at the pitch, shoulder at shoulder_half_width and shoulder_rise of the chest), for a root with no locked foot.
@@ -163,7 +166,7 @@ function targetShoulder(dims, root, targets, side) {
  * The shoulder joint of one side of a lean at a depth (poseTargets('lean', …, {lean_depth})).
  * @param {object} dims characterDimensions()
  * @param {THREE.Matrix4} root
- * @param {number} depth 0 (lean of 20°) .. 1 (DEEP_LEAN)
+ * @param {number} depth 0 (lean of 20°) .. 1 (DEEP_LEAN) .. 2 (DEEP_BEND)
  * @param {'l'|'r'} side
  * @return {number[]}
  */
@@ -174,21 +177,23 @@ export function leanShoulder(dims, root, depth, side) {
 /**
  * How deep a standing lean must hinge for its arms to reach the wrist targets given: 0 when the lean of 20° reaches
  * them all, else the smallest depth (bisection to 1e-4) at which every target lies within the arm length less
- * CROUCH_REACH_SLACK_M of its shoulder, 1 when not even DEEP_LEAN reaches (then a crouch is what reaches, if anything).
+ * CROUCH_REACH_SLACK_M of its shoulder, the deepest given when not even that reaches (then a crouch is what reaches, if
+ * anything).
  * Pure: the same targets give the same depth.
  * @param {object} dims characterDimensions()
  * @param {THREE.Matrix4} root
  * @param {{l?:number[]|null, r?:number[]|null}} wrists the wrist target of each hand a binding drives, null for a free hand
+ * @param {1|2} [deepest] 2 for a person who lays a palm on a surface (DEEP_BEND), 1 (DEEP_LEAN) for any other work
  * @return {number}
  */
-export function leanDepth(dims, root, wrists) {
+export function leanDepth(dims, root, wrists, deepest = 1) {
     const arm = dims.upper_arm + dims.lower_arm - CROUCH_REACH_SLACK_M;
     const given = ['l', 'r'].filter((side) => Array.isArray(wrists[side]));
     const reaches = (depth) => given.every((side) => new THREE.Vector3().fromArray(leanShoulder(dims, root, depth, side)).distanceTo(new THREE.Vector3().fromArray(wrists[side])) <= arm);
     if (given.length === 0 || reaches(0)) return 0;
-    if (!reaches(1)) return 1;
-    let low = 0;
-    let high = 1;
+    if (!reaches(1) && (deepest === 1 || !reaches(deepest))) return deepest;
+    let low = reaches(1) ? 0 : 1;
+    let high = low + 1;
     while (high - low > 1e-4) {
         const mid = (low + high) / 2;
         if (reaches(mid)) high = mid; else low = mid;
@@ -241,7 +246,7 @@ export function crouchDepth(dims, root, wrists) {
 
 /**
  * Pose targets in world space: pelvis, spine pitch and the four limb effectors. `extras.crouch_depth` (0..1) lowers a
- * crouch toward DEEP_CROUCH; `extras.lean_depth` (0..1) hinges a standing lean from LEAN toward DEEP_LEAN (feet kept).
+ * crouch toward DEEP_CROUCH; `extras.lean_depth` (0..2) hinges a standing lean from LEAN toward DEEP_LEAN and on to DEEP_BEND (feet kept).
  * @param {'stand'|'walk'|'crouch'|'lean'|'carry'|'sit_vehicle'|string} name
  * @param {object} dims
  * @param {THREE.Matrix4} root
@@ -263,12 +268,13 @@ export function poseTargets(name, dims, root, extras = {}) {
     }
     if (name === 'lean') {
         const depth = clamp(Number(extras.lean_depth) || 0, 0, 1);
+        const past = clamp((Number(extras.lean_depth) || 0) - 1, 0, 1);
         if (depth > 0) {
-            const pelvis = lerpValue([0, dims.hip_height / h - 0.01, LEAN.pelvis[2]], DEEP_LEAN.pelvis, depth);
+            const pelvis = lerpValue(lerpValue([0, dims.hip_height / h - 0.01, LEAN.pelvis[2]], DEEP_LEAN.pelvis, depth), DEEP_BEND.pelvis, past);
             const handY = 0.55 + (0.47 - 0.55) * depth;
             const handZ = 0.25 + (0.36 - 0.25) * depth;
             return {
-                pelvis: toWorld(root, [pelvis[0] * h, pelvis[1] * h, pelvis[2] * h]), pitch_deg: LEAN.pitch_deg + (DEEP_LEAN.pitch_deg - LEAN.pitch_deg) * depth,
+                pelvis: toWorld(root, [pelvis[0] * h, pelvis[1] * h, pelvis[2] * h]), pitch_deg: LEAN.pitch_deg + (DEEP_LEAN.pitch_deg - LEAN.pitch_deg) * depth + (DEEP_BEND.pitch_deg - DEEP_LEAN.pitch_deg) * past,
                 hand_l: toWorld(root, [0.14 * h, handY * h, handZ * h]), hand_r: toWorld(root, [-0.14 * h, handY * h, handZ * h]),
                 foot_l: toWorld(root, [0.07 * h, ankle, 0]), foot_r: toWorld(root, [-0.07 * h, ankle, 0]),
             };
@@ -319,6 +325,19 @@ export function poseTargets(name, dims, root, extras = {}) {
     };
 }
 
+/** @var {number[]} where the wrist of a hand that rests on the knee of its side is while the person crouches, in heights of the person in their own frame, for the left hand: the palm on top of the knee, which moves less than 0.025 of the height from CROUCH to DEEP_CROUCH */
+export const KNEE_HAND = Object.freeze([0.1, 0.325, 0.115]);
+
+/**
+ * @param {object} dims
+ * @param {THREE.Matrix4} root
+ * @param {'hand_l'|'hand_r'} key
+ * @return {number[]} the wrist of a hand that rests on the knee of a person who crouches there (KNEE_HAND)
+ */
+export function kneeHand(dims, root, key) {
+    return toWorld(root, [(key === 'hand_l' ? 1 : -1) * KNEE_HAND[0] * dims.height, KNEE_HAND[1] * dims.height, KNEE_HAND[2] * dims.height]);
+}
+
 /**
  * Linear blend of two pose target sets.
  * @param {object} a
@@ -349,6 +368,21 @@ function limbFrame(origin, direction, forward) {
     x.normalize();
     const z = new THREE.Vector3().crossVectors(x, y).normalize();
     return new THREE.Matrix4().makeBasis(x, y, z).setPosition(origin);
+}
+
+/**
+ * The rotation of a hand that follows the forearm with the palm toward the body: limbFrame() of an arm that hangs, but
+ * rolled by the left of the body, so it does not turn over where the forearm passes the level.
+ * @param {THREE.Vector3} direction the forearm, from the elbow to the wrist
+ * @param {THREE.Vector3} left the left of the body
+ * @return {THREE.Quaternion}
+ */
+function hangingHand(direction, left) {
+    const y = direction.clone().normalize().negate();
+    const x = left.clone().addScaledVector(y, -left.dot(y));
+    if (x.lengthSq() < 1e-10) return new THREE.Quaternion().setFromRotationMatrix(limbFrame(new THREE.Vector3(), direction, new THREE.Vector3(0, 0, 1)));
+    x.normalize();
+    return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, new THREE.Vector3().crossVectors(x, y)));
 }
 
 /**
@@ -385,12 +419,12 @@ function rotationOnly(value) {
  * New options of solveCharacter, read from the second argument, `input.options` or the input itself (later wins).
  * @param {object} input
  * @param {object|undefined} options
- * @return {{feet?:object, keepPelvis?:boolean, twoHand?:object, palms?:object, grips?:object}}
+ * @return {{feet?:object, keepPelvis?:boolean, twoHand?:object, turns?:object, palms?:object, grips?:object}}
  */
 function characterOptions(input, options) {
     const out = {};
     const sources = [input, input.options || {}, options || {}];
-    for (const key of ['feet', 'keepPelvis', 'twoHand', 'palms', 'grips', 'fitTorso', 'pockets']) {
+    for (const key of ['feet', 'keepPelvis', 'twoHand', 'turns', 'palms', 'grips', 'fitTorso', 'pockets']) {
         for (const source of sources) if (source[key] !== undefined && source[key] !== null) out[key] = source[key];
     }
     return out;
@@ -446,7 +480,7 @@ function lockedPelvis(pelvis, rootRotation, dims, locks) {
  * Palm placements of the options: two-hand offsets of one object frame, then `palms` entries (which win per hand).
  * @param {{twoHand?:object, palms?:object}} options
  * @param {object} dims
- * @return {Object<string, {position:number[], rotation:THREE.Matrix4|null, point:'palm'|'wrist', local:number[], source:string}>}
+ * @return {Object<string, {position:number[], rotation:THREE.Matrix4|null, point:'palm'|'skin'|'wrist', local:number[], source:string}>} point: the palm of the rig, the skin of the palm of the character meshes (skinMatrix()) or the wrist
  */
 function handPlacements(options, dims) {
     const out = {};
@@ -469,7 +503,51 @@ function handPlacements(options, dims) {
         if (!entry || !Array.isArray(entry.position)) continue;
         let local = Array.isArray(entry.local) ? entry.local : [0, 0, 0];
         if (!Array.isArray(entry.local) && entry.finger) local = fingerTip(entry.grip || null, entry.finger, key, dims, entry.weight ?? 1, entry.from || null);
-        out[key] = { position: entry.position, rotation: entry.rotation ? rotationOnly(entry.rotation) : null, point: entry.point === 'wrist' ? 'wrist' : 'palm', local, source: 'palms' };
+        out[key] = { position: entry.position, rotation: entry.rotation ? rotationOnly(entry.rotation) : null, point: ['wrist', 'skin'].includes(entry.point) ? entry.point : 'palm', local, source: 'palms',
+            ...(entry.bar && Array.isArray(entry.bar.axis) ? { bar: { axis: new THREE.Vector3().fromArray(entry.bar.axis).normalize() }, local: barPocket(key, dims, entry.grip || null, Number(entry.bar.radius_m) || 0) } : {}) };
+    }
+    return out;
+}
+
+/** @var {number} the share of a forearm that runs across a bar below which the hand closes on it from the front of the body instead */
+const BAR_ACROSS_MIN = 0.2;
+
+/** @var {number} how many times the arm is solved for the way a hand on a bar is turned */
+const BAR_ROUNDS = 6;
+
+/**
+ * The hand bone closed over a bar: the knuckles across it, the back of the hand up, the fingers the way the forearm comes.
+ * @param {THREE.Vector3} axis the bar, a unit vector
+ * @param {THREE.Vector3} forearm from the elbow to the wrist
+ * @param {THREE.Vector3} forward the front of the body
+ * @param {string} key
+ * @return {THREE.Quaternion}
+ */
+function barHand(axis, forearm, forward, key) {
+    const across = (way) => way.clone().addScaledVector(axis, -way.dot(axis));
+    const arm = across(forearm.clone().normalize());
+    const fingers = (arm.length() >= BAR_ACROSS_MIN ? arm : across(forward)).normalize();
+    const back = new THREE.Vector3().crossVectors(axis, fingers);
+    if (back.y < 0) back.negate();
+    const x = back.multiplyScalar(key === 'hand_l' ? 1 : -1);
+    const y = fingers.negate();
+    return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, new THREE.Vector3().crossVectors(x, y)));
+}
+
+/**
+ * The hand bones turned by the options: `turns {hand_l|hand_r: {object, rotation_deg, weight}}`, each the rotation of the
+ * bone in an object frame. The wrist stays where the arm put it: only the hand turns, from the way of the forearm (weight
+ * 0) to the rotation given (weight 1).
+ * @param {{turns?:object}} options
+ * @return {Object<string, {quaternion:THREE.Quaternion, weight:number}>}
+ */
+function handTurns(options) {
+    const out = {};
+    for (const key of ['hand_l', 'hand_r']) {
+        const entry = options.turns ? options.turns[key] : null;
+        if (!entry || !entry.object || !Array.isArray(entry.rotation_deg) || !(entry.weight > 0)) continue;
+        const matrix = rotationOnly(entry.object).multiply(rotationOnly({ rotation_deg: entry.rotation_deg }));
+        out[key] = { quaternion: new THREE.Quaternion().setFromRotationMatrix(matrix), weight: clamp(entry.weight, 0, 1) };
     }
     return out;
 }
@@ -521,15 +599,15 @@ function fitTorsoTargets(targets, dims, rotation, placements) {
  * Solves the skeleton for world pose targets, effector overrides and an optional look-at point.
  * Options (second argument, `input.options` or keys of the input): `feet {foot_l|foot_r: {locked: vec3|null,
  * heading_deg?}}` keeps each locked ankle exactly on its point (the pelvis drops, then shifts, unless `keepPelvis`);
- * `palms {hand_l|hand_r: {position, rotation?, local?|finger?+grip?, point?: 'palm'|'wrist'}}` puts a palm-frame point
+ * `palms {hand_l|hand_r: {position, rotation?, local?|finger?+grip?, point?: 'palm'|'skin'|'wrist'}}` puts a palm-frame point
  * (the palm centre, a fingertip of a grip, a held tool tip) on a world point, with the palm frame turned to `rotation`
  * when given; `twoHand {object, offsets: {hand_l?, hand_r?: vec3|{position, rotation_deg?}}, point?, max_drift_m?}`
  * puts each palm on its offset of one object frame; `grips {hand_l|hand_r: {grip, weight?, from?}}` reports the
  * fingertips. Results: `feet`, `pelvis_shift`, `palms`, `two_hand`, `fingers` only for the options given;
  * `palm_frames` always. `fitTorso: true` allows a standing two-hand hold to add at most 20 degrees of torso pitch
  * (55 degrees absolute); wrist goals, root, pelvis and bone lengths stay fixed. Unreachable goals still report a miss.
- * @param {{dims:object, root:THREE.Matrix4, targets:object, lookAt?:number[]|null, options?:object}} input
- * @param {{feet?:object, keepPelvis?:boolean, twoHand?:object, palms?:object, grips?:object, fitTorso?:boolean}} [options]
+ * @param {{dims:object, root:THREE.Matrix4, targets:object, lookAt?:number[]|null, lookWeight?:number, options?:object}} input lookWeight: how far the head is turned to lookAt, 0 to 1 (whole when left out)
+ * @param {{feet?:object, keepPelvis?:boolean, twoHand?:object, turns?:object, palms?:object, grips?:object, fitTorso?:boolean}} [options] turns: handTurns()
  * @return {{bones:Object<string, number[]>, joints:Object<string, number[]>, effectors:Object<string, number[]>, reach:Object<string, number>, eye:number[], forward:number[], palm_frames:{l:number[], r:number[]}}}
  */
 /**
@@ -572,6 +650,7 @@ export function solveCharacter(input, options = undefined) {
     const locks = lockedFeet(settings.feet);
     const locked = Object.keys(locks).length > 0;
     const placements = handPlacements(settings, dims);
+    const turns = handTurns(settings);
     const rootRotation = new THREE.Quaternion().setFromRotationMatrix(input.root);
     if (settings.fitTorso === true) {
         targets = fitTorsoTargets(targets, dims, rootRotation, placements);
@@ -604,6 +683,7 @@ export function solveCharacter(input, options = undefined) {
             headRotation = chestRotation.clone()
                 .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw))
                 .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -lookPitch));
+            if (input.lookWeight < 1) headRotation = new THREE.Quaternion().slerpQuaternions(chestRotation, headRotation, Math.max(0, input.lookWeight));
         }
     }
     bones.neck = new THREE.Matrix4().compose(neckOrigin, new THREE.Quaternion().slerpQuaternions(chestRotation, headRotation, 0.4), new THREE.Vector3(1, 1, 1));
@@ -657,6 +737,8 @@ export function solveCharacter(input, options = undefined) {
         bones[`upper_arm_${side}`] = limbFrame(shoulderJoint, elbow.clone().sub(shoulderJoint), forward);
         bones[`lower_arm_${side}`] = limbFrame(elbow, wrist.clone().sub(elbow), forward);
         bones[`hand_${side}`] = placed ? placed.hand : limbFrame(wrist, wrist.clone().sub(elbow), forward);
+        const turn = turns[`hand_${side}`];
+        if (turn) bones[`hand_${side}`] = new THREE.Matrix4().compose(wrist, hangingHand(wrist.clone().sub(elbow), left).slerp(turn.quaternion, turn.weight), new THREE.Vector3(1, 1, 1));
         if (placed) palmReports[`hand_${side}`] = placed.report;
         joints[`shoulder_${side}`] = shoulderJoint.toArray();
         joints[`elbow_${side}`] = arm.mid;
@@ -722,7 +804,7 @@ export function solveCharacter(input, options = undefined) {
  * @return {{arm:object, hand:THREE.Matrix4, report:{target:number[], actual:number[], drift_m:number, reached:boolean, source:string}}}
  */
 function placeHand(placement, key, shoulder, dims, elbowPole, forward) {
-    const palm = placement.point === 'wrist' ? new THREE.Matrix4() : palmMatrix(key, dims);
+    const palm = placement.point === 'wrist' ? new THREE.Matrix4() : (placement.point === 'skin' ? skinMatrix(key, dims) : palmMatrix(key, dims));
     const local = new THREE.Vector3().fromArray(placement.local);
     const goal = new THREE.Vector3().fromArray(placement.position);
     const solve = (target) => {
@@ -746,7 +828,19 @@ function placeHand(placement, key, shoulder, dims, elbowPole, forward) {
     };
     let arm;
     let hand;
-    if (placement.rotation) {
+    if (placement.bar) {
+        const inHand = local.clone().applyMatrix4(palm);
+        let target = goal.clone();
+        let rotation = null;
+        for (let round = 0; round < BAR_ROUNDS; round++) {
+            const solved = solve(target);
+            rotation = barHand(placement.bar.axis, solved.wrist.clone().sub(solved.elbow), forward, key);
+            target = goal.clone().sub(inHand.clone().applyQuaternion(rotation));
+        }
+        const solved = solve(target);
+        arm = solved.arm;
+        hand = new THREE.Matrix4().compose(solved.wrist, rotation, new THREE.Vector3(1, 1, 1));
+    } else if (placement.rotation) {
         const origin = goal.clone().sub(local.clone().applyMatrix4(placement.rotation));
         const bone = placement.rotation.clone().setPosition(origin).multiply(palm.clone().invert());
         const solved = solve(new THREE.Vector3().setFromMatrixPosition(bone));

@@ -6,13 +6,6 @@ namespace App\Video\Moto3D;
 
 use RuntimeException;
 
-/**
- * The 3D environment library: one manifest file with the component types code builds and the templates that turn an
- * approved location into a set. A template says how to build; the sizes and the layout are copied from the approved
- * location (SOURCE) or derived from them by the formulas named here (the floor and walls from the size of the place,
- * the world position of each object from its footprint), and a value only the template gives is recorded as an
- * assumption. A plan pins the template, its version and the hash of the catalogue it was written with.
- */
 final class Moto3DEnvironmentCatalog
 {
     public const FILE = 'resources/ai/moto/3d/Moto3DEnvironmentCatalog-1.0.0.json';

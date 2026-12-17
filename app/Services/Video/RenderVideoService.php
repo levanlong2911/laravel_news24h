@@ -70,16 +70,6 @@ final class RenderVideoService
     }
 
     /**
-     * @return array<string, mixed> what the screen "Tham chiếu 3D" shows of the clip of one shot, read for that shot alone (MotoClipSelectionService::motionReference())
-     *
-     * @throws RuntimeException when the release has no execution policy, no shot plan is approved, or the shot is not in it
-     */
-    public function motionReferenceClip(string $projectId, string $shotId): array
-    {
-        return $this->selection->motionReference($projectId, $shotId);
-    }
-
-    /**
      * @param  ?array{stage_id: string, content_hash: string}  $pageSource  the shot plan the page was drawn from (expected_source_stage, expected_source_hash)
      * @return ?string why that shot plan is not the approved one now, or why the approved one cannot be read; null when the page is still drawn from it
      */
@@ -122,7 +112,7 @@ final class RenderVideoService
                             'model_id' => (string) $data['model_id'],
                             'resolution' => (string) $data['resolution'],
                             'aspect_ratio' => (string) $data['aspect_ratio'],
-                            'duration_seconds' => (int) $data['duration_seconds'],
+                            'duration_ms' => (int) $data['duration_ms'],
                         ], (int) $data['expected_intent_version'], (string) $data['operation_id'], (string) $data['expected_clip_hash'], (int) $data['expected_settings'], $actor);
                     } catch (RuntimeException $e) {
                         throw new RuntimeException(match ($e->getMessage()) {

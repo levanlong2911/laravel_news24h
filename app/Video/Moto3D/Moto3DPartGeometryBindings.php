@@ -348,11 +348,6 @@ final class Moto3DPartGeometryBindings
     }
 
     /**
-     * A crest_under_tube binding: the design part reads the relation the entry names (relations[] of the part: its type and
-     * target), the tube is the straight_tube binding the entry names, resolved on the part of the draft it binds, and its
-     * two anchors and radius are given in the frame of the bound part (metres, from the transform of the part, the frame
-     * Moto3DProceduralTemplates builds in).
-     *
      * @param  array<string, mixed>  $catalog  the catalog read()
      * @param  array<string, mixed>  $document  the document of the draft: its parts hold the row of the tube
      * @param  array<string, mixed>  $row  the present part of the draft the binding is for, its transform the frame of the result

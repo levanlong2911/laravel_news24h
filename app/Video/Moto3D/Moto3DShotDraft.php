@@ -8,23 +8,6 @@ use App\Video\Moto\MotoShotFilmSource;
 use App\Video\Moto\MotoWork;
 use App\Video\Superyacht\Support\CanonicalJson;
 
-/**
- * The Moto3DShotPlan document code writes for one approved shot before a model fills it in. SOURCE values are copied
- * from the approved shot, its scene and the approved environment (the length of the shot, the milliseconds of every
- * action step and camera segment, the focal length, the operating state, the footprints and heights of the objects of
- * the set, the size of the place); DERIVED values come from named formulas (the set as an instance of a template of
- * the 3D environment library, the kind of a camera function from the move of its segment, the variant and visibility
- * of each part from the work of the shot, the seed). Where a part stands at the first frame comes from the work
- * (held_parts.location) or its presentation, never from how far it is made. `fill` lists what only a model may
- * propose, `fixed` what the answer must give back unchanged. The draft writes no change of state of its own (no track,
- * no attachment); it tells the answer the last millisecond one can be seen, the time of the last frame an export renders.
- * `context` is what the check holds the answer to beyond the fixed values: the actors of every step, the engine and the
- * lights the shot ends on (operating_end), the height, distance, azimuth and elevation of the opening camera, and the
- * wheels of the model code cannot turn (unrigged_wheels), on which a plan may not move the vehicle.
- * A shot whose camera is typed (moto-shots-handoff-v2) is drafted under schema 1.1.0 at the frame rate of the film,
- * with camera.plan null and one still camera function over the whole shot that only lets the layout be solved; the
- * camera the shot plays is the compiled camera code attaches before the plan is stored, never this function.
- */
 final class Moto3DShotDraft
 {
     public const FORMAT = 'moto-3d-shot-plan-v1';
@@ -65,17 +48,21 @@ final class Moto3DShotDraft
     public const SCHEMA_FILE_ACTIVE = 'resources/ai/moto/3d/Moto3DShotPlan-1.5.0.schema.json';
 
     /** @var string the schema version of the plan of a typed-camera shot written now: the plan of 1.5.0 whose requirements on a part of the vehicle may measure the region of the part regions contract (region.kind span, lens or exposed, Moto3DFilmShotSource::visibility()) and whose every requirement is met on min_frames frames really measured */
-    public const SCHEMA_VERSION_FILM = '1.6.0';
+    public const SCHEMA_VERSION_FILM = '1.7.0';
 
-    public const CONTRACT_FILM = 'moto/Moto3DShotPlan@1.6.0';
+    public const CONTRACT_FILM = 'moto/Moto3DShotPlan@1.7.0';
 
-    public const SCHEMA_FILE_FILM = 'resources/ai/moto/3d/Moto3DShotPlan-1.6.0.schema.json';
+    public const SCHEMA_FILE_FILM = 'resources/ai/moto/3d/Moto3DShotPlan-1.7.0.schema.json';
+
+    public const SCHEMA_VERSION_COUNTED = '1.6.0';
+
+    public const SCHEMA_FILE_COUNTED = 'resources/ai/moto/3d/Moto3DShotPlan-1.6.0.schema.json';
 
     /** @var list<string> the schema versions of a plan of the film contract (output.fps of the film, vehicle.distance_m, environment.film_set) */
-    public const FILM_VERSIONS = [self::SCHEMA_VERSION_FILM_SET, self::SCHEMA_VERSION_CARRIED, self::SCHEMA_VERSION_REQUIRED, self::SCHEMA_VERSION_ACTIVE, self::SCHEMA_VERSION_FILM];
+    public const FILM_VERSIONS = [self::SCHEMA_VERSION_FILM_SET, self::SCHEMA_VERSION_CARRIED, self::SCHEMA_VERSION_REQUIRED, self::SCHEMA_VERSION_ACTIVE, self::SCHEMA_VERSION_COUNTED, self::SCHEMA_VERSION_FILM];
 
     /** @var list<string> the schema versions of a plan whose composition.required holds the requirements of visibility of the source (requirements()) */
-    public const REQUIREMENT_VERSIONS = [self::SCHEMA_VERSION_REQUIRED, self::SCHEMA_VERSION_ACTIVE, self::SCHEMA_VERSION_FILM];
+    public const REQUIREMENT_VERSIONS = [self::SCHEMA_VERSION_REQUIRED, self::SCHEMA_VERSION_ACTIVE, self::SCHEMA_VERSION_COUNTED, self::SCHEMA_VERSION_FILM];
 
     /** @var list<string> the schema versions of a plan that carries the compiled camera of its shot (camera.plan) */
     public const CAMERA_PLAN_VERSIONS = [self::SCHEMA_VERSION_CAMERA, ...self::FILM_VERSIONS];
@@ -338,6 +325,7 @@ final class Moto3DShotDraft
 
         return match ($version) {
             self::SCHEMA_VERSION_FILM => self::SCHEMA_FILE_FILM,
+            self::SCHEMA_VERSION_COUNTED => self::SCHEMA_FILE_COUNTED,
             self::SCHEMA_VERSION_ACTIVE => self::SCHEMA_FILE_ACTIVE,
             self::SCHEMA_VERSION_REQUIRED => self::SCHEMA_FILE_REQUIRED,
             self::SCHEMA_VERSION_CARRIED => self::SCHEMA_FILE_CARRIED,
@@ -460,7 +448,7 @@ final class Moto3DShotDraft
 
     /**
      * @param  list<array<string, mixed>>  $modelParts  the parts of the 3D model in use
-     * @return array<string, array{state: array<string, mixed>, fields: list<string>, off: bool, on: bool, unplaced: bool}> by part present in the model, where it stands at the first frame: hidden when the shot lists it as absent; on or off the motorcycle as the work holds it (held_parts.location), else as its presentation says (installed is on, awaiting_install and removed are off); its in-work variant while the shot shows it being made (its presentation in the shot's parts, what the first frame shows; held_parts.status, the build state the work trace carries, only for a part the shot does not show). How far a part is made says nothing of where it is: a part being made that no source places is unplaced, and its parent is left to the answer
+     * @return array<string, array{state: array<string, mixed>, fields: list<string>, off: bool, on: bool, unplaced: bool}> by part present in the model, where it stands at the first frame: hidden when the shot lists it as absent; on the part the work mounts it on (held_parts.parent part:Pnn, a fixed field); on or off the motorcycle as the work holds it (held_parts.location), else as its presentation says (installed is on, awaiting_install and removed are off); its in-work variant while the shot shows it being made (its presentation in the shot's parts, what the first frame shows; held_parts.status, the build state the work trace carries, only for a part the shot does not show). How far a part is made says nothing of where it is: a part being made that no source places is unplaced, and its parent is left to the answer
      */
     private static function partStates(array $shot, array $modelParts): array
     {
@@ -493,6 +481,7 @@ final class Moto3DShotDraft
             };
             $off = $location === MotoWork::OFF;
             $on = $location === MotoWork::ON;
+            $onPart = is_array($hold) && is_string($hold['parent'] ?? null) && str_starts_with($hold['parent'], 'part:') ? $hold['parent'] : null;
 
             if (isset($absent[$id])) {
                 $states[$id] = ['state' => ['part_id' => $id, 'parent' => 'vehicle', 'variant' => null, 'visible' => false], 'fields' => ['part_id', 'visible'], 'off' => false, 'on' => false, 'unplaced' => false];
@@ -501,8 +490,8 @@ final class Moto3DShotDraft
             }
 
             $states[$id] = [
-                'state' => ['part_id' => $id, 'parent' => $off ? 'world' : 'vehicle', 'variant' => $made ? 'being_made' : null, 'visible' => true],
-                'fields' => $off || $on || $status === 'being_made' ? ['part_id', 'variant', 'visible'] : ['part_id'],
+                'state' => ['part_id' => $id, 'parent' => $onPart ?? ($off ? 'world' : 'vehicle'), 'variant' => $made ? 'being_made' : null, 'visible' => true],
+                'fields' => $onPart !== null ? ['part_id', 'parent', 'variant', 'visible'] : ($off || $on || $status === 'being_made' ? ['part_id', 'variant', 'visible'] : ['part_id']),
                 'off' => $off,
                 'on' => $on,
                 'unplaced' => $location === null && $status === 'being_made',
@@ -618,7 +607,6 @@ final class Moto3DShotDraft
         ], $segments);
     }
 
-    /** Recognise only an explicit technical rider/feet-flat display; never infer a second physical person. */
     public static function digitalRiderRequired(array $shot): bool
     {
         $text = implode(' ', [(string) ($shot['purpose'] ?? ''), ...array_map(static fn (array $step): string => (string) ($step['action'] ?? '').' '.(string) ($step['result'] ?? ''), (array) ($shot['action_timeline'] ?? []))]);

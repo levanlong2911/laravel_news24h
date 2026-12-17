@@ -65,6 +65,7 @@ final class RenderStateMachine
             RenderStatus::CHECKPOINTING,
             RenderStatus::RETRY_WAIT,
             RenderStatus::FAILED,
+            RenderStatus::CANCELLED,
         ],
         'artifact_writing' => [
             RenderStatus::CHECKPOINTING,

@@ -8,10 +8,8 @@ use App\Services\Video\Video3DTaskSupport;
 use App\Video\Superyacht\Support\CanonicalJson;
 use RuntimeException;
 
-/** Manual studio interactions use the same behavior compiler and checks as approved AI shots. */
 final class Moto3DStudioInteractions
 {
-    /** Model anchors are authored in vehicle coordinates. Canonical point IDs keep core contact resolution intact. */
     public static function modelPoints(array $model): array
     {
         $points = [];
@@ -34,10 +32,6 @@ final class Moto3DStudioInteractions
     }
 
     /**
-     * Interactions are structured rows: actor, behavior_id, start_ms, end_ms, objects and parameters.
-     * Resources and interaction_points use the existing execution contract, never executable code.
-     * The camera and environment of the studio plan remain the user's choices.
-     *
      * @return array{plan: array, execution: array, problems: array}
      */
     public static function compile(array $plan, array $scene, array $model, ?string $behaviorHash = null, array $studio = []): array
@@ -115,7 +109,6 @@ final class Moto3DStudioInteractions
             }
         }
 
-        // Studio scene IDs remain Snn in the editor; the engine receives its established shot identity.
         if (preg_match('/^S([0-9]+)$/', $plan['shot_id'], $match)) {
             $plan['shot_id'] = 'SC'.$match[1].'_SH01';
         }
@@ -163,11 +156,6 @@ final class Moto3DStudioInteractions
         return $result;
     }
 
-    /**
-     * The existing ride-in compiler solves backwards from stop_at. Studio positions name the start of a scene instead.
-     * Derive an omitted stop from that compiler's own displacement and the preceding executed position. Explicit stops
-     * stay user-owned; incompatible stops are refused rather than teleporting the vehicle between steps.
-     */
     private static function resolvePlacements(array $plan, array $execution, array $model, array $stationary, array $rootPlacements): array
     {
         $order = array_keys($execution['bindings']);
@@ -229,7 +217,6 @@ final class Moto3DStudioInteractions
         return [$execution, $derived];
     }
 
-    /** Walk/observe from the simple editor become library bindings when the scene has execution. No second root writer. */
     private static function normalizeCoreActions(array $plan, array $scene): array
     {
         $rows = array_map(static fn (array $row, int $index): array => $row + ['_source_pointer' => '/interactions/'.$index], array_values($scene['interactions'] ?? []), array_keys(array_values($scene['interactions'] ?? [])));

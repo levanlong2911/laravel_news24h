@@ -9,6 +9,7 @@ use App\Services\Video\GeminiImageClient;
 use App\Services\Video\OpenAiImageClient;
 use App\Video\Media\GeminiOmniVideoClient;
 use App\Video\Media\GeminiVeoVideoClient;
+use App\Video\Media\SandMagiVideoClient;
 use App\Video\Media\MediaModelRegistry;
 use App\Video\Media\ClipConcatenator;
 use App\Video\Media\FfmpegBinary;
@@ -180,6 +181,23 @@ class AppServiceProvider extends ServiceProvider
                 timeoutSeconds: (int) config('video.veo.timeout'),
                 maxBytes: (int) config('video.veo.max_bytes'),
                 downloadHosts: (array) config('video.veo.download_hosts'),
+            ),
+        );
+
+        $this->app->singleton(
+            SandMagiVideoClient::class,
+            static fn (Application $app): SandMagiVideoClient => new SandMagiVideoClient(
+                http: $app->make(HttpFactory::class),
+                storage: $app->make(FilesystemFactory::class),
+                cache: $app->make('cache.store'),
+                apiKey: config('video.sand.api_key'),
+                baseUrl: (string) config('video.sand.base_url'),
+                disk: (string) config('video.veo.disk'),
+                timeoutSeconds: (int) config('video.sand.timeout'),
+                uploadTimeoutSeconds: (int) config('video.sand.upload_timeout'),
+                maxBytes: (int) config('video.sand.max_bytes'),
+                downloadHosts: (array) config('video.sand.download_hosts'),
+                rateLimits: (array) config('video.sand.rate_limit'),
             ),
         );
 

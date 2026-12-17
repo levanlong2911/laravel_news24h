@@ -11,15 +11,6 @@ use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\Process;
 use Throwable;
 
-/**
- * Runs the processes of a 3D export on this machine and nothing else: the Node executor scripts/moto3d/export.mjs (headless
- * Chrome over the DevTools Protocol, frames or model views written into one directory) and FFmpeg (frames to MP4). It reads the
- * progress lines of the executor (protocol moto3d-export-progress-v1) and hands every event to its caller, who may stop the run;
- * a stopped run kills only the process tree it started. It knows no database row.
- * Three modes: "shot" (the frames of one plan), "sequence" (the frames of the whole timeline) and "model" (views and GLB).
- * When the capture page gives a check report (a shot with an execution, or a sequence), the executor writes it as
- * report.json beside the frames, with a copy of every key frame it names as keyframe_%06d.png; report() reads it back.
- */
 class Moto3DExportRunner
 {
     /** @var string the progress protocol of the executor, scripts/moto3d/export-lib.mjs PROTOCOL */
@@ -103,8 +94,6 @@ class Moto3DExportRunner
     }
 
     /**
-     * Runs the executor until it ends or the caller stops it.
-     *
      * @param  array{url: string, out: string, mode: string, width: int, height: int, frames?: int, state_at_ms?: int, views?: list<string>, total_seconds?: int}  $job  mode shot, sequence or model; total_seconds replaces the configured total time of the run (a whole timeline is longer than one shot)
      * @param  callable(array<string, mixed>): bool  $onEvent  every progress event; false stops the run
      * @param  callable(): bool  $onTick  asked about every 200 ms; false stops the run
@@ -195,8 +184,6 @@ class Moto3DExportRunner
     }
 
     /**
-     * Encodes the frames frame_%06d.png of $dir into one H.264 MP4 at $target.
-     *
      * @param  array<string, mixed>  $preset  the pinned preset: width, height, fps, encoder, encoder_preset, profile, crf, pix_fmt, colorspace, range
      * @param  callable(): bool  $onTick  asked about every 200 ms; false stops FFmpeg
      * @return array{ok: bool, code: ?string, message: ?string, stopped: bool}
@@ -405,8 +392,6 @@ class Moto3DExportRunner
     }
 
     /**
-     * Reads the check report the executor wrote beside the frames of a run (report.json), with its key frames.
-     *
      * @param  string  $dir  the directory of the run
      * @param  int  $frames  the pinned frame count of the run
      * @param  int  $width  the pinned width of a frame

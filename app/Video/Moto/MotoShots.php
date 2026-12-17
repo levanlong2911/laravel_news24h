@@ -464,6 +464,194 @@ final class MotoShots implements ReleaseBound, ShotWorkflow, StructureChecked
             : MotoShotsCompactCodec::canonical($document, $decoded['data'], $checked['schedule'], $input), 'errors' => []];
     }
 
+    /**
+     * What an answer the strict path refused can be told without calling a model again, and the copy a person may
+     * check: the evidence paths the input does not hold, read from the answer whatever its schedule; the cut of a shot
+     * that opens a scene put back to [["",""]] when the order of the shots holds, the shots run through every scene of
+     * the source once and in the order of the source — so the shot before it belongs to the scene just before — the
+     * source holds the transition of that scene and the kind the answer wrote is the kind of the source; and, only once
+     * the copy converts, an evidence path of exactly IN:actions.<id> rewritten to IN:scene_plan.actions.<id> when the
+     * input holds that one action and the converted shot plays it. The answer is read by canonicalOf() first, and the
+     * source is checked by id (MotoShotsScheduleCheck::sourceErrors()) before any record of it is looked up by id —
+     * also when the decoder stopped before the schedule check read the source. A source whose records share an id or
+     * lack one gives its errors beside those of the answer, the evidence paths the answer cites that the input does not
+     * hold, and nothing else: no cut, no path and no copy is proposed from it. Every copy is read by canonicalOf(), the
+     * answer is never changed, nothing is stored, and a fault that fits none of these stays a fault with why.
+     *
+     * @param  array<string, mixed>  $document  the answer as the provider sent it
+     * @param  array<string, mixed>  $context  the check context the run pinned
+     * @return array{errors: list<array<string, mixed>>, missing_evidence: list<array{shot: string, path: string, ref: string}>, changes: list<array{kind: string, shot: string, path: string, from: mixed, to: mixed, basis: string}>, unresolved: list<array{shot: string, path: string, actual: string, reason: string}>, candidate: ?array<string, mixed>, candidate_errors: list<array<string, mixed>>} the errors canonicalOf() gives for the answer (with the errors of the source when the decoder stopped before reading it), the evidence paths missing from the input, the changes proposed, the faults left as they are, the copy with the changes — null when none is proposed or the source cannot be read by id — and the errors canonicalOf() gives for that copy
+     *
+     * @throws \InvalidArgumentException when a moto-shots-v8 run pinned no camera catalog the codec reads by
+     */
+    public static function candidateOf(array $document, array $context): array
+    {
+        $input = (array) ($context['input'] ?? []);
+        $read = self::canonicalOf($document, $context);
+        $rows = array_values(array_filter((array) ($document['data']['shots'] ?? []), 'is_array'));
+        $listed = array_is_list((array) ($document['data']['shots'] ?? [])) && count($rows) === count((array) ($document['data']['shots'] ?? []));
+        $missing = [];
+
+        foreach ($listed ? $rows : [] as $i => $shot) {
+            foreach ((array) ($shot['evidence_refs'] ?? []) as $j => $ref) {
+                if (is_string($ref) && MotoShotFilmInput::evidence($input, $ref) === null) {
+                    $missing[] = ['shot' => is_string($shot['id'] ?? null) ? $shot['id'] : '', 'path' => "data.shots.{$i}.evidence_refs.{$j}", 'ref' => $ref];
+                }
+            }
+        }
+
+        $sourceErrors = MotoShotsScheduleCheck::sourceErrors($input);
+
+        if ($sourceErrors !== []) {
+            $told = array_map(static fn (array $error): string => $error['code'].'|'.$error['path'].'|'.$error['subject'], $read['errors']);
+            $unread = array_values(array_filter($sourceErrors, static fn (array $error): bool => ! in_array($error['code'].'|'.$error['path'].'|'.$error['subject'], $told, true)));
+
+            return ['errors' => [...$read['errors'], ...$unread], 'missing_evidence' => $missing, 'changes' => [], 'unresolved' => [], 'candidate' => null, 'candidate_errors' => []];
+        }
+
+        $scenes = array_column((array) ($input['scene_plan']['scenes'] ?? []), null, 'id');
+        $order = array_map('strval', array_keys($scenes));
+        $planned = [];
+
+        foreach ($rows as $shot) {
+            $sceneOfShot = (string) strstr(is_string($shot['id'] ?? null) ? $shot['id'] : '', '_SH', true);
+
+            if ($planned === [] || $planned[count($planned) - 1] !== $sceneOfShot) {
+                $planned[] = $sceneOfShot;
+            }
+        }
+
+        $absent = array_values(array_diff($order, $planned));
+        $unknown = array_values(array_diff($planned, $order));
+        $sceneFault = match (true) {
+            $absent !== [] => 'kế hoạch thiếu shot của scene '.implode(', ', $absent).' — chưa đủ scene để kết luận shot nào mở scene sau scene nào',
+            $unknown !== [] => 'kế hoạch có shot của scene không có trong nguồn ('.implode(', ', $unknown).')',
+            $planned !== $order => 'thứ tự scene của kế hoạch ('.implode(' → ', $planned).') khác thứ tự của nguồn ('.implode(' → ', $order).')',
+            default => null,
+        };
+        $result = ['errors' => $read['errors'], 'missing_evidence' => $missing, 'changes' => [], 'unresolved' => [], 'candidate' => null, 'candidate_errors' => []];
+        $codes = array_map(static fn (array $error): string => (string) $error['code'], $read['errors']);
+        $candidate = $document;
+
+        $cutFaults = array_flip(array_map(static fn (array $error): string => (string) $error['path'], array_filter($read['errors'], static fn (array $error): bool => $error['code'] === 'MotoShotsScheduleCheck.cut.1')));
+
+        if ($listed && $cutFaults !== [] && array_filter($codes, static fn (string $code): bool => ! str_starts_with($code, 'MotoShotsScheduleCheck.') || in_array($code, ['MotoShotsScheduleCheck.shots.1', 'MotoShotsScheduleCheck.shots.2'], true)) === []) {
+            $opened = [];
+            $previous = null;
+
+            foreach ($rows as $i => $shot) {
+                $id = is_string($shot['id'] ?? null) ? $shot['id'] : '';
+                $sceneId = (string) strstr($id, '_SH', true);
+                $first = ! isset($opened[$sceneId]);
+                $opened[$sceneId] = true;
+                $cut = $shot['cut'] ?? null;
+                $path = "data.shots.{$i}.cut.0";
+
+                if (! $first || ! isset($cutFaults[$path])) {
+                    $previous = $id;
+
+                    continue;
+                }
+
+                $transition = (array) ($scenes[$sceneId]['transition'] ?? []);
+                $kind = (string) ($transition['kind'] ?? '');
+                $reason = match (true) {
+                    $sceneFault !== null => $sceneFault,
+                    $previous === null => 'shot mở phim: nguồn không có transition cùng loại để đối chiếu',
+                    $kind === '' || trim((string) ($transition['description'] ?? '')) === '' => "nguồn thiếu transition của {$sceneId}",
+                    ! is_array($cut) || count($cut) !== 1 || ! is_array($cut[0]) || count($cut[0]) !== 2 => 'cut không phải đúng một hàng hai chuỗi',
+                    $cut[0][0] !== $kind => "loại \"{$cut[0][0]}\" khác loại \"{$kind}\" của nguồn",
+                    default => null,
+                };
+
+                if ($reason === null) {
+                    $candidate['data']['shots'][$i]['cut'] = [['', '']];
+                    $result['changes'][] = ['kind' => 'cut', 'shot' => $id, 'path' => $path, 'from' => $cut, 'to' => [['', '']], 'basis' => "{$id} mở {$sceneId} sau {$previous} của scene liền trước ".(string) strstr((string) $previous, '_SH', true)."; nguồn giữ transition {$kind}: ".(string) $transition['description']];
+                } else {
+                    $result['unresolved'][] = ['shot' => $id, 'path' => $path, 'actual' => (string) json_encode($cut, JSON_UNESCAPED_UNICODE), 'reason' => $reason];
+                }
+
+                $previous = $id;
+            }
+        }
+
+        $converted = $result['changes'] === [] ? $read : self::canonicalOf($candidate, $context);
+        $normalised = count($result['changes']);
+
+        if ($converted['canonical'] !== null) {
+            $shots = array_column((array) $converted['canonical']['data']['shots'], null, 'id');
+
+            foreach ($missing as $entry) {
+                [, , $i, , $j] = explode('.', $entry['path']);
+                $played = array_column((array) ($shots[$entry['shot']]['action_spans'] ?? []), 0);
+                $actionId = preg_match('/\AIN:actions\.([^.\s]+)\z/', $entry['ref'], $match) === 1 ? $match[1] : null;
+                $target = $actionId === null ? null : MotoShotFilmInput::INPUT_EVIDENCE.'scene_plan.actions.'.$actionId;
+                $reason = match (true) {
+                    $actionId === null => 'không khớp đúng mẫu IN:actions.<id>',
+                    MotoShotFilmInput::evidence($input, $target) === null => "đầu vào không có đúng một action {$actionId} trong scene_plan.actions",
+                    ! in_array($actionId, $played, true) => "action {$actionId} không thuộc scene của shot hoặc không giao shot theo lịch",
+                    in_array($target, (array) $candidate['data']['shots'][(int) $i]['evidence_refs'], true) => "shot đã dẫn {$target}",
+                    default => null,
+                };
+
+                if ($reason === null) {
+                    $candidate['data']['shots'][(int) $i]['evidence_refs'][(int) $j] = $target;
+                    $result['changes'][] = ['kind' => 'evidence', 'shot' => $entry['shot'], 'path' => $entry['path'], 'from' => $entry['ref'], 'to' => $target, 'basis' => "đầu vào giữ action {$actionId} ở scene_plan.actions và shot {$entry['shot']} diễn action đó theo lịch"];
+                } else {
+                    $result['unresolved'][] = ['shot' => $entry['shot'], 'path' => $entry['path'], 'actual' => $entry['ref'], 'reason' => $reason];
+                }
+            }
+        }
+
+        if ($result['changes'] !== []) {
+            $result['candidate'] = $candidate;
+            $result['candidate_errors'] = count($result['changes']) === $normalised ? $converted['errors'] : self::canonicalOf($candidate, $context)['errors'];
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param  array<string, mixed>  $document  the answer as the provider sent it
+     * @param  array<string, mixed>  $context  the check context the run pinned
+     * @return ?array{metrics: array<string, mixed>, shots: list<array<string, mixed>>, notes: list<array<string, mixed>>, warnings: list<array<string, mixed>>} MotoShotsCameraCheck::choreography() of the converted plan, every shot and every note with its interval on the film; null when the run pinned no camera catalog or the answer does not convert. Read beside the stored check, never part of it
+     */
+    public static function cameraReport(array $document, array $context): ?array
+    {
+        if (! isset($context['camera_catalog'])) {
+            return null;
+        }
+
+        $canonical = self::canonicalOf($document, $context)['canonical'];
+
+        if ($canonical === null) {
+            return null;
+        }
+
+        [$data, $errors] = MotoShotsFilmCheck::read((array) $canonical['data']);
+
+        if ($errors !== []) {
+            return null;
+        }
+
+        $catalog = (array) $context['camera_catalog'];
+        $scenes = array_column((array) ($context['input']['scene_plan']['scenes'] ?? []), 'start_ms', 'id');
+        $report = MotoShotsCameraCheck::choreography($data, (array) ($catalog['profile'] ?? []), array_values(array_map('strval', (array) ($context['input']['policy']['results']['hero_refs'] ?? []))), $catalog);
+        $film = [];
+
+        foreach ($report['shots'] as $index => $shot) {
+            $start = (int) ($scenes[$shot['scene']] ?? 0) + $shot['start_ms'];
+            $film[$shot['id']] = [$start, $start + $shot['length_ms']];
+            $report['shots'][$index] = ['film_ms' => $film[$shot['id']]] + $shot;
+        }
+
+        foreach ($report['notes'] as $index => $note) {
+            $report['notes'][$index]['film_ms'] = [$film[$note['shots'][0]][0], $film[$note['shots'][count($note['shots']) - 1]][1]];
+        }
+
+        return $report;
+    }
+
     /** @var array<string, string> the step of the check each family of error codes belongs to */
     private const CHECK_STEPS = ['MotoShotsCompactCodec.' => 'decode', 'MotoShotsCameraCodec.' => 'decode', 'MotoShotsScheduleCheck.' => 'schedule', 'MotoShotsCameraCheck.' => 'camera', 'MotoShotsFilmCheck.' => 'semantic'];
 

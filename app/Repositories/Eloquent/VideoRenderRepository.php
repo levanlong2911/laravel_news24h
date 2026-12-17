@@ -8,8 +8,10 @@ use App\Services\Video\MotoClipRenderService;
 use App\Video\Moto\MotoClipPlanBuilder;
 use App\Video\Render\Enums\RenderStatus;
 use App\Video\Render\Video\SceneClipDispatchService;
+use App\Video\Render\Video\SceneShotFactory;
 use DateTimeImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -126,25 +128,6 @@ class VideoRenderRepository extends BaseRepository implements VideoRenderReposit
             ->where('shot_id', $shotId)
             ->where('execution_purpose', SceneClipDispatchService::PURPOSE_PRODUCTION)
             ->first();
-    }
-
-    public function findProductionRenderOfShotOrFail(?string $renderId, string $shotId): VideoRender
-    {
-        return $this->model->newQuery()
-            ->whereKey($renderId)
-            ->where('shot_id', $shotId)
-            ->where('execution_purpose', SceneClipDispatchService::PURPOSE_PRODUCTION)
-            ->firstOrFail();
-    }
-
-    public function findProductionVideoRendersOfShots(array|Collection $shotIds): Collection
-    {
-        return $this->model->newQuery()
-            ->whereIn('shot_id', $shotIds)
-            ->where('render_kind', 'video')
-            ->where('execution_purpose', SceneClipDispatchService::PURPOSE_PRODUCTION)
-            ->orderBy('attempt_no')
-            ->get();
     }
 
     public function findProductionVideoRendersOfShotsInCreationOrder(array|Collection $shotIds): Collection
@@ -369,11 +352,6 @@ class VideoRenderRepository extends BaseRepository implements VideoRenderReposit
         return $this->motionReferences()->whereKey($renderId)->first();
     }
 
-    public function findMotionReferenceOfShot(?string $renderId, string $shotId): ?VideoRender
-    {
-        return $this->motionReferences()->whereKey($renderId)->where('shot_id', $shotId)->first();
-    }
-
     public function findMotionReferencesOfShot(string $shotId): Collection
     {
         return $this->motionReferences()->where('shot_id', $shotId)->orderByDesc('created_at')->orderByDesc('attempt_no')->get();
@@ -381,26 +359,55 @@ class VideoRenderRepository extends BaseRepository implements VideoRenderReposit
 
     public function findMotionReferencesOfShots(array|Collection $shotIds): Collection
     {
-        return $this->motionReferences()->whereIn('shot_id', $shotIds)->orderByDesc('created_at')->orderByDesc('attempt_no')->get();
+        return $this->motionReferences()->whereIn('shot_id', $shotIds)->orderByDesc('created_at')->orderByDesc('attempt_no')->get([
+            'id', 'shot_id', 'attempt_no', 'execution_status', 'failure_code', 'failure_message', 'created_at',
+            DB::raw(<<<'SQL'
+                JSON_OBJECT('plan', JSON_OBJECT(
+                    'id', JSON_VALUE(render_request_json, '$.plan.id'), 'revision', JSON_VALUE(render_request_json, '$.plan.revision'), 'sha256', JSON_VALUE(render_request_json, '$.plan.sha256')
+                )) AS render_request_json,
+                JSON_OBJECT('artifacts', JSON_ARRAY(JSON_REMOVE(JSON_EXTRACT(artifact_manifest, '$.artifacts[0]'), '$.media_check'))) AS artifact_manifest,
+                JSON_REMOVE(provider_last_poll_response_json, '$.report', '$.log', '$.seek_check') AS provider_last_poll_response_json
+                SQL),
+        ]);
     }
 
-    public function latestMotionReferenceOfShot(string $shotId): ?VideoRender
+    public function motionReferenceHistory(string $projectId, string $shotId): Collection
     {
-        return $this->motionReferences()->where('shot_id', $shotId)->orderByDesc('created_at')->orderByDesc('attempt_no')->first();
+        return $this->motionReferences()->whereIn('shot_id', self::motoClipRevisions($projectId, $shotId))->orderByDesc('created_at')->orderByDesc('attempt_no')->get([
+            'id', 'shot_id', 'attempt_no', 'execution_status', 'failure_code', 'failure_message', 'heartbeat_at', 'execution_started_at', 'execution_completed_at', 'created_at',
+            DB::raw(<<<'SQL'
+                JSON_REMOVE(render_request_json, '$.plan.document', '$.model.document', '$.execution.document', '$.policy_document', '$.planner_warnings', '$.assets') AS render_request_json,
+                JSON_OBJECT(
+                    'artifacts', JSON_ARRAY(JSON_REMOVE(JSON_EXTRACT(artifact_manifest, '$.artifacts[0]'), '$.media_check')),
+                    'seek_check', JSON_EXTRACT(artifact_manifest, '$.seek_check')
+                ) AS artifact_manifest,
+                JSON_REMOVE(provider_last_poll_response_json, '$.report', '$.log') AS provider_last_poll_response_json
+                SQL),
+        ]);
+    }
+
+    public function clipsOfMotionReferences(string $projectId, string $shotId): Collection
+    {
+        return $this->model->newQuery()->with('shot')->whereIn('shot_id', self::motoClipRevisions($projectId, $shotId))
+            ->where('render_kind', 'video')->where('execution_purpose', SceneClipDispatchService::PURPOSE_PRODUCTION)
+            ->whereRaw("JSON_VALUE(render_request_json, '$.moto_clip.source_video.render_id') IS NOT NULL")
+            ->orderByDesc('created_at')->orderByDesc('attempt_no')->get();
+    }
+
+    /**
+     * @return QueryBuilder the ids of every revision of one shot of the clip flow of the project
+     */
+    private static function motoClipRevisions(string $projectId, string $shotId): QueryBuilder
+    {
+        return DB::table('video_shots')->join('video_sessions', 'video_sessions.id', '=', 'video_shots.session_id')
+            ->where('video_sessions.project_id', $projectId)->where('video_shots.shot_code', $shotId)
+            ->where('video_shots.shot_type', MotoClipRenderService::SHOT_TYPE)->where('video_shots.kind', SceneShotFactory::KIND)
+            ->select('video_shots.id');
     }
 
     public function lockMotionReference(string $renderId): ?VideoRender
     {
         return $this->motionReferences()->whereKey($renderId)->lockForUpdate()->first();
-    }
-
-    public function lockOpenMotionReferencesOfShot(string $shotId): Collection
-    {
-        return $this->motionReferences()
-            ->where('shot_id', $shotId)
-            ->whereNotIn('execution_status', self::terminalStatuses())
-            ->lockForUpdate()
-            ->get();
     }
 
     public function findStaleMotionReferenceIds(DateTimeImmutable $now, DateTimeImmutable $queuedBefore, int $limit): Collection

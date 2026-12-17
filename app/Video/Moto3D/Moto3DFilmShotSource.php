@@ -4,20 +4,10 @@ declare(strict_types=1);
 
 namespace App\Video\Moto3D;
 
+use App\Video\Moto\MotoScenesFilmCheck;
 use App\Video\Moto\MotoShotFilmPlanner;
 use App\Video\Superyacht\Support\CanonicalJson;
 
-/**
- * The input of the 3D module for one shot of a film handoff (moto-3d-film-input-v2). The shot is carried once, with
- * its actions, states, appearance and environment inside it; beside it stand only what the shot does not hold: a
- * compact index of the timeline, the ledger of the actions it plays, the design records of the references it reaches
- * — every part and every connection of the dependency closure the handoff pinned as the appearance of the shot, so a
- * connection of a part in the shot is kept whether or not the part at its other end is shown —,
- * the execution bindings of the operations it uses, the real assets PHP resolved, the capabilities with every missing
- * requirement, and the pins. The whole plan, the whole design and the other shots are never copied in.
- * A shot of moto-shots-handoff-v2 gives moto-3d-film-input-v3: the same input at the frame rate of the film, with the
- * binding contract of its typed camera and the pins of its camera intent and of the camera catalog.
- */
 final class Moto3DFilmShotSource
 {
     public const VERSION = 'moto-3d-film-input-v2';
@@ -43,6 +33,14 @@ final class Moto3DFilmShotSource
     /** @var string a reference a requirement of visibility may hold: a thing the runtime builds; a zone or a location is a place, never a thing seen */
     private const VISIBLE_REF = '/^(vehicle|part:P[0-9]{2,3}|character:CH[0-9]{2}|prop:PR[0-9]{2,3}|object:LOC[0-9]{2}\/O[0-9]{2,3}|feature:F[0-9]+)$/';
 
+    private const SIDES = ['left' => ['hand_l'], 'right' => ['hand_r'], 'both' => ['hand_l', 'hand_r']];
+
+    /** @var list<string> the checks of a requirement that ask some of its subject to be seen on the frame */
+    private const SHOWING_CHECKS = ['in_frame', 'on_frame', 'partly_seen', 'readability'];
+
+    /** @var list<string> the checks of a requirement that ask none of its subject to be seen on the frame */
+    private const HIDING_CHECKS = ['out_of_frame', 'unseen'];
+
     /** @var list<string> the transitions across which an established state is not carried: the story leaves the time the earlier shot stands in */
     public const STATE_BREAKS = ['time_jump'];
 
@@ -62,12 +60,15 @@ final class Moto3DFilmShotSource
     /**
      * @param  array<string, mixed>  $shot  a shot of the handoff
      * @param  ?string  $before  the id of the shot before it on the film timeline, null for the first
-     * @return bool whether the source opens the shot on the vehicle still moving on from the shot before it: its transition_in names that shot and is none of STATE_BREAKS (the story time goes on across the cut), and the state it opens on has the vehicle moving (states.before vehicle|motion). A cut there neither stops the vehicle nor moves it on in time: in one set it opens where, as and as fast as the shot before leaves it
+     * @param  ?array<string, mixed>  $beforeShot  the shot before it as the handoff gives it, when the caller has it
+     * @return bool whether the source opens the shot on the vehicle still moving on from the shot before it: its transition_in names that shot and is none of STATE_BREAKS (the story time goes on across the cut), the state it opens on has the vehicle moving (states.before vehicle|motion), and the shot before, when given, does not leave it stationary (the vehicle|motion of its last frame, else of its after): a vehicle at rest at the end of the shot before is not moving on from it, the story time skips what set it moving. A cut there neither stops the vehicle nor moves it on in time: in one set it opens where, as and as fast as the shot before leaves it
      */
-    public static function opensMoving(array $shot, ?string $before): bool
+    public static function opensMoving(array $shot, ?string $before, ?array $beforeShot = null): bool
     {
+        $left = $beforeShot === null ? null : ($beforeShot['states']['frames']['last']['states']['vehicle|motion']['value'] ?? $beforeShot['states']['after']['states']['vehicle|motion']['value'] ?? null);
+
         return $before !== null && ($shot['transition_in']['from_shot'] ?? null) === $before && ! in_array($shot['transition_in']['kind'] ?? null, self::STATE_BREAKS, true)
-            && ($shot['states']['before']['states']['vehicle|motion']['value'] ?? null) === 'moving';
+            && ($shot['states']['before']['states']['vehicle|motion']['value'] ?? null) === 'moving' && $left !== 'stationary';
     }
 
     /**
@@ -97,17 +98,9 @@ final class Moto3DFilmShotSource
     }
 
     /**
-     * The state a shot opens on that its own first frame does not declare, carried from what the source established earlier
-     * in the story: the chain of story predecessors the source declares (transition_in.from_shot), each read at the
-     * boundary where it ends (states.after), the nearest first. A value the shot declares at its first frame wins; a state or a
-     * connection the chain establishes is carried with the shot, the action and the pointer of its evidence; nothing is
-     * carried across a transition of STATE_BREAKS or past a shot the source does not have. Two sources that state different
-     * values for the same subject at the opening of the shot (its first frame and the start states of its scene) are a
-     * conflict, never decided silently. The same handoff always gives the same result, whichever shot is planned alone.
-     *
      * @param  array<string, mixed>  $shot  a shot of the handoff
      * @param  array<string, mixed>  $plan  the handoff it belongs to
-     * @return array{resolver: string, states: array<string, array<string, mixed>>, connections: array<string, array<string, mixed>>, chain: list<string>, broken: ?array{shot_id: string, kind: string}, conflicts: list<array<string, mixed>>}
+     * @return array{resolver: string, states: array<string, array<string, mixed>>, connections: array<string, array<string, mixed>>, placements: array<string, array<string, mixed>>, later_changes: array<string, array{shot_id: string, action: string, change: string, path: string}>, chain: list<string>, broken: ?array{shot_id: string, kind: string}, conflicts: list<array<string, mixed>>} placements: where the after state of the nearest shot before it on the chain puts each part the first frame of the shot places nothing for; later_changes: the first change of connection an action of a shot after it on the timeline makes to a part, by part
      */
     public static function inheritedState(array $shot, array $plan): array
     {
@@ -122,8 +115,10 @@ final class Moto3DFilmShotSource
         $first = (array) ($shot['states']['frames']['first'] ?? $shot['states']['before'] ?? []);
         $declared = array_fill_keys(array_map('strval', array_keys((array) ($first['states'] ?? []))), true);
         $joined = array_fill_keys(array_map('strval', array_keys((array) ($first['connections'] ?? []))), true);
+        $put = array_fill_keys(array_map('strval', array_keys((array) ($first['placements'] ?? []))), true);
         $states = [];
         $connections = [];
+        $placements = [];
         $chain = [];
         $broken = null;
         $current = $shot;
@@ -162,10 +157,45 @@ final class Moto3DFilmShotSource
                 }
             }
 
+            foreach ((array) ($after['placements'] ?? []) as $ref => $row) {
+                $ref = (string) $ref;
+
+                if (str_starts_with($ref, 'part:') && ! isset($put[$ref]) && ! isset($placements[$ref]) && is_array($row)) {
+                    $placements[$ref] = $row + ['from_shot' => $from, 'path' => "shots/{$from}/states/after/placements/{$ref}"];
+                }
+            }
+
             $current = $previous;
         }
 
-        return ['resolver' => self::STATE_RESOLVER, 'states' => $states, 'connections' => $connections, 'chain' => $chain, 'broken' => $broken, 'conflicts' => self::openingConflicts($shot, $plan, $first)];
+        return ['resolver' => self::STATE_RESOLVER, 'states' => $states, 'connections' => $connections, 'placements' => $placements, 'later_changes' => self::laterChanges($shot, $byId), 'chain' => $chain, 'broken' => $broken, 'conflicts' => self::openingConflicts($shot, $plan, $first)];
+    }
+
+    /**
+     * @param  array<string, mixed>  $shot  a shot of the handoff
+     * @param  array<string, array<string, mixed>>  $byId  every shot of the handoff, by id
+     * @return array<string, array{shot_id: string, action: string, change: string, path: string}> by part reference, the first attach or detach of the part the after state of a shot after this one on the timeline makes by an action of its own
+     */
+    private static function laterChanges(array $shot, array $byId): array
+    {
+        $start = (int) ($shot['timeline']['start_frame'] ?? -1);
+        $later = array_filter($byId, static fn (array $row): bool => (int) ($row['timeline']['start_frame'] ?? -1) > $start);
+        uasort($later, static fn (array $a, array $b): int => (int) ($a['timeline']['start_frame'] ?? 0) <=> (int) ($b['timeline']['start_frame'] ?? 0));
+        $out = [];
+
+        foreach ($later as $id => $row) {
+            $actions = array_map('strval', array_column(array_values(array_filter((array) ($row['actions'] ?? []), 'is_array')), 'action_id'));
+
+            foreach ((array) ($row['states']['after']['connections'] ?? []) as $ref => $change) {
+                $ref = (string) $ref;
+
+                if (str_starts_with($ref, 'part:') && ! isset($out[$ref]) && is_array($change) && in_array($change['change'] ?? null, ['attach', 'detach'], true) && in_array((string) ($change['action'] ?? ''), $actions, true)) {
+                    $out[$ref] = ['shot_id' => (string) $id, 'action' => (string) $change['action'], 'change' => (string) $change['change'], 'path' => "shots/{$id}/states/after/connections/{$ref}"];
+                }
+            }
+        }
+
+        return $out;
     }
 
     /** @return ?string the action a state moment of the handoff names (before:ACnn, after:ACnn), null for start */
@@ -232,12 +262,6 @@ final class Moto3DFilmShotSource
     }
 
     /**
-     * The binding contract of the camera of a shot of moto-shots-handoff-v2: for every reference its camera is bound to
-     * — the target, the framing references, the frame of reference, the focus, what a segment looks at, the rig of a
-     * point of view and the two ends of a rack focus — the source its geometry comes from, the node it is read from,
-     * whether that is ready, and the hash of the source. A reference with no source is reported by its own name; nothing
-     * stands in for it.
-     *
      * @param  array<string, mixed>  $shot  a shot of the handoff with a typed camera
      * @param  list<array<string, mixed>>  $assets  the real resources PHP resolved for the shot
      * @return list<array{ref: string, kind: ?string, roles: list<string>, needs: list<string>, by: list<string>, source: string, node: ?string, state: string, sha256: ?string, message: string}>
@@ -278,10 +302,6 @@ final class Moto3DFilmShotSource
     }
 
     /**
-     * The timeline index names, for every shot of the handoff, its place on the film clock, the source actions it plays
-     * (action_ids) and the location and zone it opens in (its first use), so that a shot whose action goes on into the
-     * next one can be laid out to hand it over where the next one opens.
-     *
      * @param  array<string, mixed>  $shot  a shot of the handoff
      * @param  array<string, mixed>  $plan  the handoff
      * @param  list<array<string, mixed>>  $assets  the real resources PHP resolved for the shot, each with its semantic reference, ids, hash, pin and role
@@ -351,12 +371,6 @@ final class Moto3DFilmShotSource
     }
 
     /**
-     * What a shot needs from the plan alone, before any asset is looked up: the film profile the runtime plays, a
-     * geometry for every prop and object it shows or aims at, a binding for every feature and zone the camera aims at,
-     * and for every action a behaviour of the pinned catalog that performs it, whole in this shot — or a recipe of the
-     * film set that plays it and supplies every role the source records as missing; a role no recipe supplies keeps the
-     * execution gap of the source a gap.
-     *
      * @param  array<string, mixed>  $shot  a shot of the handoff
      * @param  array<string, mixed>  $plan  the handoff
      * @return list<array{code: string, ref: string, required_for: string, state: string, message: string}>
@@ -385,17 +399,32 @@ final class Moto3DFilmShotSource
             }
         }
 
-        $behaviors = Moto3DBehaviorCatalog::ids();
+        $behaviors = Moto3DBehaviorCatalog::ids(Moto3DBehaviorCatalog::filmSha256());
 
         foreach ((array) $shot['actions'] as $action) {
             $ref = 'action:'.$action['action_id'];
             $behavior = $action['execution']['behavior_id'] ?? null;
-            $recipe = Moto3DFilmSet::recipe((array) $action, static fn (string $object): ?string => Moto3DFilmSet::componentTypeOf($shot, $object));
+            $recipe = Moto3DFilmSet::recipe((array) $action, static fn (string $object): ?string => Moto3DFilmSet::componentTypeOf($shot, $object), $shot);
             $unfilled = $recipe === null ? (array) ($action['execution']['missing'] ?? []) : Moto3DFilmSet::recipeUnfilled($recipe, (array) $action);
+            $conflict = $recipe === null ? Moto3DFilmSet::recipeConflict((array) $action, static fn (string $object): ?string => Moto3DFilmSet::componentTypeOf($shot, $object), $shot) : null;
+            $clock = $action['phase'] === 'whole' ? null : self::clockFault($plan, (string) $shot['id'], (array) $action);
 
-            if ($recipe !== null && $unfilled === [] && ($action['phase'] === 'whole' || ($recipe['continuation'] ?? false) === true)) {
+            if ($clock !== null) {
+                $rows[] = self::requirement('action_continuation', $ref, 'full', 'missing', "{$action['action_id']} {$action['operation']} đi qua cut ({$action['phase']}, tiến độ {$action['progress_start_ms']}–{$action['progress_end_ms']}/{$action['duration_ms']} ms) nhưng đồng hồ action không liền giữa các shot: {$clock} — không diễn lại từ đầu, không đoán phần thiếu; sửa kế hoạch shot.");
+            } elseif ($conflict !== null && $conflict['kind'] === 'two_hands') {
+                $rows[] = self::requirement('behavior', $ref, 'full', 'unsupported', "{$action['action_id']} {$action['operation']}: nguồn nói hai tay chạm chủ thể ("
+                    .implode('; ', array_map(static fn (array $row): string => "{$row['field']}: \"{$row['text']}\"", $conflict['for']))."), recipe {$conflict['recipe_id']} → {$conflict['behavior_id']} chỉ diễn một tay — thiếu khả năng, không bỏ một tay để diễn.");
+            } elseif ($conflict !== null) {
+                $rows[] = self::requirement('behavior', $ref, 'full', 'missing', "{$action['action_id']} {$action['operation']}: nguồn mâu thuẫn về tay chạm chủ thể nên recipe {$conflict['recipe_id']} → {$conflict['behavior_id']} không diễn — "
+                    .implode('; ', array_map(static fn (array $row): string => "{$row['field']} nói có: \"{$row['text']}\"", $conflict['for'])).' — '
+                    .implode('; ', array_map(static fn (array $row): string => "{$row['field']} nói không: \"{$row['text']}\"", $conflict['against'])).'. Sửa nguồn cho một nghĩa.');
+            } elseif ($recipe !== null && ! in_array($recipe['behavior_id'] ?? null, $behaviors, true)) {
+                $rows[] = self::requirement('behavior', $ref, 'full', 'missing', "{$action['action_id']} {$action['operation']}: recipe {$recipe['id']} trỏ tới behavior ".json_encode($recipe['behavior_id'] ?? null).' mà thư viện động tác '.Moto3DBehaviorCatalog::version(Moto3DBehaviorCatalog::filmSha256()).' của execution không có.');
+            } elseif (! Moto3DBehaviorCompiler::compiles($recipe === null ? $behavior : $recipe['behavior_id']) && ($recipe !== null || in_array($behavior, $behaviors, true))) {
+                $rows[] = self::requirement('behavior', $ref, 'full', 'unsupported', "{$action['action_id']} {$action['operation']}: behavior ".($recipe === null ? $behavior : $recipe['behavior_id']).' có trong thư viện động tác '.Moto3DBehaviorCatalog::version(Moto3DBehaviorCatalog::filmSha256()).' nhưng bộ biên dịch 3D chưa dựng được — không thay bằng behavior khác.');
+            } elseif ($recipe !== null && $unfilled === [] && ($action['phase'] === 'whole' || ($recipe['continuation'] ?? false) === true)) {
                 $rows[] = self::requirement($action['phase'] === 'whole' ? 'behavior' : 'action_continuation', $ref, 'full', 'ready', "{$action['action_id']} {$action['operation']} được diễn bằng recipe {$recipe['id']} → {$recipe['behavior_id']} (thư viện động tác ".Moto3DBehaviorCatalog::version(Moto3DBehaviorCatalog::filmSha256()).', '.Moto3DFilmSet::VERSION.')'.($action['phase'] === 'whole' ? '' : ", một đồng hồ action qua cut ({$action['phase']}, tiến độ {$action['progress_start_ms']}–{$action['progress_end_ms']}/{$action['duration_ms']} ms)").'; operation và các trường đánh giá của nguồn giữ nguyên.');
-            } elseif ($action['phase'] !== 'whole') {
+            } elseif ($action['phase'] !== 'whole' && ($recipe !== null || ! Moto3DFilmSet::carriesAcrossCut($behavior))) {
                 $rows[] = self::requirement('action_continuation', $ref, 'full', 'unsupported', "{$action['action_id']} {$action['operation']} đi qua cut ({$action['phase']}, tiến độ {$action['progress_start_ms']}–{$action['progress_end_ms']}/{$action['duration_ms']} ms): runtime chưa giữ hình học trung gian qua cut, không chạy lại từ đầu.");
             } elseif (! is_string($behavior) || ! in_array($behavior, $behaviors, true)) {
                 $rows[] = self::requirement('behavior', $ref, 'full', 'missing', "{$action['action_id']} {$action['operation']} chưa có behavior thực thi trong catalog đã ghim.");
@@ -403,6 +432,8 @@ final class Moto3DFilmShotSource
                 $rows[] = self::requirement('behavior', $ref, 'full', 'missing', "{$action['action_id']} {$action['operation']} còn thiếu vai ".implode(', ', array_map(static fn (mixed $row): string => is_array($row) ? (string) ($row['behavior_role'] ?? '?') : '?', $unfilled))." mà nguồn đã ghi nhận và recipe {$recipe['id']} không bù.");
             } elseif (($action['execution']['missing'] ?? []) !== [] || ($action['execution_gap'] ?? false) === true) {
                 $rows[] = self::requirement('behavior', $ref, 'full', 'missing', "{$action['action_id']} {$action['operation']} còn thiếu binding hoặc converter mà nguồn đã ghi nhận.");
+            } elseif ($action['phase'] !== 'whole') {
+                $rows[] = self::requirement('action_continuation', $ref, 'full', 'ready', "{$action['action_id']} {$action['operation']} có behavior {$behavior}, diễn trên một đồng hồ action qua cut ({$action['phase']}, tiến độ {$action['progress_start_ms']}–{$action['progress_end_ms']}/{$action['duration_ms']} ms; luật continuation của ".Moto3DFilmSet::VERSION.'): không diễn lại từ đầu.');
             } else {
                 $rows[] = self::requirement('behavior', $ref, 'full', 'ready', "{$action['action_id']} {$action['operation']} có behavior {$behavior}.");
             }
@@ -412,10 +443,6 @@ final class Moto3DFilmShotSource
     }
 
     /**
-     * The requirements of a shot with the camera bindings of its input: a reference the camera is bound to that has no
-     * geometry in this input (cameraBindings() not ready) is a missing requirement of the layout, in place of a ready row
-     * the plan alone gave for it, so the level of the input never reads complete while a binding of its camera is missing.
-     *
      * @param  list<array{code: string, ref: string, required_for: string, state: string, message: string}>  $requirements
      * @param  list<array<string, mixed>>  $cameraBindings  cameraBindings() of the shot
      * @return list<array{code: string, ref: string, required_for: string, state: string, message: string}>
@@ -458,28 +485,11 @@ final class Moto3DFilmShotSource
     }
 
     /**
-     * What the frames of a shot of moto-shots-handoff-v2 must show, read from its structured fields alone by the visibility
-     * rules of the film-set rules (Moto3DFilmSet::rules()['visibility']): must_show, results, in_frame, off_frame,
-     * composition.primary_focus, the actions a person plays and the framing and technique of the camera segments over each
-     * window. Each requirement keeps the window of its source item — the frames the source gives it by the pinned frame
-     * policy, its milliseconds when it gives none, never cut at the end of a step —, the rule that read it, the reference the
-     * runtime builds for it (the film set registry) and the pointers it was read from. A set object a detail rule of
-     * visibility.active_region reads while actions of the shot over its window name it among their subject_refs is measured
-     * on its active region (region kind active, those actions and their steps, their subject_refs among the pointers): the
-     * props the execution mounts on it that those steps use, which the camera check resolves. Nothing a behavior expects is
-     * a requirement here: an expected result is read on the frames only when a requirement of results links it (same
-     * source action, same subject; the compiler links them). A part of the vehicle a rule of visibility.part_regions reads
-     * is measured on the region the model gives it (partRegion()): the geometry of its binding between the two anchors, the
-     * lens of a lamp, the exposed structure of a carrier with the checks and tolerances of that region added. A shot whose
-     * composition and camera texts name one view of the vehicle (Moto3DFilmSet::subjectView()) holds it on every frame:
-     * REQ.view, rule view, region kind view with the view, its azimuths and the tolerance of subject_views, its source
-     * pointers the texts that name it.
-     *
      * @param  array<string, mixed>  $shot  a shot of the handoff with its film set (film_set.registry) and the results policy of the handoff (results_policy)
      * @param  array<string, string>  $steps  the step id of every source action of the shot (Moto3DFilmShotAdapter::actionMap())
      * @param  int  $minFrames  result.min_frames of the tolerances
      * @param  array<string, mixed>|null  $manifest  the manifest of the model in use (parts with kind and anchors, validation.build.geometry_bindings); null reads no part region
-     * @return array{rules: array{version: string, sha256: string}, required: list<array<string, mixed>>, problems: list<array<string, mixed>>} the requirements (composition.required of Moto3DShotPlan 1.6.0) and what the source leaves wrong or open: a window the source gives wrong (error), a reference the set builds nothing for (an error when the requirement is mandatory), a region the model cannot give (an error when the requirement is mandatory), a result window shorter than the read time of the policy (at the level of the policy), a place named as a thing to see (warning)
+     * @return array{rules: array{version: string, sha256: string}, required: list<array<string, mixed>>, problems: list<array<string, mixed>>} the requirements (composition.required of Moto3DShotPlan 1.6.0) and what the source leaves wrong or open: a window the source gives wrong (error), a reference in_frame or off_frame names out of the appearance of the shot and the model, unreadable, twice or on both sides (error),a reference the set builds nothing for (an error when the requirement is mandatory), a region the model cannot give (an error when the requirement is mandatory), a result window shorter than the read time of the policy (at the level of the policy), a place named as a thing to see (warning)
      */
     public static function visibility(array $shot, array $steps, int $minFrames, ?array $manifest = null): array
     {
@@ -560,12 +570,17 @@ final class Moto3DFilmShotSource
         };
 
         $regionRules = array_column(array_values(array_filter([$rules['part_regions']['binding'] ?? null, $rules['part_regions']['lamp'] ?? null, $rules['part_regions']['carrier'] ?? null], 'is_array')), null, 'region');
-        $add = static function (string $id, string $ref, string $ruleId, array $at, array $sourceRefs, ?int $read = null, array $region = []) use ($rules, $registry, $problem, $policy, $regionRules, &$required, &$problems): void {
+        $add = static function (string $id, string $ref, string $ruleId, array $at, array $sourceRefs, ?int $read = null, array $region = [], ?string $runtimeRef = null) use ($rules, $registry, $problem, $policy, $regionRules, &$required, &$problems): void {
             $rule = (array) $rules['rules'][$ruleId];
             $byRegion = isset($region['contract']) ? (array) ($regionRules[$region['kind']] ?? []) : [];
             $rule['checks'] = array_values(array_unique([...(array) $rule['checks'], ...(array) ($byRegion['checks'] ?? [])]));
             $rule['tolerance_refs'] = array_values(array_unique([...(array) $rule['tolerance_refs'], ...(array) ($byRegion['tolerance_refs'] ?? [])]));
-            $runtime = $ref === 'vehicle' || preg_match('/^(part:P[0-9]{2,3}|character:CH[0-9]{2})$/', $ref) === 1 ? $ref : ($registry[$ref]['runtime_ref'] ?? null);
+
+            if (($region['occluders'] ?? []) !== []) {
+                $rule['checks'][] = 'occluded_by';
+            }
+
+            $runtime = $runtimeRef ?? ($ref === 'vehicle' || preg_match('/^(part:P[0-9]{2,3}|character:CH[0-9]{2})$/', $ref) === 1 ? $ref : ($registry[$ref]['runtime_ref'] ?? null));
             $members = str_starts_with($ref, 'feature:') ? array_values(array_filter((array) ($registry[$ref]['members'] ?? []), static fn (mixed $member): bool => is_string($member) && preg_match('/^part:P[0-9]{2,3}$/', $member) === 1)) : [];
             $unbound = str_starts_with($ref, 'feature:') ? $members === [] : ! is_string($runtime);
 
@@ -658,13 +673,76 @@ final class Moto3DFilmShotSource
         }
 
         $focus = $shot['composition']['primary_focus'] ?? null;
+        $focusPointer = "{$base}/composition/primary_focus";
+        $focusRefs = [];
 
-        if (is_string($focus) && $focus !== '' && ! isset($shown[$focus]) && ! $place($focus, "{$base}/composition/primary_focus")) {
+        if (is_string($focus) && trim($focus) !== '') {
+            if (preg_match(self::VISIBLE_REF, $focus) === 1) {
+                $focusRefs = [$focus];
+            } elseif (preg_match('/^[a-z_]+:\S+$/', $focus) === 1) {
+                $place($focus, $focusPointer);
+            } else {
+                [$focusRefs, $unread, $focusActions] = self::focusRefs($shot, $focus, $manifest);
+                $resulted = [];
+
+                foreach (array_values(array_filter((array) ($shot['results'] ?? []), 'is_array')) as $result) {
+                    foreach (array_filter((array) ($result['source_refs'] ?? []), 'is_string') as $sourceRef) {
+                        if (preg_match('/^action:(AC[0-9]{2,3}):result$/', $sourceRef, $match) === 1 && (array) ($result['must_show_refs'] ?? []) !== []) {
+                            $resulted[$match[1]] = true;
+                        }
+                    }
+                }
+
+                foreach (array_values(array_filter((array) ($shot['actions'] ?? []), 'is_array')) as $action) {
+                    if (in_array($action['action_id'] ?? null, $focusActions, true) && ! isset($resulted[$action['action_id']])) {
+                        $focusRefs = [...$focusRefs, ...array_values(array_filter(array_map('strval', (array) ($action['subject_refs'] ?? [])), static fn (string $ref): bool => preg_match(self::VISIBLE_REF, $ref) === 1 && ! str_starts_with($ref, 'character:')))];
+                    }
+                }
+
+                $focusRefs = array_values(array_unique($focusRefs));
+
+                foreach ($unread as $row) {
+                    if (($row['status'] ?? null) === 'missing') {
+                        $problems[] = $problem('plan.requirement_focus', 'error', $focusPointer, "{$focusPointer}: \"{$focus}\" viết {$row['words'][0]} nhưng shot không có tham chiếu này (in_frame, must_show, results, actions) — lỗi nguồn, không thay bằng vật khác.", ['actual' => $row['words'][0], 'semantic_ref' => $row['words'][0], 'status' => 'missing']);
+
+                        continue;
+                    }
+
+                    $problems[] = $problem('plan.requirement_focus', 'warning', $focusPointer, "{$focusPointer}: \"{$focus}\" — cụm \"".implode(' ', $row['words']).'" '.($row['candidates'] === [] ? 'không khớp tên vật nào của shot' : 'khớp ngang nhau nhiều vật ('.implode(', ', $row['candidates']).')').' — chưa chuyển được ngữ nghĩa, không coi là nơi chốn, không đoán.', ['actual' => $row, 'status' => $row['candidates'] === [] ? 'unsupported' : 'ambiguous']);
+                }
+            }
+        }
+
+        $partly = is_string($focus) && (Moto3DFilmSet::textClauses($focus)[0]['negation'] ?? null) === 'partial';
+        $focusOccluders = [];
+        $occluderWords = $partly ? Moto3DFilmSet::occluderWords((array) (Moto3DFilmSet::textClauses((string) $focus)[0]['words'] ?? [])) : [];
+
+        if ($occluderWords !== []) {
+            [$focusOccluders, $why] = self::occluderRefs($shot, $occluderWords, $manifest, $registry);
+
+            if ($focusOccluders === []) {
+                $problems[] = $problem('plan.requirement_focus', 'error', $focusPointer, "{$focusPointer}: \"{$focus}\" nói bị \"".implode(' ', $occluderWords)."\" che nhưng cụm này {$why} — yêu cầu bắt buộc chưa chuyển được, không lấy vật khác hay cắt biên khung thay cho vật che, không đoán.", ['actual' => $occluderWords, 'status' => 'unsupported', 'mandatory' => true]);
+            }
+        }
+
+        foreach ($focusRefs as $k => $ref) {
+            if (isset($shown[$ref]) && ! $partly) {
+                continue;
+            }
+
+            $id = count($focusRefs) > 1 ? "REQ.primary_focus.{$k}" : 'REQ.primary_focus';
             $at = ['from' => 0, 'to' => $count, 'from_ms' => 0, 'to_ms' => (int) $timeline['duration_ms']];
-            [$kind, $by] = $form($focus, 0, $count);
-            [$region, $workedBy] = $active($focus, "primary_focus.{$kind}", $at);
-            $region = $region === [] ? self::partRegion($rules, $manifest, $focus, "primary_focus.{$kind}", 'REQ.primary_focus', "{$base}/composition/primary_focus", $problems, $shotId) : $region;
-            $add('REQ.primary_focus', $focus, "primary_focus.{$kind}", $at, ["{$base}/composition/primary_focus", ...array_column($by, 'pointer'), ...$workedBy], null, $region);
+
+            if ($partly) {
+                $add($id, $ref, isset($rules['rules']['primary_focus.partial']) ? 'primary_focus.partial' : 'in_frame.presence', $at, [$focusPointer], $readFrames([]), $focusOccluders === [] ? [] : ['kind' => 'subject', 'occluders' => $focusOccluders]);
+
+                continue;
+            }
+
+            [$kind, $by] = $form($ref, 0, $count);
+            [$region, $workedBy] = $active($ref, "primary_focus.{$kind}", $at);
+            $region = $region === [] ? self::partRegion($rules, $manifest, $ref, "primary_focus.{$kind}", $id, $focusPointer, $problems, $shotId) : $region;
+            $add($id, $ref, "primary_focus.{$kind}", $at, [$focusPointer, ...array_column($by, 'pointer'), ...$workedBy], null, $region);
         }
 
         foreach (array_values(array_filter((array) ($shot['results'] ?? []), 'is_array')) as $index => $result) {
@@ -685,10 +763,14 @@ final class Moto3DFilmShotSource
                 $ref = (string) $ref;
 
                 if (! $place($ref, "{$pointer}/must_show_refs/{$k}")) {
-                    $add("REQ.results.{$index}.{$ref}", $ref, $ruleId, $at, [$pointer, "{$pointer}/must_show_refs/{$k}"], $readFrames($sourceRefs), $region);
+                    $id = "REQ.results.{$index}.{$ref}";
+                    $partRegion = self::partRegion($rules, $manifest, $ref, $ruleId, $id, "{$pointer}/must_show_refs/{$k}", $problems, $shotId);
+                    $add($id, $ref, $ruleId, $at, [$pointer, "{$pointer}/must_show_refs/{$k}"], $readFrames($sourceRefs), $partRegion === [] ? $region : $region + ['part' => $partRegion]);
                 }
             }
         }
+
+        $interactions = [];
 
         foreach (array_values(array_filter((array) ($shot['actions'] ?? []), 'is_array')) as $index => $action) {
             $actionId = (string) ($action['action_id'] ?? '');
@@ -713,7 +795,7 @@ final class Moto3DFilmShotSource
                 }
 
                 if ($overlap !== null) {
-                    $add("REQ.interaction.{$actionId}", $ref, 'interaction', $overlap, ["{$base}/actions/{$index}", "{$base}/actions/{$index}/subject_refs"], $readFrames([]), ['kind' => 'action_path', 'action_ids' => [$actionId], 'step_ids' => array_values(array_filter([$steps[$actionId] ?? null]))]);
+                    $interactions[] = ['action' => $action, 'index' => $index, 'ref' => $ref, 'at' => $overlap];
 
                     break;
                 }
@@ -722,9 +804,46 @@ final class Moto3DFilmShotSource
 
         $shotWindow = ['from' => 0, 'to' => $count, 'from_ms' => 0, 'to_ms' => (int) $timeline['duration_ms']];
 
+        $listed = [];
+        $appearanceRefs = array_fill_keys(array_map('strval', array_column(array_values(array_filter((array) ($shot['appearance'] ?? []), 'is_array')), 'ref')), true);
+        $modelParts = array_fill_keys(array_map(static fn (mixed $id): string => 'part:'.$id, array_column(array_values(array_filter((array) ($manifest['parts'] ?? []), 'is_array')), 'part_id')), true);
+
         foreach (['in_frame' => 'in_frame.presence', 'off_frame' => 'off_frame.absent'] as $field => $ruleId) {
-            foreach (array_values((array) ($shot[$field] ?? [])) as $index => $ref) {
-                $ref = (string) $ref;
+            foreach (array_values(is_array($shot[$field] ?? null) ? $shot[$field] : []) as $index => $item) {
+                $ref = Moto3DFilmShotAdapter::refOf($item);
+
+                if ($ref === null) {
+                    $problems[] = $problem('source.shape', 'error', "{$base}/{$field}/{$index}", "{$base}/{$field}/{$index}: không đọc được tham chiếu (".get_debug_type($item).') — không lập yêu cầu thấy/khuất cho nó, không đoán.', ['actual' => mb_substr((string) json_encode($item, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR), 0, 120)]);
+
+                    continue;
+                }
+
+                if ($field === 'off_frame' && isset($listed[$ref])) {
+                    $problems[] = $problem('plan.requirement_conflict', 'error', "{$base}/{$field}/{$index}", "{$ref} vừa nằm trong in_frame ({$listed[$ref]}) vừa trong off_frame ({$base}/{$field}/{$index}) của cùng shot — không tự chọn bên nào.", ['semantic_ref' => $ref, 'status' => 'conflict', 'actual' => ['in_frame' => $listed[$ref], 'off_frame' => "{$base}/{$field}/{$index}"]]);
+
+                    continue;
+                }
+
+                if (isset($listed["{$field}|{$ref}"])) {
+                    $problems[] = $problem('plan.requirement_conflict', 'error', "{$base}/{$field}/{$index}", "{$ref} được khai hai lần trong {$field} ({$listed["{$field}|{$ref}"]} và {$base}/{$field}/{$index}) — không gộp, không chọn một dòng.", ['semantic_ref' => $ref, 'status' => 'conflict']);
+
+                    continue;
+                }
+
+                $unknownPart = str_starts_with($ref, 'part:') && ($appearanceRefs !== [] || $modelParts !== []) && ! isset($appearanceRefs[$ref]) && ! isset($modelParts[$ref]);
+                $unknownPerson = str_starts_with($ref, 'character:') && $appearanceRefs !== [] && ! isset($appearanceRefs[$ref]);
+
+                if ($unknownPart || $unknownPerson) {
+                    $problems[] = $problem('source.unknown_ref', 'error', "{$base}/{$field}/{$index}", "{$base}/{$field}/{$index}: {$ref} không có trong appearance của shot".($modelParts === [] ? '' : ' hay model đang dùng').' — lỗi nguồn, không lập yêu cầu cho nó, không thay bằng vật khác.', ['semantic_ref' => $ref, 'status' => 'missing']);
+
+                    continue;
+                }
+
+                $listed["{$field}|{$ref}"] = "{$base}/{$field}/{$index}";
+
+                if ($field === 'in_frame') {
+                    $listed[$ref] = "{$base}/{$field}/{$index}";
+                }
 
                 if (preg_match(self::VISIBLE_REF, $ref) === 1) {
                     $add("REQ.{$field}.{$index}", $ref, $ruleId, $shotWindow, ["{$base}/{$field}/{$index}"], $readFrames([]));
@@ -732,6 +851,166 @@ final class Moto3DFilmShotSource
                     $place($ref, "{$base}/{$field}/{$index}");
                 }
             }
+        }
+
+        $postures = (array) ($rules['postures']['classes'] ?? []);
+        $poseRules = (array) ($rules['postures']['rules'] ?? []);
+
+        foreach ($postures === [] || ! isset($rules['rules'][$poseRules['source'] ?? '']) ? [] : ['first' => 0, 'last' => $count - 1] as $moment => $frame) {
+            foreach ((array) ($shot['states']['frames'][$moment]['placements'] ?? []) as $key => $placement) {
+                $ref = is_array($placement) ? (string) ($placement['subject_ref'] ?? $key) : '';
+                $word = is_array($placement) ? trim((string) ($placement['pose'] ?? '')) : '';
+
+                if (preg_match('/^character:CH[0-9]{2}$/', $ref) !== 1 || $word === '' || strtolower($word) === MotoScenesFilmCheck::UNKNOWN || ($placement['presence'] ?? 'present') === 'absent') {
+                    continue;
+                }
+
+                $pointer = "{$base}/states/frames/{$moment}/placements/{$key}/pose";
+                $tokens = preg_split('/[\s_\-]+/', strtolower($word), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+                $named = array_keys(array_filter($postures, static fn (mixed $posture): bool => is_array($posture) && array_intersect($tokens, (array) ($posture['words'] ?? [])) !== [] && (! isset($posture['anchor']) || ($placement['anchor_ref'] ?? null) === $posture['anchor'])));
+
+                if (count($named) !== 1) {
+                    $problems[] = $problem('plan.requirement_pose', 'warning', $pointer, "{$pointer}: tư thế \"{$word}\" của {$ref} ".($named === [] ? 'không thuộc tư thế nào' : 'thuộc nhiều tư thế ('.implode(', ', $named).')').' trong luật film-set — chưa đo được, không đoán.', ['semantic_ref' => $ref, 'actual' => $word, 'status' => $named === [] ? 'unsupported' : 'ambiguous']);
+
+                    continue;
+                }
+
+                $ruleId = ($placement['basis'] ?? null) === 'source' ? (string) $poseRules['source'] : (string) ($poseRules['other'] ?? $poseRules['source']);
+                $at = ['from' => $frame, 'to' => $frame + 1, 'from_ms' => intdiv($frame * 1000, $fps), 'to_ms' => $frame + 1 >= $count ? (int) $timeline['duration_ms'] : (int) ceil(($frame + 1) * 1000 / $fps)];
+                $add("REQ.pose.{$moment}.{$ref}", $ref, $ruleId, $at, [$pointer, ...(is_string($placement['evidence_ref'] ?? null) && $placement['evidence_ref'] !== '' ? ["{$base}/states/frames/{$moment}/placements/{$key}/evidence_ref"] : [])], null, ['kind' => 'pose', 'pose' => $named[0], 'word' => $word]);
+            }
+        }
+
+        $body = (array) ($rules['body_parts'] ?? []);
+        $bodyIds = [];
+        $framed = array_values(array_filter(array_map('strval', (array) ($shot['in_frame'] ?? [])), static fn (string $ref): bool => preg_match('/^character:CH[0-9]{2}$/', $ref) === 1));
+
+        foreach (isset($rules['rules'][$body['rule'] ?? '']) ? (array) ($body['fields'] ?? []) : [] as $field) {
+            [$group, $key] = array_pad(explode('.', (string) $field, 2), 2, '');
+            $text = $shot[$group][$key] ?? null;
+
+            if (! is_string($text) || trim($text) === '') {
+                continue;
+            }
+
+            $pointer = "{$base}/{$group}/{$key}";
+            preg_match_all('/\bCH[0-9]{2}\b/', $text, $named);
+            $people = array_values(array_unique(array_map(static fn (string $id): string => "character:{$id}", $named[0])));
+            $person = count($people) === 1 ? $people[0] : ($people === [] && count($framed) === 1 ? $framed[0] : null);
+            $span = null;
+
+            foreach ($person === null ? [] : array_filter((array) ($shot['actions'] ?? []), 'is_array') as $action) {
+                if (in_array($person, array_map('strval', (array) ($action['actor_refs'] ?? [])), true) && is_int($action['start_ms'] ?? null) && is_int($action['end_ms'] ?? null)) {
+                    $span = [min($span[0] ?? PHP_INT_MAX, $action['start_ms']), max($span[1] ?? 0, $action['end_ms'])];
+                }
+            }
+
+            $phrases = array_map(static fn (mixed $part): array => (array) ($part['phrases'] ?? []), (array) ($body['parts'] ?? [])) + ['unmeasured' => array_map(static fn (string $word): array => [$word], (array) ($body['unmeasured'] ?? []))];
+
+            foreach (Moto3DFilmSet::textMentions($text, $phrases) as $mention) {
+                $said = implode(' ', $mention['words']);
+                $part = (array) ($body['parts'][$mention['key']] ?? []);
+
+                if ($mention['key'] === 'unmeasured') {
+                    if ($person !== null) {
+                        $problems[] = $problem('plan.requirement_body', 'warning', $pointer, "{$pointer}: \"{$said}\" nói tới {$mention['phrase']} mà luật film-set chưa đo được (mặt, đầu, chân) — chưa đo, không lấy điểm đầu thay vùng mặt.", ['actual' => [$mention['phrase']], 'status' => 'unsupported']);
+                    }
+
+                    continue;
+                }
+
+                if ($person === null) {
+                    $problems[] = $problem('plan.requirement_body', 'warning', $pointer, "{$pointer}: \"{$said}\" nói tới {$mention['phrase']} nhưng không chỉ ra một người duy nhất (CHnn hoặc người duy nhất trong khung) — chưa đo được, không đoán.", ['actual' => [$mention['phrase']], 'status' => 'ambiguous']);
+
+                    continue;
+                }
+
+                if ($mention['either']) {
+                    $problems[] = $problem('plan.requirement_body', 'warning', $pointer, "{$pointer}: \"{$said}\" nói {$mention['phrase']} là một trong hai vật được nêu (hoặc) mà không chỉ ra vật nào — chưa đo, không đoán.", ['actual' => [$mention['phrase']], 'status' => 'ambiguous']);
+
+                    continue;
+                }
+
+                $ruleKey = ['absent' => 'absent_rule', 'hidden' => 'hidden_rule', 'partial' => 'partial_rule', 'framed' => 'framed_rule'][$mention['visibility']] ?? 'rule';
+                $ruleId = (string) ($body[$ruleKey] ?? '');
+
+                if (! isset($rules['rules'][$ruleId])) {
+                    $problems[] = $problem('plan.requirement_body', 'warning', $pointer, "{$pointer}: \"{$said}\" nói {$mention['phrase']} ".(['partial' => 'chỉ thấy một phần', 'framed' => 'nằm trong khung'][$mention['visibility']] ?? 'không được thấy').' — luật film-set đã ghim không có luật đo trạng thái này; không sinh yêu cầu phải thấy trọn.', ['actual' => [$mention['phrase']], 'negation' => $mention['visibility'], 'status' => 'unsupported']);
+
+                    continue;
+                }
+
+                [$effectors, $basis] = ($part['of_action'] ?? false) === true ? self::handOfAction($shot, $person, $mention['words'], $manifest) : [array_map('strval', (array) ($part['effectors'] ?? [])), 'source'];
+
+                if ($effectors === []) {
+                    $problems[] = $problem('plan.requirement_body', 'warning', $pointer, "{$pointer}: \"{$said}\" nói tới {$mention['phrase']} không rõ bên, và ".($basis === 'ambiguous' ? 'nhiều động tác' : 'không có động tác nào')." của {$person} có chủ thể được nêu trong cùng vế câu để lấy bên tay — chưa đo, không đoán tay nào.", ['actual' => [$mention['phrase']], 'status' => $basis]);
+
+                    continue;
+                }
+
+                $window = self::mentionWindow($shot, $mention, $span, $manifest, (int) $timeline['duration_ms']);
+
+                if ($window === null) {
+                    $problems[] = $problem('plan.requirement_body', 'warning', $pointer, "{$pointer}: \"{$said}\" đặt {$mention['phrase']} ".$mention['relation']['kind'].' "'.implode(' ', $mention['relation']['words']).'" nhưng không có động tác nào của shot có chủ thể được nêu ở đó — chưa xác định được mốc thời gian, không đoán.', ['actual' => $mention['relation'], 'status' => 'missing']);
+
+                    continue;
+                }
+
+                $at = ['from' => max(0, $frameOf($window[0])), 'to' => min($count, $frameOf($window[1])), 'from_ms' => $window[0], 'to_ms' => $window[1]];
+
+                if ($at['to'] <= $at['from']) {
+                    $problems[] = $problem('plan.requirement_body', 'warning', $pointer, "{$pointer}: \"{$said}\" ứng với khoảng {$window[0]}–{$window[1]} ms không có khung nào của shot — chưa đo.", ['actual' => $window, 'status' => 'missing']);
+
+                    continue;
+                }
+
+                $suffix = $ruleKey === 'rule' ? '' : '.'.$mention['visibility'];
+                $occluders = [];
+
+                if (in_array($mention['visibility'], ['partial', 'hidden'], true) && $mention['occluder'] !== []) {
+                    [$occluders, $why] = self::occluderRefs($shot, $mention['occluder'], $manifest, $registry);
+
+                    if ($occluders === []) {
+                        $problems[] = $problem('plan.requirement_body', 'error', $pointer, "{$pointer}: \"{$said}\" nói {$mention['phrase']} bị \"".implode(' ', $mention['occluder'])."\" che nhưng cụm này {$why} — yêu cầu bắt buộc chưa chuyển được, không lấy vật khác hay cắt biên khung thay cho vật che, không đoán.", ['actual' => $mention['occluder'], 'status' => 'unsupported', 'mandatory' => true]);
+                    }
+                }
+
+                foreach ($effectors as $effector) {
+                    $id = "REQ.body.{$key}.{$person}.{$effector}{$suffix}";
+                    $bodyIds[$id] = ($bodyIds[$id] ?? 0) + 1;
+                    $add($bodyIds[$id] > 1 ? "{$id}.{$bodyIds[$id]}" : $id, $person, $ruleId, $at, [$pointer], null, ['kind' => 'effector', 'effector' => $effector, 'word' => $mention['phrase'], 'field' => (string) $field, 'basis' => $basis] + ($occluders === [] ? [] : ['occluders' => $occluders]), 'effector:'.substr($person, 10).".{$effector}");
+                }
+            }
+        }
+
+        foreach ($interactions as $row) {
+            $actionId = (string) $row['action']['action_id'];
+            $evidence = self::interactionEvidence($shot, $row['action'], $row['ref'], $row['at'], $required, $base);
+            $asked = (array) ($rules['interaction_evidence'] ?? []);
+            $ruleId = $asked === [] || $evidence !== [] ? (string) ($asked['rule'] ?? 'interaction') : (string) $asked['other'];
+            $add("REQ.interaction.{$actionId}", $row['ref'], $ruleId, $row['at'], ["{$base}/actions/{$row['index']}", "{$base}/actions/{$row['index']}/subject_refs", ...$evidence], $readFrames([]), ['kind' => 'action_path', 'action_ids' => [$actionId], 'step_ids' => array_values(array_filter([$steps[$actionId] ?? null]))]);
+        }
+
+        $backdrop = (array) (Moto3DFilmSet::rules()['background'] ?? []);
+
+        foreach ($backdrop === [] ? [] : self::backgroundRefs($shot, $manifest, $backdrop) as $index => $row) {
+            $pointer = $base.'/'.str_replace('.', '/', (string) $backdrop['field']);
+
+            if ($row['ref'] === null) {
+                $problems[] = $problem('plan.requirement_background', 'warning', $pointer, "{$pointer}: cụm \"{$row['words']}\" ".($row['candidates'] === [] ? 'không khớp tên vật nào của bối cảnh' : 'khớp ngang nhau nhiều vật ('.implode(', ', $row['candidates']).')').' — bối cảnh 3D không dựng hay không đo được nó, không đoán.', ['actual' => $row['words'], 'status' => $row['candidates'] === [] ? 'unsupported' : 'ambiguous']);
+            } elseif (isset($listed['off_frame|'.$row['ref']])) {
+                $problems[] = $problem('plan.requirement_conflict', 'warning', $pointer, "{$pointer}: \"{$row['words']}\" đặt {$row['ref']} ở nền khung nhưng {$listed['off_frame|'.$row['ref']]} ghi nó ngoài khung — nguồn nói khác nhau, không tự chọn bên nào.", ['semantic_ref' => $row['ref'], 'status' => 'conflict']);
+            } elseif (! isset($listed[$row['ref']])) {
+                $add("REQ.background.{$index}", $row['ref'], (string) $backdrop['rule'], $shotWindow, [$pointer], $readFrames([]));
+            }
+        }
+
+        foreach (self::seenConflicts($required) as [$seen, $unseen]) {
+            $problems[] = $problem('plan.requirement_conflict', 'error', $seen['source_refs'][0], "{$seen['id']} đòi thấy {$seen['runtime_ref']} mà {$unseen['id']} ({$unseen['source_refs'][0]}) đòi nó không được thấy ở các khung ".max($seen['from_frame'], $unseen['from_frame']).'–'.min($seen['to_frame_exclusive'], $unseen['to_frame_exclusive']).' — hai nguồn cùng cấp nói khác nhau, không tự chọn bên nào; sửa nguồn cho một nghĩa.', ['actual' => ['seen' => $seen['id'], 'unseen' => $unseen['id'], 'runtime_ref' => $seen['runtime_ref']], 'status' => 'conflict', 'mandatory' => true]);
+        }
+
+        foreach (self::sideConflicts($shot, $manifest, $base) as $conflict) {
+            $problems[] = $problem('plan.requirement_conflict', 'error', $conflict['text_pointer'], "{$conflict['action_id']}: nguồn ghi động tác làm bằng {$conflict['action_hand']} ({$conflict['action_pointer']}) nhưng \"{$conflict['text']}\" ({$conflict['text_pointer']}) đặt {$conflict['text_hand']} lên chủ thể của nó — hai nguồn cùng cấp nói khác nhau, không tự chọn bên nào; sửa nguồn cho một nghĩa.", ['actual' => $conflict, 'status' => 'conflict', 'mandatory' => true]);
         }
 
         $view = isset($rules['rules']['view']) ? Moto3DFilmSet::subjectView($shot, array_values(array_filter((array) ($shot['film_set']['registry'] ?? []), 'is_array'))) : null;
@@ -744,14 +1023,468 @@ final class Moto3DFilmShotSource
     }
 
     /**
-     * The region a part of the vehicle a requirement reads is measured on, by the part regions of the visibility rules
-     * (visibility.part_regions, in their fixed order): a part the model builds by a geometry binding between two anchors
-     * of its own (start_anchor and end_anchor: straight_tube) on the geometry between them (span; an anchor the part
-     * lacks in the model is a region the model cannot give, reported here, never replaced; a binding without its own two
-     * anchors, as crest_under_tube, gives no span); else a lamp of lamp.kinds on its lens (lens); else a carrier of carrier.kinds
-     * on its exposed structure (exposed); else no region of its own. Nothing outside a rule of part_regions.rules, a
-     * reference that is no part, rules without part_regions (v2) or no model.
-     *
+     * @param  array<string, mixed>  $shot
+     * @param  array<string, mixed>  $action  an action a person plays
+     * @param  string  $subject  the subject of the action must_show names
+     * @param  array{from: int, to: int}  $at  the frames the action shares with that must_show
+     * @param  list<array<string, mixed>>  $required  the requirements made so far (body.hand)
+     * @return list<string> the fields of the source that ask to see the hand or the tool of the action on those frames (visibility.interaction_evidence); empty when none does
+     */
+    private static function interactionEvidence(array $shot, array $action, string $subject, array $at, array $required, string $base): array
+    {
+        $rules = (array) (Moto3DFilmSet::rules()['visibility']['interaction_evidence'] ?? []);
+        $handWords = (array) ($rules['hand_words'] ?? []);
+        $people = array_values(preg_grep('/^character:CH[0-9]{2}$/', array_map('strval', (array) ($action['actor_refs'] ?? []))) ?: []);
+        $appearance = Moto3DFilmSet::appearance($shot);
+        $tools = array_column(array_filter((array) ($action['roles'] ?? []), static fn (mixed $role): bool => is_array($role) && in_array($role['role'] ?? null, (array) ($rules['tool_roles'] ?? []), true)), 'ref');
+        $worn = [];
+
+        foreach ((array) ($shot['states']['frames']['first']['placements'] ?? []) as $key => $placement) {
+            $ref = is_array($placement) ? (string) ($placement['subject_ref'] ?? $key) : '';
+
+            if (! str_starts_with($ref, 'prop:') || ! in_array($placement['anchor_ref'] ?? null, $people, true)) {
+                continue;
+            }
+
+            if (($placement['relation'] ?? null) === 'held_by') {
+                $tools[] = $ref;
+            } elseif (($placement['relation'] ?? null) === 'worn_by' && array_intersect(Moto3DFilmSet::words((string) ($appearance[$ref]['name'] ?? '')), $handWords) !== []) {
+                $worn[] = $ref;
+            }
+        }
+
+        $tools = array_values(array_unique(array_filter(array_map('strval', $tools), static fn (string $ref): bool => $ref !== $subject)));
+        $toolWords = array_merge([], ...array_map(static fn (string $ref): array => array_slice(Moto3DFilmSet::words((string) ($appearance[$ref]['name'] ?? '')), -1), $tools));
+        $found = [];
+
+        foreach (array_values(array_filter((array) ($shot['must_show'] ?? []), 'is_array')) as $index => $item) {
+            $ref = (string) ($item['ref'] ?? '');
+
+            if (! is_int($item['start_ms'] ?? null) || ! is_int($item['end_ms'] ?? null) || $item['start_ms'] >= $at['to_ms'] || $item['end_ms'] <= $at['from_ms']) {
+                continue;
+            }
+
+            if (in_array($ref, [...$tools, ...$worn], true)) {
+                $found[] = "{$base}/must_show/{$index}/ref";
+            } elseif (in_array($ref, [...$people, $subject], true) && array_intersect(Moto3DFilmSet::words((string) ($item['detail'] ?? '')), [...$handWords, ...$toolWords]) !== []) {
+                $found[] = "{$base}/must_show/{$index}/detail";
+            }
+        }
+
+        foreach ($required as $row) {
+            if (($row['region']['kind'] ?? null) === 'effector' && in_array($row['target'], $people, true) && array_intersect((array) $row['checks'], self::SHOWING_CHECKS) !== [] && $row['from_frame'] < $at['to'] && $row['to_frame_exclusive'] > $at['from']) {
+                $found[] = (string) $row['source_refs'][0];
+            }
+        }
+
+        return array_values(array_unique($found));
+    }
+
+    /**
+     * @param  array<string, mixed>  $shot
+     * @param  array<string, mixed>|null  $manifest
+     * @param  array<string, mixed>  $rules  background of the film-set rules
+     * @return list<array{ref: ?string, words: string, candidates: list<string>}> each thing composition.background names: the reference of the one thing of the set it is, or the words of a phrase that names none (what every set is built with left out)
+     */
+    private static function backgroundRefs(array $shot, ?array $manifest, array $rules): array
+    {
+        [$group, $key] = array_pad(explode('.', (string) $rules['field'], 2), 2, '');
+        $said = $shot[$group][$key] ?? null;
+
+        if (! is_string($said) || trim($said) === '') {
+            return [];
+        }
+
+        $place = (array) ($shot['environment']['place'] ?? []);
+        $known = Moto3DFilmSet::appearance($shot);
+        $wide = $shot;
+
+        foreach ([...(array) ($place['set_design']['objects'] ?? []), ...(array) ($place['objects'] ?? [])] as $object) {
+            $ref = 'object:'.($place['id'] ?? '').'/'.(is_array($object) ? ($object['id'] ?? '') : '');
+
+            if (! is_array($object) || preg_match(self::VISIBLE_REF, $ref) !== 1) {
+                continue;
+            }
+
+            $wide['in_frame'][] = $ref;
+
+            if (! isset($known[$ref])) {
+                $wide['appearance'][] = ['ref' => $ref, 'data' => $object];
+            }
+        }
+
+        [$found, $unread] = self::focusRefs($wide, $said, $manifest);
+        $out = array_map(static fn (string $ref): array => ['ref' => $ref, 'words' => $said, 'candidates' => []], $found);
+
+        foreach ($unread as $row) {
+            if (array_intersect((array) $row['words'], (array) ($rules['built_words'] ?? [])) === []) {
+                $out[] = ['ref' => null, 'words' => implode(' ', (array) $row['words']), 'candidates' => (array) $row['candidates']];
+            }
+        }
+
+        return $out;
+    }
+
+    private static function focusRefs(array $shot, string $text, ?array $manifest): array
+    {
+        $words = (array) (Moto3DFilmSet::rules()['text'] ?? []);
+        $listed = [
+            ...(array) ($shot['in_frame'] ?? []),
+            ...array_column(array_values(array_filter((array) ($shot['must_show'] ?? []), 'is_array')), 'ref'),
+            ...array_merge([], ...array_map(static fn (array $row): array => (array) ($row['must_show_refs'] ?? []), array_values(array_filter((array) ($shot['results'] ?? []), 'is_array')))),
+            ...array_merge([], ...array_map(static fn (array $row): array => (array) ($row['subject_refs'] ?? []), array_values(array_filter((array) ($shot['actions'] ?? []), 'is_array')))),
+        ];
+        $refs = array_values(array_unique(array_filter(array_map('strval', $listed), static fn (string $ref): bool => preg_match(self::VISIBLE_REF, $ref) === 1)));
+        [$names, $heads] = self::refNames($shot, $refs, $manifest);
+        $found = [];
+        $unread = [];
+        $actions = [];
+        $previous = null;
+        $textWords = Moto3DFilmSet::words($text);
+
+        $writtenIds = [];
+
+        foreach (Moto3DFilmSet::textRefs($text) as $written) {
+            if (preg_match(self::VISIBLE_REF, $written) !== 1) {
+                continue;
+            }
+
+            if (! in_array($written, $refs, true)) {
+                $unread[] = ['words' => [$written], 'candidates' => [], 'status' => 'missing'];
+
+                continue;
+            }
+
+            $writtenIds[(string) (Moto3DFilmSet::words($written)[0] ?? '')] = $written;
+        }
+
+        $ends = [...(array) ($words['relations'] ?? []), ...(array) ($words['passive'] ?? []), ...(array) ($words['visible'] ?? []), ...(array) ($words['hidden'] ?? []), ...(array) ($words['partial'] ?? []), ...(array) ($words['negators'] ?? [])];
+        $groups = Moto3DFilmSet::textSubjects($text);
+
+        foreach (Moto3DFilmSet::textClauses($text) as $clause) {
+            foreach ($clause['words'] as $at => $word) {
+                if (! in_array($word, (array) ($words['co_focus'] ?? []), true)) {
+                    continue;
+                }
+
+                $group = [];
+
+                for ($k = $at + 1; $k < count($clause['words']) && ! in_array($clause['words'][$k], $ends, true) && ! in_array($clause['words'][$k], (array) ($words['co_focus'] ?? []), true); $k++) {
+                    if (! in_array($clause['words'][$k], (array) ($words['stop'] ?? []), true)) {
+                        $group[] = $clause['words'][$k];
+                    }
+                }
+
+                if ($group !== []) {
+                    $groups[] = $group;
+                }
+            }
+        }
+
+        foreach ($groups as $group) {
+            $named = array_values(array_intersect_key($writtenIds, array_flip($group)));
+
+            if ($named !== []) {
+                $found = [...$found, ...$named];
+                $previous = $named[0];
+
+                continue;
+            }
+
+            $head = (string) end($group);
+            $scores = [];
+
+            foreach ($names as $ref => $name) {
+                if (self::named([$head], $name) || self::named($heads[$ref], $group) || count(array_filter($group, static fn (string $word): bool => self::named([$word], $name))) >= 2) {
+                    $scores[$ref] = count(array_filter($group, static fn (string $word): bool => self::named([$word], $name)));
+                }
+            }
+
+            $scores = array_filter($scores);
+            $best = $scores === [] ? [] : array_keys($scores, max($scores), true);
+            $plural = count($best) > 1 && array_filter($best, static fn (int|string $ref): bool => in_array($head, $names[$ref], true) || ! self::named([$head], $names[$ref])) === [];
+
+            if (count($best) === 1 || $plural) {
+                $found = [...$found, ...array_map('strval', $best)];
+                $previous = (string) $best[0];
+
+                continue;
+            }
+
+            $doing = $best === [] ? self::actionTerm($shot, $head) : [];
+            $owned = $best === [] && $doing === [] && $previous === 'vehicle' && self::possessed($textWords, $group, (array) ($words['stop'] ?? [])) ? self::vehicleTerm($shot, $head, $names, $heads) : [];
+
+            if ($doing !== []) {
+                $actions = [...$actions, ...$doing];
+            } elseif ($owned !== []) {
+                $found = [...$found, ...$owned];
+            } else {
+                $unread[] = ['words' => $group, 'candidates' => array_map('strval', $best)];
+            }
+        }
+
+        return [array_values(array_unique($found)), $unread, array_values(array_unique($actions))];
+    }
+
+    /**
+     * @param  array<string, mixed>  $shot
+     * @param  list<string>  $words  what the text says hides the subject (Moto3DFilmSet::occluderWords())
+     * @param  array<string, mixed>|null  $manifest
+     * @param  array<string, array<string, mixed>>  $registry  the film set registry by semantic reference
+     * @return array{0: list<string>, 1: string} the runtime reference of the one thing of the shot the words name, or none and why
+     */
+    private static function occluderRefs(array $shot, array $words, ?array $manifest, array $registry): array
+    {
+        [$found, $unread] = self::focusRefs($shot, implode(' ', $words), $manifest);
+
+        if (count($found) !== 1 || $unread !== []) {
+            return [[], $found === [] ? 'không khớp tên vật nào của shot' : 'khớp nhiều vật ('.implode(', ', $found).')'];
+        }
+
+        $runtime = $found[0] === 'vehicle' || preg_match('/^(part:P[0-9]{2,3}|character:CH[0-9]{2})$/', $found[0]) === 1 ? $found[0] : ($registry[$found[0]]['runtime_ref'] ?? null);
+
+        return is_string($runtime) ? [[$runtime], ''] : [[], "là {$found[0]} mà bối cảnh phim không dựng"];
+    }
+
+    private static function refNames(array $shot, array $refs, ?array $manifest): array
+    {
+        $words = (array) (Moto3DFilmSet::rules()['text'] ?? []);
+        $stop = (array) ($words['stop'] ?? []);
+        $people = array_values(array_filter($refs, static fn (string $ref): bool => str_starts_with($ref, 'character:')));
+        $parts = array_column(array_values(array_filter((array) ($manifest['parts'] ?? []), 'is_array')), 'name', 'part_id');
+        $appearance = Moto3DFilmSet::appearance($shot);
+        $names = [];
+        $heads = [];
+
+        foreach ($refs as $ref) {
+            $generic = $ref === 'vehicle' || str_starts_with($ref, 'character:');
+            $name = match (true) {
+                $ref === 'vehicle' => (array) ($words['vehicle'] ?? []),
+                str_starts_with($ref, 'character:') => [strtolower(substr($ref, 10)), ...(count($people) === 1 ? (array) ($words['person'] ?? []) : [])],
+                str_starts_with($ref, 'part:') => Moto3DFilmSet::words((string) ($parts[substr($ref, 5)] ?? $appearance[$ref]['name'] ?? '')),
+                default => Moto3DFilmSet::words((string) ($appearance[$ref]['name'] ?? '')),
+            };
+            $names[$ref] = array_values(array_diff($name, $stop));
+            $heads[$ref] = $generic ? $names[$ref] : array_slice($names[$ref], -1);
+
+            if (! $generic) {
+                $names[$ref][] = strtolower((string) preg_replace('/^.*[:\/]/', '', $ref));
+            }
+        }
+
+        return [$names, $heads];
+    }
+
+    private static function handOfAction(array $shot, string $person, array $words, ?array $manifest): array
+    {
+        $found = [];
+
+        foreach (self::actionsNaming($shot, $words, $manifest) as $action) {
+            if (in_array($person, array_map('strval', [...(array) ($action['actor_refs'] ?? []), ...(array) ($action['subject_refs'] ?? [])]), true)) {
+                $found[] = $action;
+            }
+        }
+
+        if (count($found) !== 1) {
+            return [[], count($found) > 1 ? 'ambiguous' : 'missing'];
+        }
+
+        $side = self::SIDES[strtolower((string) ($found[0]['hand'] ?? ''))] ?? null;
+
+        if ($side !== null) {
+            return [$side, 'derived'];
+        }
+
+        $recipe = Moto3DFilmSet::recipe($found[0], static fn (string $object): ?string => Moto3DFilmSet::componentTypeOf($shot, $object), $shot);
+        $behavior = is_string($recipe['behavior_id'] ?? null) ? $recipe['behavior_id'] : ($found[0]['execution']['behavior_id'] ?? null);
+        $definition = is_string($behavior) ? Moto3DBehaviorCatalog::behavior($behavior, Moto3DBehaviorCatalog::filmSha256()) : null;
+        $default = $definition === null ? null : (Moto3DBehaviorCatalog::parameters($definition, [])['hand'] ?? null);
+
+        return in_array($default, ['hand_l', 'hand_r'], true) ? [[$default], 'assumed'] : [[], 'unsupported'];
+    }
+
+    private static function seenConflicts(array $required): array
+    {
+        $out = [];
+
+        foreach ($required as $seen) {
+            if (($seen['mandatory'] ?? false) !== true || ! is_string($seen['runtime_ref'] ?? null) || array_intersect((array) $seen['checks'], self::SHOWING_CHECKS) === []) {
+                continue;
+            }
+
+            foreach ($required as $unseen) {
+                if (($unseen['mandatory'] ?? false) === true && ($unseen['runtime_ref'] ?? null) === $seen['runtime_ref'] && array_intersect((array) $unseen['checks'], self::HIDING_CHECKS) !== []
+                    && max($seen['from_frame'], $unseen['from_frame']) < min($seen['to_frame_exclusive'], $unseen['to_frame_exclusive'])) {
+                    $out[] = [$seen, $unseen];
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    private static function sideConflicts(array $shot, ?array $manifest, string $base): array
+    {
+        $body = (array) (Moto3DFilmSet::rules()['visibility']['body_parts'] ?? []);
+        $sided = array_intersect_key(array_map(static fn (mixed $part): array => (array) ($part['phrases'] ?? []), (array) ($body['parts'] ?? [])), ['hand_l' => true, 'hand_r' => true]);
+        $out = [];
+
+        foreach (array_values(array_filter((array) ($shot['actions'] ?? []), 'is_array')) as $index => $action) {
+            $side = self::SIDES[strtolower((string) ($action['hand'] ?? ''))] ?? null;
+
+            if ($side === null || count($side) !== 1) {
+                continue;
+            }
+
+            $subjects = array_values(array_filter(array_map('strval', (array) ($action['subject_refs'] ?? [])), static fn (string $ref): bool => preg_match(self::VISIBLE_REF, $ref) === 1 && ! str_starts_with($ref, 'character:')));
+            $names = self::refNames($shot, $subjects, $manifest)[0];
+            $texts = ["actions/{$index}/start_condition" => $action['start_condition'] ?? null, "actions/{$index}/end_condition" => $action['end_condition'] ?? null, "actions/{$index}/result" => $action['result'] ?? null]
+                + array_combine(array_map(static fn (string $field): string => str_replace('.', '/', $field), (array) ($body['fields'] ?? [])), array_map(static fn (string $field): mixed => $shot[explode('.', $field)[0]][explode('.', $field)[1] ?? ''] ?? null, (array) ($body['fields'] ?? [])));
+
+            foreach ($texts as $pointer => $text) {
+                foreach (is_string($text) ? Moto3DFilmSet::textMentions($text, $sided) : [] as $mention) {
+                    $touched = $mention['contact'] === 'for' && array_filter($names, static fn (array $name): bool => self::named($mention['object'], $name)) !== [];
+
+                    if ($touched && $mention['key'] !== $side[0]) {
+                        $out[] = ['action_id' => (string) ($action['action_id'] ?? ''), 'action_pointer' => "{$base}/actions/{$index}/hand", 'action_hand' => $side[0], 'text_pointer' => "{$base}/{$pointer}", 'text_hand' => $mention['key'], 'text' => $text];
+                    }
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    private static function mentionWindow(array $shot, array $mention, ?array $span, ?array $manifest, int $duration): ?array
+    {
+        $relation = $mention['relation'];
+
+        if ($relation === null) {
+            return match (true) {
+                $span === null => [0, $duration],
+                $mention['stage'] === 0 => $span,
+                default => [$span[1], $duration],
+            };
+        }
+
+        if ($relation['kind'] === 'throughout') {
+            return [0, $duration];
+        }
+
+        if ($relation['kind'] === 'end') {
+            $marks = array_values(array_filter(array_map(static fn (mixed $result): mixed => is_array($result) ? ($result['at_ms'] ?? null) : null, (array) ($shot['results'] ?? [])), 'is_int'));
+
+            return $marks !== [] ? [max($marks), $duration] : ($span === null ? null : [$span[1], $duration]);
+        }
+
+        $referred = array_filter(self::actionsNaming($shot, $relation['words'], $manifest), static fn (array $action): bool => is_int($action['start_ms'] ?? null) && is_int($action['end_ms'] ?? null));
+
+        if ($referred === []) {
+            return null;
+        }
+
+        $from = min(array_column($referred, 'start_ms'));
+        $to = max(array_column($referred, 'end_ms'));
+
+        return match ($relation['kind']) {
+            'after' => [$to, $duration],
+            'until' => [0, $to],
+            'before' => [0, $relation['passive'] ? $to : $from],
+            default => [$from, $to],
+        };
+    }
+
+    private static function actionsNaming(array $shot, array $words, ?array $manifest): array
+    {
+        $said = array_values(array_diff($words, (array) (Moto3DFilmSet::rules()['text']['stop'] ?? [])));
+        $out = [];
+
+        foreach (array_values(array_filter((array) ($shot['actions'] ?? []), 'is_array')) as $action) {
+            $subjects = array_values(array_filter(array_map('strval', (array) ($action['subject_refs'] ?? [])), static fn (string $ref): bool => preg_match(self::VISIBLE_REF, $ref) === 1 && ! str_starts_with($ref, 'character:')));
+
+            foreach (self::refNames($shot, $subjects, $manifest)[0] as $name) {
+                if (self::named($said, $name)) {
+                    $out[] = $action;
+
+                    break;
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    private static function named(array $words, array $names): bool
+    {
+        foreach ($words as $word) {
+            foreach ($names as $name) {
+                if ($word === $name || $word === $name.'s' || $word === $name.'es') {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static function actionTerm(array $shot, string $head): array
+    {
+        $out = [];
+
+        foreach (array_values(array_filter((array) ($shot['actions'] ?? []), 'is_array')) as $action) {
+            if (is_string($action['action_id'] ?? null) && self::named([$head], preg_split('/_+/', strtolower((string) ($action['operation'] ?? ''))) ?: [])) {
+                $out[] = $action['action_id'];
+            }
+        }
+
+        return $out;
+    }
+
+    private static function possessed(array $words, array $group, array $stop): bool
+    {
+        $at = Moto3DFilmSet::phraseAt($words, $group);
+
+        for ($k = ($at ?? 0) - 1; $at !== null && $k >= 0; $k--) {
+            if ($words[$k] === 'its') {
+                return true;
+            }
+
+            if (! in_array($words[$k], $stop, true) || $words[$k] === 'and') {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    private static function vehicleTerm(array $shot, string $head, array $names, array $heads): array
+    {
+        $vehicle = (array) (Moto3DFilmSet::appearance($shot)['vehicle'] ?? []);
+        $texts = array_filter($vehicle, static fn (mixed $value, string|int $key): bool => is_string($value) && $key !== 'name', ARRAY_FILTER_USE_BOTH);
+        $parts = array_filter(array_keys($names), static fn (string $ref): bool => str_starts_with($ref, 'part:'));
+
+        foreach ($texts as $value) {
+            foreach (preg_split('/[.;:]+/u', (string) $value) ?: [] as $sentence) {
+                $words = Moto3DFilmSet::words($sentence);
+                $at = array_search($head, $words, true);
+
+                if ($at === false) {
+                    continue;
+                }
+
+                $before = array_slice($words, 0, $at);
+                $named = array_values(array_filter($parts, static fn (string $ref): bool => self::named($before, $heads[$ref])));
+
+                if ($named !== []) {
+                    return $named;
+                }
+            }
+        }
+
+        return [];
+    }
+
+    /**
      * @param  array<string, mixed>  $rules  the visibility rules
      * @param  array<string, mixed>|null  $manifest  the manifest of the model in use
      * @param  list<array<string, mixed>>  $problems  where a region the model cannot give is reported
@@ -803,6 +1536,46 @@ final class Moto3DFilmShotSource
     public static function requirement(string $code, string $ref, string $requiredFor, string $state, string $message): array
     {
         return ['code' => $code, 'ref' => $ref, 'required_for' => $requiredFor, 'state' => $state, 'message' => $message];
+    }
+
+    /**
+     * @param  array<string, mixed>  $plan  the handoff
+     * @param  array<string, mixed>  $action  an action of the shot that runs through a cut (phase start, middle or finish)
+     * @return ?string what breaks its one clock across the shots of the film, in film order: when it starts past 0 the shot before, and when it ends before its duration the shot after, does not hold the same action id, holds it with another duration, or holds a range of it that overlaps this one or leaves a gap before it; null when the ranges join
+     */
+    private static function clockFault(array $plan, string $shotId, array $action): ?string
+    {
+        $shots = array_values(array_filter((array) ($plan['shots'] ?? []), 'is_array'));
+        $at = array_search($shotId, array_map(static fn (array $row): string => (string) ($row['id'] ?? ''), $shots), true);
+        $id = (string) $action['action_id'];
+        $duration = (int) $action['duration_ms'];
+        $said = [];
+
+        foreach ([[-1, (int) $action['progress_start_ms'], 'progress_end_ms', 'trước'], [1, (int) $action['progress_end_ms'], 'progress_start_ms', 'sau']] as [$step, $here, $field, $side]) {
+            if (($step < 0 && $here <= 0) || ($step > 0 && $here >= $duration)) {
+                continue;
+            }
+
+            $other = $at === false ? null : ($shots[$at + $step] ?? null);
+            $same = array_values(array_filter((array) ($other['actions'] ?? []), static fn (mixed $row): bool => is_array($row) && ($row['action_id'] ?? null) === $id));
+
+            if ($same === []) {
+                $said[] = 'shot '.$side.' ('.(is_array($other) ? (string) ($other['id'] ?? '?') : 'không có').") không giữ {$id} mà {$id} ".($step < 0 ? "tiếp từ {$here}" : "dừng ở {$here}")."/{$duration} ms";
+
+                continue;
+            }
+
+            $there = (int) ($same[0][$field] ?? -1);
+            $overlap = $step < 0 ? $there - $here : $here - $there;
+
+            if ((int) ($same[0]['duration_ms'] ?? -1) !== $duration) {
+                $said[] = "shot {$side} {$other['id']} giữ {$id} dài ".(int) ($same[0]['duration_ms'] ?? -1)." ms, shot này {$duration} ms";
+            } elseif ($overlap !== 0) {
+                $said[] = "shot {$side} {$other['id']} ".($step < 0 ? 'dừng' : 'tiếp từ')." {$id} ở {$there}/{$duration} ms, shot này ".($step < 0 ? "tiếp từ {$here}" : "dừng ở {$here}").' ms: hai đoạn '.($overlap > 0 ? 'trùng nhau' : 'hở nhau').' '.abs($overlap).' ms';
+            }
+        }
+
+        return $said === [] ? null : implode('; ', $said);
     }
 
     /**

@@ -11,14 +11,6 @@ use Opis\JsonSchema\Uri;
 use Opis\JsonSchema\Validator;
 use RuntimeException;
 
-/**
- * The local asset store of the 3D runtime as released (Moto3DAssetCatalog-1.0.0.json): one record per file kept under ROOT
- * (id, version, kind, source, licence, path, sha256, dependencies, units, axes, bounds, fit, rig and bone map, points,
- * joints, clips) and, per theme, the sets that say what each asset stands for in a plan. A render request pins the records
- * a plan uses (pins(), format PINS_FORMAT) after their files, licences and compatibility pass (fileProblems()); the page
- * (public/assets/js/moto3d/asset-loader.js) loads exactly those files and checks their sha256 before it renders, and the
- * executor checks them again before it encodes (verify()). No table, no repository: the store is files and this class.
- */
 final class Moto3DAssetCatalog
 {
     public const FILE = 'resources/ai/moto/3d/Moto3DAssetCatalog-1.0.0.json';
@@ -106,8 +98,6 @@ final class Moto3DAssetCatalog
     }
 
     /**
-     * Points the store at another catalogue file or another directory of files (tests); null puts back the released one.
-     *
      * @param  ?string  $file  a catalogue file, absolute or from the base of the repo
      * @param  ?string  $root  an absolute directory the paths of the records are read under
      */
@@ -151,10 +141,6 @@ final class Moto3DAssetCatalog
     }
 
     /**
-     * The check of the catalogue itself: its schema, one record per id, dependencies that exist and are not the record,
-     * sets whose bindings name a component type of the environment catalogue or a prop of the prop catalogue (never one
-     * object or one person of a project) and assets of a kind the target takes, and one asset per target in a set.
-     *
      * @return list<array{code: string, path: string, message: string}>
      */
     public static function problems(): array
@@ -210,10 +196,6 @@ final class Moto3DAssetCatalog
     }
 
     /**
-     * The bindings of a set (or the ones given) that apply to a plan: each with the things of the plan it gives its asset to
-     * (applies_to: component:<id>, tool:<id>, character:CHnn, sorted). A thing two bindings name takes the more specific one
-     * (object over component, character:CHnn over a role over character:*; the first one on a tie).
-     *
      * @param  list<array{target: string, asset: string}>  $bindings
      * @param  array<string, mixed>  $plan  a 3D shot plan (Moto3DShotPlan@1.0.0)
      * @param  ?array<string, mixed>  $execution  its execution, null for a plan without one
@@ -284,10 +266,6 @@ final class Moto3DAssetCatalog
     }
 
     /**
-     * The asset pins of a render request of a plan: the bindings of the set that apply to it, the records of their assets and
-     * of every dependency (sorted by id, as the catalogue holds them), the catalogue pin and the hash of the block. Nothing on
-     * disk is read here; fileProblems() of every pinned record is the check before a request pins it.
-     *
      * @param  string|list<array{target: string, asset: string}>  $set  a set name, or the bindings of a theme given by its config
      * @param  array<string, mixed>  $plan
      * @param  ?array<string, mixed>  $execution
@@ -361,9 +339,6 @@ final class Moto3DAssetCatalog
     }
 
     /**
-     * Every problem of the files of the pinned records before a request pins them: each file and its licence file on disk
-     * at the hash and length the record gives, and each file one the runtime plays as the record says (compatible()).
-     *
      * @param  array<string, mixed>  $pins  pins()
      * @return list<array{code: string, path: string, message: string, asset_id: string}>
      */
@@ -381,9 +356,6 @@ final class Moto3DAssetCatalog
     }
 
     /**
-     * The check of the executor on the asset pins of a request, before it renders and again before it encodes: the block is
-     * one this store made (format, schema, hash of the block) and every file and licence file is on disk at its hash.
-     *
      * @param  mixed  $pins  render_request_json.assets as decoded
      * @return list<array{code: string, path: string, message: string, asset_id: ?string}> empty when the pinned files are there as pinned
      */
@@ -468,8 +440,6 @@ final class Moto3DAssetCatalog
     }
 
     /**
-     * The JSON of a GLB file (glTF 2.0 binary): header, version and the JSON chunk; the binary chunk is not read.
-     *
      * @return array{json: array<string, mixed>, length: int}
      *
      * @throws RuntimeException when the file is not a GLB of glTF 2.0
@@ -561,11 +531,6 @@ final class Moto3DAssetCatalog
     }
 
     /**
-     * What keeps the runtime from playing a file as its record says: for a GLB, glTF 2.0, every required extension one the
-     * reader plays, every buffer and image inside the file (PNG or JPEG), triangles only, no cubic spline sampler, bounds and
-     * size as the record gives them, the rig (a skin, the root bone and every bone of the map in the file, the bone count),
-     * every clip in the file at its length, every joint node and point bone in the file; for an image, its signature.
-     *
      * @param  array<string, mixed>  $record
      * @return list<array{0: string, 1: string}> [pointer in the record, Vietnamese reason]
      */

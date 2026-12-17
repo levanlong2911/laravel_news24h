@@ -9,17 +9,6 @@ use App\Video\Moto\MotoShotFilmSource;
 use Symfony\Component\Process\Process;
 use Throwable;
 
-/**
- * The bindings of the typed camera of a shot of moto-shots-handoff-v2 and the camera plan compiled from them.
- * Where a reference is on each frame of the shot is known to the runtime alone, so the bindings are read from it
- * without a browser (scripts/moto3d/camera-bindings.mjs, the pure stateAt runtime on the compiled plan and execution),
- * the way Moto3DRuntimeCheck reads a candidate: a person the point of view is taken from is read at the head, every
- * other reference at the point a camera aims at, and a reference the runtime has no geometry for comes back missing.
- * A semantic reference of a film shot (prop, set object, zone, feature) is handed with what the film set registry of the
- * shot says the runtime built for it (Moto3DFilmSet::runtimeTarget()).
- * When node cannot run or answers what is not a set of bindings, the answer is one problem of our capability, never a
- * plan.
- */
 final class Moto3DCameraBindings
 {
     public const VERSION = 'moto-3d-camera-bindings-v1';
@@ -28,6 +17,11 @@ final class Moto3DCameraBindings
     public const SCRIPT = 'scripts/moto3d/camera-bindings.mjs';
 
     public const TIMEOUT_SECONDS = 60;
+
+    public const KEPT_ANSWERS = 16;
+
+    /** @var array<string, array<string, array<string, mixed>>> the bindings of the last plans read, by everything node reads */
+    private static array $answers = [];
 
     /**
      * @param  ?string  $node  the node binary (config video.moto3d.node_bin when null)
@@ -104,8 +98,16 @@ final class Moto3DCameraBindings
             }
 
             $input = Moto3DStructure::runtime($input) + ['camera_refs' => $refs, 'fps' => (int) $shot['timeline']['fps'], 'frame_count' => (int) $shot['timeline']['frame_count']];
-            file_put_contents($file, Moto3DStructure::encode($input, JSON_PRESERVE_ZERO_FRACTION));
-            $process = new Process([$this->node ?? (string) config('video.moto3d.node_bin', 'node'), base_path(self::SCRIPT), $file], base_path());
+            $written = Moto3DStructure::encode($input, JSON_PRESERVE_ZERO_FRACTION);
+            $node = $this->node ?? (string) config('video.moto3d.node_bin', 'node');
+            $key = hash('sha256', Moto3DRuntimeCheck::stamp(self::SCRIPT).'|'.$node.'|'.$written);
+
+            if (isset(self::$answers[$key])) {
+                return ['bindings' => self::$answers[$key], 'error' => null];
+            }
+
+            file_put_contents($file, $written);
+            $process = new Process([$node, base_path(self::SCRIPT), $file], base_path());
             $process->setTimeout($this->timeoutSeconds);
             $process->run();
             $answer = json_decode(trim((string) $process->getOutput()), true);
@@ -119,7 +121,9 @@ final class Moto3DCameraBindings
             @unlink($file);
         }
 
-        return ['bindings' => array_filter($answer['bindings'], 'is_array'), 'error' => null];
+        self::$answers = array_slice(self::$answers, 1 - self::KEPT_ANSWERS, null, true) + [$key => array_filter($answer['bindings'], 'is_array')];
+
+        return ['bindings' => self::$answers[$key], 'error' => null];
     }
 
     /**

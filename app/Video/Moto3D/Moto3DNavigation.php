@@ -6,7 +6,6 @@ namespace App\Video\Moto3D;
 
 use Symfony\Component\Process\Process;
 
-/** Optional local Recast fallback when the existing visibility graph cannot find a route. No service account. */
 final class Moto3DNavigation
 {
     public const VERSION = 'recast-navigation-0.44.0-adapter-v1';
@@ -20,7 +19,6 @@ final class Moto3DNavigation
         $request = ['floor' => $floor, 'boxes' => $boxes, 'from' => $from, 'to' => $to, 'radius' => $radius];
         $key = hash('sha256', json_encode($request));
         if (array_key_exists($key, self::$cache)) { return self::$cache[$key]; }
-        // Bounded memory; whether a route exists must not depend on previous jobs in a queue worker.
         if (count(self::$cache) >= 256) { self::$cache = []; }
         self::$cache[$key] = null;
         $file = tempnam(sys_get_temp_dir(), 'm3dnav');
@@ -35,7 +33,6 @@ final class Moto3DNavigation
                 self::$cache[$key] = $result['path'];
             }
         } catch (\Throwable $e) {
-            // A failed fallback cannot authorize an unsafe path.
         } finally { @unlink($file); }
         return self::$cache[$key];
     }

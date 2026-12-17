@@ -17,6 +17,7 @@ use App\Repositories\Interfaces\VideoSessionEventRepositoryInterface;
 use App\Repositories\Interfaces\VideoShotRepositoryInterface;
 use App\Video\Moto\MotoClipPlanBuilder;
 use App\Video\Moto\MotoContract;
+use App\Video\Moto\MotoShotFilmSource;
 use App\Video\Render\Enums\RenderStatus;
 use App\Video\Render\Video\SceneClipDispatchService;
 use App\Video\Render\Video\VideoRenderExecutionService;
@@ -87,7 +88,6 @@ final class MotoClipSelectionService
         private readonly VideoReviewDecisionRepositoryInterface $decisions,
         private readonly VideoArtifactRepositoryInterface $artifacts,
         private readonly MotoClipVideo3DService $video3d,
-        private readonly MotoClipSourceService $sources,
     ) {}
 
     /**
@@ -751,47 +751,6 @@ final class MotoClipSelectionService
     }
 
     /**
-     * @return array{stage: array{id: string, content_hash: string}, revision: int, motion: string, mode: string, chosen: ?string, offer: ?array{value: string, available: bool, reason: ?string}, blocked: ?array{code: string, message: string}, history: list<array<string, mixed>>} what the screen "Tham chiếu 3D" shows of the clip of one shot, read for that shot alone without building the clip plan of the film: the approved shot plan its settings form is held to, the revision of its settings, the way and the input chosen now (choices()), the motion reference chosen as its input, the input video_3d as the policy offers it, why its motion reference blocks the clip (MotoClipPlanBuilder::motionReferenceBlocked(), the reason its plan gives) and every attempt of the shot newest first, as panel() lists them in history
-     *
-     * @throws RuntimeException when the release has no execution policy, no shot plan is approved or the approved one is no longer valid, or the shot is not in it
-     */
-    public function motionReference(string $projectId, string $shotId): array
-    {
-        $read = $this->sources->storedChoice($projectId, $shotId);
-        $settings = $read['settings'];
-        $aspect = (string) ($read['source']['context']['aspect_ratio'] ?? '');
-        $models = $this->sources->executionModels($read['execution']);
-        $choices = self::choices(MotoClipPlanBuilder::options($read['execution'], $models, $aspect), $settings, $read['execution']);
-        $own = $this->shotsOf($projectId, null, [$shotId]);
-        $ids = $own->pluck('id');
-        $renders = $this->renders->findProductionVideoRendersOfShotsInCreationOrder($ids)->groupBy('shot_id');
-        $decisions = $this->decisions->findShotDecisions($ids)->groupBy('entity_id');
-        $byId = collect($models)->keyBy('id')->all();
-        $history = [];
-
-        foreach ($own as $revision) {
-            $byRender = $this->decisionsByRender($decisions->get((string) $revision->id, collect()));
-
-            foreach ($renders->get((string) $revision->id, collect()) as $render) {
-                $history[] = $this->renderEntry($projectId, $shotId, $render, $revision, $byRender[(string) $render->id] ?? null, null, $byId);
-            }
-        }
-
-        usort($history, static fn (array $a, array $b): int => [$b['sort'], $b['attempt_no']] <=> [$a['sort'], $a['attempt_no']]);
-
-        return [
-            'stage' => ['id' => (string) $read['source']['stage_id'], 'content_hash' => (string) $read['source']['token']['content_hash']],
-            'revision' => (int) $settings['revision'],
-            'motion' => $choices['motion'],
-            'mode' => $choices['mode'],
-            'chosen' => is_string($settings['source_3d_render_id'] ?? null) ? $settings['source_3d_render_id'] : null,
-            'offer' => collect($choices['inputs'])->firstWhere('value', MotoClipPlanBuilder::VIDEO_3D),
-            'blocked' => $read['video_3d'] === null ? null : MotoClipPlanBuilder::motionReferenceBlocked($read['execution'], $settings, $models, $aspect, MotoClipPlanService::media(), $read['video_3d'], 'Shot '.$shotId),
-            'history' => $history,
-        ];
-    }
-
-    /**
      * @param  array<string, mixed>  $preview
      * @param  array<string, mixed>  $clip  the clip of the shot in the plan built now
      * @param  Collection<int, VideoShot>  $own  every revision of the shot
@@ -847,8 +806,14 @@ final class MotoClipSelectionService
             'model_id' => (string) ($local ? $clip['render']['processor'] : ($clip['render']['model'] ?? '')),
             'resolution' => (string) ($clip['render']['resolution'] ?? ''),
             'aspect_ratio' => (string) ($clip['render']['aspect_ratio'] ?? ''),
-            'duration_seconds' => is_int($clip['render']['duration_ms'] ?? null) ? intdiv($clip['render']['duration_ms'], 1000) : 0,
+            'duration_ms' => is_int($clip['render']['duration_ms'] ?? null) ? $clip['render']['duration_ms'] : 0,
         ];
+        $policy = (array) $preview['plan']['execution_policy'];
+        $options = (array) ($preview['options'] ?? []);
+
+        if ($options !== [] && MotoShotFilmSource::isShot($planRow)) {
+            $options = MotoClipPlanBuilder::options(MotoShotFilmSource::execution($policy, $planRow), $preview['models'], (string) ($preview['source']['context']['aspect_ratio'] ?? ''));
+        }
 
         return [
             'shot_id' => $shotId,
@@ -864,7 +829,7 @@ final class MotoClipSelectionService
             'clip' => $clip,
             'blocked' => $clip['blocked'],
             'settings' => $settings,
-            'choices' => self::choices((array) ($preview['options'] ?? []), $settings, (array) $preview['plan']['execution_policy']),
+            'choices' => self::choices($options, $settings, $policy),
             'cards' => (array) ($input['cards'] ?? []),
             'limit' => (int) ($input['limit'] ?? 0),
             'keyframe' => [
@@ -1060,7 +1025,7 @@ final class MotoClipSelectionService
      * @param  array<string, mixed>  $execution  the execution policy
      * @return array<string, mixed> what the settings form offers: every way of moving and input of the policy, the models and resolutions of the chosen way, each with whether it can be chosen and why not, and the audio rules; nothing the policy lists is left out
      */
-    private static function choices(array $options, array $settings, array $execution): array
+    public static function choices(array $options, array $settings, array $execution): array
     {
         $motion = (string) ($settings['motion_method'] ?? $execution['default_motion_method'] ?? MotoContract::MOTION_AI_VIDEO);
         $mode = (string) ($settings['input_mode'] ?? $execution['default_input_mode'] ?? 'keyframe');

@@ -12,6 +12,7 @@ use App\Video\Media\FfmpegRunner;
 use App\Video\Media\GeminiOmniVideoClient;
 use App\Video\Media\GeminiVeoVideoClient;
 use App\Video\Media\Mp4Probe;
+use App\Video\Media\SandMagiVideoClient;
 use App\Video\Concept\Support\Clock;
 use App\Video\Media\VideoModelRegistry;
 use App\Video\Moto\MotoClipPlanBuilder;
@@ -78,12 +79,17 @@ final class VideoRenderExecutionService
         private readonly VideoProviderSubmissionReceiptRepositoryInterface $receipts,
         private readonly VideoShotRepositoryInterface $videoShots,
         private readonly Container $container,
+        private readonly SandMagiVideoClient $sand,
     ) {}
 
-    /** @return int the lease of the claim a submit holds: the longest time a provider of the video registry may take to answer the submit (Omni or Veo), plus the margin of the video queue, so the answer, a failure or an unknown outcome is still written under the lease that sent it */
+    /** @return int the lease of the claim a submit holds: the longest time a provider of the video registry may take to answer the submit (Omni, Veo, or Sand: every upload of the request within the time they share, the wait for the turn of the create within one window of its limit, and the create), plus the margin of the video queue, so the answer, a failure or an unknown outcome is still written under the lease that sent it; a submit that outlives it stays submitting and is reconciled, never sent again */
     public static function submitLeaseSeconds(): int
     {
-        return VideoQueues::jobTimeout(max((int) config('video.omni.timeout'), (int) config('video.veo.timeout')));
+        return VideoQueues::jobTimeout(max(
+            (int) config('video.omni.timeout'),
+            (int) config('video.veo.timeout'),
+            (int) config('video.sand.upload_timeout') + (int) config('video.sand.rate_limit.window_seconds') + (int) config('video.sand.timeout'),
+        ));
     }
 
     /** @return array{0: bool, 1: string} [$ok, $reason]; a row of a local processor (MotoClipPlanBuilder::LOCAL) is never claimed or sent here: local_processor */
@@ -127,16 +133,20 @@ final class VideoRenderExecutionService
         }
 
         $omni = $this->isOmni($spec);
+        $sand = $this->isSand($spec);
         $entry = $render->render_kind !== 'video' ? null : $this->entryFor($spec);
 
         $blocked = match (true) {
             $render->render_kind !== 'video' => 'render nay khong phai video',
             $entry === null => 'model ngoai registry',
-            ! in_array($spec['provider_payload_version'] ?? null, $omni
-                ? [GeminiOmniVideoClient::PAYLOAD_VERSION, GeminiOmniVideoClient::EDIT_PAYLOAD_VERSION]
-                : [SceneClipDispatchService::PROVIDER_PAYLOAD_VERSION], true)
+            ! in_array($spec['provider_payload_version'] ?? null, match (true) {
+                $omni => [GeminiOmniVideoClient::PAYLOAD_VERSION, GeminiOmniVideoClient::EDIT_PAYLOAD_VERSION, GeminiOmniVideoClient::REFERENCE_VIDEO_PAYLOAD_VERSION],
+                $sand => [SandMagiVideoClient::PAYLOAD_VERSION],
+                default => [SceneClipDispatchService::PROVIDER_PAYLOAD_VERSION],
+            }, true)
                 => 'provider payload contract khong duoc ho tro',
-            $omni !== (($entry['method'] ?? null) === \App\Video\Media\VideoModelRegistry::INTERACTIONS)
+            $omni !== (($entry['method'] ?? null) === VideoModelRegistry::INTERACTIONS)
+                || $sand !== (($entry['method'] ?? null) === VideoModelRegistry::SAND_GENERATIONS)
                 => 'hop dong payload khong khop cach goi cua model',
             ! hash_equals($claim->requestHash, hash('sha256', $claim->renderRequestJson)) => 'request hash lech',
             default => null,
@@ -149,6 +159,10 @@ final class VideoRenderExecutionService
 
         if ($omni) {
             return $this->submitFilm($render, $claim->claimToken, $spec);
+        }
+
+        if ($sand) {
+            return $this->submitSand($render, $claim->claimToken, $spec, $entry);
         }
 
         $source = $this->frame($spec, 'source_artifact');
@@ -253,8 +267,12 @@ final class VideoRenderExecutionService
             $images[] = ['mime' => $image['mime'], 'base64' => $image['base64']];
         }
 
-        if (($spec['provider_payload_version'] ?? null) === GeminiOmniVideoClient::EDIT_PAYLOAD_VERSION) {
+        if (in_array($spec['provider_payload_version'] ?? null, [GeminiOmniVideoClient::EDIT_PAYLOAD_VERSION, GeminiOmniVideoClient::REFERENCE_VIDEO_PAYLOAD_VERSION], true)) {
             return $this->submitEdit($render, $claimToken, $spec, $images);
+        }
+
+        if (isset($spec['source_video']) || isset($spec['reference_video'])) {
+            return $this->failOrLose((string) $render->id, $claimToken, RenderFailureClass::INVALID_REQUEST, 'precondition_failed', 'request chi gui anh nhung co dong bang video — khong gui.');
         }
 
         try {
@@ -270,7 +288,9 @@ final class VideoRenderExecutionService
     /**
      * An Omni video edit: the frozen source video is read again and must still be the pinned bytes, and the motion reference it is must still be the approved one of its shot with the sources of its 3D model and plan unchanged (motionReferenceRefusal(), before anything is uploaded or sent); it goes up through the Files API (resumable upload, then waited for until ACTIVE, an expired or vanished file uploaded once more) or inline when the request froze that, and the edit is sent once with it, the identity images and the prompt. Nothing is sent twice: an ambiguous answer is left to the reconciliation of the render, as for every Omni submit. The file the upload made is recorded with the answer, so the receipt says which video the job read.
      *
-     * @param  array<string, mixed>  $spec  the frozen request (EDIT_PAYLOAD_VERSION)
+     * A request of REFERENCE_VIDEO_PAYLOAD_VERSION goes the same way with the same checks, its reference video being that very source file: it must name the frozen source by hash and path with no processor, go through the Files API, and carry the length and the task of a reference to video; its body is the reference video body, never the edit body nor the images-only one.
+     *
+     * @param  array<string, mixed>  $spec  the frozen request (EDIT_PAYLOAD_VERSION or REFERENCE_VIDEO_PAYLOAD_VERSION)
      * @param  list<array{mime: string, base64: string}>  $images  the identity images it froze, read again
      * @return array{0: bool, 1: string}
      */
@@ -291,6 +311,14 @@ final class VideoRenderExecutionService
             return $this->failOrLose($renderId, $claimToken, RenderFailureClass::ARTIFACT_INTEGRITY, 'source_video_changed', 'video nguon khac hash da dong bang — khong gui.');
         }
 
+        $reference = ($spec['provider_payload_version'] ?? null) === GeminiOmniVideoClient::REFERENCE_VIDEO_PAYLOAD_VERSION;
+        $planned = (array) ($spec['reference_video'] ?? []);
+
+        if ($reference !== isset($spec['reference_video']) || ($reference && (($planned['sha256'] ?? null) !== ($video['sha256'] ?? null) || ($planned['path'] ?? null) !== $path || ($planned['processor'] ?? null) !== null
+            || ($spec['video_transport'] ?? null) !== GeminiOmniVideoClient::VIDEO_FILES_API || ! is_string($spec['response_duration'] ?? null) || ($spec['task'] ?? null) !== GeminiOmniVideoClient::REFERENCE_VIDEO_TASK))) {
+            return $this->failOrLose($renderId, $claimToken, RenderFailureClass::INVALID_REQUEST, 'precondition_failed', 'video tham chieu cua request khong khop hop dong payload '.($spec['provider_payload_version'] ?? '').' — khong gui.');
+        }
+
         $refused = $this->motionReferenceRefusal($spec);
 
         if ($refused !== null) {
@@ -307,7 +335,7 @@ final class VideoRenderExecutionService
         $sent = ['mime' => $mime, 'base64' => base64_encode($bytes)];
         $file = null;
 
-        if (($spec['video_transport'] ?? null) !== GeminiOmniVideoClient::VIDEO_INLINE) {
+        if ($reference || ($spec['video_transport'] ?? null) !== GeminiOmniVideoClient::VIDEO_INLINE) {
             $file = $this->uploadedVideo($spec, $bytes, $mime, $renderId);
 
             if (! $file['ok']) {
@@ -327,7 +355,7 @@ final class VideoRenderExecutionService
             return [false, 'lease_lost_before_submit'];
         }
 
-        $result = $this->omni->submit($this->target($spec), GeminiOmniVideoClient::specEditPayload($spec, $sent, $images));
+        $result = $this->omni->submit($this->target($spec), $reference ? GeminiOmniVideoClient::specReferenceVideoPayload($spec, $sent, $images) : GeminiOmniVideoClient::specEditPayload($spec, $sent, $images));
         $result['response'] = (array) $result['response'] + ['source_video_file' => [
             'transport' => $file === null ? GeminiOmniVideoClient::VIDEO_INLINE : GeminiOmniVideoClient::VIDEO_FILES_API,
             'name' => $file['name'] ?? null,
@@ -341,9 +369,137 @@ final class VideoRenderExecutionService
     }
 
     /**
+     * A MAGI-2 clip: the reference video made for it, its source video and every identity image are read again and must still be the pinned bytes, the reference video must name that source, and the motion reference must still be the approved one of its shot with the sources of its 3D model and plan unchanged (motionReferenceRefusal()) — all before anything is uploaded. The render is preparing while the reference video and the images go up as Sand assets in their order, each waiting for its turn in the limit Sand keeps for the organization, and the asset ids are kept on the attempt as each upload answers (RenderAttemptService::recordUploadedAssets()); a worker that stops there leaves a render the lease recovery puts back to retry, since no generation can exist yet. The turn of the create is waited for while still preparing; only then is the render submitting and the generation created once. An answer lost after the create is ambiguous and left to the reconciliation of the render, never sent again. The claim lease covers every step (submitLeaseSeconds()), so it is not renewed between them. The first poll comes after the pace of Sand (pacePoll()).
+     *
+     * @param  array<string, mixed>  $spec  the frozen request (SandMagiVideoClient::PAYLOAD_VERSION)
+     * @param  array<string, mixed>  $entry  the registry entry of the model
+     * @return array{0: bool, 1: string}
+     */
+    private function submitSand(VideoRender $render, string $claimToken, array $spec, array $entry): array
+    {
+        $renderId = (string) $render->id;
+        $reference = (array) ($spec['reference_video'] ?? []);
+        $source = (array) ($spec['source_video'] ?? []);
+        $video = $this->pinnedBytes($reference);
+        $original = $this->pinnedBytes($source);
+        $problem = match (true) {
+            is_array($video) => 'video tham chieu MAGI-2: '.$video['error'],
+            is_array($original) => 'video nguon cua video tham chieu MAGI-2: '.$original['error'],
+            default => null,
+        };
+
+        if ($problem !== null) {
+            return $this->failOrLose($renderId, $claimToken, RenderFailureClass::ARTIFACT_INTEGRITY, 'reference_video_invalid', $problem.' — khong gui.');
+        }
+
+        if (($reference['source'] ?? null) !== ['render_id' => (string) ($source['render_id'] ?? ''), 'sha256' => (string) ($source['sha256'] ?? '')]) {
+            return $this->failOrLose($renderId, $claimToken, RenderFailureClass::INVALID_REQUEST, 'reference_video_unpinned', 'video tham chieu MAGI-2 khong ghi dung video nguon da dong bang — khong gui.');
+        }
+
+        $media = [['type' => SandMagiVideoClient::REFERENCE_VIDEO, 'bytes' => $video, 'mime' => (string) ($reference['mime'] ?? ''), 'filename' => 'reference-'.$renderId.'.mp4', 'sha256' => (string) $reference['sha256']]];
+
+        foreach ((array) ($spec['references'] ?? []) as $index => $image) {
+            $bytes = $this->pinnedBytes(is_array($image) ? $image : []);
+
+            if (! is_string($bytes)) {
+                return $this->failOrLose($renderId, $claimToken, RenderFailureClass::ARTIFACT_INTEGRITY, 'reference_invalid', 'anh tham chieu '.($index + 1).': '.$bytes['error']);
+            }
+
+            $media[] = ['type' => SandMagiVideoClient::REFERENCE_IMAGE, 'bytes' => $bytes, 'mime' => (string) $image['mime'], 'filename' => 'image-'.($index + 1).($image['mime'] === 'image/png' ? '.png' : '.jpg'), 'sha256' => (string) $image['sha256']];
+        }
+
+        $refused = $this->motionReferenceRefusal($spec);
+
+        if ($refused !== null) {
+            return $this->failOrLose($renderId, $claimToken, RenderFailureClass::INVALID_REQUEST, $refused['code'], $refused['message']);
+        }
+
+        try {
+            $this->attempts->markPreparing($renderId, $claimToken);
+        } catch (Throwable) {
+            return [false, 'lease_lost_before_submit'];
+        }
+
+        $uploadDeadline = $this->sand->uploadDeadline();
+        $assets = [];
+
+        foreach ($media as $index => $item) {
+            $uploaded = $this->sand->uploadAsset($item, $uploadDeadline);
+
+            if ($uploaded['asset_id'] === null) {
+                return $this->failOrLose($renderId, $claimToken, $uploaded['failure'] ?? RenderFailureClass::INTERNAL, 'upload_failed', 'Tải tệp thứ '.($index + 1).'/'.count($media).' lên Sand thất bại: '.$uploaded['error'].' — chưa tạo generation, không tốn phí.'.($assets === [] ? '' : ' Asset đã tải: '.implode(', ', array_column($assets, 'asset_id')).'.'));
+            }
+
+            $assets[] = ['type' => $item['type'], 'sha256' => $item['sha256'], 'bytes' => strlen($item['bytes']), 'asset_id' => $uploaded['asset_id']];
+
+            try {
+                $this->attempts->recordUploadedAssets($renderId, $claimToken, $assets);
+            } catch (Throwable) {
+                return [false, 'lease_lost_before_submit'];
+            }
+        }
+
+        $createDeadline = $this->sand->createDeadline();
+        $turn = $this->sand->reserveCreate($createDeadline);
+
+        if ($turn !== null) {
+            return $this->failOrLose($renderId, $claimToken, RenderFailureClass::RATE_LIMIT, 'create_rate_limited', $turn.' — chưa tạo generation, không tốn phí. Asset đã tải: '.implode(', ', array_column($assets, 'asset_id')).'.');
+        }
+
+        try {
+            $this->attempts->markSubmitting($renderId, $claimToken);
+        } catch (Throwable) {
+            return [false, 'lease_lost_before_submit'];
+        }
+
+        $accepted = $this->accepted($render, $claimToken, $this->sand->create($entry, [
+            'text' => (string) ($spec['compiled_prompt']['prompt'] ?? ''),
+            'duration' => (int) $spec['duration_seconds'],
+            'aspect_ratio' => (string) $spec['aspect_ratio'],
+            'resolution' => (string) $spec['resolution'],
+            'generate_audio' => (bool) $spec['generate_audio'],
+            'enhance_prompt' => (bool) $spec['enhance_prompt'],
+        ], $assets, $createDeadline));
+
+        if ($accepted[0]) {
+            $this->pacePoll($renderId);
+        }
+
+        return $accepted;
+    }
+
+    /**
+     * @param  array<string, mixed>  $file  a file a request froze: its disk, path and hash
+     * @return string|array{error: string} its bytes read again, or why they are not the ones pinned: a disk outside the allowed ones, a file gone, or another hash
+     */
+    private function pinnedBytes(array $file): string|array
+    {
+        $disk = (string) ($file['disk'] ?? '');
+        $path = (string) ($file['path'] ?? '');
+
+        if (! in_array($disk, (array) config('video.veo.source_disks', ['video_artifacts']), true) || $path === '' || ! $this->storage->disk($disk)->exists($path)) {
+            return ['error' => 'file khong con tren disk duoc phep: '.$path];
+        }
+
+        $bytes = (string) $this->storage->disk($disk)->get($path);
+
+        return hash_equals((string) ($file['sha256'] ?? ''), hash('sha256', $bytes)) ? $bytes : ['error' => 'file khac hash da dong bang: '.$path];
+    }
+
+    /**
+     * @param  int  $retryAfter  the seconds Sand or its shared limit asked to wait, when longer than the pace
+     * @return void the next poll of a Sand generation set to the pace of Sand: poll_seconds from now, or $retryAfter when longer, plus up to poll_jitter_seconds, so generations started together are not asked together
+     */
+    private function pacePoll(string $renderId, int $retryAfter = 0): void
+    {
+        $seconds = max(1, (int) config('video.sand.poll_seconds', 20), $retryAfter) + random_int(0, max(0, (int) config('video.sand.poll_jitter_seconds', 0)));
+        $this->renders->postponeNextPoll($renderId, $this->clock->now()->modify('+'.$seconds.' seconds'));
+    }
+
+    /**
      * The check a worker makes on the source video of an edit before anything goes to the provider. The row may have waited in the queue or for a later attempt since the click that made it, and the sources of the 3D model and 3D plan its motion reference was exported from may have changed meanwhile: the reference is read again strictly (MotoClipVideo3DService::refusal(), which reads the approved sources of the shot and of the model again and marks the records that are behind them). That read and its marks are made here, outside any database transaction and before the failure of the render is written in its own, so the marks stay whatever becomes of that failure. The service is taken from the container at this moment: the 3D module that answers the approval is itself built on this service.
      *
-     * @param  array<string, mixed>  $spec  the frozen request (EDIT_PAYLOAD_VERSION): moto_clip names the project, the shot and the pin of the reference (source_video)
+     * @param  array<string, mixed>  $spec  the frozen request (EDIT_PAYLOAD_VERSION or REFERENCE_VIDEO_PAYLOAD_VERSION): moto_clip names the project, the shot and the pin of the reference (source_video)
      * @return ?array{code: string, message: string} null when the reference may be sent; else the failure code and the reason in Vietnamese: motion_reference_stale with what changed, another reason of MotoClipVideo3DService::reference(), motion_reference_changed, motion_reference_unpinned for a request that does not name what it edits, or motion_reference_check_failed when the check itself could not be made. Nothing is sent on any of them
      */
     private function motionReferenceRefusal(array $spec): ?array
@@ -506,7 +662,13 @@ final class VideoRenderExecutionService
     /** @param array<string, mixed> $spec */
     private function isOmni(array $spec): bool
     {
-        return $this->isFilm($spec) || in_array($spec['provider_payload_version'] ?? null, [GeminiOmniVideoClient::PAYLOAD_VERSION, GeminiOmniVideoClient::EDIT_PAYLOAD_VERSION], true);
+        return $this->isFilm($spec) || in_array($spec['provider_payload_version'] ?? null, [GeminiOmniVideoClient::PAYLOAD_VERSION, GeminiOmniVideoClient::EDIT_PAYLOAD_VERSION, GeminiOmniVideoClient::REFERENCE_VIDEO_PAYLOAD_VERSION], true);
+    }
+
+    /** @param array<string, mixed> $spec */
+    private function isSand(array $spec): bool
+    {
+        return ! $this->isFilm($spec) && ($spec['provider_payload_version'] ?? null) === SandMagiVideoClient::PAYLOAD_VERSION;
     }
 
     /**
@@ -521,7 +683,7 @@ final class VideoRenderExecutionService
         );
     }
 
-    /** @return array{0: bool, 1: string} [$ok, $reason]; a row of a local processor has no provider job to ask for: not_running */
+    /** @return array{0: bool, 1: string} [$ok, $reason]; a row of a local processor has no provider job to ask for: not_running. A Sand generation is asked at the pace of Sand and within the limit Sand keeps for the organization — a call before its next poll is due asks nothing and reads it as running, a question that must wait for its turn or that Sand refused with a 429 moves the next poll after the wait —, ends in the cancelled state the render has (provider_canceled) when Sand canceled it. The file of every provider — Sand, Omni and Veo — is fetched while the row still reads as running, so a download the network breaks, cuts or runs past its deadline (or a 429 or 5xx of the file host) leaves nothing behind and is asked again of the same job at the next poll, with the address that poll reads, instead of failing a paid job or making a new one (download_retry_later) */
     public function poll(string $renderId): array
     {
         $render = $this->renders->findRenderOrFail($renderId);
@@ -548,17 +710,27 @@ final class VideoRenderExecutionService
             return [false, 'model_gone_from_registry'];
         }
 
+        $sand = $this->isSand($spec);
+
+        if ($sand && $render->execution_status === RenderStatus::PROVIDER_RUNNING && $render->provider_next_poll_at !== null && $render->provider_next_poll_at > $this->clock->now()) {
+            return [true, 'provider_running'];
+        }
+
         $token = (string) Str::uuid();
         $render = $this->provider->claimPoll($render, $token, self::WORKER);
 
-        $poll = $this->isOmni($spec)
-            ? $this->omni->poll($this->target($spec), (string) $render->provider_job_id)
-            : $this->veo->poll($this->target($spec), (string) $render->provider_job_id);
+        $poll = match (true) {
+            $sand => $this->sand->poll((array) $entry, (string) $render->provider_job_id),
+            $this->isOmni($spec) => $this->omni->poll($this->target($spec), (string) $render->provider_job_id),
+            default => $this->veo->poll($this->target($spec), (string) $render->provider_job_id),
+        };
 
         if (! $poll['ok'] && ! $poll['done'] && in_array($poll['failure'], self::POLL_RETRY_LATER, true)) {
-            $this->provider->markStillRunning($render, $token, $poll['response']);
+            return $this->stillRunning($render, $token, $poll['response'], $sand, 'poll_retry_later', false, (int) ($poll['retry_after'] ?? 0));
+        }
 
-            return [false, 'poll_retry_later'];
+        if ($sand && ($poll['status'] ?? null) === 'canceled') {
+            return $this->cancelOrLose($render, $token, $poll['response'], (string) $poll['error']);
         }
 
         if (! $poll['ok']) {
@@ -566,9 +738,7 @@ final class VideoRenderExecutionService
         }
 
         if (! $poll['done']) {
-            $this->provider->markStillRunning($render, $token, $poll['response']);
-
-            return [true, 'provider_running'];
+            return $this->stillRunning($render, $token, $poll['response'], $sand, 'provider_running', true);
         }
 
         if ($poll['video_uri'] === null) {
@@ -576,7 +746,82 @@ final class VideoRenderExecutionService
                 'no_video_sample', 'operation xong nhung khong co video nao trong response.');
         }
 
-        return $this->writeArtifact($render, $token, $spec, (string) $poll['video_uri'], $poll['response']);
+        if (! $this->renew($render->id, $token, $sand ? self::sandDownloadLeaseSeconds() : self::geminiDownloadLeaseSeconds())) {
+            return [false, 'lease_lost_before_artifact'];
+        }
+
+        $path = 'video/'.$render->id.'/clip.mp4';
+        $file = match (true) {
+            $sand => $this->sand->download((string) $poll['video_uri'], $path),
+            $this->isOmni($spec) => $this->omni->download((string) $poll['video_uri'], $path),
+            default => $this->veo->download((string) $poll['video_uri'], $path),
+        };
+
+        if (! $file['ok'] && in_array($file['failure'], self::POLL_RETRY_LATER, true)) {
+            return $this->stillRunning($render, $token, $poll['response'], $sand, 'download_retry_later', false);
+        }
+
+        if (! $file['ok']) {
+            return $this->failOrLose($render->id, $token, $file['failure'], 'download_failed', (string) $file['error']);
+        }
+
+        return $this->writeArtifact($render, $token, $spec, $poll['response'], $file, $path);
+    }
+
+    /** @return int the lease an Omni or Veo poll holds while GeminiVeoVideoClient::download() fetches the file: it starts no request and takes no part of the body past its shared deadline (video.veo.timeout), and each wait on the network is bounded by the time its request was given, at most that deadline, so the download ends before twice it; plus the margin of the video queue */
+    private static function geminiDownloadLeaseSeconds(): int
+    {
+        return VideoQueues::jobTimeout(2 * (int) config('video.veo.timeout'));
+    }
+
+    /** @return int the lease a Sand poll holds while it downloads the file: SandMagiVideoClient::download() starts no request and takes no part of the body past its shared deadline (video.sand.upload_timeout), and each wait on the network is bounded by the time its request was given, at most that deadline, so the download ends before twice it; plus the margin of the video queue */
+    private static function sandDownloadLeaseSeconds(): int
+    {
+        return VideoQueues::jobTimeout(2 * (int) config('video.sand.upload_timeout'));
+    }
+
+    /** @return int the lease a worker holds while it measures and decodes a downloaded file whole (checkClipFile()): the longest ffmpeg may run (video.veo.ffmpeg_timeout) plus the margin of the video queue */
+    private static function checkLeaseSeconds(): int
+    {
+        return VideoQueues::jobTimeout((int) config('video.veo.ffmpeg_timeout', 600));
+    }
+
+    /**
+     * @param  array<string, mixed>  $response  what the poll answered
+     * @param  bool  $sand  the render is a Sand generation, whose next poll keeps the pace of Sand (pacePoll())
+     * @param  int  $retryAfter  the seconds Sand or its shared limit asked to wait before the next question, 0 when none
+     * @return array{0: bool, 1: string} the render left running for a later poll, with $reason
+     */
+    private function stillRunning(VideoRender $render, string $token, array $response, bool $sand, string $reason, bool $ok, int $retryAfter = 0): array
+    {
+        $this->provider->markStillRunning($render, $token, $response);
+
+        if ($sand) {
+            $this->pacePoll((string) $render->id, $retryAfter);
+        }
+
+        return [$ok, $reason];
+    }
+
+    /**
+     * @param  array<string, mixed>  $response  the answer that names the generation canceled
+     * @return array{0: bool, 1: string} the render ended in the cancelled state the render already has (provider_canceled), or the lease lost before it could be written
+     */
+    private function cancelOrLose(VideoRender $render, string $token, array $response, string $message): array
+    {
+        try {
+            $this->provider->markProviderCanceled($render, $token, $response, 'provider_canceled', $message);
+        } catch (Throwable $e) {
+            Log::warning('Không ghi được trạng thái huỷ của generation: lượt đã mất quyền ghi', [
+                'render_id' => (string) $render->id,
+                'message' => $message,
+                'cause' => $e->getMessage(),
+            ]);
+
+            return [false, 'lease_lost_before_cancel'];
+        }
+
+        return [false, 'provider_canceled'];
     }
 
     /**
@@ -609,10 +854,11 @@ final class VideoRenderExecutionService
         return [false, $reason];
     }
 
-    private function renew(string $renderId, string $token): bool
+    /** @param  ?int  $seconds  how long the lease must run for the step that follows; null keeps the usual lease of RenderLeaseService */
+    private function renew(string $renderId, string $token, ?int $seconds = null): bool
     {
         try {
-            $this->lease->heartbeat($renderId, $token, self::WORKER);
+            $this->lease->heartbeat($renderId, $token, self::WORKER, $seconds);
         } catch (Throwable) {
             return false;
         }
@@ -732,32 +978,30 @@ final class VideoRenderExecutionService
     /**
      * @param  array<string, mixed>  $spec
      * @param  array<string, mixed>  $pollResponse
-     * @return array{0: bool, 1: string}
+     * @param  array{sha256: string, bytes: int, mime: string, local_path: string}  $file  the file poll() already fetched from the job, on the video disk at $path with a local copy; a download that failed never comes here, so a job whose file could not be fetched is still running and asked again
+     * @param  string  $path  where the file is on the video disk: video/{render id}/clip.mp4
+     * @return array{0: bool, 1: string} the render taken to artifact_writing and judged; the lease is held for checkLeaseSeconds() from here on, so the whole decode runs under it, and a lease lost on the way leaves no file behind
      */
     private function writeArtifact(
         VideoRender $render,
         string $token,
         array $spec,
-        string $uri,
         array $pollResponse,
+        array $file,
+        string $path,
     ): array {
-        $render = $this->provider->markArtifactWriting($render, $token, $pollResponse);
+        $dir = dirname($path);
 
-        if (! $this->renew($render->id, $token)) {
-            return [false, 'lease_lost_before_artifact'];
+        try {
+            $render = $this->provider->markArtifactWriting($render, $token, $pollResponse);
+        } catch (Throwable $e) {
+            @unlink((string) $file['local_path']);
+            $this->storage->disk((string) config('video.veo.disk'))->delete($path);
+
+            throw $e;
         }
 
-        $dir = 'video/'.$render->id;
-        $path = $dir.'/clip.mp4';
-        $file = $this->isOmni($spec) ? $this->omni->download($uri, $path) : $this->veo->download($uri, $path);
-
-        if (! $file['ok']) {
-            return $this->failOrLose($render->id, $token, $file['failure'], 'download_failed', (string) $file['error']);
-        }
-
-        // Tai xong moi biet mat bao lau. Lease chet trong luc do la mat quyen ghi,
-        // va thu vua tai ve phai bi don di chu khong duoc de lai tren dia.
-        if (! $this->renew($render->id, $token)) {
+        if (! $this->renew($render->id, $token, self::checkLeaseSeconds())) {
             @unlink((string) $file['local_path']);
             $this->storage->disk((string) config('video.veo.disk'))->delete($path);
 

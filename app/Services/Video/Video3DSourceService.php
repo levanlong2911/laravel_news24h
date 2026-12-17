@@ -10,6 +10,7 @@ use App\Repositories\Interfaces\Video3DModelRepositoryInterface;
 use App\Repositories\Interfaces\VideoDesignImageRepositoryInterface;
 use App\Services\Video\ModelSheet\ModelSheetService;
 use App\Services\Video\Script\ScriptSourceService;
+use App\Video\Moto\MotoCharacterPlanner;
 use App\Video\Moto\MotoDesign;
 use App\Video\Moto3D\Moto3DCoordinates;
 use App\Video\Superyacht\Support\CanonicalJson;
@@ -48,6 +49,9 @@ class Video3DSourceService
 
     /** @var string the chain of the approved script: its token and the characters of its document (read only for a shot that shows a person) */
     public const CHAIN_SCRIPT = 'script';
+
+    /** @var string the mark of a run of reads made for a page: every chain is read as it is stored (storedChain()); its value is whether the requirements of a film shot are left out (forDisplay()) */
+    private const STORED = 'stored';
 
     /** @var string the version of what forExecution() adds to the sources of a shot for the execution draft */
     public const EXECUTION_INPUTS = 'moto-3d-execution-inputs-v1';
@@ -170,6 +174,32 @@ class Video3DSourceService
 
                 return $this->shotSources($projectId, $shotId, $read);
             });
+        });
+    }
+
+    /**
+     * The sources of one shot as the screen shows them, derived by the code forShot() runs — the same value, with the same
+     * source_fingerprint — from what the approved runs and choices stored (storedChain()): no run is evaluated again, no file is read
+     * and the set of a film shot is not laid out (its shot carries no film_set). What a film shot asks of the 3D libraries
+     * (Moto3DFilmShotSource::requirements()) is looked at only while no plan performs these very sources in full: such a plan met
+     * it all. Every step that plans, approves, exports or sends reads forShot() or forExecution().
+     *
+     * @param  list<?string>  $performed  the source_fingerprint of every plan of the shot that performs it in full
+     * @return array<string, mixed> forShot()
+     */
+    public function forDisplay(string $projectId, string $shotId, array $performed): array
+    {
+        return ModelSheetService::readOnce(function () use ($projectId, $shotId, $performed): array {
+            $read = [self::STORED => ['value' => true]];
+            $sources = $this->shotSources($projectId, $shotId, $read);
+
+            if (! isset($sources['requirements']) || in_array($sources['source_fingerprint'], $performed, true)) {
+                return $sources;
+            }
+
+            $read[self::STORED] = ['value' => false];
+
+            return $this->shotSources($projectId, $shotId, $read);
         });
     }
 
@@ -376,7 +406,16 @@ class Video3DSourceService
     {
         $plan = $approved['plan'];
         $source = \App\Video\Moto3D\Moto3DFilmShotSource::class;
-        $requirements = $source::requirements($shot, $plan);
+        ['shot' => $shot, 'faults' => $shapeFaults] = \App\Video\Moto3D\Moto3DFilmShotAdapter::normalized($shot);
+        $requirements = ($read[self::STORED]['value'] ?? false) ? [] : $source::requirements($shot, $plan);
+
+        foreach ($shapeFaults as $fault) {
+            $requirements[] = $source::requirement('source_shape', $fault['path'], 'layout', 'missing', "{$fault['path']}: cần {$fault['expected']}, nguồn cho {$fault['actual']} — {$fault['resolution']}");
+        }
+
+        if ($shapeFaults !== []) {
+            $shot[\App\Video\Moto3D\Moto3DFilmShotAdapter::SHAPE_FAULTS] = $shapeFaults;
+        }
         [$model, $modelProblem] = $this->chain($projectId, self::CHAIN_MODEL, $read);
         $assets = [];
         $stale = false;
@@ -415,8 +454,8 @@ class Video3DSourceService
         $assets = [...$assets, ...$plates, ...$people];
         $requirements = [...$requirements, ...$plateRequirements, ...$peopleRequirements];
         $open = array_values(array_filter($requirements, static fn (array $row): bool => $row['state'] !== 'ready'));
-        $missing = array_values(array_column(array_filter($open, static fn (array $row): bool => in_array($row['code'], ['film_profile', 'model'], true)), 'message'));
-        $gaps = array_values(array_column(array_filter($open, static fn (array $row): bool => ! in_array($row['code'], ['film_profile', 'model'], true)), 'message'));
+        $missing = array_values(array_column(array_filter($open, static fn (array $row): bool => in_array($row['code'], ['film_profile', 'model', 'source_shape'], true)), 'message'));
+        $gaps = array_values(array_column(array_filter($open, static fn (array $row): bool => ! in_array($row['code'], ['film_profile', 'model', 'source_shape'], true)), 'message'));
         $scene = collect($plan['content']['scene_plan']['scenes'])->firstWhere('id', $shot['scene']);
         $environment = CanonicalJson::hash(['location' => $shot['location'], 'place' => $shot['environment']['place'] ?? null]);
         $characters = array_values(array_map(static fn (array $asset): array => ['id' => substr($asset['semantic_ref'], 10), 'artifact_id' => $asset['artifact_id'], 'sha256' => $asset['sha256'], 'code' => $asset['image_code']], $people));
@@ -429,7 +468,7 @@ class Video3DSourceService
         $shot['results_policy'] = $source::resultsPolicy($plan);
         $location = $shot['environment']['place'];
 
-        if (is_array($model) && ! $stale) {
+        if (is_array($model) && ! $stale && ! isset($read[self::STORED])) {
             $filmSet = \App\Video\Moto3D\Moto3DFilmSet::forShot($shot, $model, (array) ($plan['shots'] ?? []));
             $location = $filmSet['location'];
             $shot['film_set'] = array_diff_key($filmSet, ['location' => true]);
@@ -550,9 +589,10 @@ class Video3DSourceService
     }
 
     /**
+     * @param  bool  $checked  whether the approved sources the model was built from are read again and held to it; false for a page that only shows the model
      * @return array{0: ?array{id: string, sha256: string, status: string, lock_version: int, manifest: array<string, mixed>}, 1: ?string} the 3D model in use when it is approved and its sources still hold, else why there is none
      */
-    public function modelInUse(string $projectId): array
+    public function modelInUse(string $projectId, bool $checked = true): array
     {
         if (($offline = Video3DTaskSupport::offline()) !== null) {
             return [null, $offline];
@@ -564,17 +604,19 @@ class Video3DSourceService
             return [null, 'Chưa có Mô hình Moto 3D đã duyệt — tạo và duyệt ở khối "Mô hình Moto 3D" của màn Tham chiếu 3D trước.'];
         }
 
-        if ($record->status !== Video3DModel::STATUS_APPROVED || ! is_array($record->manifest_json)) {
+        $manifest = $record->manifest_json;
+
+        if ($record->status !== Video3DModel::STATUS_APPROVED || ! is_array($manifest)) {
             return [null, 'Mô hình Moto 3D đang dùng (revision '.$record->revision.') cần cập nhật vì nguồn đã đổi — tạo lại và duyệt ở màn Tham chiếu 3D.'];
         }
 
-        $current = $this->forModel($projectId);
+        $current = $checked ? $this->forModel($projectId) : null;
 
-        if (! $current['ready'] || ! hash_equals((string) $current['source_fingerprint'], (string) $record->source_fingerprint)) {
+        if ($current !== null && (! $current['ready'] || ! hash_equals((string) $current['source_fingerprint'], (string) $record->source_fingerprint))) {
             return [null, 'Nguồn của Mô hình Moto 3D đang dùng (revision '.$record->revision.') đã đổi — tạo lại và duyệt mô hình ở màn Tham chiếu 3D.'];
         }
 
-        return [['id' => (string) $record->id, 'sha256' => (string) $record->model_sha256, 'status' => (string) $record->status, 'lock_version' => (int) $record->lock_version, 'manifest' => (array) $record->manifest_json], null];
+        return [['id' => (string) $record->id, 'sha256' => (string) $record->model_sha256, 'status' => (string) $record->status, 'lock_version' => (int) $record->lock_version, 'manifest' => $manifest], null];
     }
 
     /**
@@ -807,7 +849,7 @@ class Video3DSourceService
     {
         if (! isset($read[$name])) {
             try {
-                $read[$name] = ['value' => $this->readChain($projectId, $name)];
+                $read[$name] = ['value' => isset($read[self::STORED]) ? $this->storedChain($projectId, $name, $read) : $this->readChain($projectId, $name)];
             } catch (RuntimeException $e) {
                 $read[$name] = ['error' => $e];
             }
@@ -818,6 +860,43 @@ class Video3DSourceService
         }
 
         return $read[$name]['value'];
+    }
+
+    /**
+     * readChain() of a chain the sources of a shot need, from what the approved run and choices stored (forDisplay()).
+     *
+     * @param  array<string, array{value?: mixed, error?: RuntimeException}>  $read  shotSources()
+     *
+     * @throws RuntimeException when the chain has nothing in use
+     */
+    private function storedChain(string $projectId, string $name, array &$read): mixed
+    {
+        if ($name === self::CHAIN_SHOTS) {
+            return $this->shots->storedSource($projectId);
+        }
+
+        if ($name === self::CHAIN_SET) {
+            return $this->locations->storedSource($projectId);
+        }
+
+        if ($name === self::CHAIN_MODEL) {
+            return $this->modelInUse($projectId, false);
+        }
+
+        $approved = $this->chain($projectId, self::CHAIN_SHOTS, $read);
+        $shots = array_values((array) ($approved['plan']['shots'] ?? []));
+
+        if ($name === self::CHAIN_CHARACTERS) {
+            $plan = MotoCharacterPlanner::planFor($shots, (array) ($approved['context']['characters'] ?? []), MotoCharacterPlanner::settingsFor($shots), $approved['metadata']);
+
+            return ['cells' => array_column((array) $plan['cells'], null, 'id'), 'held' => $this->characters->approvedMasterCells($projectId, $plan)];
+        }
+
+        return match ($name) {
+            self::CHAIN_SCENES => ['token' => (array) ($approved['source']['scenes'] ?? []), 'plan' => ['scenes' => array_map(static fn (array $shot): array => ['id' => $shot['scene'] ?? null], $shots)]],
+            self::CHAIN_SCRIPT => ['token' => (array) ($approved['metadata'][ScriptSourceService::SELECTION_KEY] ?? throw new RuntimeException('Dự án chưa có kịch bản đã duyệt.')), 'characters' => []],
+            default => $this->readChain($projectId, $name),
+        };
     }
 
     /**

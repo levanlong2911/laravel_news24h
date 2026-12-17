@@ -50,7 +50,7 @@ final class MotoShotFilmPrompt
         ];
     }
 
-    public static function clip(array $shot, array $pinned, array $opening, array $sound, string $fingerprint, int $max, string $format, ?array $execution): array
+    public static function clip(array $shot, array $pinned, array $opening, array $sound, string $fingerprint, int $max, string $format, ?array $execution, bool $holdClosed = false): array
     {
         $input = (array) $pinned['input'];
         $duration = (int) $shot['timeline']['duration_ms'];
@@ -84,7 +84,8 @@ final class MotoShotFilmPrompt
             'format' => MotoContract::CLIP_PROMPT_FORMAT, 'input_format' => $format, 'shot_format' => $shot['format'],
             'adapter_rules_version' => self::rulesVersion($shot),
             'shot_id' => $shot['id'], 'source_fingerprint' => $fingerprint, 'source_ids' => array_keys($map), 'internal_ids' => $ids, 'sound_policy' => $sound, 'max_prompt_chars' => $max,
-            'timing_lines' => ['camera' => array_map(static fn (array $segment): array => [$segment['start_ms'], $segment['end_ms']], $shot['camera']['path']), 'action' => array_map(static fn (array $action): array => [$action['start_ms'], $action['end_ms']], $shot['actions'])],
+            'timing_lines' => ['camera' => array_map(static fn (array $segment): array => [$segment['start_ms'], $segment['end_ms']], $shot['camera']['path']), 'action' => array_map(static fn (array $action): array => [$action['start_ms'], $action['end_ms']], $shot['actions'])]
+                + (in_array($format, MotoClipPrompt::RENDER_FORMATS, true) ? MotoClipPrompt::holdLines($execution, $holdClosed) : []),
         ]];
     }
 

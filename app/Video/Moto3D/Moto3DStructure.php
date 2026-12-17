@@ -6,10 +6,6 @@ namespace App\Video\Moto3D;
 
 use App\Video\Inspiration\PhaseOneEvidence;
 
-/**
- * What both 3D checks read the same way: the released schema with its values (types, enums, ranges), the values code
- * fixed in a draft, and the numbers of a document. Structure only: no text of an answer is ever judged.
- */
 final class Moto3DStructure
 {
     /** @var float how far a fixed number may move and still be the number given (a JSON round trip only) */
@@ -40,15 +36,6 @@ final class Moto3DStructure
     private static array $schemas = [];
 
     /**
-     * The one way a 3D model or a 3D plan leaves PHP as JSON. A record gives its document as PHP arrays, which no longer tell an
-     * empty JSON object from an empty list; the released schema of the document does. The schema is walked beside the value
-     * ($ref, properties, additionalProperties, items, prefixItems, allOf, oneOf, anyOf, if/then/else): an empty value where the
-     * schema takes an object and no list becomes an empty object; an empty value where it takes a list, or both, or says
-     * nothing, stays an empty list; a value that is not empty keeps the form PHP gives it, and every number, string, boolean
-     * and null is left as it is. Nothing is repaired: a document the schema refuses is still refused after it.
-     * The hash of a document (Moto3DModelDraft::hash(), Moto3DShotDraft::hash(), CanonicalJson) is taken from the arrays of the
-     * record, before this, and CanonicalJson writes {} and [] alike, so a typed document read back hashes to the same pin.
-     *
      * @param  mixed  $document  a manifest or a plan as a record or a request holds it
      * @param  string  $schemaFile  the released schema of the document, such as Moto3DShotDraft::SCHEMA_FILE
      * @return mixed the document for json_encode(): a stdClass wherever it is a JSON object, a list wherever it is a JSON list
@@ -93,13 +80,6 @@ final class Moto3DStructure
     }
 
     /**
-     * What a page, the capture view or a whole-timeline preview hands the JS engine, with every document in it typed by its
-     * schema: `model` a manifest, `plan` a plan, `execution` the execution of that plan, `models` manifests by id (always a
-     * JSON object), `entries` rows of a timeline and `shots` shots of a sequence that each carry their own `model`, `plan`
-     * and `execution`, `catalog` the environment catalogue, which is replaced by the released file with its own objects kept
-     * (Moto3DEnvironmentCatalog::runtime()). A document that is null (a legacy run has `execution: null`) stays null; every
-     * other key is left as it is.
-     *
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed> the payload for a JSON answer or for encode()
      */

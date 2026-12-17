@@ -112,6 +112,9 @@ final class Video3DTimelineService
     ) {}
 
     /**
+     * The timeline as the screen shows it, on the approved shot plan as its run stored it (Moto3DShotSource::stored()). The preview,
+     * the whole film and the join read the approved sources in full themselves.
+     *
      * @return array<string, mixed> what the block "Xem trước toàn timeline 3D" shows: supported, error, format, source {stage_id, revision, content_hash},
      *                              total_ms, plan_total_ms, ready, missing list<{shot_id, code, message}>, problems list<{code, subject, message}>,
      *                              shots list<{order, shot_id, scene_id, purpose (verbatim from the approved shot plan, null when it gives none), offset_ms, tl_in_ms, tl_out_ms, render_duration_ms, used_start_ms, used_duration_ms,
@@ -123,7 +126,7 @@ final class Video3DTimelineService
      */
     public function timeline(string $projectId): array
     {
-        return array_diff_key($this->read($projectId), ['documents' => true, 'executions' => true, 'manifests' => true, 'records' => true]);
+        return array_diff_key($this->read($projectId, true), ['documents' => true, 'executions' => true, 'manifests' => true, 'records' => true]);
     }
 
     /**
@@ -1086,16 +1089,17 @@ final class Video3DTimelineService
     }
 
     /**
+     * @param  bool  $shown  read for the screen alone: the approved shot plan as it is stored, its sources not checked again
      * @return array<string, mixed> timeline(), with documents (the plan document of every ready shot, by shot id), manifests (the manifest of every model those plans pin, by model id) and records (the plan in use of every ready shot with the 3D model it pins, by shot id: what the strict check of the join reads the sources for)
      */
-    private function read(string $projectId): array
+    private function read(string $projectId, bool $shown = false): array
     {
         if (($off = $this->renders->unavailable()) !== null) {
             return self::unsupported($off);
         }
 
         try {
-            $approved = $this->shots->approved($projectId);
+            $approved = $shown ? $this->shots->stored($projectId) : $this->shots->approved($projectId);
         } catch (RuntimeException $e) {
             return self::unsupported('Chưa có kế hoạch shot đã duyệt để dựng timeline: '.$e->getMessage());
         }
@@ -1153,6 +1157,7 @@ final class Video3DTimelineService
             }
 
             $plan = $selected->get($shotId);
+            $document = (array) $plan?->plan_json;
             $model = null;
 
             if ($plan !== null) {
@@ -1166,10 +1171,10 @@ final class Video3DTimelineService
             $exports = ['export' => null, 'finished' => [], 'job' => null];
 
             if ($reason === null) {
-                $documents[$shotId] = (array) $plan->plan_json;
-                $executions[$shotId] = is_array($plan->execution_json) ? $plan->execution_json : null;
+                $documents[$shotId] = $document;
+                $executions[$shotId] = $plan->execution_json;
                 $records[$shotId] = [$plan, $model];
-                $manifests[(string) $model->id] = (array) $model->manifest_json;
+                $manifests[(string) $model->id] ??= (array) $model->manifest_json;
                 $exports = self::exportsOf($plan, $histories[$shotId] ?? []);
 
                 if ($film && is_array($exports['export']) && (int) ($exports['export']['frames'] ?? 0) !== $row['timeline']['frame_count']) {
@@ -1198,8 +1203,8 @@ final class Video3DTimelineService
                     'sha256' => (string) $plan->plan_sha256,
                     'execution_sha256' => is_string($plan->execution_sha256) && $plan->execution_sha256 !== '' ? (string) $plan->execution_sha256 : null,
                     'status' => (string) $plan->status,
-                    'duration_ms' => self::ms($plan->plan_json['output']['duration_ms'] ?? null),
-                    'fps' => self::ms($plan->plan_json['output']['fps'] ?? null),
+                    'duration_ms' => self::ms($document['output']['duration_ms'] ?? null),
+                    'fps' => self::ms($document['output']['fps'] ?? null),
                     'approved_at' => $plan->approved_at?->toDateTimeString(),
                 ],
                 'latest_status' => $latest === null ? null : (string) $latest->status,
@@ -1240,7 +1245,7 @@ final class Video3DTimelineService
             $links = self::links((string) $before['shot_id'], (string) $shot['shot_id'], $executions[$before['shot_id']] ?? null, $executions[$shot['shot_id']] ?? null);
             $continuous = $film && in_array($shot['transition_in']['kind'] ?? null, Moto3DFilmShotSource::CONTINUOUS, true);
             $sameSet = $first !== null && $second !== null && self::transform($first, $second)['kind'] === 'identity';
-            $moving = $film && $sameSet && Moto3DFilmShotSource::opensMoving((array) $rows[$index], (string) $before['shot_id']);
+            $moving = $film && $sameSet && Moto3DFilmShotSource::opensMoving((array) $rows[$index], (string) $before['shot_id'], is_array($rows[$index - 1] ?? null) ? $rows[$index - 1] : null);
             $inPlace = $film && $sameSet && Moto3DFilmShotSource::opensInPlace((array) $rows[$index], ['id' => (string) $before['shot_id'], 'scene' => $rows[$index - 1]['scene'] ?? null] + Moto3DFilmShotSource::opening((array) $rows[$index - 1]));
 
             if ($moving && is_array($shots[$index]['transition_in'])) {
@@ -1369,7 +1374,7 @@ final class Video3DTimelineService
      * @param  ?int  $used  how long the film keeps the shot
      * @return ?array{code: string, message: string} why the shot has no approved 3D plan the timeline can show — no_plan, not_approved, stale, invalid, model or duration — or null when it has one. A plan is held to the pins an export of it is held to: its status, the approved shot plan it was planned on and the model it pins
      */
-    private static function reason(string $shotId, ?Video3DShotPlan $plan, ?Video3DShotPlan $latest, ?Video3DModel $model, array $token, int $usedStart, ?int $used): ?array
+    public static function reason(string $shotId, ?Video3DShotPlan $plan, ?Video3DShotPlan $latest, ?Video3DModel $model, array $token, int $usedStart, ?int $used): ?array
     {
         $say = static fn (string $code, string $message): array => ['code' => $code, 'message' => $shotId.': '.$message];
 
@@ -1380,7 +1385,7 @@ final class Video3DTimelineService
         }
 
         $subject = 'kế hoạch 3D bản '.$plan->revision;
-        $document = is_array($plan->plan_json) ? $plan->plan_json : [];
+        $document = (array) $plan->plan_json;
         $pinned = (array) ($document['sources']['shot_token'] ?? []);
         $duration = self::ms($document['output']['duration_ms'] ?? null);
 
@@ -1391,7 +1396,7 @@ final class Video3DTimelineService
             ($pinned['stage_id'] ?? null) !== ($token['stage_id'] ?? null) || ! hash_equals((string) ($token['content_hash'] ?? ''), (string) ($pinned['content_hash'] ?? '')) => $say('stale', $subject.' lập trên một kế hoạch shot khác bản đang duyệt — lập lại kế hoạch 3D.'),
             $model === null => $say('model', $subject.' không còn mô hình 3D mà nó dựa vào.'),
             $model->status === Video3DModel::STATUS_STALE => $say('stale', 'mô hình 3D bản '.$model->revision.' của '.$subject.' cần cập nhật vì nguồn đã đổi.'),
-            $model->status !== Video3DModel::STATUS_APPROVED || ! is_array($model->manifest_json) || $model->manifest_json === [] => $say('model', 'mô hình 3D bản '.$model->revision.' của '.$subject.' chưa được duyệt hoặc đã bị thay (trạng thái '.$model->status.').'),
+            $model->status !== Video3DModel::STATUS_APPROVED || (array) $model->manifest_json === [] => $say('model', 'mô hình 3D bản '.$model->revision.' của '.$subject.' chưa được duyệt hoặc đã bị thay (trạng thái '.$model->status.').'),
             ($document['model_id'] ?? null) !== (string) $model->id || preg_replace('/^sha256:/', '', (string) ($document['model_sha256'] ?? '')) !== (string) $model->model_sha256 => $say('stale', $subject.' ghim một mô hình 3D khác bản nó dựa vào — lập lại kế hoạch 3D.'),
             $used !== null && $usedStart + $used > $duration => $say('duration', $subject.' dài '.$duration.' ms, timeline giữ đoạn ['.$usedStart.', '.($usedStart + $used).') ms của shot — không kéo dài, không lặp.'),
             default => null,
@@ -1402,7 +1407,7 @@ final class Video3DTimelineService
      * @param  list<array<string, mixed>>  $history  every export of the shot of the plan, newest first (Video3DRenderService::historyOfShots(), read once for every shot of the timeline)
      * @return array{export: ?array{render_id: string, path: string, sha256: string, bytes: int, duration_ms: int, frames: int, fps: int, width: int, height: int, created_at: ?string}, finished: list<string>, job: ?array{render_id: string, status: string, message: string}} the motion reference exports of exactly that plan (id and hash): the newest finished one (null when it has none), every finished one by render id newest first, and the newest export when it was asked after the newest finished one and is waiting, running or failed (null otherwise)
      */
-    private static function exportsOf(Video3DShotPlan $plan, array $history): array
+    public static function exportsOf(Video3DShotPlan $plan, array $history): array
     {
         $export = null;
         $finished = [];

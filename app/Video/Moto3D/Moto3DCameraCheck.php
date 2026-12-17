@@ -7,30 +7,6 @@ namespace App\Video\Moto3D;
 use App\Video\Moto\MotoPipelineRelease;
 use App\Video\Moto\MotoShotFilmSource;
 
-/**
- * The numeric camera check of a shot plan, run at apply and approve time with no browser: the camera is CHECKED, never
- * re-aimed. It holds the plan to the approved source numbers of the shot (`camera.source_changed`: the focal length and
- * the milliseconds of every path segment as copied numbers within the tolerance source_number_m; the height, distance,
- * azimuth and elevation of camera.start within the slacks of Moto3DShotPlanCheck, a warning only when an issue of kind
- * conflict names camera.start), and evaluates the camera of every exported frame (frame n at n × 1000 / fps ms) the way
- * camera-rig.js evaluateCamera does for every function it can place without the runtime: static, pan, tilt, dolly,
- * truck, pedestal, crane, macro_slide, orbit, zoom, rack_focus, handheld (the same seeded noise), then the camera tracks.
- * A tracking, follow or pov function places the camera on a target only the runtime knows: its frames are reported in
- * `runtime_only` and left to camera-check.js at capture. On the frames it knows it reports `camera.zone_exit` (the
- * measure zone_margin_m of the tolerances entry camera against the floor, the floor level, the inner face of each wall,
- * the ceiling of a room, the best camera zone — a path crossing from one camera zone to another through a corridor of
- * free floor between them stays inside them: corridors(), corridorFrames() — every obstacle zone and every component of
- * the set at its placement),
- * `camera.speed` (linear_speed_m_s, angular_speed_deg_s) and `camera.jerk` (linear_accel_m_s2) by finite differences on
- * absolute frame times — the same rules, codes, paths and frames as camera-check.js. Problems have the format of
- * Moto3DExecutionCheck::problem(); consecutive failing frames of one rule are one problem at the first frame of the run.
- * A plan of Moto3DShotPlan@1.1.0 carries the compiled camera of a typed shot (camera.plan, Moto3DCameraCompiler): its
- * frames are the ones that camera gives, on every frame. It is held to its schema, to the frames the plan exports and to
- * the camera intent of the approved shot, then compiled again from the typed camera of that shot and the bindings the
- * plan pinned and held to that compile value by value (`camera.plan_invalid`, `camera.source_changed`, and every error
- * of the compiler — the source, the joins and the motion limits of the camera after its effects); the zone and people
- * rules run as for any plan.
- */
 final class Moto3DCameraCheck
 {
     public const VERSION = 'moto-3d-camera-check-v1';
@@ -121,9 +97,13 @@ final class Moto3DCameraCheck
         }
 
         $offFrame = [];
-        foreach ((array) ($shot['off_frame'] ?? []) as $index => $item) {
-            if (is_array($item) && is_string($item['part'] ?? null)) {
-                $offFrame['part:'.$item['part']] = ['effect' => (string) ($item['effect'] ?? ''), 'path' => '/off_frame/'.$index];
+        $offShot = is_array($shot['native_source'] ?? null) ? $shot['native_source'] : $shot;
+
+        foreach (is_array($offShot['off_frame'] ?? null) ? $offShot['off_frame'] : [] as $index => $item) {
+            $ref = Moto3DFilmShotAdapter::refOf($item);
+
+            if ($ref !== null) {
+                $offFrame[$ref] = ['effect' => is_array($item) && is_string($item['effect'] ?? null) ? $item['effect'] : '', 'path' => '/off_frame/'.$index];
             }
         }
 
@@ -697,9 +677,6 @@ final class Moto3DCameraCheck
     }
 
     /**
-     * The direction from a to b turned at a share of the angle between them (the slerp of camera-rig.js through
-     * Quaternion.setFromUnitVectors and Quaternion.slerp), its length lerped.
-     *
      * @param  list<float>  $a
      * @param  list<float>  $b
      * @return list<float>
@@ -784,9 +761,6 @@ final class Moto3DCameraCheck
     }
 
     /**
-     * The allowed space of the camera in the set of a plan, as camera-check.js cameraZone() reads it, with the solid
-     * components of the set at their placement and the floor-plan boxes of the vehicle (vehicleFootprints()).
-     *
      * @param  array<string, mixed>  $plan
      * @param  array<string, mixed>  $model  the manifest of the 3D model; an empty array places no vehicle
      * @return array{floor: ?array<string, mixed>, walls: list<array<string, mixed>>, ceiling_m: ?float, camera_zones: list<array{id: string, min: list<float>, max: list<float>}>, obstacle_zones: list<array{id: string, min: list<float>, max: list<float>}>, components: list<array{ref: string, position: list<float>, size: list<float>, heading_deg: float}>, vehicles: list<array{ref: string, min: list<float>, max: list<float>}>}
@@ -891,13 +865,6 @@ final class Moto3DCameraCheck
     }
 
     /**
-     * The corridors of free floor that link two camera zones: two zones whose spans overlap along one floor axis and
-     * leave a gap along the other face each other across that gap; the corridor is the overlap of their spans across
-     * both zones and the gap. It is free when the gap lies on the floor (its corners at least the clearance inside the
-     * floor footprint) and no wall, component of the set, obstacle zone or footprint of the vehicle comes within the
-     * clearance of the gap (their floor-plan boxes, a turned component by the box around it). Zones that overlap on both
-     * axes, or on neither, have no corridor.
-     *
      * @param  array<string, mixed>  $zone  zone()
      * @param  float  $clearance  the camera clearance in metres (zone_margin_m of the tolerances entry camera)
      * @return list<array{id: string, zones: list<string>, min: list<float>, max: list<float>, gap: array{min: list<float>, max: list<float>}, free: bool, blocked_by: ?string}>
@@ -983,11 +950,6 @@ final class Moto3DCameraCheck
     }
 
     /**
-     * The frames a camera path crosses between two camera zones through a free corridor (corridors()): a run of
-     * consecutive placed frames outside every camera zone that lies inside one free corridor, entered from a frame inside
-     * one of its two zones and left into a frame inside the other. A run that starts or ends the path, touches a frame
-     * the check cannot place, stays in a corridor that is not free, or comes back into the zone it left is not crossed.
-     *
      * @param  list<?list<float>>  $positions  the camera of each frame in order, null where only the runtime places it
      * @param  array<string, mixed>  $zone  zone()
      * @param  float  $clearance  zone_margin_m
@@ -1366,8 +1328,6 @@ final class Moto3DCameraCheck
     }
 
     /**
-     * Groups a failing sample into the run of its key (consecutive samples), keeping the worst value.
-     *
      * @param  list<array<string, mixed>>  $runs
      * @param  array<string, int>  $open  the index in $runs of the open run of each key
      * @param  array<string, mixed>  $data
@@ -1488,12 +1448,6 @@ final class Moto3DCameraCheck
      * @return array<string, mixed> a problem of CONTRACT §4 for the shot of the plan
      */
     /**
-     * The people of the source on the camera numbers: each person the shot lists with a framing or a face to show
-     * must be read on at least result.min_frames exported frames where the points of their framing stand in the safe
-     * area of the frame (FRAMING_POINTS) and, when the source wants the face visible, the camera stands within
-     * FACE_MAX_DEG of the way they face on the floor plan (their root heading as the tracks key it). The camera is never
-     * moved for it: a failure names the person and the frames, and the solver turns or places the person.
-     *
      * @param  list<array{id: string, framing: ?string, face_visibility: ?string, path: string}>  $people  sourceContext() people
      * @param  list<array{frame: int, t_ms: float, position: ?list<float>, look_at: ?list<float>, focal_mm: float}>  $path
      * @return list<array<string, mixed>> camera.face_hidden and camera.framing_mismatch problems

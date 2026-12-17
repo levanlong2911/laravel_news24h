@@ -6,20 +6,6 @@ namespace App\Video\Moto3D;
 
 use Throwable;
 
-/**
- * The check of a Moto3DExecution document (moto-3d-execution-v1), in two layers that are never folded into one flag.
- * data: the released schema, the pins against the plan, the model, the libraries, the compiler and the checker, ids
- * written once, exactly one binding for each (step, actor) of the approved action timeline with the milliseconds and
- * events of the step, references that resolve (parts of the model, people of the shot, set components, props of the
- * execution, interaction points, bindings, tolerance keys), times in order and inside their binding, writes derived
- * the way the contract derives them. executable: every binding plays a behavior of the catalogue at its version for
- * its kind of actor, with parameters its parameter schema takes and objects its roles take, a duration and stage
- * shares the behavior allows, stages in its order, the writes of its templates and the results it promises; results
- * seen in at least min_frames exported frames inside the step; no property driven by two bindings at once without a
- * declared blend; props built from entries of the prop catalogue. Structure, references, numbers and time only: the
- * wording of a value is never judged. Every problem has the format of problem(), the same as executionProblem() of
- * execution-contract.js, which reports the same codes at the same paths.
- */
 final class Moto3DExecutionCheck
 {
     public const VERSION = 'moto-3d-execution-check-v1';
@@ -33,6 +19,9 @@ final class Moto3DExecutionCheck
     public const SCHEMA_FILE = 'resources/ai/moto/3d/Moto3DExecution-1.0.0.schema.json';
 
     public const SCHEMA_ID = 'https://superyacht.local/schemas/Moto3DExecution';
+
+    /** @var string the execution a hand closes on a tool in at the hold the behavior library fits to it (hand_actions[].hold); one without such a hold stays at SCHEMA_VERSION */
+    public const HOLDS_VERSION = '1.7.0';
 
     public static function schemaFile(array $execution): string
     {
@@ -193,10 +182,6 @@ final class Moto3DExecutionCheck
     }
 
     /**
-     * A small JSON Schema validator for the parameter schema of a behavior: type, properties, required, enum, minimum,
-     * maximum, items, minItems, maxItems, additionalProperties (false only) and default, description, title, unit,
-     * $comment as annotations. Any other keyword is a violation of the schema itself. Defaults are not applied.
-     *
      * @param  mixed  $value  the parameters, or a value inside them
      * @param  mixed  $schema  the schema of that value
      * @param  string  $path  the JSON pointer of the value
@@ -221,7 +206,6 @@ final class Moto3DExecutionCheck
                 $context['behaviors'] = Moto3DBehaviorCatalog::document($hash);
                 $context['behaviors_sha256'] = Moto3DBehaviorCatalog::sha256($hash);
             } catch (Throwable) {
-                // The ordinary pin check reports unknown releases against the default library.
             }
         }
 
@@ -265,8 +249,35 @@ final class Moto3DExecutionCheck
             }
         }
 
+        $holds = [];
+
+        foreach ((array) ($plan['initial_state']['parts'] ?? []) as $row) {
+            if (is_array($row) && is_string($row['part_id'] ?? null) && is_string($row['parent'] ?? null)) {
+                $holds['part:'.$row['part_id']]['parents'][0] = $row['parent'];
+            }
+        }
+
+        foreach ((array) ($plan['attachments'] ?? []) as $row) {
+            if (is_array($row) && is_string($row['child'] ?? null) && is_string($row['parent'] ?? null) && is_numeric($row['t_ms'] ?? null)) {
+                $holds[$row['child']]['parents'][(int) $row['t_ms']] = $row['parent'];
+            }
+        }
+
+        foreach ((array) ($plan['tracks'] ?? []) as $track) {
+            if (! is_array($track) || ! in_array($track['property'] ?? null, ['position', 'rotation_deg'], true) || ! str_starts_with((string) ($track['target'] ?? ''), 'part:')) {
+                continue;
+            }
+
+            foreach ((array) ($track['keys'] ?? []) as $key) {
+                if (is_array($key) && is_numeric($key['t_ms'] ?? null) && Moto3DStructure::vec3($key['value'] ?? null)) {
+                    $holds[$track['target']][$track['property']][(int) $key['t_ms']] = array_map('floatval', array_values($key['value']));
+                }
+            }
+        }
+
         return [
             'component_types' => $types,
+            'part_holds' => $holds,
             'source_windows' => in_array($plan['schema_version'] ?? null, Moto3DShotDraft::REQUIREMENT_VERSIONS, true),
             'result_requirements' => self::resultRequirements($plan),
             'shot_id' => is_string($execution['shot_id'] ?? null) ? $execution['shot_id'] : null,
@@ -443,7 +454,7 @@ final class Moto3DExecutionCheck
     /**
      * @param  array<string, mixed>  $owner  the binding the item belongs to
      * @param  array<string, mixed>  $item  an item of the list
-     * @return array{0: int, 1: int} the span an item of a binding lies in: the span of the binding, but a seated support (posture sit_chair, persistent) of the person who sits down in it lasts to the end of the shot, and one carried from the shot before (carried) from its start
+     * @return array{0: int, 1: int} the span an item of a binding lies in: the span of the binding, but a seated support (posture sit_chair, persistent) of the person who sits down in it lasts to the end of the shot, and one carried from the shot before (carried) from its start; the persistent contact of the hand a rest_hand binding rests, and the hand action of that hand, last from its start to the end of the shot at most; those of a rider on the grips of a ride_through last while the vehicle rolls on after it (continue_ms)
      */
     private static function itemSpan(array $world, array $owner, string $list, array $item): array
     {
@@ -455,7 +466,31 @@ final class Moto3DExecutionCheck
             return [$carried ? 0 : (int) $owner['start_ms'], (int) $world['duration_ms']];
         }
 
+        if (self::restsHand($owner, $list, $item)) {
+            $rolls = $owner['behavior_id'] === 'ride_through' ? (int) $owner['end_ms'] + max(0, (int) ($owner['parameters']['continue_ms'] ?? 0)) : (int) $world['duration_ms'];
+
+            return [(int) $owner['start_ms'], min($rolls, (int) $world['duration_ms'])];
+        }
+
         return [(int) $owner['start_ms'], (int) $owner['end_ms']];
+    }
+
+    /**
+     * @param  array<string, mixed>  $owner  the binding the item belongs to
+     * @param  array<string, mixed>  $item  an item of the list
+     * @return bool whether the item keeps the hand of a rest_hand binding, or of the rider of a ride_through, on its contact: its persistent contact constraint on a hand of its actor, or the hand action of a hand of its actor
+     */
+    private static function restsHand(array $owner, string $list, array $item): bool
+    {
+        if (! in_array($owner['behavior_id'] ?? null, ['rest_hand', 'ride_through'], true)) {
+            return false;
+        }
+
+        return match ($list) {
+            'constraints' => ($item['kind'] ?? null) === 'contact' && (($item['params'] ?? [])['persistent'] ?? false) === true && str_starts_with((string) ($item['subject'] ?? ''), $owner['actor'].'.hand_'),
+            'hand_actions' => ($item['actor'] ?? null) === $owner['actor'],
+            default => false,
+        };
     }
 
     /**
@@ -988,10 +1023,6 @@ final class Moto3DExecutionCheck
     }
 
     /**
-     * A template of the catalogue for one binding: {actor}; {objects.<role>} the reference of the role; {objects.<role>#id}
-     * that reference without its kind; {parameters.<name>} the parameter (or its default); {parameters.<list>[]} one
-     * text for each item of a list parameter.
-     *
      * @param  array<string, mixed>  $binding
      * @param  array<string, mixed>  $behavior
      * @return ?list<string> every text the template expands to; null when it names a role or a parameter the binding does not give
@@ -1135,6 +1166,7 @@ final class Moto3DExecutionCheck
 
             $problems = [...$problems, ...self::roles($binding, $behavior, $about, $at, $index)];
             $problems = [...$problems, ...self::stages($binding, $behavior, $about, $at, $world)];
+            $problems = [...$problems, ...self::twoHands($execution, $binding, $behavior, $about, $at, $world)];
 
             if (is_array($behavior['writes'] ?? null)) {
                 $declared = [];
@@ -1208,12 +1240,6 @@ final class Moto3DExecutionCheck
     }
 
     /**
-     * An expected result of an execution whose plan holds the requirements of visibility of the source
-     * (Moto3DShotDraft::REQUIREMENT_VERSIONS): a result a requirement links ('state+render', visible_until_ms set) is counted
-     * over the window of the source from visible_from_ms to visible_until_ms — never cut at the end of its step — and must
-     * show on its min_frames, at least one (the problem names the first requirement that links it, with mandatory); a state
-     * check ('state') must be reached on an exported frame before its step ends.
-     *
      * @param  array<string, mixed>  $result
      * @param  array<string, mixed>  $binding  the binding of the result
      * @param  array<string, mixed>  $about
@@ -1316,6 +1342,124 @@ final class Moto3DExecutionCheck
         foreach ($roles as $role => $rule) {
             if (is_array($rule) && ($rule['required'] ?? false) === true && ! array_key_exists($role, $binding['objects'])) {
                 $problems[] = self::problem($about + ['code' => 'execution.parameter_invalid', 'path' => "{$at}/objects", 'expected' => $role, 'message' => "động tác {$binding['behavior_id']} cần vai {$role}."]);
+            }
+        }
+
+        return $problems;
+    }
+
+    private static function twoHands(array $execution, array $binding, array $behavior, array $about, string $at, array $world): array
+    {
+        $rule = $behavior['compiles_to']['two_hand'] ?? null;
+
+        if (! is_array($rule) || (Moto3DBehaviorCatalog::parameters($behavior, (array) $binding['parameters'])['hands'] ?? null) !== 'two') {
+            return [];
+        }
+
+        $objects = (array) $binding['objects'];
+        $actor = (string) $binding['actor'];
+        $part = (string) ($objects['part'] ?? '');
+
+        if (isset($objects['part_2']) || isset($objects['mount_2'])) {
+            return [self::problem($about + ['code' => 'execution.parameter_invalid', 'path' => "{$at}/objects", 'message' => 'hands two là hai tay cùng lắp một chi tiết; part_2 và mount_2 là hai tay lắp hai chi tiết — một binding chỉ theo một cách.'])];
+        }
+
+        if ($binding['segments'] === []) {
+            return [];
+        }
+
+        $problems = [];
+        $seat = null;
+        $grasp = (int) $binding['start_ms'];
+
+        foreach ($binding['segments'] as $segment) {
+            if ($segment['stage'] === 'operate') {
+                $seat = (int) $segment['end_ms'];
+            }
+
+            if ($segment['stage'] === 'grasp') {
+                $grasp = (int) $segment['end_ms'];
+            }
+        }
+
+        $holds = array_values(array_filter($execution['constraints'], static fn (array $row): bool => $row['binding_id'] === $binding['binding_id'] && $row['kind'] === 'two_hand_hold'));
+        $hold = $holds[0] ?? null;
+        $lost = static fn (string $path, mixed $expected, mixed $actual, string $message): array => self::problem($about + ['code' => 'execution.contact_lost', 'path' => $path, 't_ms' => $hold['start_ms'] ?? $binding['start_ms'], 'expected' => $expected, 'actual' => $actual, 'contact_required' => true, 'constraint_id' => $hold['id'] ?? $binding['binding_id'].'.hold', 'tolerance' => 'two_hand_hold', 'message' => $message]);
+
+        if (count($holds) !== 1) {
+            return [$lost("{$at}/parameters/hands", 1, count($holds), "binding hands two của {$part} cần đúng một ràng buộc two_hand_hold giữ hai tay trên chi tiết, đang có ".count($holds).'.')];
+        }
+
+        $grips = ['l' => $hold['params']['offset_l'] ?? null, 'r' => $hold['params']['offset_r'] ?? null];
+
+        if ($hold['subject'] !== $part || ! Moto3DStructure::vec3($grips['l']) || ! Moto3DStructure::vec3($grips['r'])) {
+            return [$lost("{$at}/objects/part", ['subject' => $part, 'params' => ['offset_l', 'offset_r']], ['subject' => $hold['subject'], 'params' => array_keys((array) $hold['params'])], "ràng buộc {$hold['id']} phải giữ {$part} và ghi điểm cầm của từng tay (offset_l, offset_r) trong khung của chi tiết — không đổi vật, không bỏ điểm cầm của tay nào.")];
+        }
+
+        $grips = array_map(static fn (array $grip): array => array_map('floatval', array_values($grip)), $grips);
+        $span = round(sqrt(($grips['l'][0] - $grips['r'][0]) ** 2 + ($grips['l'][1] - $grips['r'][1]) ** 2 + ($grips['l'][2] - $grips['r'][2]) ** 2), 5);
+
+        if ($span < (float) ($rule['min_span_m'] ?? 0.0) - self::EPSILON || $span > (float) ($rule['max_span_m'] ?? INF) + self::EPSILON) {
+            $problems[] = $lost("{$at}/parameters/hands", $rule, round($span, 6), "hai điểm cầm của {$part} cách nhau ".round($span, 3).' m; hai tay cùng giữ một chi tiết cần hai điểm phân biệt cách nhau '.($rule['min_span_m'] ?? 0).'–'.($rule['max_span_m'] ?? '∞').' m — không đặt hai tay vào cùng một điểm.');
+        }
+
+        $state = (array) ($world['part_holds'][$part] ?? []);
+        $parents = (array) ($state['parents'] ?? []);
+        ksort($parents);
+        $parent = null;
+
+        foreach ($parents as $time => $name) {
+            if ($time <= $hold['start_ms']) {
+                $parent = $name;
+            } elseif ($time < $hold['end_ms']) {
+                $problems[] = $lost("{$at}/objects/part", $parent, $name, "{$part} đổi chỗ gắn sang {$name} ở {$time} ms khi hai tay còn đang giữ ({$hold['start_ms']}–{$hold['end_ms']} ms) — một chi tiết chỉ có một chỗ gắn và chỉ đổi một lần, lúc ngồi vào chỗ lắp.");
+            }
+        }
+
+        if (preg_match('/^hand:'.preg_quote($actor, '/').'\.(l|r)$/', (string) $parent, $match) !== 1) {
+            return [...$problems, $lost("{$at}/objects/part", "hand:{$actor}", $parent, "lúc bắt đầu giữ ({$hold['start_ms']} ms), {$part} phải nằm trong một tay của {$actor}, đang gắn vào ".($parent ?? 'chỗ không rõ').'.')];
+        }
+
+        $slack = (float) ($world['tolerances']['document']['two_hand_hold']['max_drift_m'] ?? 0.0);
+        $measured = 0;
+
+        foreach ((array) ($state['position'] ?? []) as $time => $position) {
+            $angles = $state['rotation_deg'][$time] ?? null;
+
+            if ($time < $hold['start_ms'] || $time >= $hold['end_ms'] || $angles === null) {
+                continue;
+            }
+
+            $measured++;
+            $grip = $grips[$match[1]];
+
+            foreach ([[2, 0, 1], [1, 2, 0], [0, 1, 2]] as [$axis, $a, $b]) {
+                $trig = Moto3DCoordinates::sinCosDeg($angles[$axis]);
+                [$grip[$a], $grip[$b]] = [$trig['cos'] * $grip[$a] - $trig['sin'] * $grip[$b], $trig['sin'] * $grip[$a] + $trig['cos'] * $grip[$b]];
+            }
+
+            $miss = sqrt(($position[0] + $grip[0]) ** 2 + ($position[1] + $grip[1]) ** 2 + ($position[2] + $grip[2]) ** 2);
+
+            if ($miss > $slack + self::EPSILON) {
+                $problems[] = self::problem($about + ['code' => 'execution.contact_lost', 'path' => "{$at}/parameters/hands", 't_ms' => $time, 'expected' => ['max_drift_m' => $slack], 'actual' => ['drift_m' => round($miss, 6), 'effector' => "{$actor}.hand_{$match[1]}"], 'contact_required' => true, 'constraint_id' => $hold['id'], 'tolerance' => 'two_hand_hold', 'message' => "ở {$time} ms, tay {$actor}.hand_{$match[1]} đang mang {$part} cách điểm cầm của chính nó ".round($miss, 3)." m (cho phép {$slack} m) — mỗi tay phải nằm trên điểm cầm của mình, không tráo tay."]);
+
+                break;
+            }
+        }
+
+        if ($measured === 0) {
+            $problems[] = $lost("{$at}/parameters/hands", ['position', 'rotation_deg'], null, "không có khoá vị trí và hướng của {$part} trong tay {$actor}.hand_{$match[1]} suốt {$hold['start_ms']}–{$hold['end_ms']} ms — chưa kiểm được điểm cầm của tay đang mang chi tiết.");
+        }
+
+        if ($hold['start_ms'] > $grasp || ($seat !== null && $hold['end_ms'] < $seat)) {
+            $problems[] = $lost("{$at}/segments", ['start_ms' => $grasp, 'end_ms' => $seat], ['start_ms' => $hold['start_ms'], 'end_ms' => $hold['end_ms']], "ràng buộc {$hold['id']} chỉ giữ hai tay {$hold['start_ms']}–{$hold['end_ms']} ms; hai tay phải giữ {$part} từ lúc cầm ({$grasp} ms) tới lúc chi tiết ngồi vào chỗ lắp ({$seat} ms) — không thả sớm.");
+        }
+
+        foreach (['hand_l', 'hand_r'] as $hand) {
+            $rows = array_filter($execution['hand_actions'], static fn (array $row): bool => $row['binding_id'] === $binding['binding_id'] && $row['actor'] === $binding['actor'] && $row['hand'] === $hand && $row['holds'] === $part && $row['start_ms'] <= $hold['start_ms'] && $row['end_ms'] >= $hold['end_ms']);
+
+            if ($rows === []) {
+                $problems[] = $lost("{$at}/parameters/hands", ['hand' => $hand, 'holds' => $part, 'start_ms' => $hold['start_ms'], 'end_ms' => $hold['end_ms']], null, "tay {$binding['actor']}.{$hand} không có dáng tay giữ {$part} suốt {$hold['start_ms']}–{$hold['end_ms']} ms — hands two cần cả hai tay cùng giữ một chi tiết, không bỏ tay nào.");
             }
         }
 

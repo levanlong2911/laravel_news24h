@@ -1,0 +1,1081 @@
+{
+  "date": "2026-12-13",
+  "scope": "Moto3DFilmProductionTest::film('acceptance')",
+  "project_of_fixture": "a35cf7dc-45c6-4685-b247-4453bcf7ec38",
+  "source": "tests/Fixtures/Moto3DFilm/acceptance",
+  "input_file_sha256": {
+    "design.json": "6c364b70b50c34b67734231314efb29e307bc10f99dcc362547718a5c78736ee",
+    "handoff.json": "320e77d5b4df59f6d3f4c7b760a5dd17d40baa795ac6a05ca047f9d4fe92f765",
+    "model.json": "72a7b71c7b9cefa0477e2c2647ccd0c7eddeef84acb8e12254fcf829fbcf80fb",
+    "sources.json": "d6edfccabddf297899902798386a573429a5b727277a02a4b1bf4f4571e8c712"
+  },
+  "measurement": "Kế hoạch và kiểm tra nội dung cục bộ ở runtime. Chưa kiểm MP4 hay ID pass khi xuất. Chỉ dùng đối chiếu trước sửa.",
+  "shot_count": 10,
+  "shots_with_findings": 8,
+  "findings": 18,
+  "by_code": {
+    "camera.obstructed": 9,
+    "camera.detail_unreadable": 8,
+    "camera.subject_unreadable": 1
+  },
+  "shots": [
+    {
+      "shot": "SC01_SH01",
+      "status": "full",
+      "gate": true,
+      "fps": 30,
+      "ms": 2000,
+      "findings": [
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.obstructed",
+            "severity": "error",
+            "shot_id": "SC01_SH01",
+            "step_id": "STEP01",
+            "actor": null,
+            "event_ids": [],
+            "binding_id": null,
+            "t_ms": 33.333333333333336,
+            "frame": 1,
+            "path": "/composition/required/0",
+            "expected": {
+              "measure": "occlusion",
+              "requirement": "REQ.must_show.0",
+              "scope": "detail",
+              "aggregation": "simultaneous",
+              "checks": [
+                "on_frame",
+                "occlusion"
+              ],
+              "subjects": [
+                "tool:pr01"
+              ],
+              "min_frames": 60,
+              "min_visible": 0,
+              "safe_area": {
+                "x": 0.05,
+                "y": 0.05,
+                "w": 0.9,
+                "h": 0.9
+              },
+              "max_occluded_frac": 0.25,
+              "min_subject_height_frac": 0.08
+            },
+            "actual": {
+              "passed_frames": 30,
+              "window_frames": 60,
+              "failed": {
+                "in_frame": 0,
+                "on_frame": 0,
+                "occlusion": 30,
+                "subject_size": 0,
+                "out_of_frame": 0
+              },
+              "union_visible": 0.5135135135135135,
+              "smallest_visible": 0.5135135135135135,
+              "smallest_height_frac": 0.29510046909664955,
+              "worst_occluded_frac": 0.7368421052631579,
+              "by": "character:CH01",
+              "contact_covered_frames": 17,
+              "contact_covers": [
+                "STEP01.CH01.face"
+              ]
+            },
+            "message": "yêu cầu REQ.must_show.0: tool:pr01 bị character:CH01 che tới 74% (tối đa 25%) — đạt ở 30/60 khung cần đạt (trong 60 khung của khung 0–59 (0–1967 ms)) — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc vị trí người/vật trong nguồn của shot, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.must_show.0",
+            "mandatory": true
+          },
+          "number": 1
+        }
+      ]
+    },
+    {
+      "shot": "SC01_SH02",
+      "status": "full",
+      "gate": true,
+      "fps": 30,
+      "ms": 2200,
+      "findings": [
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.obstructed",
+            "severity": "error",
+            "shot_id": "SC01_SH02",
+            "step_id": "STEP01",
+            "actor": null,
+            "event_ids": [],
+            "binding_id": null,
+            "t_ms": 0,
+            "frame": 0,
+            "path": "/composition/required/0",
+            "expected": {
+              "measure": "occlusion",
+              "requirement": "REQ.must_show.0",
+              "scope": "detail",
+              "aggregation": "temporal_union",
+              "checks": [
+                "on_frame",
+                "occlusion",
+                "union_in_frame"
+              ],
+              "subjects": [
+                "tool:pr01"
+              ],
+              "min_frames": 66,
+              "min_visible": 0.5,
+              "safe_area": {
+                "x": 0.05,
+                "y": 0.05,
+                "w": 0.9,
+                "h": 0.9
+              },
+              "max_occluded_frac": 0.25,
+              "min_subject_height_frac": 0.08
+            },
+            "actual": {
+              "passed_frames": 35,
+              "window_frames": 66,
+              "failed": {
+                "in_frame": 0,
+                "on_frame": 0,
+                "occlusion": 31,
+                "subject_size": 0,
+                "out_of_frame": 0
+              },
+              "union_visible": 0.5135135135135135,
+              "smallest_visible": 0.5135135135135135,
+              "smallest_height_frac": 0.2946011188091646,
+              "worst_occluded_frac": 1,
+              "by": "character:CH01"
+            },
+            "message": "yêu cầu REQ.must_show.0: tool:pr01 bị character:CH01 che tới 100% (tối đa 25%) — đạt ở 35/66 khung cần đạt (trong 66 khung của khung 0–65 (0–2167 ms)) — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc vị trí người/vật trong nguồn của shot, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.must_show.0",
+            "mandatory": true
+          },
+          "number": 2
+        }
+      ]
+    },
+    {
+      "shot": "SC02_SH01",
+      "status": "full",
+      "gate": true,
+      "fps": 30,
+      "ms": 900,
+      "findings": [
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.detail_unreadable",
+            "severity": "error",
+            "shot_id": "SC02_SH01",
+            "step_id": "STEP01",
+            "actor": "CH02",
+            "event_ids": [],
+            "binding_id": "STEP01.CH02",
+            "t_ms": 600,
+            "frame": 18,
+            "path": "/expected_results/0",
+            "expected": {
+              "measure": "detail_px",
+              "result": "STEP01.CH02.surface_visible_1",
+              "subject": "part:P13",
+              "min_frames": 6,
+              "min_detail_px": 24,
+              "max_occluded_frac": 0.25,
+              "in_frame_share": 0.5
+            },
+            "actual": {
+              "readable_frames": 0,
+              "window_frames": 9,
+              "smallest_px": 1080,
+              "worst_occluded_frac": 0,
+              "by": null,
+              "failed": {
+                "framing": 9,
+                "size": 0,
+                "occluded": 0
+              }
+            },
+            "message": "kết quả STEP01.CH02.surface_visible_1 (surface_visible của part:P13, dấu STEP01.CH02.recess, yêu cầu REQ.results.0.part:P13) chỉ đọc được ở 0/6 khung cần (trong 9 khung xuất 18–26 (600–867 ms) của cửa sổ nguồn 600–900 ms): nhỏ nhất 1080 px (cần 24 px), 9 khung có ít hơn 50% điểm trong khung hình — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc thời lượng step trong nguồn, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.results.0.part:P13",
+            "mandatory": true
+          },
+          "number": 3
+        },
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.detail_unreadable",
+            "severity": "error",
+            "shot_id": "SC02_SH01",
+            "step_id": "STEP01",
+            "actor": null,
+            "event_ids": [],
+            "binding_id": null,
+            "t_ms": 66.66666666666667,
+            "frame": 2,
+            "path": "/composition/required/1",
+            "expected": {
+              "measure": "on_frame",
+              "requirement": "REQ.must_show.1",
+              "scope": "detail",
+              "aggregation": "simultaneous",
+              "checks": [
+                "on_frame",
+                "occlusion"
+              ],
+              "subjects": [
+                "tool:mill_head"
+              ],
+              "active_of": "object:OO04",
+              "min_frames": 27,
+              "min_visible": 0,
+              "safe_area": {
+                "x": 0.05,
+                "y": 0.05,
+                "w": 0.9,
+                "h": 0.9
+              },
+              "max_occluded_frac": 0.25,
+              "min_subject_height_frac": 0.08
+            },
+            "actual": {
+              "passed_frames": 24,
+              "window_frames": 27,
+              "failed": {
+                "in_frame": 0,
+                "on_frame": 3,
+                "occlusion": 0,
+                "subject_size": 0,
+                "out_of_frame": 0
+              },
+              "union_visible": 0.5185185185185185,
+              "smallest_visible": 0,
+              "smallest_height_frac": 0.2431727330302208,
+              "worst_occluded_frac": 0,
+              "by": null
+            },
+            "message": "yêu cầu REQ.must_show.1: object:OO04 (vùng đang làm việc: tool:mill_head) không có mặt trong khung ở 3 khung — đạt ở 24/27 khung cần đạt (trong 27 khung của khung 0–26 (0–867 ms)) — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc vị trí người/vật trong nguồn của shot, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.must_show.1",
+            "mandatory": true
+          },
+          "number": 4
+        }
+      ]
+    },
+    {
+      "shot": "SC02_SH02",
+      "status": "full",
+      "gate": true,
+      "fps": 30,
+      "ms": 1100,
+      "findings": [
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.detail_unreadable",
+            "severity": "error",
+            "shot_id": "SC02_SH02",
+            "step_id": "STEP01",
+            "actor": null,
+            "event_ids": [],
+            "binding_id": null,
+            "t_ms": 0,
+            "frame": 0,
+            "path": "/composition/required/0",
+            "expected": {
+              "measure": "union_in_frame",
+              "requirement": "REQ.must_show.0",
+              "scope": "detail",
+              "aggregation": "temporal_union",
+              "checks": [
+                "on_frame",
+                "occlusion",
+                "union_in_frame"
+              ],
+              "subjects": [
+                "part:P13"
+              ],
+              "min_frames": 33,
+              "min_visible": 0.5,
+              "safe_area": {
+                "x": 0.05,
+                "y": 0.05,
+                "w": 0.9,
+                "h": 0.9
+              },
+              "max_occluded_frac": 0.25,
+              "min_subject_height_frac": 0.08
+            },
+            "actual": {
+              "passed_frames": 33,
+              "window_frames": 33,
+              "failed": {
+                "in_frame": 0,
+                "on_frame": 0,
+                "occlusion": 0,
+                "subject_size": 0,
+                "out_of_frame": 0
+              },
+              "union_visible": 0.390625,
+              "smallest_visible": 0.234375,
+              "smallest_height_frac": 0.7962260965965101,
+              "worst_occluded_frac": 0,
+              "by": null
+            },
+            "message": "yêu cầu REQ.must_show.0: camera quét part:P13 nhưng cộng dồn cả cửa sổ chỉ thấy 39% điểm của nó (cần 50%) — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc vị trí người/vật trong nguồn của shot, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.must_show.0",
+            "mandatory": true
+          },
+          "number": 5
+        },
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.detail_unreadable",
+            "severity": "error",
+            "shot_id": "SC02_SH02",
+            "step_id": "STEP01",
+            "actor": null,
+            "event_ids": [],
+            "binding_id": null,
+            "t_ms": 0,
+            "frame": 0,
+            "path": "/composition/required/1",
+            "expected": {
+              "measure": "on_frame",
+              "requirement": "REQ.must_show.1",
+              "scope": "detail",
+              "aggregation": "temporal_union",
+              "checks": [
+                "on_frame",
+                "occlusion",
+                "union_in_frame"
+              ],
+              "subjects": [
+                "tool:pr05"
+              ],
+              "min_frames": 33,
+              "min_visible": 0.5,
+              "safe_area": {
+                "x": 0.05,
+                "y": 0.05,
+                "w": 0.9,
+                "h": 0.9
+              },
+              "max_occluded_frac": 0.25,
+              "min_subject_height_frac": 0.08
+            },
+            "actual": {
+              "passed_frames": 23,
+              "window_frames": 33,
+              "failed": {
+                "in_frame": 0,
+                "on_frame": 10,
+                "occlusion": 0,
+                "subject_size": 0,
+                "out_of_frame": 0
+              },
+              "union_visible": 1,
+              "smallest_visible": 0,
+              "smallest_height_frac": 0,
+              "worst_occluded_frac": 0,
+              "by": null
+            },
+            "message": "yêu cầu REQ.must_show.1: tool:pr05 không có mặt trong khung ở 10 khung — đạt ở 23/33 khung cần đạt (trong 33 khung của khung 0–32 (0–1067 ms)) — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc vị trí người/vật trong nguồn của shot, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.must_show.1",
+            "mandatory": true
+          },
+          "number": 6
+        },
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.detail_unreadable",
+            "severity": "error",
+            "shot_id": "SC02_SH02",
+            "step_id": "STEP01",
+            "actor": null,
+            "event_ids": [],
+            "binding_id": null,
+            "t_ms": 0,
+            "frame": 0,
+            "path": "/composition/required/4",
+            "expected": {
+              "measure": "contact_visible",
+              "requirement": "REQ.interaction.AC04",
+              "steps": [
+                "STEP01"
+              ],
+              "target": "tool:pr05",
+              "min_frames": 6,
+              "min_visible": 1,
+              "max_occluded_frac": 0.25
+            },
+            "actual": {
+              "passed_frames": 5,
+              "window_frames": 21,
+              "no_contact_frames": 15,
+              "unseen_frames": 1,
+              "occluded_frames": 0,
+              "worst_occluded_frac": 0,
+              "by": null,
+              "worst_element": null
+            },
+            "message": "yêu cầu REQ.interaction.AC04: tay, đầu dụng cụ và điểm chạm của STEP01 chỉ cùng thấy rõ ở 5/6 khung (trong 21 khung 0–20; 15 khung chưa có tiếp xúc, 1 khung ra ngoài khung, 0 khung bị vật khác che tới 0%) — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc vị trí người/vật của step trong nguồn, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.interaction.AC04",
+            "mandatory": true
+          },
+          "number": 7
+        }
+      ]
+    },
+    {
+      "shot": "SC03_SH01",
+      "status": "full",
+      "gate": true,
+      "fps": 30,
+      "ms": 1800,
+      "findings": [
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.obstructed",
+            "severity": "error",
+            "shot_id": "SC03_SH01",
+            "step_id": null,
+            "actor": null,
+            "event_ids": [],
+            "binding_id": null,
+            "t_ms": 1500,
+            "frame": 45,
+            "path": "/composition/required/13",
+            "expected": {
+              "measure": "occluded_frac",
+              "result": "REQ.results.4.part:P14",
+              "subject": "part:P14",
+              "min_frames": 6,
+              "min_detail_px": 24,
+              "max_occluded_frac": 0.25,
+              "in_frame_share": 0.5
+            },
+            "actual": {
+              "readable_frames": 0,
+              "window_frames": 9,
+              "smallest_px": 299.8586716666249,
+              "worst_occluded_frac": 0.34375,
+              "by": "part:P13",
+              "failed": {
+                "framing": 0,
+                "size": 0,
+                "occluded": 9
+              }
+            },
+            "message": "kết quả nguồn shots/SC03_SH01/results/4 (REQ.results.4.part:P14: part:P14 đọc trên chính nó) bị part:P13 che (tới 34%) nên chỉ đọc được ở 0/6 khung cần (trong 9 khung xuất 45–53 (1500–1767 ms) của cửa sổ nguồn 1500–1800 ms) — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc vị trí người/vật của step trong nguồn, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.results.4.part:P14",
+            "mandatory": true
+          },
+          "number": 8
+        },
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.obstructed",
+            "severity": "error",
+            "shot_id": "SC03_SH01",
+            "step_id": "STEP02",
+            "actor": "CH02",
+            "event_ids": [],
+            "binding_id": "STEP02.CH02",
+            "t_ms": 600,
+            "frame": 18,
+            "path": "/expected_results/1",
+            "expected": {
+              "measure": "occluded_frac",
+              "result": "STEP02.CH02.part_attached_1",
+              "subject": "part:P14",
+              "min_frames": 6,
+              "min_detail_px": 24,
+              "max_occluded_frac": 0.25,
+              "in_frame_share": 0.5
+            },
+            "actual": {
+              "readable_frames": 0,
+              "window_frames": 6,
+              "smallest_px": 354.7035896050711,
+              "worst_occluded_frac": 0.34375,
+              "by": "part:P13",
+              "failed": {
+                "framing": 0,
+                "size": 0,
+                "occluded": 6
+              }
+            },
+            "message": "kết quả STEP02.CH02.part_attached_1 (part_attached của part:P14, yêu cầu REQ.results.1.part:P14) bị part:P13 che (tới 34%) nên chỉ đọc được ở 0/6 khung cần (trong 6 khung xuất 18–23 (600–767 ms) của cửa sổ nguồn 600–800 ms) — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc vị trí người/vật của step trong nguồn, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.results.1.part:P14",
+            "mandatory": true
+          },
+          "number": 9
+        },
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.detail_unreadable",
+            "severity": "error",
+            "shot_id": "SC03_SH01",
+            "step_id": "STEP04",
+            "actor": "CH02",
+            "event_ids": [],
+            "binding_id": "STEP04.CH02",
+            "t_ms": 1200,
+            "frame": 36,
+            "path": "/expected_results/3",
+            "expected": {
+              "measure": "detail_px",
+              "result": "STEP04.CH02.part_attached_1",
+              "subject": "part:P24",
+              "min_frames": 6,
+              "min_detail_px": 24,
+              "max_occluded_frac": 0.25,
+              "in_frame_share": 0.5
+            },
+            "actual": {
+              "readable_frames": 0,
+              "window_frames": 6,
+              "smallest_px": 13.306524520596936,
+              "worst_occluded_frac": 0,
+              "by": null,
+              "failed": {
+                "framing": 0,
+                "size": 6,
+                "occluded": 0
+              }
+            },
+            "message": "kết quả STEP04.CH02.part_attached_1 (part_attached của part:P24, yêu cầu REQ.results.3.part:P24) chỉ đọc được ở 0/6 khung cần (trong 6 khung xuất 36–41 (1200–1367 ms) của cửa sổ nguồn 1200–1400 ms): nhỏ nhất 13 px (cần 24 px), 0 khung có ít hơn 50% điểm trong khung hình — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc thời lượng step trong nguồn, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.results.3.part:P24",
+            "mandatory": true
+          },
+          "number": 10
+        },
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.detail_unreadable",
+            "severity": "error",
+            "shot_id": "SC03_SH01",
+            "step_id": "STEP01",
+            "actor": null,
+            "event_ids": [],
+            "binding_id": null,
+            "t_ms": 0,
+            "frame": 0,
+            "path": "/composition/required/2",
+            "expected": {
+              "measure": "on_frame",
+              "requirement": "REQ.must_show.2",
+              "scope": "detail",
+              "aggregation": "simultaneous",
+              "checks": [
+                "on_frame",
+                "occlusion"
+              ],
+              "subjects": [
+                "part:P13"
+              ],
+              "min_frames": 54,
+              "min_visible": 0,
+              "safe_area": {
+                "x": 0.05,
+                "y": 0.05,
+                "w": 0.9,
+                "h": 0.9
+              },
+              "max_occluded_frac": 0.25,
+              "min_subject_height_frac": 0.08
+            },
+            "actual": {
+              "passed_frames": 50,
+              "window_frames": 54,
+              "failed": {
+                "in_frame": 0,
+                "on_frame": 4,
+                "occlusion": 0,
+                "subject_size": 0,
+                "out_of_frame": 0
+              },
+              "union_visible": 1,
+              "smallest_visible": 0,
+              "smallest_height_frac": 0.048246580094630676,
+              "worst_occluded_frac": 0.07692307692307693,
+              "by": "part:P01"
+            },
+            "message": "yêu cầu REQ.must_show.2: part:P13 không có mặt trong khung ở 4 khung — đạt ở 50/54 khung cần đạt (trong 54 khung của khung 0–53 (0–1767 ms)) — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc vị trí người/vật trong nguồn của shot, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.must_show.2",
+            "mandatory": true
+          },
+          "number": 11
+        },
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.obstructed",
+            "severity": "error",
+            "shot_id": "SC03_SH01",
+            "step_id": null,
+            "actor": null,
+            "event_ids": [],
+            "binding_id": null,
+            "t_ms": 600,
+            "frame": 18,
+            "path": "/composition/required/3",
+            "expected": {
+              "measure": "occlusion",
+              "requirement": "REQ.must_show.3",
+              "scope": "detail",
+              "aggregation": "simultaneous",
+              "checks": [
+                "on_frame",
+                "occlusion"
+              ],
+              "subjects": [
+                "part:P14"
+              ],
+              "region": "span",
+              "min_detail_px": 24,
+              "min_frames": 36,
+              "min_visible": 0,
+              "safe_area": {
+                "x": 0.05,
+                "y": 0.05,
+                "w": 0.9,
+                "h": 0.9
+              },
+              "max_occluded_frac": 0.25,
+              "min_subject_height_frac": 0.08
+            },
+            "actual": {
+              "passed_frames": 0,
+              "window_frames": 36,
+              "failed": {
+                "in_frame": 0,
+                "on_frame": 0,
+                "occlusion": 36,
+                "subject_size": 0,
+                "out_of_frame": 0,
+                "region_size": 0,
+                "region_missing": 0
+              },
+              "union_visible": 1,
+              "smallest_visible": 1,
+              "smallest_height_frac": 0.013440496031719817,
+              "worst_occluded_frac": 0.375,
+              "by": "part:P13",
+              "smallest_region_px": null,
+              "missing": null
+            },
+            "message": "yêu cầu REQ.must_show.3: part:P14 bị part:P13 che tới 38% (tối đa 25%) — đạt ở 0/36 khung cần đạt (trong 36 khung của khung 18–53 (600–1767 ms)) — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc vị trí người/vật trong nguồn của shot, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.must_show.3",
+            "mandatory": true
+          },
+          "number": 12
+        },
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.obstructed",
+            "severity": "error",
+            "shot_id": "SC03_SH01",
+            "step_id": null,
+            "actor": null,
+            "event_ids": [],
+            "binding_id": null,
+            "t_ms": 1200,
+            "frame": 36,
+            "path": "/composition/required/5",
+            "expected": {
+              "measure": "occlusion",
+              "requirement": "REQ.must_show.5",
+              "scope": "detail",
+              "aggregation": "simultaneous",
+              "checks": [
+                "on_frame",
+                "occlusion"
+              ],
+              "subjects": [
+                "part:P24"
+              ],
+              "region": "lens",
+              "min_detail_px": 24,
+              "min_frames": 18,
+              "min_visible": 0,
+              "safe_area": {
+                "x": 0.05,
+                "y": 0.05,
+                "w": 0.9,
+                "h": 0.9
+              },
+              "max_occluded_frac": 0.25,
+              "min_subject_height_frac": 0.08
+            },
+            "actual": {
+              "passed_frames": 0,
+              "window_frames": 18,
+              "failed": {
+                "in_frame": 0,
+                "on_frame": 0,
+                "occlusion": 18,
+                "subject_size": 0,
+                "out_of_frame": 0,
+                "region_size": 0,
+                "region_missing": 0
+              },
+              "union_visible": 1,
+              "smallest_visible": 1,
+              "smallest_height_frac": 0.0028464796227893885,
+              "worst_occluded_frac": 1,
+              "by": "part:P24",
+              "smallest_region_px": null,
+              "missing": null
+            },
+            "message": "yêu cầu REQ.must_show.5: mặt kính của part:P24 quay khỏi camera — vỏ của chính đèn che tới 100% (tối đa 25%) — đạt ở 0/18 khung cần đạt (trong 18 khung của khung 36–53 (1200–1767 ms)) — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc vị trí người/vật trong nguồn của shot, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.must_show.5",
+            "mandatory": true
+          },
+          "number": 13
+        }
+      ]
+    },
+    {
+      "shot": "SC04_SH01",
+      "status": "full",
+      "gate": true,
+      "fps": 30,
+      "ms": 2400,
+      "findings": [
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.obstructed",
+            "severity": "error",
+            "shot_id": "SC04_SH01",
+            "step_id": null,
+            "actor": null,
+            "event_ids": [],
+            "binding_id": null,
+            "t_ms": 1600,
+            "frame": 48,
+            "path": "/composition/required/6",
+            "expected": {
+              "measure": "occluded_frac",
+              "result": "REQ.results.0.part:P12",
+              "subject": "part:P12",
+              "min_frames": 12,
+              "min_detail_px": 24,
+              "max_occluded_frac": 0.25,
+              "in_frame_share": 0.5
+            },
+            "actual": {
+              "readable_frames": 0,
+              "window_frames": 24,
+              "smallest_px": 466.4864794280912,
+              "worst_occluded_frac": 0.6451612903225806,
+              "by": "part:P04",
+              "failed": {
+                "framing": 0,
+                "size": 0,
+                "occluded": 24
+              }
+            },
+            "message": "kết quả nguồn shots/SC04_SH01/results/0 (REQ.results.0.part:P12: part:P12 đọc trên chính nó) bị part:P04 che (tới 65%) nên chỉ đọc được ở 0/12 khung cần (trong 24 khung xuất 48–71 (1600–2367 ms) của cửa sổ nguồn 1600–2400 ms) — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc vị trí người/vật của step trong nguồn, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.results.0.part:P12",
+            "mandatory": true
+          },
+          "number": 14
+        },
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.subject_unreadable",
+            "severity": "error",
+            "shot_id": "SC04_SH01",
+            "step_id": "STEP01",
+            "actor": null,
+            "event_ids": [],
+            "binding_id": null,
+            "t_ms": 1600,
+            "frame": 48,
+            "path": "/composition/required/1",
+            "expected": {
+              "measure": "in_frame",
+              "requirement": "REQ.must_show.1",
+              "scope": "whole",
+              "aggregation": "simultaneous",
+              "checks": [
+                "in_frame",
+                "occlusion",
+                "subject_size"
+              ],
+              "subjects": [
+                "vehicle"
+              ],
+              "min_frames": 24,
+              "min_visible": 1,
+              "safe_area": {
+                "x": 0.05,
+                "y": 0.05,
+                "w": 0.9,
+                "h": 0.9
+              },
+              "max_occluded_frac": 0.25,
+              "min_subject_height_frac": 0.08
+            },
+            "actual": {
+              "passed_frames": 0,
+              "window_frames": 24,
+              "failed": {
+                "in_frame": 24,
+                "on_frame": 0,
+                "occlusion": 0,
+                "subject_size": 0,
+                "out_of_frame": 0
+              },
+              "union_visible": 0.98005698005698,
+              "smallest_visible": 0.9387464387464387,
+              "smallest_height_frac": 0.294179244417525,
+              "worst_occluded_frac": 0,
+              "by": null
+            },
+            "message": "yêu cầu REQ.must_show.1: vehicle không nằm trọn trong vùng an toàn của khung (ít nhất 94%, cần 100%) — đạt ở 0/24 khung cần đạt (trong 24 khung của khung 48–71 (1600–2367 ms)) — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc vị trí người/vật trong nguồn của shot, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.must_show.1",
+            "mandatory": true
+          },
+          "number": 15
+        }
+      ]
+    },
+    {
+      "shot": "SC04_SH02",
+      "status": "full",
+      "gate": true,
+      "fps": 30,
+      "ms": 1600,
+      "findings": [
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.detail_unreadable",
+            "severity": "error",
+            "shot_id": "SC04_SH02",
+            "step_id": "STEP01",
+            "actor": null,
+            "event_ids": [],
+            "binding_id": null,
+            "t_ms": 1000,
+            "frame": 30,
+            "path": "/composition/required/2",
+            "expected": {
+              "measure": "on_frame",
+              "requirement": "REQ.must_show.2",
+              "scope": "detail",
+              "aggregation": "temporal_union",
+              "checks": [
+                "on_frame",
+                "occlusion",
+                "union_in_frame"
+              ],
+              "subjects": [
+                "part:P24"
+              ],
+              "region": "lens",
+              "min_detail_px": 24,
+              "min_frames": 18,
+              "min_visible": 0.5,
+              "safe_area": {
+                "x": 0.05,
+                "y": 0.05,
+                "w": 0.9,
+                "h": 0.9
+              },
+              "max_occluded_frac": 0.25,
+              "min_subject_height_frac": 0.08
+            },
+            "actual": {
+              "passed_frames": 0,
+              "window_frames": 18,
+              "failed": {
+                "in_frame": 0,
+                "on_frame": 18,
+                "occlusion": 0,
+                "subject_size": 0,
+                "out_of_frame": 0,
+                "region_size": 0,
+                "region_missing": 0
+              },
+              "union_visible": 0,
+              "smallest_visible": 0,
+              "smallest_height_frac": 0.015268580076500948,
+              "worst_occluded_frac": 0,
+              "by": null,
+              "smallest_region_px": null,
+              "missing": null
+            },
+            "message": "yêu cầu REQ.must_show.2: part:P24 không có mặt trong khung ở 18 khung — đạt ở 0/18 khung cần đạt (trong 18 khung của khung 30–47 (1000–1567 ms)) — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc vị trí người/vật trong nguồn của shot, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.must_show.2",
+            "mandatory": true
+          },
+          "number": 16
+        }
+      ]
+    },
+    {
+      "shot": "SC05_SH01",
+      "status": "full",
+      "gate": true,
+      "fps": 30,
+      "ms": 1400,
+      "findings": []
+    },
+    {
+      "shot": "SC05_SH02",
+      "status": "full",
+      "gate": true,
+      "fps": 30,
+      "ms": 1200,
+      "findings": []
+    },
+    {
+      "shot": "SC05_SH03",
+      "status": "full",
+      "gate": true,
+      "fps": 30,
+      "ms": 1400,
+      "findings": [
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.obstructed",
+            "severity": "error",
+            "shot_id": "SC05_SH03",
+            "step_id": null,
+            "actor": null,
+            "event_ids": [],
+            "binding_id": null,
+            "t_ms": 800,
+            "frame": 24,
+            "path": "/composition/required/5",
+            "expected": {
+              "measure": "occluded_frac",
+              "result": "REQ.results.0.part:P14",
+              "subject": "part:P14",
+              "min_frames": 12,
+              "min_detail_px": 24,
+              "max_occluded_frac": 0.25,
+              "in_frame_share": 0.5
+            },
+            "actual": {
+              "readable_frames": 0,
+              "window_frames": 18,
+              "smallest_px": 211.2561022721118,
+              "worst_occluded_frac": 0.41935483870967744,
+              "by": "part:P13",
+              "failed": {
+                "framing": 0,
+                "size": 0,
+                "occluded": 18
+              }
+            },
+            "message": "kết quả nguồn shots/SC05_SH03/results/0 (REQ.results.0.part:P14: part:P14 đọc trên chính nó) bị part:P13 che (tới 42%) nên chỉ đọc được ở 0/12 khung cần (trong 18 khung xuất 24–41 (800–1367 ms) của cửa sổ nguồn 800–1400 ms) — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc vị trí người/vật của step trong nguồn, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.results.0.part:P14",
+            "mandatory": true
+          },
+          "number": 17
+        },
+        {
+          "origin": "code",
+          "detail": {
+            "code": "camera.obstructed",
+            "severity": "error",
+            "shot_id": "SC05_SH03",
+            "step_id": "STEP01",
+            "actor": null,
+            "event_ids": [],
+            "binding_id": null,
+            "t_ms": 800,
+            "frame": 24,
+            "path": "/composition/required/1",
+            "expected": {
+              "measure": "occlusion",
+              "requirement": "REQ.must_show.1",
+              "scope": "detail",
+              "aggregation": "simultaneous",
+              "checks": [
+                "on_frame",
+                "occlusion"
+              ],
+              "subjects": [
+                "part:P14"
+              ],
+              "region": "span",
+              "min_detail_px": 24,
+              "min_frames": 18,
+              "min_visible": 0,
+              "safe_area": {
+                "x": 0.05,
+                "y": 0.05,
+                "w": 0.9,
+                "h": 0.9
+              },
+              "max_occluded_frac": 0.25,
+              "min_subject_height_frac": 0.08
+            },
+            "actual": {
+              "passed_frames": 0,
+              "window_frames": 18,
+              "failed": {
+                "in_frame": 0,
+                "on_frame": 0,
+                "occlusion": 18,
+                "subject_size": 0,
+                "out_of_frame": 0,
+                "region_size": 0,
+                "region_missing": 0
+              },
+              "union_visible": 1,
+              "smallest_visible": 1,
+              "smallest_height_frac": 0.01185029971298579,
+              "worst_occluded_frac": 0.41935483870967744,
+              "by": "part:P13",
+              "smallest_region_px": null,
+              "missing": null
+            },
+            "message": "yêu cầu REQ.must_show.1: part:P14 bị part:P13 che tới 42% (tối đa 25%) — đạt ở 0/18 khung cần đạt (trong 18 khung của khung 24–41 (800–1367 ms)) — sửa số camera của shot đã duyệt (height_m, distance_m, azimuth_deg, elevation_deg, lens_mm) hoặc vị trí người/vật trong nguồn của shot, không tự dời camera",
+            "category": "layout",
+            "requirement_id": "REQ.must_show.1",
+            "mandatory": true
+          },
+          "number": 18
+        }
+      ]
+    }
+  ]
+}

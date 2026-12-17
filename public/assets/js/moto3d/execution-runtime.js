@@ -3,9 +3,9 @@ import { clamp, interpolateSorted, smoothstep, sortKeys } from './interpolation.
 import { deformAll, deformTarget } from './deformation.js';
 import { buildSurfaceMark, pathLengths, revealProgress, revealShare, surfaceHead } from './surface-marks.js';
 import { extentToThreeBox } from './coordinates.js';
-import { lastFrameMs, planFps } from './contract.js';
+import { COUNTED_VERSIONS, lastFrameMs, planFps } from './contract.js';
 import { executionProblem, sourceWindows } from './execution-contract.js';
-import { applyGrip, NEUTRAL_GRIP_PROFILE_ID, NEUTRAL_SURFACE_GRIP_PROFILE_ID, handGripProfile } from './hand-rig.js';
+import { applyGrip, skinMatrix, NEUTRAL_GRIP_PROFILE_ID, NEUTRAL_SURFACE_GRIP_PROFILE_ID, handGripProfile } from './hand-rig.js';
 import { setGloves } from './character-rig.js';
 import { holdProfile } from './grip-fit.js';
 import { componentJoints, componentPointPositions } from './props-builder.js';
@@ -352,6 +352,14 @@ export function catalogPointAt(compiled, ownerRef, name, t) {
  * @param {number} t
  * @return {number[]|null}
  */
+export function restPoint(compiled, row, t, toWorld) {
+    const point = typeof row.target === 'string' ? compiled.points.get(row.target) : null;
+    const local = point ? pointLocalAt(compiled, row.target, t) : null;
+    if (!point || !local) return null;
+    const offset = row.params && Array.isArray(row.params.offset) ? row.params.offset : [0, 0, 0];
+    return toWorld(point.frame, [0, 1, 2].map((k) => local[k] + (Number(offset[k]) || 0)));
+}
+
 export function pointLocalAt(compiled, pointId, t) {
     const point = compiled.points.get(pointId);
     if (!point || !isVec3(point.position)) return null;
@@ -508,9 +516,11 @@ function buildExecution(model, plan, execution, props, tolerances) {
     for (const row of index('hand_actions')) {
         const key = `${row.actor}.${row.hand}`;
         if (!hands.has(key)) hands.set(key, []);
-        hands.get(key).push(row);
+        const turn = row.hold ? Number(bindingById.get(row.binding_id)?.parameters?.hand_turn_deg) || 0 : 0;
+        hands.get(key).push(turn === 0 ? row : { ...row, hold: { ...row.hold, turn_deg: turn } });
     }
     for (const rows of hands.values()) rows.sort((a, b) => (a.start_ms - b.start_ms) || (a.order - b.order));
+    if (COUNTED_VERSIONS.includes(plan?.schema_version)) for (const [key, rows] of hands) rows.forEach((row, i) => { row.until_ms = heldUntil(plan, execution, key, row, rows[i + 1] || null); });
     const mechanisms = new Map();
     for (const row of index('mechanisms')) {
         const key = `${row.target}.${row.property}`;
@@ -760,6 +770,56 @@ export function twoHandOffsets(compiled, constraint) {
 }
 
 /**
+ * How the hands of a person are turned by the two-hand holds that lay their palms on what they hold (params turn_l /
+ * turn_r, Euler XYZ degrees of the hand bone in its frame): whole while the hold lasts, taken on from the start of the
+ * hand action that closes the hand on it and given back by the end of that action and of the time the person has to leave
+ * it. Holds that state no turn give none.
+ * @param {object} compiled
+ * @param {string} characterId
+ * @param {number} t
+ * @param {function(number):number} [leaving] how long the person takes to leave what ends at a time, in milliseconds
+ * @return {Object<string, {held:string, rotation_deg:number[], weight:number}>}
+ */
+export function holdTurnsAt(compiled, characterId, t, leaving = () => 0) {
+    const out = {};
+    for (const row of compiled.twoHands.get(characterId) || []) {
+        const held = heldOf(row);
+        for (const [key, side] of held ? [['hand_l', 'l'], ['hand_r', 'r']] : []) {
+            const turn = isObject(row.params) ? row.params[`turn_${side}`] : null;
+            if (!isVec3(turn)) continue;
+            const action = (compiled.hands.get(`${characterId}.${key}`) || []).find((item) => item.binding_id === row.binding_id && item.holds === held && item.start_ms <= row.start_ms && item.end_ms >= row.end_ms);
+            const before = action ? row.start_ms - action.start_ms : 0;
+            const after = action ? action.end_ms + leaving(action.end_ms) - row.end_ms : 0;
+            const weight = t < row.start_ms ? (before > 0 ? smoothstep((t - action.start_ms) / before) : 0)
+                : t > row.end_ms ? (after > 0 ? 1 - smoothstep((t - row.end_ms) / after) : 0) : 1;
+            if (weight > (out[key]?.weight ?? 0)) out[key] = { held, rotation_deg: turn.slice(), weight };
+        }
+    }
+    return out;
+}
+
+/**
+ * Until when a hand stays closed as its action closed it: past the end of the action while what it holds is still in that
+ * hand, to the next action of the hand, the moment the thing passes to another parent or the end of the shot.
+ * @param {object} plan
+ * @param {object} execution
+ * @param {string} key "CHnn.hand_l|hand_r"
+ * @param {object} row a hand action
+ * @param {object|null} next the next action of that hand
+ * @return {number} milliseconds; the end of the action when the thing is not in the hand then
+ */
+function heldUntil(plan, execution, key, row, next) {
+    if (!row.holds) return row.end_ms;
+    const resource = list(execution.resources).find((item) => item.id === row.holds);
+    const part = list(plan.initial_state?.parts).find((item) => `part:${item.part_id}` === row.holds);
+    const changes = list(plan.attachments).filter((change) => change.child === row.holds).sort((a, b) => a.t_ms - b.t_ms);
+    const before = changes.filter((change) => change.t_ms <= row.end_ms);
+    const parent = before.length ? before.at(-1).parent : (resource?.parent_at_start ?? part?.parent ?? null);
+    if (parent === null || parentKey(parent) !== parentKey(`hand:${key}`)) return row.end_ms;
+    return Math.max(row.end_ms, Math.min(next ? next.start_ms : Infinity, changes[before.length]?.t_ms ?? Infinity));
+}
+
+/**
  * Grip of one hand at t from its hand actions.
  * @param {object} compiled
  * @param {string} key "CHnn.hand_l|hand_r"
@@ -774,15 +834,17 @@ export function gripAt(compiled, key, t) {
     const row = rows[current];
     const before = current > 0 ? rows[current - 1] : null;
     const blend = Number(row.blend_ms) > 0 ? Number(row.blend_ms) : 0;
-    if (activeAt(t, row.start_ms, row.end_ms, compiled.duration_ms)) {
-        const from = before && before.end_ms >= row.start_ms ? before.grip : REST_GRIP;
+    const end = row.until_ms ?? row.end_ms;
+    const joined = before && (before.until_ms ?? before.end_ms) >= row.start_ms;
+    if (activeAt(t, row.start_ms, end, compiled.duration_ms)) {
+        const from = joined ? before.grip : REST_GRIP;
         const weight = blend > 0 ? smoothstep((t - row.start_ms) / blend) : 1;
         const orientation = ['1.5.0', '1.6.0', '1.7.0'].includes(compiled.execution?.schema_version) ? handOrientationAt(row, t) : null;
         // A fitted hold fades in with its grip, unless the hand action before it ends on the same hold (receive, then carry).
-        const sameHold = before && before.end_ms >= row.start_ms && before.hold && row.hold && before.hold.resource === row.hold.resource && before.hold.name === row.hold.name;
+        const sameHold = joined && before.hold && row.hold && before.hold.resource === row.hold.resource && before.hold.name === row.hold.name;
         return { grip: row.grip, weight, from, holds: row.holds ?? null, hand_action: row.id ?? null, ...(orientation || {}), ...(row.hold ? { hold: row.hold, hold_weight: sameHold ? 1 : weight } : {}) };
     }
-    const weight = blend > 0 ? smoothstep((t - row.end_ms) / blend) : 1;
+    const weight = blend > 0 ? smoothstep((t - end) / blend) : 1;
     // After its span a fitted hold fades out with the grip instead of snapping the drawn hand back.
     return { grip: REST_GRIP, weight, from: row.grip, holds: null, hand_action: null, ...(row.hold && weight < 1 ? { hold: row.hold, hold_weight: 1 - weight } : {}) };
 }
@@ -1151,6 +1213,8 @@ function constraintMeasure(compiled, state, row, t, feet, solved) {
             out.gap_m = report.max_drift_m;
             out.hands = report.hands;
         }
+        const palms = palmGaps(compiled, state, row);
+        if (palms) out.palms = palms;
         return out;
     } else if (row.kind === 'wear') {
         const item = isObject(row.params) ? row.params.item : null;
@@ -1158,6 +1222,12 @@ function constraintMeasure(compiled, state, row, t, feet, solved) {
         const actor = actorOf(row, compiled.bindingById);
         out.subject = tool ? tool.world.slice(12, 15) : null;
         out.target = tool && tool.worn === `${actor}.${row.params.slot}` ? out.subject : null;
+    } else if (isObject(row.params) && row.params.point === 'palm' && /^CH\d+\.hand_[lr]$/.test(String(row.subject || ''))) {
+        const [, id, hand] = /^(CH\d+)\.(hand_[lr])$/.exec(String(row.subject));
+        const person = state.characters[id];
+        const palm = person && person.palms && person.palms[hand] ? person.palms[hand].actual : null;
+        out.subject = Array.isArray(palm) ? palm.slice() : refPoint(compiled, state, row.subject);
+        out.target = restPoint(compiled, row, state.t_ms, (frame, local) => localToWorld(compiled, state, frame, local));
     } else {
         const params = isObject(row.params) ? row.params : {};
         const tipped = (params.point === 'tool_tip' || row.tolerance === 'tool_tip') && String(row.subject || '').startsWith('tool:');
@@ -1172,6 +1242,29 @@ function constraintMeasure(compiled, state, row, t, feet, solved) {
     }
     if (out.subject && out.target) out.gap_m = distance(out.subject, out.target);
     return out;
+}
+
+/**
+ * How far the skin over the middle of each palm of a two-hand hold is from the point of the surface it is laid on (params palm_l /
+ * palm_r, in the frame of what is held), measured on the solved hand bone; null when the hold states no such point.
+ * @param {object} compiled
+ * @param {object} state
+ * @param {object} row
+ * @return {{hand_l?:number|null, hand_r?:number|null}|null}
+ */
+function palmGaps(compiled, state, row) {
+    const params = isObject(row.params) ? row.params : {};
+    const held = heldOf(row);
+    const person = state.characters[actorOf(row, compiled.bindingById)];
+    const out = {};
+    for (const side of ['l', 'r']) {
+        const point = params[`palm_${side}`];
+        if (!isVec3(point)) continue;
+        const at = held ? localToWorld(compiled, state, held, point) : null;
+        const bone = person && person.bones ? person.bones[`hand_${side}`] : null;
+        out[`hand_${side}`] = at && bone ? distance(at, new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(bone).multiply(skinMatrix(side, { height: person.height_m }))).toArray()) : null;
+    }
+    return Object.keys(out).length ? out : null;
 }
 
 /** @var {number} the alternating projections that find the nearest points of two boxes */
@@ -1304,6 +1397,11 @@ export function executionProblemsAt(compiled, state, t, tolerances = null) {
             const driftMax = entry.max_drift_m ?? toleranceOf(library, 'two_hand_hold').max_drift_m;
             if (measure.gap_m === null || measure.gap_m > driftMax) {
                 out.push(runtimeProblem({ ...fields, code: 'execution.contact_lost', contact_required: true, constraint_id: row.id, tolerance: row.tolerance || 'two_hand_hold', expected: { max_drift_m: driftMax }, actual: { drift_m: measure.gap_m, hands: measure.hands || null }, message: `hai tay giữ ${heldOf(row) || '?'} lệch ${measure.gap_m === null ? 'không đo được' : `${fixed(measure.gap_m)} m`} khỏi điểm cầm (cho phép ${driftMax} m) — ràng buộc ${row.id}, tiếp xúc cần cho thao tác` }));
+            }
+            const palmMax = toleranceOf(library, 'hand_grip').max_gap_m;
+            for (const [hand, gap] of Object.entries(measure.palms || {})) {
+                if (gap !== null && gap <= palmMax) continue;
+                out.push(runtimeProblem({ ...fields, code: 'execution.contact_lost', contact_required: true, constraint_id: row.id, tolerance: 'hand_grip', expected: { max_gap_m: palmMax }, actual: { gap_m: gap, hand }, message: `lòng bàn tay ${hand} ${gap === null ? 'không đo được khoảng cách tới' : `cách ${fixed(gap)} m`} điểm cầm trên bề mặt ${heldOf(row) || '?'} (cho phép ${palmMax} m) — ràng buộc ${row.id}, tiếp xúc cần cho thao tác` }));
             }
             continue;
         }
@@ -1594,9 +1692,15 @@ export function resultFrames(compiled, row) {
     return frames;
 }
 
+/** @var {number} how far apart, in metres, two faces lie before a path counts as nearer to one of them (markNormal()) */
+const FACE_STEP_M = 0.005;
+
 /**
  * The surface normal a flat mark lies against: the one a mark kept from before was kept with, else of the interaction
- * point (or the prop catalogue point) in the frame of its target nearest the start of its path that has one.
+ * point (or the prop catalogue point) in the frame of its target whose face its path lies on: the one the path leaves
+ * least (the farthest any of its points is off the plane through the point, FACE_STEP_M apart counting as one), then the
+ * nearest to its start. The edge a board is held by is nearer to a line drawn on the board than the middle of its face,
+ * and the line does not lie against it.
  * @param {object} execution
  * @param {object} surface
  * @param {object|null} prop the catalogue entry of the target prop
@@ -1606,10 +1710,16 @@ export function markNormal(execution, surface, prop) {
     if (isVec3(surface.normal)) return surface.normal.slice();
     const start = Array.isArray(surface.path) && isVec3(surface.path[0]) ? surface.path[0] : [0, 0, 0];
     const candidates = list(execution.interaction_points).filter((point) => point.frame === surface.target && isVec3(point.position) && isVec3(point.normal));
-    if (prop && isObject(prop.points)) for (const point of Object.values(prop.points)) if (isObject(point) && isVec3(point.position) && isVec3(point.normal)) candidates.push(point);
-    let best = null;
-    for (const point of candidates) if (!best || distance(point.position, start) < distance(best.position, start)) best = point;
-    return best ? best.normal.slice() : null;
+    const resource = list(execution.resources).find((row) => row.id === surface.target);
+    const scale = resource && resource.scale > 0 ? resource.scale : 1;
+    if (prop && isObject(prop.points)) for (const point of Object.values(prop.points)) if (isObject(point) && isVec3(point.position) && isVec3(point.normal)) candidates.push({ position: point.position.map((value) => value * scale), normal: point.normal });
+    const path = Array.isArray(surface.path) && surface.path.some(isVec3) ? surface.path.filter(isVec3) : [start];
+    const ranked = candidates.map((point) => {
+        const length = Math.hypot(point.normal[0], point.normal[1], point.normal[2]) || 1;
+        const off = Math.max(...path.map((at) => Math.abs(at.reduce((sum, value, k) => sum + (value - point.position[k]) * point.normal[k], 0)) / length));
+        return { point, off: Math.round(off / FACE_STEP_M), away: distance(point.position, start) };
+    }).sort((a, b) => a.off - b.off || a.away - b.away);
+    return ranked.length ? ranked[0].point.normal.slice() : null;
 }
 
 /**

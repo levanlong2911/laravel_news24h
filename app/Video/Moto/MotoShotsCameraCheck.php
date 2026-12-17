@@ -302,6 +302,200 @@ final class MotoShotsCameraCheck
         return ['metrics' => $metrics, 'warnings' => $warnings];
     }
 
+    /** @var array{run_shots: int, long_shot_ms: int, hero_shot_ms: int} the review thresholds of choreography(): the shots in a row whose camera repeats before one note names the run, the length from which a shot is long enough to be asked about a second move, and the length from which a shot that shows a hero or payoff result is asked about its reveal */
+    public const REVIEW = ['run_shots' => 3, 'long_shot_ms' => 2000, 'hero_shot_ms' => 3000];
+
+    /**
+     * @param  array<string, mixed>  $data  the decoded data of the canonical document
+     * @param  array<string, mixed>  $profile  the check profile of the camera catalog
+     * @param  list<string>  $hero  the result references the policy marks hero or payoff
+     * @param  array<string, mixed>  $catalog  the camera catalog the run pinned
+     * @return array{metrics: array<string, mixed>, shots: list<array<string, mixed>>, notes: list<array{code: string, subject: string, shots: list<string>, measure: array<string, mixed>, message: string}>, warnings: list<array{code: string, subject: string, message: string}>} the report of how the camera of a film is put together, beside the check a run stores and never part of it: the numbers of quality() as they are, the base segments and effects counted in one pass, the shots of several segments and of several moving techniques, the changes of aim and of focus, how often and how long each base technique runs, the still time on a result counted once where result windows overlap, a row for every shot, the review notes of REVIEW and the warnings of quality(); a note asks a person to look and never fails a plan
+     */
+    public static function choreography(array $data, array $profile, array $hero, array $catalog): array
+    {
+        $techniques = MotoCameraCatalog::techniques($catalog);
+        $quality = self::quality($data, $profile, $hero, $catalog);
+        $metrics = [
+            'segment_count' => 0, 'moving_segment_count' => 0, 'static_segment_count' => 0, 'optical_segment_count' => 0, 'effect_count' => 0,
+            'multi_segment_shots' => [], 'multi_move_shots' => [], 'effect_shots' => [], 'attention_transitions' => 0, 'focus_changes' => 0,
+            'technique_distribution' => [], 'unique_static_on_result_ms' => 0,
+        ];
+        $rows = [];
+
+        foreach ($data['shots'] as $shot) {
+            $id = (string) $shot['id'];
+            $segments = array_values((array) $shot['camera_path']);
+            $effects = array_values((array) ($shot['camera_effects'] ?? []));
+            $moving = [];
+            $still = [];
+            $holds = 0;
+            $aims = 0;
+
+            foreach ($segments as $segment) {
+                $technique = (string) $segment['technique'];
+                $motion = $techniques[$technique]['motion'] ?? 'none';
+                $span = $segment['end_ms'] - $segment['start_ms'];
+                $metrics['technique_distribution'][$technique] ??= ['count' => 0, 'ms' => 0];
+                $metrics['technique_distribution'][$technique]['count']++;
+                $metrics['technique_distribution'][$technique]['ms'] += $span;
+
+                if (in_array($motion, ['position', 'look'], true)) {
+                    $moving[] = $technique;
+                } else {
+                    $still[] = [$segment['start_ms'], $segment['end_ms']];
+                    $holds += $motion === 'none' ? 1 : 0;
+                    $metrics['optical_segment_count'] += $motion === 'none' ? 0 : 1;
+                }
+
+                $aims += $segment['look_mode'] === 'transition' ? 1 : 0;
+                $metrics['focus_changes'] += $technique === 'rack_focus' ? 1 : 0;
+            }
+
+            foreach ($effects as $effect) {
+                $metrics['focus_changes'] += $effect['technique'] === 'rack_focus' ? 1 : 0;
+            }
+
+            $metrics['segment_count'] += count($segments);
+            $metrics['moving_segment_count'] += count($moving);
+            $metrics['static_segment_count'] += $holds;
+            $metrics['effect_count'] += count($effects);
+            $metrics['attention_transitions'] += $aims;
+
+            if (count($segments) >= 2) {
+                $metrics['multi_segment_shots'][] = ['shot' => $id, 'segments' => count($segments), 'static_segments' => $holds];
+            }
+
+            if (count(array_unique($moving)) >= 2) {
+                $metrics['multi_move_shots'][] = $id;
+            }
+
+            if ($effects !== []) {
+                $metrics['effect_shots'][] = $id;
+            }
+
+            $windows = [];
+            $marked = false;
+
+            foreach ((array) $shot['results'] as $row) {
+                $from = MotoShotFilmPlanner::ms($row['at_ms']);
+                $to = MotoShotFilmPlanner::ms($row['until_ms']);
+                $marked = $marked || array_intersect(MotoShotFilmPlanner::words($row['source_refs']), $hero) !== [];
+
+                if ($to > $from) {
+                    $windows[] = [$from, $to];
+                }
+            }
+
+            $read = self::overlap(self::merged($windows), $still);
+            $metrics['unique_static_on_result_ms'] += $read;
+            $last = $segments === [] ? null : $segments[count($segments) - 1];
+            $compared = $last !== null && count($segments) > 1 && ($techniques[(string) $last['technique']]['motion'] ?? 'none') === 'none' ? array_slice($segments, 0, -1) : $segments;
+            $rows[] = [
+                'id' => $id,
+                'scene' => (string) ($shot['scene'] ?? ''),
+                'start_ms' => MotoShotFilmPlanner::ms($shot['start_ms']),
+                'length_ms' => MotoShotFilmPlanner::ms($shot['end_ms']) - MotoShotFilmPlanner::ms($shot['start_ms']),
+                'path' => array_map(static fn (array $segment): string => (string) $segment['technique'], $segments),
+                'moving_techniques' => array_values(array_unique($moving)),
+                'static_segments' => $holds,
+                'effects' => array_map(static fn (array $effect): string => (string) $effect['technique'], $effects),
+                'aim_transitions' => $aims,
+                'unique_static_on_result_ms' => $read,
+                'single_view' => count($moving) <= 1 && $aims === 0 && $effects === [],
+                'hero' => $marked,
+                'signature' => (string) json_encode([$shot['camera']['scale'] ?? null, array_map(static fn (array $segment): array => [$segment['technique'], $segment['direction'], $segment['look_mode']], $compared)]),
+            ];
+        }
+
+        $notes = [];
+        $run = [];
+
+        foreach ([...$rows, null] as $row) {
+            if ($row !== null && ($run === [] || $run[0]['signature'] === $row['signature'])) {
+                $run[] = $row;
+
+                continue;
+            }
+
+            if (count($run) >= self::REVIEW['run_shots']) {
+                $notes[] = ['code' => 'camera.review.repeated_pattern', 'subject' => $run[0]['id'], 'shots' => array_column($run, 'id'), 'measure' => ['shots_in_a_row' => count($run), 'length_ms' => array_sum(array_column($run, 'length_ms'))],
+                    'message' => count($run).' shot liền nhau cùng cỡ mở, cùng thứ tự kỹ thuật, hướng và kiểu ngắm (không tính đoạn giữ cuối) — xem nội dung đã đổi mà cách quay có lặp không.'];
+            }
+
+            $run = $row === null ? [] : [$row];
+        }
+
+        $long = array_values(array_filter($rows, static fn (array $row): bool => $row['length_ms'] >= self::REVIEW['long_shot_ms']));
+
+        if (count($long) >= self::REVIEW['run_shots'] && array_filter($long, static fn (array $row): bool => ! $row['single_view']) === []) {
+            $notes[] = ['code' => 'camera.review.single_move_film', 'subject' => 'film', 'shots' => array_column($long, 'id'), 'measure' => ['long_shots' => count($long), 'long_shot_ms' => self::REVIEW['long_shot_ms']],
+                'message' => 'Cả '.count($long).' shot dài từ '.self::REVIEW['long_shot_ms'].' ms chỉ có một chuyển động chính, không đổi hướng ngắm, không hiệu ứng — xem lại sự lặp nhịp; một đường máy bám hành động liên tục vẫn có thể giữ.'];
+        }
+
+        foreach ($rows as $row) {
+            if ($row['hero'] && $row['single_view'] && $row['length_ms'] >= self::REVIEW['hero_shot_ms']) {
+                $notes[] = ['code' => 'camera.review.hero_single_view', 'subject' => $row['id'], 'shots' => [$row['id']], 'measure' => ['length_ms' => $row['length_ms'], 'hero_shot_ms' => self::REVIEW['hero_shot_ms']],
+                    'message' => "Shot hero/payoff dài {$row['length_ms']} ms dùng một cách quan sát xuyên suốt — xem có cần tiết lộ hình khối thêm không."];
+            }
+        }
+
+        return [
+            'metrics' => $metrics + ['quality' => $quality['metrics']],
+            'shots' => array_map(static fn (array $row): array => array_diff_key($row, ['signature' => true]), $rows),
+            'notes' => $notes,
+            'warnings' => $quality['warnings'],
+        ];
+    }
+
+    /**
+     * @param  list<array{0: int, 1: int}>  $intervals  intervals [start, end) in any order
+     * @return list<array{0: int, 1: int}> the same time as intervals in order, those that overlap or touch joined into one
+     */
+    private static function merged(array $intervals): array
+    {
+        usort($intervals, static fn (array $one, array $other): int => $one[0] <=> $other[0]);
+        $merged = [];
+
+        foreach ($intervals as [$from, $to]) {
+            $last = count($merged) - 1;
+
+            if ($last >= 0 && $from <= $merged[$last][1]) {
+                $merged[$last][1] = max($merged[$last][1], $to);
+
+                continue;
+            }
+
+            $merged[] = [$from, $to];
+        }
+
+        return $merged;
+    }
+
+    /**
+     * @param  list<array{0: int, 1: int}>  $one  intervals [start, end) in order, none overlapping another
+     * @param  list<array{0: int, 1: int}>  $other  intervals [start, end) in order, none overlapping another
+     * @return int the time both lists cover, read in one pass over the two
+     */
+    private static function overlap(array $one, array $other): int
+    {
+        $shared = 0;
+        $i = 0;
+        $j = 0;
+
+        while ($i < count($one) && $j < count($other)) {
+            $shared += max(0, min($one[$i][1], $other[$j][1]) - max($one[$i][0], $other[$j][0]));
+
+            if ($one[$i][1] <= $other[$j][1]) {
+                $i++;
+            } else {
+                $j++;
+            }
+        }
+
+        return $shared;
+    }
+
     /**
      * @param  array<string, mixed>  $row  a segment or an effect
      * @param  array<string, mixed>  $technique  its technique in the catalog

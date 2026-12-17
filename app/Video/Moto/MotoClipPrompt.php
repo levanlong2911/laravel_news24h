@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Video\Moto;
 
+use App\Video\Media\GeminiOmniVideoClient;
 use App\Video\Script\CheckedWorkflow;
 use App\Video\Script\StructureChecked;
 use App\Video\Superyacht\Spec\ResolvedPhase;
@@ -40,22 +41,28 @@ final class MotoClipPrompt implements CheckedWorkflow, ReleaseBound, StructureCh
     private const EVENT_FIELDS = ['id', 'action', 'result', 'character_ids', 'design_refs', 'operating_start', 'operating_end'];
 
     /** @var list<string> the input formats whose payload carries the composition and event progress of the shot, its scene and the events it plays */
-    private const SOURCED_FORMATS = [MotoContract::CLIP_PROMPT_INPUT_V7, MotoContract::CLIP_PROMPT_INPUT_V8, MotoContract::CLIP_PROMPT_INPUT_V9, MotoContract::CLIP_PROMPT_INPUT_V10, MotoContract::CLIP_PROMPT_INPUT_V11, MotoContract::CLIP_PROMPT_INPUT_V12];
+    private const SOURCED_FORMATS = [MotoContract::CLIP_PROMPT_INPUT_V7, MotoContract::CLIP_PROMPT_INPUT_V8, MotoContract::CLIP_PROMPT_INPUT_V9, MotoContract::CLIP_PROMPT_INPUT_V10, MotoContract::CLIP_PROMPT_INPUT_V11, MotoContract::CLIP_PROMPT_INPUT_V12, MotoContract::CLIP_PROMPT_INPUT_V13];
 
     /** @var list<string> the input formats that read the scene of the shot from the pinned context and hold the coverage to the approved script: the eighth input and every one built on it */
-    public const LINKED_FORMATS = [MotoContract::CLIP_PROMPT_INPUT_V8, MotoContract::CLIP_PROMPT_INPUT_V9, MotoContract::CLIP_PROMPT_INPUT_V10, MotoContract::CLIP_PROMPT_INPUT_V11, MotoContract::CLIP_PROMPT_INPUT_V12];
+    public const LINKED_FORMATS = [MotoContract::CLIP_PROMPT_INPUT_V8, MotoContract::CLIP_PROMPT_INPUT_V9, MotoContract::CLIP_PROMPT_INPUT_V10, MotoContract::CLIP_PROMPT_INPUT_V11, MotoContract::CLIP_PROMPT_INPUT_V12, MotoContract::CLIP_PROMPT_INPUT_V13];
 
     /** @var list<string> the input formats of a design with checkpoints, which tell the clip the checkpoint its end frame shows */
-    private const CHECKPOINT_FORMATS = [MotoContract::CLIP_PROMPT_INPUT_V9, MotoContract::CLIP_PROMPT_INPUT_V10, MotoContract::CLIP_PROMPT_INPUT_V11, MotoContract::CLIP_PROMPT_INPUT_V12];
+    private const CHECKPOINT_FORMATS = [MotoContract::CLIP_PROMPT_INPUT_V9, MotoContract::CLIP_PROMPT_INPUT_V10, MotoContract::CLIP_PROMPT_INPUT_V11, MotoContract::CLIP_PROMPT_INPUT_V12, MotoContract::CLIP_PROMPT_INPUT_V13];
 
     /** @var list<string> the input formats that hand on the conditions of the plate in the picture: the tenth input and every one built on it */
-    private const ENVIRONMENT_FORMATS = [MotoContract::CLIP_PROMPT_INPUT_V10, MotoContract::CLIP_PROMPT_INPUT_V11, MotoContract::CLIP_PROMPT_INPUT_V12];
+    private const ENVIRONMENT_FORMATS = [MotoContract::CLIP_PROMPT_INPUT_V10, MotoContract::CLIP_PROMPT_INPUT_V11, MotoContract::CLIP_PROMPT_INPUT_V12, MotoContract::CLIP_PROMPT_INPUT_V13];
 
     /** @var list<string> the input formats whose conditions of the plate also carry its light and the state of its set (SET_FIELDS): the eleventh input and every one built on it */
-    private const SET_FORMATS = [MotoContract::CLIP_PROMPT_INPUT_V11, MotoContract::CLIP_PROMPT_INPUT_V12];
+    private const SET_FORMATS = [MotoContract::CLIP_PROMPT_INPUT_V11, MotoContract::CLIP_PROMPT_INPUT_V12, MotoContract::CLIP_PROMPT_INPUT_V13];
 
     /** @var list<string> the input formats of a clip made under an execution policy: the twelfth input, with the pace and emotion of the scene, the group execution and the timed camera and action lines the check reads */
-    private const EXECUTION_FORMATS = [MotoContract::CLIP_PROMPT_INPUT_V12];
+    private const EXECUTION_FORMATS = [MotoContract::CLIP_PROMPT_INPUT_V12, MotoContract::CLIP_PROMPT_INPUT_V13];
+
+    /** @var list<string> the input formats whose group execution also names the model and how it renders (model, render) and, for a clip sent to MAGI-2, the reference video it is sent (reference_video), whose held end the check reads as one timed Hold line: the thirteenth input */
+    public const RENDER_FORMATS = [MotoContract::CLIP_PROMPT_INPUT_V13];
+
+    /** @var list<string> the clip plans whose phase revision closes Hold lines: a run written to a revision that pins one of them takes no Hold line when its reference video holds nothing, and its fingerprint pins the capture report of its 3D source */
+    public const CLOSED_HOLD_PLANS = [MotoContract::CLIP_PLAN_SCHEMA_V33];
 
     /** @var list<string> what the eleventh input adds to the conditions of the plate in the picture, as the shot run pinned them from a set design dossier: its light — the sources, the bright and dark areas, how the subject stands against the frame — and the state of its set */
     public const SET_FIELDS = ['light', 'set_state'];
@@ -119,8 +126,11 @@ final class MotoClipPrompt implements CheckedWorkflow, ReleaseBound, StructureCh
     /** @var string the check of a run of the twelfth input: CHECK_VERSION with the timed camera and action lines held to the shot; a stored run of an earlier input keeps CHECK_VERSION */
     public const CHECK_VERSION_V12 = 'moto-clip-prompt-check-v3';
 
-    /** @var string one timed line of a video prompt: Camera or Action, then [start–end] in seconds with - or – between them and an optional s, then a colon */
-    private const TIMED_LINE = '/^\s*(?:[-*•]\s*)?(camera|action)\s*\[\s*([0-9]+(?:\.[0-9]+)?)\s*s?\s*[-–—]\s*([0-9]+(?:\.[0-9]+)?)\s*s?\s*\]\s*:/iu';
+    /** @var string the check of a run of the thirteenth input: CHECK_VERSION_V12 with, for a clip whose reference video holds its last frame, the one timed Hold line held to that hold */
+    public const CHECK_VERSION_V13 = 'moto-clip-prompt-check-v4';
+
+    /** @var string one timed line of a video prompt: Camera, Action or Hold, then [start–end] in seconds with - or – between them and an optional s, then a colon */
+    private const TIMED_LINE = '/^\s*(?:[-*•]\s*)?(camera|action|hold)\s*\[\s*([0-9]+(?:\.[0-9]+)?)\s*s?\s*[-–—]\s*([0-9]+(?:\.[0-9]+)?)\s*s?\s*\]\s*:/iu';
 
     /**
      * @param  ?string  $format  the input format of a run
@@ -128,7 +138,46 @@ final class MotoClipPrompt implements CheckedWorkflow, ReleaseBound, StructureCh
      */
     public static function checkVersionFor(?string $format): string
     {
-        return in_array($format, self::EXECUTION_FORMATS, true) ? self::CHECK_VERSION_V12 : self::CHECK_VERSION;
+        return match (true) {
+            in_array($format, self::RENDER_FORMATS, true) => self::CHECK_VERSION_V13,
+            in_array($format, self::EXECUTION_FORMATS, true) => self::CHECK_VERSION_V12,
+            default => self::CHECK_VERSION,
+        };
+    }
+
+    /**
+     * @param  ?array<string, mixed>  $execution  the group execution of a run of the thirteenth input
+     * @param  bool  $closed  closesHold() of the revision the run is written to
+     * @return array{hold?: list<array{0: int, 1: int}>} the spans of the Hold lines the prompt must write: one, from the end of the motion of the reference video to the end of the reference video sent, when it holds its last frame; none at all, so a Hold line is a fault, when the reference video holds nothing (R = T) and either the revision of the run closes Hold lines ($closed, whatever the model) or the source goes as it is through the Omni reference video body; nothing otherwise, which leaves Hold lines unread as the runs of the earlier revisions were checked
+     */
+    public static function holdLines(?array $execution, bool $closed = false): array
+    {
+        $reference = is_array($execution['reference_video'] ?? null) ? $execution['reference_video'] : null;
+
+        if ($reference === null) {
+            return [];
+        }
+
+        if ((int) $reference['hold_ms'] > 0) {
+            return ['hold' => [[(int) $reference['motion']['end_ms'], (int) $reference['duration_ms']]]];
+        }
+
+        return $closed || ($execution['render']['adapter'] ?? null) === GeminiOmniVideoClient::REFERENCE_VIDEO_PAYLOAD_VERSION ? ['hold' => []] : [];
+    }
+
+    /**
+     * @param  array<string, mixed>  $manifest  the manifest of the phase revision a run is written to
+     * @return bool whether that revision closes Hold lines: it pins a clip plan of CLOSED_HOLD_PLANS, so a reference video that holds nothing takes no Hold line for any model; a revision that pins an earlier plan keeps the check it was released with
+     */
+    public static function closesHold(array $manifest): bool
+    {
+        foreach ((array) ($manifest['schemas'] ?? []) as $schema) {
+            if (is_array($schema) && in_array(($schema['key'] ?? '').'@'.($schema['version'] ?? ''), self::CLOSED_HOLD_PLANS, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public const PASS = 'PASS';
@@ -268,14 +317,15 @@ final class MotoClipPrompt implements CheckedWorkflow, ReleaseBound, StructureCh
      * @param  array{mode: string, keyframe: ?array<string, mixed>, images: list<array<string, mixed>>, plate?: ?array{background: string, artifact_id: string, sha256: string, image_id: string}}  $opening  how the clip is made: from the approved keyframe of the shot as the clip flow pins it, which is Image 1, or from the reference images it sends, Image 1 onwards in their order; plate, read under the twelfth input alone, is the plate that keyframe stands on as its own render pinned it (MotoClipSourceService::plateOf()), null when its render sent no image of a place
      * @param  array{policy: string, prefix: string, closing: list<string>}  $sound  soundPolicy() of the clip flow
      * @param  ?array{motion_method: string, input_mode: string, content_duration_ms: int, source_duration_ms: int, used: array{start_ms: int, duration_ms: int}, aspect_ratio: string, images: list<array{image: string, send_as: string, artifact_id: string, sha256: string}>, source_video?: array{send_as: string, render_id: string, sha256: string, duration_ms: ?int, width: ?int, height: ?int, fps: ?int}}  $execution  under the twelfth input, how the clip is made as its settings and the execution policy decide it: the way it moves and what it opens from, the length of the content, of the file the model renders and of the part the film keeps, the frame of the film and every image actually sent with its role; for the input video_3d also source_video, the 3D motion reference video the model edits, which execution then carries; the earlier inputs take none
+     * @param  bool  $holdClosed  closesHold() of the revision the run is written to: it reaches the check alone (holdLines()), never the payload
      * @return array{payload: array<string, mixed>, context: array<string, mixed>} what the model reads to write the video prompt of the shot, from the records of the shot alone with a source id for every group, and what the check reads back. The twelfth input is the eleventh with the pace and the emotion of the scene as the shot run pinned it, the group execution and, for the check, the times of every camera segment and action step its timed lines must give
      *
      * @throws \RuntimeException under the eighth input, when the pinned context does not hold the scene of the shot or its coverage names an event the approved script does not have: the link is broken, so no model is called; under the twelfth, when no execution is given
      */
-    public static function inputs(array $shot, array $pinned, array $design, array $script, array $opening, array $sound, string $fingerprint, int $maxPromptChars, ?string $format = null, ?array $execution = null): array
+    public static function inputs(array $shot, array $pinned, array $design, array $script, array $opening, array $sound, string $fingerprint, int $maxPromptChars, ?string $format = null, ?array $execution = null, bool $holdClosed = false): array
     {
         if (MotoShotFilmSource::isShot($shot)) {
-            return MotoShotFilmPrompt::clip($shot, $pinned, $opening, $sound, $fingerprint, $maxPromptChars, $format ?? MotoContract::CLIP_PROMPT_INPUT_V12, $execution);
+            return MotoShotFilmPrompt::clip($shot, $pinned, $opening, $sound, $fingerprint, $maxPromptChars, $format ?? MotoContract::CLIP_PROMPT_INPUT_V12, $execution, $holdClosed);
         }
 
         $eighth = in_array($format, self::LINKED_FORMATS, true);
@@ -384,7 +434,8 @@ final class MotoClipPrompt implements CheckedWorkflow, ReleaseBound, StructureCh
                 'used' => ['start_ms' => (int) $execution['used']['start_ms'], 'duration_ms' => (int) $execution['used']['duration_ms']],
                 'frame' => ['aspect_ratio' => (string) $execution['aspect_ratio']],
                 'images' => array_values(array_map(static fn (array $image): array => array_intersect_key($image, array_flip(['image', 'send_as', 'artifact_id', 'sha256'])), (array) $execution['images'])),
-            ] + (is_array($execution['source_video'] ?? null) ? ['source_video' => array_intersect_key($execution['source_video'], array_flip(['send_as', 'render_id', 'sha256', 'duration_ms', 'width', 'height', 'fps']))] : [])] : []);
+            ] + (is_array($execution['source_video'] ?? null) ? ['source_video' => array_intersect_key($execution['source_video'], array_flip(['send_as', 'render_id', 'sha256', 'duration_ms', 'width', 'height', 'fps']))] : [])
+                + (in_array($format, self::RENDER_FORMATS, true) ? array_intersect_key($execution, array_flip(['model', 'render', 'reference_video'])) : [])] : []);
 
         foreach ($eighth ? $sourceMap : [] as $path) {
             if (! \Illuminate\Support\Arr::has($payload, $path)) {
@@ -440,7 +491,7 @@ final class MotoClipPrompt implements CheckedWorkflow, ReleaseBound, StructureCh
                 'timing_lines' => [
                     'camera' => array_values(array_map(static fn (array $segment): array => [(int) ($segment['start_ms'] ?? 0), (int) ($segment['end_ms'] ?? 0)], array_filter((array) ($shot['camera']['path'] ?? []), 'is_array'))),
                     'action' => array_values(array_map(static fn (array $step): array => [(int) ($step['start_ms'] ?? 0), (int) ($step['end_ms'] ?? 0)], array_filter((array) ($shot['action_timeline'] ?? []), 'is_array'))),
-                ],
+                ] + (in_array($format, self::RENDER_FORMATS, true) ? self::holdLines($execution, $holdClosed) : []),
             ] : []),
         ];
     }
@@ -580,12 +631,12 @@ final class MotoClipPrompt implements CheckedWorkflow, ReleaseBound, StructureCh
     }
 
     /**
-     * @param  array{camera: list<array{0: int, 1: int}>, action: list<array{0: int, 1: int}>}  $expected  the start and end of every camera segment and every action step of the shot, in their order, in milliseconds
-     * @return list<string> where the timed lines of the prompt differ from the shot: the lines "Camera [a–b s]:" and "Action [a–b s]:" are read apart, each group held to its own spans by number, order and times turned into whole milliseconds; "1", "1.0" and "1.000", "-" and "–", and an s after either number read alike. Only the times are read, never the words of a line
+     * @param  array{camera: list<array{0: int, 1: int}>, action: list<array{0: int, 1: int}>, hold?: list<array{0: int, 1: int}>}  $expected  the start and end of every camera segment and every action step of the shot, in their order, in milliseconds, and under the thirteenth input the held end of its reference video (holdLines())
+     * @return list<string> where the timed lines of the prompt differ from the shot: the lines "Camera [a–b s]:" and "Action [a–b s]:" are read apart, each group held to its own spans by number, order and times turned into whole milliseconds; "1", "1.0" and "1.000", "-" and "–", and an s after either number read alike. The lines "Hold [a–b s]:" are read only when the expected spans hold the group hold. Only the times are read, never the words of a line
      */
     public static function timingProblems(string $prompt, array $expected): array
     {
-        $found = ['camera' => [], 'action' => []];
+        $found = ['camera' => [], 'action' => [], 'hold' => []];
 
         foreach (preg_split('/\R/u', $prompt) ?: [] as $line) {
             if (preg_match(self::TIMED_LINE, $line, $match) === 1) {
@@ -597,7 +648,9 @@ final class MotoClipPrompt implements CheckedWorkflow, ReleaseBound, StructureCh
 
         $problems = [];
 
-        foreach (['camera' => ['Camera', 'đoạn camera'], 'action' => ['Action', 'bước hành động']] as $group => [$label, $unit]) {
+        $groups = ['camera' => ['Camera', 'đoạn camera'], 'action' => ['Action', 'bước hành động']] + (array_key_exists('hold', $expected) ? ['hold' => ['Hold', 'đoạn giữ khung cuối']] : []);
+
+        foreach ($groups as $group => [$label, $unit]) {
             $wanted = array_values(array_map(static fn (array $span): array => [(int) $span[0], (int) $span[1]], (array) ($expected[$group] ?? [])));
             $written = $found[$group];
 

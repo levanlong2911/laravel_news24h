@@ -1,14 +1,14 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { clamp, interpolateSorted, lerpValue, progress, smoothstep, sortKeys } from './interpolation.js';
 import { clampJoint, distanceAt, findJoint, jointDeltaMatrix, rotationAboutAxis, speedAt, vibrationOffset, wheelAngleDeg, wheelSpinDelta } from './mechanical-rig.js';
-import { blendPoseTargets, characterDimensions, contactWeight, crouchDepth, leanDepth, poseTargets, rootMatrix, solveCharacter, wearFrame } from './character-rig.js';
+import { blendPoseTargets, characterDimensions, contactWeight, crouchDepth, kneeHand, leanDepth, poseTargets, rootMatrix, solveCharacter, wearFrame } from './character-rig.js';
 import { compileCamera, evaluateCamera, boxSamplePoints, openingDrivers, verticalFovDeg, visibleFraction } from './camera-rig.js';
 import { cameraPlanStateAt } from './camera-plan.js';
 import { directionToAzimuth, extentToThreeBox, rotateByHeading } from './coordinates.js';
-import { STATE_PROPERTIES, environmentLayout, lastFrameMs, planFps, problem, unriggedWheels } from './contract.js';
+import { COUNTED_VERSIONS, STATE_PROPERTIES, environmentLayout, lastFrameMs, planFps, problem, unriggedWheels } from './contract.js';
 import { inputProblems } from './model-builder.js';
-import { applyExecutionVisuals, carrierOf, compileExecution, executionProblemsAt, executionStateAt, footLocksAt, heldOf, gripAt, mechanismValue, pointLocalAt, resultFrames, resultShown, rideMatrix, runtimeProblem, toleranceOf, twoHandAt, twoHandOffsets, wornSlotOf } from './execution-runtime.js';
-import { NEUTRAL_GRIP_PROFILE_ID, NEUTRAL_SURFACE_GRIP_PROFILE_ID } from './hand-rig.js';
+import { applyExecutionVisuals, carrierOf, compileExecution, executionProblemsAt, executionStateAt, footLocksAt, heldOf, holdTurnsAt, gripAt, mechanismValue, pointLocalAt, restPoint, resultFrames, resultShown, rideMatrix, runtimeProblem, toleranceOf, twoHandAt, twoHandOffsets, wornSlotOf } from './execution-runtime.js';
+import { NEUTRAL_GRIP_PROFILE_ID, NEUTRAL_SURFACE_GRIP_PROFILE_ID, palmMatrix } from './hand-rig.js';
 import { holdFrame, holdPrimitive } from './grip-fit.js';
 import { sourceWindows } from './execution-contract.js';
 import { deformAll } from './deformation.js';
@@ -60,6 +60,12 @@ const HOLD_BLEND_MS = 400;
 
 /** @var {number} */
 const POSE_BLEND_MS = 250;
+
+/** @var {number} how long a person takes to leave an action that is over, in milliseconds: the posture, the hands and the look together (releaseRoom()) */
+const RELEASE_MS = 600;
+
+/** @var {number} the share of that time each of the two moves of a hand takes on its way back (withdrawn()); together more than one, so it turns from the one into the other without a stop */
+const WITHDRAW_SHARE = 0.65;
 
 /** @var {{position_m:number, rotation_deg:number, character_position_m:number, character_heading_deg:number, path_m:number}} how far the executed end state may stand from final_state */
 export const FINAL_TOLERANCE = Object.freeze({ position_m: 0.01, rotation_deg: 1, character_position_m: 0.05, character_heading_deg: 5, path_m: 0.01 });
@@ -962,7 +968,7 @@ class EvalContext {
                 out[key] = { ...(typeof out[key] === 'object' ? out[key] : {}), grip: grip.hold.grip,
                     // 1.6.0 passes the hold as released; 1.7.0 adds its face normal, its slab face and the refined policy.
                     hold: { frame: frame.toArray(), shape: grip.hold.shape, symmetric: grip.hold.symmetric,
-                        ...(refined ? { policy: 'refined', ...(grip.hold.normal ? { normal: grip.hold.normal } : {}), ...(grip.hold.variant !== undefined ? { variant: grip.hold.variant } : {}) } : {}),
+                        ...(refined ? { policy: 'refined', ...(grip.hold.normal ? { normal: grip.hold.normal } : {}), ...(grip.hold.variant !== undefined ? { variant: grip.hold.variant } : {}), ...(grip.hold.turn_deg ? { turn_deg: grip.hold.turn_deg } : {}) } : {}),
                         fit: grip.hold.fit, weight: grip.hold_weight } };
             }
         }
@@ -1041,8 +1047,36 @@ class EvalContext {
                 if (input.seated > 0) options.keepPelvis = true;
             }
         }
+        const palms = {};
+        for (const row of this.freeHands ? [] : exec.constraints || []) {
+            const hand = /^(CH\d+)\.(hand_l|hand_r)$/.exec(String(row.subject || ''));
+            if (row.kind !== 'contact' || !row.params || row.params.point !== 'palm' || !hand || hand[1] !== character.id || this.t < row.start_ms || this.t > row.end_ms) continue;
+            const at = restPoint(exec, row, this.t, (frame, local) => {
+                const matrix = this.execFrame(frame);
+                return matrix ? new THREE.Vector3(local[0], local[1], local[2]).applyMatrix4(matrix).toArray() : null;
+            });
+            const local = at ? { frame: this.execFrame(exec.points.get(row.target).frame), turn: row.params.turn, axis: row.params.bar_axis } : null;
+            if (at) palms[hand[2]] = { position: at, point: local && local.frame && Array.isArray(local.axis) ? 'palm' : 'skin' };
+            if (local && local.frame && Array.isArray(local.turn)) {
+                const turned = new THREE.Quaternion().setFromEuler(new THREE.Euler(...local.turn.map((deg) => deg * Math.PI / 180), 'XYZ'));
+                palms[hand[2]].rotation = new THREE.Matrix4().extractRotation(local.frame).multiply(new THREE.Matrix4().makeRotationFromQuaternion(turned)).multiply(palmMatrix(hand[2], input.dims));
+            }
+            if (local && local.frame && Array.isArray(local.axis)) {
+                palms[hand[2]].bar = { axis: new THREE.Vector3(...local.axis).transformDirection(local.frame).toArray(), radius_m: row.params.bar_radius_m };
+                palms[hand[2]].grip = gripAt(exec, `${character.id}.${hand[2]}`, this.t).grip;
+            }
+        }
+        if (Object.keys(palms).length) options.palms = palms;
         const hold = this.freeHands ? null : twoHandAt(exec, character.id, this.t);
         const held = hold ? heldOf(hold) : null;
+        const turned = () => {
+            const turns = {};
+            for (const [key, turn] of Object.entries(this.freeHands ? {} : holdTurnsAt(exec, character.id, this.t, (end) => releaseRoom(this.compiled, character, end)))) {
+                const frame = this.heldWorld(turn.held);
+                if (frame) turns[key] = { object: frame, rotation_deg: turn.rotation_deg, weight: turn.weight };
+            }
+            if (Object.keys(turns).length) options.turns = turns;
+        };
         if (hold && held) {
             options.fitTorso = input.seated <= 0;
             const offsets = this.holdOffsets(character, hold, held);
@@ -1055,6 +1089,7 @@ class EvalContext {
                 this.provisional.set(`hand:${character.id}.${primary}`, new THREE.Matrix4().fromArray(first.hand_frames[primary]));
             }
             const frame = this.heldWorld(held);
+            turned();
             const placed = {};
             for (const side of ['l', 'r']) {
                 if (side === primary || !offsets[`hand_${side}`]) continue;
@@ -1064,6 +1099,8 @@ class EvalContext {
                 options.twoHand = { object: frame, offsets: placed, point: 'wrist', max_drift_m: toleranceOf(exec.tolerances, hold.tolerance || 'two_hand_hold').max_drift_m };
                 return { options, targets: out, hold: hold.id ?? hold.at };
             }
+        } else {
+            turned();
         }
         return Object.keys(options).length ? { options, targets: out, hold: null } : null;
     }
@@ -1496,17 +1533,25 @@ class EvalContext {
         let actionPose = null;
         let actionWeight = 0;
         let lookObject = null;
+        let lookWeight = 1;
+        let poseTime = t;
         const activeActions = [];
         for (const action of character.actions) {
-            if (action.start_ms > t || action.end_ms < t) continue;
-            activeActions.push(action);
-            if (action.object) lookObject = action.object;
+            const end = restUntil(compiled, character.id, action);
+            const room = releaseRoom(compiled, character, end);
+            if (action.start_ms > t || end + room < t) continue;
+            if (action.end_ms >= t) activeActions.push(action);
+            if (action.object) {
+                lookObject = action.object;
+                lookWeight = room > 0 ? 1 - smoothstep(progress(t, end, end + room)) : 1;
+            }
             if (kindPose[action.kind]) {
                 const edge = Math.min(POSE_BLEND_MS, (action.end_ms - action.start_ms) / 3);
-                actionPose = kindPose[action.kind];
-                const fromStart = action.start_ms === 0 ? 1 : progress(t, action.start_ms, action.start_ms + edge);
-                const toEnd = action.end_ms >= compiled.duration_ms ? 1 : 1 - progress(t, action.end_ms - edge, action.end_ms);
                 const binding = compiled.exec && compiled.exec.bindings.find((item) => item.step_id === action.id && item.actor === character.id);
+                actionPose = kindPose[action.kind];
+                const fromStart = action.start_ms === 0 ? (actionPose === 'crouch' ? crouchedFromStart(compiled, character.id, binding, t) : 1) : progress(t, action.start_ms, action.start_ms + edge);
+                const toEnd = end >= compiled.duration_ms ? 1 : (room > 0 ? 1 - progress(t, end, end + room) : 1 - progress(t, end - edge, end));
+                poseTime = room > 0 ? Math.min(t, end) : t;
                 actionWeight = Math.min(fromStart, toEnd, workingPoseWeight(binding, positionTrack, t));
             }
         }
@@ -1514,11 +1559,15 @@ class EvalContext {
         const animation = this.animations?.get(character.id);
         let targets = poseTargets(basePose, dims, root, { walk_distance_m: walkDistance });
         if (basePose === 'stand' && animation) targets = animation.sample('idle', t / 2000, dims, root) || targets;
+        const atEase = targets;
         if (actionPose && actionWeight > 0) {
-            const wrists = compiled.exec ? this.heldReachWrists(character, root, crouchWrists(compiled, character.id, t)) : null;
+            const wrists = compiled.exec ? this.heldReachWrists(character, root, crouchWrists(compiled, character.id, poseTime)) : null;
             const crouchDepthNow = actionPose === 'crouch' && compiled.exec ? crouchDepth(dims, root, wrists) : 0;
-            const leanDepthNow = actionPose === 'lean' && compiled.exec ? leanDepth(dims, root, wrists) : 0;
+            const leanDepthNow = actionPose === 'lean' && compiled.exec ? leanDepth(dims, root, wrists, restsHand(compiled, character.id, poseTime) ? 2 : 1) : 0;
             targets = blendPoseTargets(targets, poseTargets(actionPose, dims, root, { walk_distance_m: walkDistance, crouch_depth: crouchDepthNow, lean_depth: leanDepthNow }), smoothstep(actionWeight));
+            for (const key of ['lean', 'crouch'].includes(actionPose) ? freeHands(compiled, character.id, poseTime) : []) {
+                targets = { ...targets, [key]: actionPose === 'lean' ? atEase[key] : lerpValue(atEase[key], kneeHand(dims, root, key), smoothstep(actionWeight)) };
+            }
         }
         let rootSpeed = 0;
         if (positionTrack) {
@@ -1561,14 +1610,22 @@ class EvalContext {
         let rootOut = rootPosition;
         let headingOut = heading;
         if (seated > 0 && compiled.rider.seat) {
-            const seat = compiled.rider.seat.startsWith('point:') ? this.execPoint(compiled.rider.seat) : this.anchorWorld(compiled.rider.seat);
-            if (seat) {
+            const point = compiled.rider.seat.startsWith('point:') ? this.execPoint(compiled.rider.seat) : this.anchorWorld(compiled.rider.seat);
+            if (point) {
                 const vehicle = this.vehicle();
-                const seatRoot = rootMatrix([seat[0], seat[1] - dims.hip_height, seat[2]], vehicle.heading_deg);
                 const grips = { l: compiled.rider.grips.l ? this.anchorWorld(compiled.rider.grips.l) : null, r: compiled.rider.grips.r ? this.anchorWorld(compiled.rider.grips.r) : null };
                 const pegs = { l: compiled.rider.pegs.l ? this.anchorWorld(compiled.rider.pegs.l) : null, r: compiled.rider.pegs.r ? this.anchorWorld(compiled.rider.pegs.r) : null };
-                const sit = poseTargets('sit_vehicle', dims, seatRoot, { seat, grips, pegs });
-                if (compiled.exec) sit.pitch_deg = seatedReachPitch(dims, sit, vehicle.heading_deg, grips);
+                let seat = point;
+                let sit = poseTargets('sit_vehicle', dims, rootMatrix([seat[0], seat[1] - dims.hip_height, seat[2]], vehicle.heading_deg), { seat, grips, pegs });
+                if (compiled.exec) {
+                    const reach = seatedReach(dims, sit, vehicle.heading_deg, grips, seatRoom(this, compiled.rider.seat, point, vehicle.heading_deg, dims));
+                    if (reach.shift_m > 0) {
+                        const forward = rotateByHeading([0, 0, reach.shift_m], vehicle.heading_deg);
+                        seat = [point[0] + forward[0], point[1] + forward[1], point[2] + forward[2]];
+                        sit = poseTargets('sit_vehicle', dims, rootMatrix([seat[0], seat[1] - dims.hip_height, seat[2]], vehicle.heading_deg), { seat, grips, pegs });
+                    }
+                    sit.pitch_deg = reach.pitch_deg;
+                }
                 const w = smoothstep(seated);
                 targets = blendPoseTargets(targets, sit, w);
                 if (w > 0 && w < 1) targets.pelvis = [targets.pelvis[0], targets.pelvis[1] + 0.12 * dims.height * Math.sin(Math.PI * w), targets.pelvis[2]];
@@ -1587,6 +1644,13 @@ class EvalContext {
             }
             return null;
         };
+        const releasedTarget = (effector, rest) => {
+            const keys = compiled.tracks.get(`effector:${character.id}.${effector}|position`)?.keys;
+            const last = keys && keys.length ? keys[keys.length - 1] : null;
+            const room = last && last.t_ms < t ? releaseRoom(compiled, character, last.t_ms) : 0;
+            return room > 0 && t < last.t_ms + room ? withdrawn(last.value, rest, (t - last.t_ms) / room) : null;
+        };
+        const released = {};
         for (const effector of effectors) {
             let target = targets[effector];
             const side = effector.endsWith('_l') ? 'l' : 'r';
@@ -1597,7 +1661,8 @@ class EvalContext {
                     const rest = seated > 0 ? target : carry[effector];
                     target = lerpValue(held, rest, smoothstep((t - hold.start_ms) / HOLD_BLEND_MS));
                 }
-                target = trackTarget(effector) || target;
+                released[effector] = releasedTarget(effector, target);
+                target = trackTarget(effector) || released[effector] || target;
                 this.provisional.set(`hand:${character.id}.${side}`, new THREE.Matrix4().compose(new THREE.Vector3().fromArray(target), rootRotation, new THREE.Vector3(1, 1, 1)));
             }
             targets = { ...targets, [effector]: target };
@@ -1617,7 +1682,7 @@ class EvalContext {
                         contacts.push({ action: action.id, effector, anchor: contact.anchor, weight: w, target: anchorTarget });
                     }
                 }
-                targets = { ...targets, [effector]: trackTarget(effector) || target };
+                targets = { ...targets, [effector]: trackTarget(effector) || released[effector] || target };
             }
         }
         let lookAt = null;
@@ -1630,8 +1695,8 @@ class EvalContext {
         const extra = withoutContacts ? null : this.executionOptions(character, targets, { dims, root: blendedRoot, lookAt, seated: support ? (support.weight ?? 1) : seated });
         const pockets = this.handPockets(character);
         const solved = extra
-            ? solveCharacter({ dims, root: blendedRoot, targets: extra.targets, lookAt }, pockets ? { ...(extra.options || {}), pockets } : extra.options)
-            : solveCharacter({ dims, root: blendedRoot, targets, lookAt }, pockets ? { pockets } : undefined);
+            ? solveCharacter({ dims, root: blendedRoot, targets: extra.targets, lookAt, lookWeight }, pockets ? { ...(extra.options || {}), pockets } : extra.options)
+            : solveCharacter({ dims, root: blendedRoot, targets, lookAt, lookWeight }, pockets ? { pockets } : undefined);
         if (extra && extra.hold && solved.two_hand) this.twoHandReports.set(extra.hold, solved.two_hand);
         let name = seated >= 1 ? 'sit_vehicle' : (actionPose && actionWeight > 0.5 ? actionPose : basePose);
         if (seated > 0 && seated < 1) name = 'mount';
@@ -1648,6 +1713,7 @@ class EvalContext {
             hand_frames: solved.hand_frames,
             joints: solved.joints,
             effectors: solved.effectors,
+            ...(solved.palms ? { palms: solved.palms } : {}),
             reach: solved.reach,
             eye: solved.eye,
             forward: solved.forward,
@@ -2063,6 +2129,78 @@ export function crouchWrists(compiled, id, t) {
 }
 
 /**
+ * The end of the working pose of a plan action: the end of its step, or later while the persistent contact of the hand
+ * its binding keeps on it holds (a rest_hand, or the rider of a ride_through that rolls on after the step: the hand
+ * stays on its contact, Moto3DExecutionCheck::itemSpan).
+ * @param {object} compiled
+ * @param {string} actor
+ * @param {object} action a plan action of the actor
+ * @return {number}
+ */
+function restUntil(compiled, actor, action) {
+    const binding = compiled.exec ? compiled.exec.bindings.find((item) => item.step_id === action.id && item.actor === actor) : null;
+    if (!binding || !['rest_hand', 'ride_through'].includes(binding.behavior_id)) return action.end_ms;
+    const held = (compiled.exec.constraints || []).filter((row) => row.binding_id === binding.binding_id && row.kind === 'contact' && row.params?.persistent === true);
+    return Math.max(action.end_ms, ...held.map((row) => row.end_ms));
+}
+
+/**
+ * @param {object} compiled
+ * @param {string} id CHnn
+ * @param {number} t
+ * @return {boolean} whether the person has a palm laid on a surface then (a contact with the turn of the hand, rest_hand)
+ */
+function restsHand(compiled, id, t) {
+    return (compiled.exec?.constraints || []).some((row) => row.kind === 'contact' && Array.isArray(row.params?.turn) && String(row.subject).startsWith(`${id}.hand_`) && row.start_ms <= t && t <= row.end_ms);
+}
+
+/**
+ * The hand a person who works with the other one alone has nothing to do with: it stays at the side instead of reaching
+ * out with the lean, into what the person leans over, and rests on the knee of a person who crouches instead of hanging
+ * in the air before it. None for a plan before COUNTED_VERSIONS.
+ * @param {object} compiled
+ * @param {string} id CHnn
+ * @param {number} t
+ * @return {string[]}
+ */
+function freeHands(compiled, id, t) {
+    if (!COUNTED_VERSIONS.includes(compiled.plan?.schema_version) || !compiled.exec) return [];
+    const busy = (key) => compiled.tracks.has(`effector:${id}.${key}|position`) || (compiled.exec.hands.get(`${id}.${key}`) || []).length > 0;
+    const working = ['hand_l', 'hand_r'].filter((key) => (compiled.exec.hands.get(`${id}.${key}`) || []).some((row) => row.start_ms <= t && t <= row.end_ms));
+    return working.length === 1 ? ['hand_l', 'hand_r'].filter((key) => !busy(key)) : [];
+}
+
+/**
+ * How long a person has to leave what ends at a time: RELEASE_MS, or what is left until the next action of the person or
+ * the end of the shot. 0 when that is shorter than a pose takes to blend, or for a plan before COUNTED_VERSIONS: the
+ * posture then leaves within its action and the hands go back at once, frame for frame as those plans were approved.
+ * @param {object} compiled
+ * @param {object} character compiled character
+ * @param {number} end
+ * @return {number} milliseconds
+ */
+function releaseRoom(compiled, character, end) {
+    if (!COUNTED_VERSIONS.includes(compiled.plan?.schema_version) || end >= compiled.duration_ms) return 0;
+    const room = Math.min(compiled.duration_ms, ...character.actions.filter((action) => action.start_ms >= end).map((action) => action.start_ms)) - end;
+    return room >= POSE_BLEND_MS ? Math.min(RELEASE_MS, room) : 0;
+}
+
+/**
+ * Where a hand is on its way back from what it worked on: a hand that goes down leaves level first and drops once it is
+ * off the thing, one that goes up rises first, so it never takes the short way through what it let go of.
+ * @param {number[]} from
+ * @param {number[]} to
+ * @param {number} share of the time that has passed, 0 to 1
+ * @return {number[]}
+ */
+function withdrawn(from, to, share) {
+    const first = smoothstep(share / WITHDRAW_SHARE);
+    const then = smoothstep((share - 1 + WITHDRAW_SHARE) / WITHDRAW_SHARE);
+    const [level, height] = to[1] < from[1] ? [first, then] : [then, first];
+    return [from[0] + (to[0] - from[0]) * level, from[1] + (to[1] - from[1]) * height, from[2] + (to[2] - from[2]) * level];
+}
+
+/**
  * Presentation actors use binding-owned effectors. A previous point must not pull the wrist through an intervening
  * crouch/walk toward the next touch. Actors without the new behavior keep the existing track-range convention.
  * Crouch presentation lets the rig pose its hands; point/tap own only the selected hand.
@@ -2087,36 +2225,74 @@ export const SEATED_REACH_MAX_PITCH_DEG = 40;
 /** @var {number} how far inside the length of the arm a seated rider's grips are held, in metres */
 export const SEATED_REACH_SLACK_M = 0.002;
 
+/** @var {number} the step a seated rider slides forward on the seat when leaning alone does not reach the grips, in metres */
+export const SEATED_REACH_SLIDE_STEP_M = 0.01;
+
 /**
- * The spine pitch of a seated rider whose hands hold the grips: the pitch of the sit_vehicle targets, raised a degree at
- * a time (up to SEATED_REACH_MAX_PITCH_DEG) until both grips lie within the length of the arm (upper + lower) from the
- * shoulders, the shoulders placed as solveCharacter of character-rig.js places them (spine turned by 0.4 of the pitch
- * from spine_offset above the pelvis, the chest by the whole pitch, shoulder_rise up the chest, shoulder_half_width
- * aside); the pitch of the targets when the grips are already in reach or not given. Pure.
+ * How a seated rider whose hands hold the grips leans and where on the seat they sit: the pitch of the sit_vehicle
+ * targets, raised a degree at a time (up to SEATED_REACH_MAX_PITCH_DEG) until both grips lie within the length of the
+ * arm (upper + lower) from the shoulders, the shoulders placed as solveCharacter of character-rig.js places them (spine
+ * turned by 0.4 of the pitch from spine_offset above the pelvis, the chest by the whole pitch, shoulder_rise up the
+ * chest, shoulder_half_width aside); when no pitch reaches them from the seat point, the rider slides forward along the
+ * heading of the vehicle a SEATED_REACH_SLIDE_STEP_M at a time, never past `roomM` (the seat ends there), and leans
+ * again. The first pitch and slide that reach; else the ones that come closest (the gap is measured, never hidden);
+ * the pitch of the targets and no slide when the grips are already in reach or not given. Pure.
  * @param {object} dims characterDimensions of the rider
  * @param {{pelvis:number[], pitch_deg:number}} sit poseTargets('sit_vehicle') of the rider
  * @param {number} headingDeg the heading of the vehicle (the rider faces it)
  * @param {{l:number[]|null, r:number[]|null}} grips world positions of the grips
- * @return {number}
+ * @param {number} roomM how far forward the rider may slide on the seat, in metres
+ * @return {{pitch_deg:number, shift_m:number, gap_m:number}} gap_m: how far the farther grip stays out of reach (0 when both reach)
  */
-export function seatedReachPitch(dims, sit, headingDeg, grips) {
+export function seatedReach(dims, sit, headingDeg, grips, roomM = 0) {
     const reach = dims.upper_arm + dims.lower_arm - SEATED_REACH_SLACK_M;
     const sides = [['l', 1], ['r', -1]].filter(([side]) => Array.isArray(grips[side]));
     const base = Number(sit.pitch_deg) || 0;
-    if (sides.length === 0) return base;
-    const fits = (pitchDeg) => sides.every(([side, sign]) => {
+    if (sides.length === 0) return { pitch_deg: base, shift_m: 0, gap_m: 0 };
+    const forward = rotateByHeading([0, 0, 1], headingDeg);
+    const gap = (pitchDeg, shiftM) => Math.max(...sides.map(([side, sign]) => {
         const spine = (0.4 * pitchDeg * Math.PI) / 180;
         const chest = (pitchDeg * Math.PI) / 180;
         const local = [sign * dims.shoulder_half_width, dims.spine_offset + dims.spine_length * Math.cos(spine) + dims.shoulder_rise * Math.cos(chest), dims.spine_length * Math.sin(spine) + dims.shoulder_rise * Math.sin(chest)];
         const turned = rotateByHeading(local, headingDeg);
-        const shoulder = [sit.pelvis[0] + turned[0], sit.pelvis[1] + turned[1], sit.pelvis[2] + turned[2]];
+        const shoulder = [0, 1, 2].map((k) => sit.pelvis[k] + forward[k] * shiftM + turned[k]);
         const grip = grips[side];
-        return Math.hypot(grip[0] - shoulder[0], grip[1] - shoulder[1], grip[2] - shoulder[2]) <= reach;
-    });
-    for (let pitch = base; pitch <= SEATED_REACH_MAX_PITCH_DEG; pitch += 1) {
-        if (fits(pitch)) return pitch;
+        return Math.hypot(grip[0] - shoulder[0], grip[1] - shoulder[1], grip[2] - shoulder[2]) - reach;
+    }));
+    const steps = Math.max(0, Math.floor(Math.max(0, Number(roomM) || 0) / SEATED_REACH_SLIDE_STEP_M + 1e-9));
+    let closest = null;
+    for (let step = 0; step <= steps; step += 1) {
+        const shift = step * SEATED_REACH_SLIDE_STEP_M;
+        for (let pitch = base; pitch <= SEATED_REACH_MAX_PITCH_DEG; pitch += 1) {
+            const missing = gap(pitch, shift);
+            if (missing <= 0) return { pitch_deg: pitch, shift_m: shift, gap_m: 0 };
+            if (closest === null || missing < closest.gap_m - 1e-9) closest = { pitch_deg: pitch, shift_m: shift, gap_m: missing };
+        }
     }
-    return base;
+    return closest ?? { pitch_deg: base, shift_m: 0, gap_m: 0 };
+}
+
+/**
+ * How far forward a seated rider may slide from the seat point: to the front of the extent box of the part the seat
+ * belongs to, less half the width of the hips (the pelvis stays on the seat), along the heading of the vehicle; 0 when
+ * the seat names no part of the model.
+ * @param {EvalContext} ctx
+ * @param {string} seatRef the seat of the rider: a part anchor (Pnn.id) or an execution point on a part
+ * @param {number[]} seat world position of the seat
+ * @param {number} headingDeg the heading of the vehicle
+ * @param {object} dims characterDimensions of the rider
+ * @return {number}
+ */
+function seatRoom(ctx, seatRef, seat, headingDeg, dims) {
+    const compiled = ctx.compiled;
+    const frame = seatRef.startsWith('point:') ? String(compiled.exec?.points.get(seatRef)?.frame ?? '') : `part:${seatRef.split('.')[0]}`;
+    const part = compiled.parts.get(frame.replace(/^part:/, ''));
+    const world = part ? ctx.nodeWorld(`part:${part.id}`) : null;
+    if (!part || !world) return 0;
+    const box = part.boxVehicle;
+    const front = new THREE.Vector3(box.center[0], box.center[1], box.max[2]).applyMatrix4(part.restInv).applyMatrix4(world).toArray();
+    const forward = rotateByHeading([0, 0, 1], headingDeg);
+    return Math.max(0, (front[0] - seat[0]) * forward[0] + (front[1] - seat[1]) * forward[1] + (front[2] - seat[2]) * forward[2] - dims.hip_half_width);
 }
 
 /**
@@ -2129,6 +2305,24 @@ function poseClass(character) {
     if (character.seated >= 1) return 'sit_vehicle';
     if (character.seated > 0) return 'mount';
     return character.pose === 'crouch' ? 'crouch' : 'upright';
+}
+
+/**
+ * How far down a crouch that starts with the shot is: all the way from the first frame, as the shot opens in the middle of
+ * the action, unless the plan shows that person standing on that frame (composition.required, a region of kind pose) and
+ * the hands only reach the work later: then the person goes down while they approach it.
+ * @param {object} compiled
+ * @param {string} id the person
+ * @param {object|null} binding compiled binding with segments
+ * @param {number} t absolute milliseconds
+ * @return {number}
+ */
+export function crouchedFromStart(compiled, id, binding, t) {
+    const approach = binding && binding.segments ? binding.segments[0] : null;
+    if (!approach || approach.stage !== 'approach' || approach.end_ms < POSE_BLEND_MS || !sourceWindows(compiled.plan)) return 1;
+    const stands = ((compiled.plan.composition || {}).required || []).some((item) => item && item.region && item.region.kind === 'pose' && item.region.pose === 'stand'
+        && item.runtime_ref === `character:${id}` && Number(item.from_ms) <= 0);
+    return stands ? progress(t, 0, approach.end_ms) : 1;
 }
 
 /**
@@ -2482,6 +2676,11 @@ export function executionFrameReport(model, plan, execution, options = {}) {
     const fps = exec.fps;
     const count = frameCount(exec.duration_ms, fps);
     const windows = exec.results.map((row) => ({ row, frames: new Set(resultFrames(exec, row)), shown: 0 }));
+    const postures = { stand: 'upright', crouch: 'crouch', sit_vehicle: 'sit_vehicle' };
+    const poses = (sourceWindows(plan) && plan.composition && Array.isArray(plan.composition.required) ? plan.composition.required : [])
+        .map((item, index) => ({ item, index }))
+        .filter(({ item }) => item && item.scope === 'pose' && item.region && item.region.kind === 'pose' && postures[item.region.pose] && /^character:CH\d+$/.test(String(item.runtime_ref)))
+        .map(({ item, index }) => ({ item, index, id: String(item.runtime_ref).slice(10), want: postures[item.region.pose], from: Number(item.from_frame), to: Number(item.to_frame_exclusive), shown: 0, seen: [] }));
     const samples = [];
     const problems = [];
     const seen = new Set();
@@ -2498,6 +2697,27 @@ export function executionFrameReport(model, plan, execution, options = {}) {
             }
         }
         for (const window of windows) if (window.frames.has(n) && resultShown(exec, state, window.row, tolerances).ok) window.shown += 1;
+        for (const pose of poses) {
+            if (n < pose.from || n >= pose.to) continue;
+            const character = state.characters ? state.characters[pose.id] : null;
+            const shown = character ? poseClass(character) : null;
+            if (shown === pose.want) pose.shown += 1;
+            else pose.seen.push({ frame: n, pose: shown });
+        }
+    }
+    for (const pose of poses) {
+        const needed = Math.max(1, Number(pose.item.min_frames) || 0);
+        if (pose.shown >= needed) continue;
+        const mandatory = pose.item.mandatory === true;
+        const first = pose.seen[0] || { frame: pose.from, pose: null };
+        problems.push(runtimeProblem({
+            code: 'execution.result_not_visible', severity: mandatory ? 'error' : 'warning', shot_id: exec.shot_id, actor: pose.id,
+            t_ms: frameTimeMs(first.frame, fps), frame: first.frame, path: `/composition/required/${pose.index}`,
+            requirement_id: String(pose.item.id), mandatory,
+            expected: { pose: pose.item.region.pose, word: pose.item.region.word ?? null, min_frames: needed },
+            actual: { frames_shown: pose.shown, frames_in_window: Math.max(0, pose.to - pose.from), pose: first.pose },
+            message: `yêu cầu ${pose.item.id}: ${pose.item.runtime_ref} phải ${pose.item.region.pose === 'stand' ? 'đứng' : (pose.item.region.pose === 'crouch' ? 'ngồi xổm' : 'ngồi trên xe')} (nguồn ghi "${pose.item.region.word}") ở khung ${pose.from}${pose.to - pose.from > 1 ? `–${pose.to - 1}` : ''}, đang là ${first.pose === 'upright' ? 'đứng' : (first.pose ?? 'không có người')} — đạt ở ${pose.shown}/${needed} khung; không đổi tư thế của nguồn để giải bài toán`,
+        }));
     }
     const results = {};
     const floor = toleranceOf(tolerances, 'result').min_frames || 1;

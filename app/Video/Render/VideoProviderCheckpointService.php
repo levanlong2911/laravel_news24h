@@ -324,4 +324,48 @@ final class VideoProviderCheckpointService
             return $render;
         }, attempts: 3);
     }
+
+    /**
+     * Ends a render whose provider canceled the job, read by the poll that holds it, in the cancelled state the render already has: no file
+     * comes and the job is never asked again; the answer that said so is kept with the code and the reason.
+     *
+     * @param  array<string, mixed>  $pollResponse  the answer of the provider that names the job canceled
+     */
+    public function markProviderCanceled(VideoRender $render, string $claimToken, array $pollResponse, string $code, string $message): VideoRender
+    {
+        return DB::transaction(function () use ($render, $claimToken, $pollResponse, $code, $message): VideoRender {
+            $render = $this->renders->lockRenderOrFail($render->id);
+
+            $this->assertHoldsLease($render, $claimToken);
+            $this->states->assert($render->execution_status, RenderStatus::CANCELLED);
+
+            $now = $this->clock->now();
+            $attempt = $this->attempts->lockCurrentAttemptOrFail($render->id, $render->attempt_count);
+
+            $this->attempts->saveAttempt($attempt, [
+                'status' => RenderAttemptStatus::PERMANENT_FAILED,
+                'error_code' => $code,
+                'error_message' => $message,
+                'completed_at' => $now,
+            ]);
+
+            $this->renders->saveRender($render, [
+                'execution_status' => RenderStatus::CANCELLED,
+                'failure_code' => $code,
+                'failure_message' => $message,
+                'provider_poll_count' => $render->provider_poll_count + 1,
+                'provider_last_polled_at' => $now,
+                'provider_last_poll_response_json' => $pollResponse,
+                'claim_token' => null,
+                'claimed_by' => null,
+                'claimed_at' => null,
+                'heartbeat_at' => null,
+                'lease_expires_at' => null,
+                'execution_completed_at' => $now,
+                'execution_version' => $render->execution_version + 1,
+            ]);
+
+            return $render;
+        }, attempts: 3);
+    }
 }

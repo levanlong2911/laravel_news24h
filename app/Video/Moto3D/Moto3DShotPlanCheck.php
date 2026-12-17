@@ -4,20 +4,6 @@ declare(strict_types=1);
 
 namespace App\Video\Moto3D;
 
-/**
- * The check of a Moto3DShotPlan document: structure only, each violation a problem with the code of its rule and the
- * JSON pointer of what breaks it (the codes are the ones the JS runtime reports). Two entries: problems() is the gate
- * a stored plan passes before a preview or an export (the released schema, the closed list of track targets and
- * properties with their value types and interpolations, references that resolve in the 3D model and the environment
- * instance, attachments in order without a loop, every change of state — a key of a state track, an attachment — at or
- * before the last frame an export renders, a final state the attachments, tracks and motion can reach, a path as
- * long as its speed keys ride, an environment the catalogue still holds); check() adds what only the draft of the
- * approved shot knows (every value code fixed given back unchanged, exactly one action for each actor of each step
- * with the milliseconds and events of the step, a part on the side of the motorcycle the work puts it, a stationary
- * shot that does not move, the engine and the lights on the last frame as the shot ends on them, the approved camera
- * height, distance, azimuth and elevation unless a conflict names them, components that name items of the approved
- * location). Never the wording of a value.
- */
 final class Moto3DShotPlanCheck
 {
     public const VERSION = 'moto-3d-shot-check-v1';
@@ -218,10 +204,14 @@ final class Moto3DShotPlanCheck
             }
         }
 
-        if (($required['region']['kind'] ?? null) === 'span' && is_string($required['runtime_ref'] ?? null) && str_starts_with($required['runtime_ref'], 'part:')) {
-            foreach ((array) ($required['region']['anchors'] ?? []) as $k => $anchor) {
+        foreach ([["{$at}/region", (array) ($required['region'] ?? [])], ["{$at}/region/part", (array) ($required['region']['part'] ?? [])]] as [$regionAt, $region]) {
+            if (($region['kind'] ?? null) !== 'span' || ! is_string($required['runtime_ref'] ?? null) || ! str_starts_with($required['runtime_ref'], 'part:')) {
+                continue;
+            }
+
+            foreach ((array) ($region['anchors'] ?? []) as $k => $anchor) {
                 if (! isset($ids['anchors'][substr($required['runtime_ref'], 5).'.'.$anchor])) {
-                    $problems[] = Moto3DStructure::problem('ref.anchor_unknown', "{$at}/region/anchors/{$k}", "{$required['id']} đo vùng ống của binding {$required['region']['binding_id']} giữa anchor {$anchor} mà model không có cho {$required['runtime_ref']} — không đo được, không thay bằng cả part.");
+                    $problems[] = Moto3DStructure::problem('ref.anchor_unknown', "{$regionAt}/anchors/{$k}", "{$required['id']} đo vùng ống của binding {$region['binding_id']} giữa anchor {$anchor} mà model không có cho {$required['runtime_ref']} — không đo được, không thay bằng cả part.");
                 }
             }
         }
@@ -877,13 +867,6 @@ final class Moto3DShotPlanCheck
     }
 
     /**
-     * The camera of frame 0 as the runtime renders it (camera-rig.js evaluateCamera at 0 ms): camera.start, then every
-     * camera function that starts at 0 ms in the order of the list — at its `from` end, or at its `to` end when it also
-     * ends at 0 ms — then the first key of each camera track, which a track holds from 0 ms on wherever that key lies.
-     * static, rack_focus and handheld change nothing of it at 0 ms. A function that places the camera on a target or a
-     * rig (TARGET_FUNCTIONS) leaves the position and the look point unknown to this check; of a `tracking` the line from
-     * the camera to its look point is still known: minus its offset.
-     *
      * @param  array<string, mixed>  $document  a plan the schema accepts
      * @return array{position: ?list<float>, view: ?list<float>, focal_mm: float, by: list<string>} where the camera stands, the line from it to the point it looks at, its focal length, and the JSON pointers of the functions and tracks that set one of them; null for what only the runtime can tell
      */

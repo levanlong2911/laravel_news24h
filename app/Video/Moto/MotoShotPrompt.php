@@ -44,12 +44,19 @@ final class MotoShotPrompt
 
     /**
      * @param  array<string, mixed>  $row  a shot of the plan
-     * @return ?string why the timing of the shot cannot be told to a model: result_at_ms is clip time, so a moment outside the rendered clip or the part the film keeps means the source does not say when it shows, and one result text cannot be tied to several moments without guessing
+     * @return ?string why the timing of the shot cannot be told to a model. A shot of a film handoff (MotoShotFilmSource::isShot()) gives its length in timeline.duration_ms, which must be a positive whole number of milliseconds; its actions and results were checked with the shot plan it was approved in. A shot of an older plan: result_at_ms is clip time, so a moment outside the rendered clip or the part the film keeps means the source does not say when it shows, and one result text cannot be tied to several moments without guessing
      */
     public static function clipProblem(array $row): ?string
     {
-        $length = $row['render_duration_ms'] ?? null;
         $shot = 'Shot '.($row['id'] ?? '?');
+
+        if (MotoShotFilmSource::isShot($row)) {
+            $content = $row['timeline']['duration_ms'] ?? null;
+
+            return is_int($content) && $content > 0 ? null : $shot.' không có thời lượng shot hợp lệ (timeline.duration_ms).';
+        }
+
+        $length = $row['render_duration_ms'] ?? null;
 
         if (! is_int($length) || $length <= 0) {
             return $shot.' không có thời lượng render hợp lệ.';

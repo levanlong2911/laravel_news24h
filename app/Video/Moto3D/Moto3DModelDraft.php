@@ -6,17 +6,6 @@ namespace App\Video\Moto3D;
 
 use App\Video\Superyacht\Support\CanonicalJson;
 
-/**
- * The Moto3DModel document code writes from the approved design before a model fills it in: every SOURCE number copied
- * (extent, points, design parent, presence), every DERIVED number computed by a named formula (the anchor of the axes,
- * the rest transform of each part, wheel axles and rolling radii, the steering axis, wheel spin and steer joints), and the
- * fields only a model may propose (generator, material, the in-work variant, the kickstand axis and range) left empty and
- * listed in `fill`. `fixed` lists every value the answer must give back unchanged, so the check can hold it to them.
- * A design point that lacks a coordinate is an anchor with the coordinates the design gives converted and the one it
- * lacks left null: `fill[].points` names it, its known coordinates and the axis a model supplies. Code never takes 0 for it.
- * A wheel whose `axle` is such a point has no rig in the draft; rigged() derives it by the same formula from the anchor
- * the answer completed, and rigRules() gives the check the values an answer is then held to.
- */
 final class Moto3DModelDraft
 {
     public const FORMAT = 'moto-3d-model-v1';
@@ -389,9 +378,6 @@ final class Moto3DModelDraft
     }
 
     /**
-     * The rig of a wheel, by the one formula of this class: the axle is the `axle` anchor of the part, the rolling radius
-     * half the height of its extent, the wheel spins about the lateral +X, the brake parts of its kind turn with it.
-     *
      * @param  mixed  $row  the row of a wheel part: of the draft, or of an answer (read defensively)
      * @param  array<int, mixed>  $rows  every row of the document, for the parts that follow the wheel
      * @param  bool  $completed  whether the axle is a design point a model completed, for the basis of the provenance
@@ -437,9 +423,6 @@ final class Moto3DModelDraft
     }
 
     /**
-     * The wheels of an answer the draft could give no rig, because the design lacked a coordinate of their axle, whose
-     * axle the answer now gives whole: each with the rig code derives for it from the completed anchor.
-     *
      * @param  array<string, mixed>  $document  an answer, of any form
      * @param  array<string, mixed>  $fixed  the fixed values of the draft the answer was asked for
      * @return list<array{index: int, part_id: string, wheel: array<string, mixed>, joint: array<string, mixed>, provenance: array{path: string, kind: string, basis: string}}> by the index of the part in the document
@@ -494,11 +477,6 @@ final class Moto3DModelDraft
     }
 
     /**
-     * Writes into an answer the rig only code gives: for every wheel the draft left without one because its design axle
-     * lacked a coordinate, and whose axle anchor the answer completed, the vehicle.wheels entry, the spin joint and its
-     * provenance (kind derived) by the formula of the draft. Whatever the answer wrote in those three places is replaced:
-     * a model never writes them. Everything else of the answer is left as it is, so the check still reads what was answered.
-     *
      * @param  array<string, mixed>  $document  the answer, decoded; of any form
      * @param  array<string, mixed>  $fixed  the fixed values of the draft the answer was asked for
      * @return array<string, mixed> the answer with those rigs

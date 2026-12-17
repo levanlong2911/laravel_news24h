@@ -4,19 +4,6 @@ declare(strict_types=1);
 
 namespace App\Video\Moto3D;
 
-/**
- * The execution document code writes for one approved shot before a model fills it in, beside the plan draft
- * (Moto3DShotDraft). FIXED by code: the identity of the shot, the pins of the model, the source and the libraries, and
- * one binding for each (step, actor) of the approved action timeline — one per person the step names, one of the
- * vehicle for a step no person does — with the step id, the actor, the events and the milliseconds of the step and
- * `continues` when the same event and actor run on in the next shot of the approved timeline (the progress the next
- * binding takes over at is the share of the time of that event and actor already played). FILL, for the model: the
- * behavior of each binding, its phase, objects, parameters and evidence, the resources (props) and the interaction
- * points it uses (only from the points the design gives, Moto3DInteractionPoints), and assumptions. Segments, writes
- * and every generated list are left to the compiler. Candidate behaviors per binding are ranked by the fits of the
- * library against the work of the shot: data to help, never the choice. Nothing of the prose of a step is read for
- * numbers or motion; it is handed on as the source the choice is made from.
- */
 final class Moto3DExecutionDraft
 {
     public const DRAFT_VERSION = 'moto-3d-execution-draft-v1';
@@ -148,11 +135,11 @@ final class Moto3DExecutionDraft
      * @param  array<string, mixed>  $shot  a shot of the film handoff, adapted
      * @param  array<string, mixed>  $action  the source action of a step
      * @param  list<array<string, mixed>>  $timeline  the timeline index of the handoff: each shot with the ids of its actions in their order
-     * @return ?array{shot_id: string, binding_id: string, progress_from: float} the binding of the next shot of the timeline that plays the same source action on (the step at the place of the action in that shot, the same actor), with the share of the action clock played up to it; null when the action completes in this shot or the next shot does not hold it
+     * @return ?array{shot_id: string, binding_id: string, progress_from: float} the binding of the next shot of the timeline that plays the same source action on (the step at the place of the action in that shot, the same actor), with the share of the action clock played up to it; null when the action completes in this shot or the next shot does not hold it, and for the vehicle unless the behavior the source pins is one the film set plays across a cut (Moto3DFilmSet::carriesAcrossCut())
      */
     private static function actionContinues(array $shot, array $action, string $actor, array $timeline): ?array
     {
-        if (($action['completes'] ?? true) === true || $actor === 'vehicle') {
+        if (($action['completes'] ?? true) === true || ($actor === 'vehicle' && ! Moto3DFilmSet::carriesAcrossCut($action['execution']['behavior_id'] ?? null))) {
             return null;
         }
 

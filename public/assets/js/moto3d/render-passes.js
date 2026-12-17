@@ -183,8 +183,44 @@ export class FramePipeline {
 /** @var {number} the size of the ID pass against the output frame (a quarter of 1080 x 1920 is 270 x 480) */
 export const MASK_SCALE = 0.25;
 
+/** @var {number} a subject that covers fewer pixels than this in the ID pass is counted again at the size of the output frame: a lamp of ten pixels falls between the pixels of the pass on one frame and not on the next */
+export const MASK_MIN_COUNT = 256;
+
 /** @var {number} the red value from which a pixel of a mask belongs to the subject */
 export const MASK_THRESHOLD = 127;
+
+/** @var {number} how many times wider than the frame the drawing of a subject alone is that measures what of it lies outside the frame */
+export const CROP_ZOOM = 3;
+
+/** @var {string} the owner the ID pass names for a pixel no reference of the stage owns (the room, the floor) */
+export const OWNER_SCENE = 'scene';
+
+/** @var {string} the owner the ID pass names for a contact patch drawn over the subject */
+export const OWNER_COVER = 'cover';
+
+/**
+ * The reference each mesh of a stage belongs to, for the ID pass to name what hides a subject: a part of the model
+ * part:Pnn (a part held in a hand stays that part), a prop of the stage by its tool ref, a generic tool tool:<id>, a
+ * component of the set object:<id>, a person character:CHnn (with what they wear), any other mesh of the model vehicle;
+ * the most specific reference first, each mesh once.
+ * @param {object} stage
+ * @return {Map<THREE.Object3D, string>}
+ */
+export function stageOwners(stage) {
+    const owners = new Map();
+    const claim = (ref, object) => {
+        const root = object && object.root && object.root.isObject3D ? object.root : object;
+        if (root && root.isObject3D) root.traverse((node) => { if (node.material && !owners.has(node)) owners.set(node, ref); });
+    };
+    const each = (map, visit) => { if (map && typeof map.forEach === 'function') map.forEach(visit); };
+    if (stage.model) each(stage.model.parts, (group, id) => claim(`part:${id}`, group));
+    each(stage.props, (prop, ref) => claim(String(ref), prop));
+    each(stage.tools, (tool, id) => claim(`tool:${id}`, tool));
+    if (stage.environment) each(stage.environment.objects, (object, id) => claim(`object:${id}`, object));
+    each(stage.characters, (person, id) => claim(`character:${id}`, person));
+    if (stage.model) claim('vehicle', stage.model.root);
+    return owners;
+}
 
 /**
  * The Three.js objects a reference names in a stage (createStage): "vehicle" the root of the model, part:Pnn its part,
@@ -367,6 +403,119 @@ export class SubjectMaskPass {
         this.slots = new Map([[this.scale, { scale: this.scale, width: this.width, height: this.height, target: this.target, buffer: this.buffer }]]);
         this.materials = new Map();
         this.hidden = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+        this.ownerIndex = new Map();
+        this.ownerRefs = [OWNER_SCENE];
+    }
+
+    /**
+     * @param {string} ref
+     * @return {number} the index the ID pass draws the reference in, from 1 (0 is the background)
+     */
+    indexOf(ref) {
+        if (!this.ownerIndex.has(ref)) {
+            this.ownerIndex.set(ref, this.ownerRefs.length);
+            this.ownerRefs.push(ref);
+        }
+        return this.ownerIndex.get(ref);
+    }
+
+    /**
+     * The flat colour of an index, five bits a channel set in the middle of an eight-step band, so a channel read back
+     * a few steps off still names it.
+     * @param {number} index
+     * @param {THREE.Material} source the material the flat one stands for (side and polygon offset)
+     * @return {THREE.MeshBasicMaterial}
+     */
+    ownerMaterial(index, source) {
+        const side = source.side ?? THREE.FrontSide;
+        const offset = source.polygonOffset === true;
+        const factor = offset ? Number(source.polygonOffsetFactor) || 0 : 0;
+        const units = offset ? Number(source.polygonOffsetUnits) || 0 : 0;
+        const key = `owner|${index}|${side}|${offset ? `${factor}|${units}` : '-'}`;
+        if (!this.materials.has(key)) {
+            const channel = (shift) => ((((index >> shift) & 31) << 3) | 4) / 255;
+            const material = new THREE.MeshBasicMaterial({ side, toneMapped: false, polygonOffset: offset, polygonOffsetFactor: factor, polygonOffsetUnits: units });
+            material.color.setRGB(channel(0), channel(5), channel(10), THREE.LinearSRGBColorSpace);
+            this.materials.set(key, material);
+        }
+        return this.materials.get(key);
+    }
+
+    /**
+     * Draws every mesh of the scene in the colour of the reference it belongs to (stageOwners(); none: OWNER_SCENE, a
+     * contact patch: OWNER_COVER), with depth, see-through meshes and screen regions drawing nothing as in draw().
+     * @param {Map<THREE.Object3D, string>} owners
+     * @param {{width:number, height:number, target:THREE.WebGLRenderTarget, buffer:Uint8Array}} slot
+     * @return {Uint8Array} a copy of the pixels
+     */
+    drawOwners(owners, slot) {
+        const swapped = [];
+        this.scene.traverse((node) => {
+            if (!node.material) return;
+            const materials = Array.isArray(node.material) ? node.material : [node.material];
+            const region = node.userData && node.userData.mask_region === true;
+            const cover = node.userData && node.userData.mask_cover === true;
+            const clear = !node.isMesh || (!region && !cover && materials.some((material) => material.transparent && material.opacity < 0.5));
+            const replacement = clear || region ? this.hidden : this.ownerMaterial(this.indexOf(cover ? OWNER_COVER : (owners.get(node) || OWNER_SCENE)), materials[0]);
+            swapped.push([node, node.material]);
+            node.material = Array.isArray(node.material) ? node.material.map(() => replacement) : replacement;
+        });
+        this.renderer.setRenderTarget(slot.target);
+        this.renderer.render(this.scene, this.camera);
+        this.renderer.readRenderTargetPixels(slot.target, 0, 0, slot.width, slot.height, slot.buffer);
+        for (const [node, material] of swapped) node.material = material;
+        return slot.buffer.slice();
+    }
+
+    /**
+     * @param {Uint8Array} base the subject drawn alone (with its patches when it has any)
+     * @param {Uint8Array} seen the subject drawn in the real scene
+     * @param {Uint8Array} drawn drawOwners()
+     * @param {number} count the pixels of the subject in base
+     * @param {number} factor the area of a pixel of the pass in pixels of the output frame
+     * @return {Array<{ref:string, px:number, frac:number}>} what draws over each pixel of the subject the real scene hides, by reference, most first: px in pixels of the output frame, frac the share of the subject it hides
+     */
+    occluders(base, seen, drawn, count, factor) {
+        const counts = new Map();
+        for (let p = 0; p < base.length; p += 4) {
+            if (base[p] <= MASK_THRESHOLD || seen[p] > MASK_THRESHOLD) continue;
+            const ref = this.ownerRefs[(drawn[p] >> 3) | ((drawn[p + 1] >> 3) << 5) | ((drawn[p + 2] >> 3) << 10)] || OWNER_SCENE;
+            counts.set(ref, (counts.get(ref) || 0) + 1);
+        }
+        return [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([ref, px]) => ({ ref, px: Math.round(px * factor), frac: count > 0 ? Math.round((px / count) * 1e4) / 1e4 : 0 }));
+    }
+
+    /**
+     * What of a subject lies outside the frame, when its outline drawn alone touches the edge of the frame or the frame
+     * shows nothing of it: the subject alone drawn again CROP_ZOOM times wider around the same camera axis, its pixels
+     * inside the middle (the frame) against all of them.
+     * @param {Set<THREE.Object3D>} meshes
+     * @param {{scale:number, width:number, height:number, target:THREE.WebGLRenderTarget, buffer:Uint8Array}} slot
+     * @param {Set<THREE.Object3D>} selfOccluders
+     * @param {{count:number, bbox:{x0:number, y0:number, x1:number, y1:number}|null}} whole the subject drawn alone on the frame
+     * @param {number} factor
+     * @return {{cropped_px?:number, cropped_frac?:number|null, extent_px?:number, extent_clipped?:boolean}} nothing when the subject lies inside the frame; cropped_frac null when the wider drawing shows nothing of it either (behind the camera or farther out), extent_clipped when it still reaches the edge of the wider drawing (cropped_frac then a least value)
+     */
+    cropped(meshes, slot, selfOccluders, whole, factor) {
+        const box = whole.bbox;
+        const touches = box ? box.x0 <= 0 || box.y0 <= 0 || box.x1 >= slot.width - 1 || box.y1 >= slot.height - 1 : meshes.size > 0;
+        if (!touches || !this.camera || typeof this.camera.zoom !== 'number') return {};
+        const zoom = this.camera.zoom;
+        let wide;
+        try {
+            this.camera.zoom = zoom / CROP_ZOOM;
+            this.camera.updateProjectionMatrix();
+            wide = this.draw(meshes, true, slot, selfOccluders);
+        } finally {
+            this.camera.zoom = zoom;
+            this.camera.updateProjectionMatrix();
+        }
+        if (wide.count === 0) return { cropped_px: null, cropped_frac: null, extent_px: 0, extent_clipped: true };
+        const middle = { x0: Math.round(slot.width / CROP_ZOOM), y0: Math.round(slot.height / CROP_ZOOM), x1: Math.round((slot.width * (CROP_ZOOM - 1)) / CROP_ZOOM) - 1, y1: Math.round((slot.height * (CROP_ZOOM - 1)) / CROP_ZOOM) - 1 };
+        const inside = maskCoverageIn(slot.buffer, slot.width, middle);
+        const area = CROP_ZOOM * CROP_ZOOM * factor;
+        const edge = wide.bbox.x0 <= 0 || wide.bbox.y0 <= 0 || wide.bbox.x1 >= slot.width - 1 || wide.bbox.y1 >= slot.height - 1;
+        return { cropped_px: Math.round((wide.count - inside) * area), cropped_frac: Math.round((1 - inside / wide.count) * 1e4) / 1e4, extent_px: Math.round(wide.count * area), extent_clipped: edge };
     }
 
     /**
@@ -463,14 +612,22 @@ export class SubjectMaskPass {
      * this frame (litLens): a lens that is dark then has no pixel, so a lamp that should be lit but is not never reads as
      * lit. With `seen_box` the row also gives the box of the pixels seen (`seen_bbox_px`, null when none): the size of
      * what shows, never of the whole subject.
+     * A subject of fewer than MASK_MIN_COUNT pixels at the pass scale is measured at the size of the output frame, unless
+     * it names its own scale.
      * A subject with `covers` (the contact patches that lie on it: a cloth on the face it wipes) is measured on its pixels
      * outside them: each patch is drawn black in both renders, occluded_frac = 1 - A / B on what the patches leave, the
      * pixels under them (`covered_px`) neither seen nor hidden; a subject every pixel of which lies under a patch is
      * hidden whole. total_px and bbox_px stay those of the subject drawn alone without patches.
-     * @param {Array<{ref:string, objects:THREE.Object3D[], scale?:number, clear_of?:THREE.Object3D[], self_occluders?:THREE.Object3D[], lit?:boolean, seen_box?:boolean, covers?:Array<Array<number[]>>}>} subjects scale: the scale this subject is measured at (default the pass scale); covers: four world corners per patch
-     * @return {Array<{ref:string, visible_px:number, total_px:number, occluded_frac:number|null, bbox_px:{x0:number, y0:number, x1:number, y1:number}|null, seen_bbox_px?:{x0:number, y0:number, x1:number, y1:number}|null, covered_px?:number, overlap_px?:number, other_bbox_px?:{x0:number, y0:number, x1:number, y1:number}|null}>} pixels of the output frame (the pass counts scaled back), bbox with y from the top
+     * With `owners` (stageOwners()) a row also says what hides it and what of it the frame cuts off: `occluders`, the
+     * reference drawn over each hidden pixel (drawOwners(), occluders()), most first — a part of the subject's own
+     * reference among them is the subject hiding itself; and, when its outline reaches the edge of the frame or the
+     * frame shows nothing of it, `cropped_px` / `cropped_frac` / `extent_px` / `extent_clipped` (cropped()). Without
+     * owners the rows are as before.
+     * @param {Array<{ref:string, objects:THREE.Object3D[], scale?:number, clear_of?:THREE.Object3D[], self_occluders?:THREE.Object3D[], lit?:boolean, seen_box?:boolean, covers?:Array<Array<number[]>>}>} subjects scale: the scale this subject is measured at (default the pass scale, the output frame for a small one); covers: four world corners per patch
+     * @param {Map<THREE.Object3D, string>|null} owners
+     * @return {Array<{ref:string, visible_px:number, total_px:number, occluded_frac:number|null, bbox_px:{x0:number, y0:number, x1:number, y1:number}|null, seen_bbox_px?:{x0:number, y0:number, x1:number, y1:number}|null, covered_px?:number, overlap_px?:number, other_bbox_px?:{x0:number, y0:number, x1:number, y1:number}|null, occluders?:Array<{ref:string, px:number, frac:number}>, cropped_px?:number|null, cropped_frac?:number|null, extent_px?:number, extent_clipped?:boolean}>} pixels of the output frame (the pass counts scaled back), bbox with y from the top
      */
-    measure(subjects) {
+    measure(subjects, owners = null) {
         const renderer = this.renderer;
         const saved = {
             target: renderer.getRenderTarget(),
@@ -490,16 +647,27 @@ export class SubjectMaskPass {
                 if (subject.lit === true) for (const node of [...meshes]) if (node.userData.lamp_lens === true && !litLens(node)) meshes.delete(node);
                 const selfOccluders = new Set();
                 for (const object of subject.self_occluders || []) object.traverse((node) => { if (node.material && !meshes.has(node)) selfOccluders.add(node); });
-                const slot = this.slot(Number(subject.scale) > 0 ? Number(subject.scale) : this.scale);
+                let slot = this.slot(Number(subject.scale) > 0 ? Number(subject.scale) : this.scale);
                 const patches = this.patches(subject.covers);
                 let seen;
                 let whole;
                 let open;
+                let base = null;
+                let shown = null;
+                let drawn = null;
                 try {
                     whole = this.draw(meshes, true, slot, selfOccluders);
+                    if (slot.scale < 1 && !(Number(subject.scale) > 0) && whole.count < MASK_MIN_COUNT) {
+                        slot = this.slot(1);
+                        whole = this.draw(meshes, true, slot, selfOccluders);
+                    }
+                    if (owners) base = slot.buffer.slice();
                     for (const patch of patches) this.scene.add(patch);
                     seen = this.draw(meshes, false, slot);
+                    if (owners) shown = slot.buffer.slice();
                     open = patches.length > 0 ? this.draw(meshes, true, slot, selfOccluders) : whole;
+                    if (owners && patches.length > 0) base = slot.buffer.slice();
+                    if (owners && open.count > seen.count) drawn = this.drawOwners(owners, slot);
                 } finally {
                     for (const patch of patches) {
                         this.scene.remove(patch);
@@ -522,6 +690,7 @@ export class SubjectMaskPass {
                     bbox_px: frameBox(whole.bbox),
                     ...(subject.seen_box === true ? { seen_bbox_px: frameBox(seen.bbox) } : {}),
                     ...(patches.length > 0 ? { covered_px: Math.round(Math.max(0, total - open.count) * factor) } : {}),
+                    ...(owners ? { occluders: drawn ? this.occluders(base, shown, drawn, open.count, factor) : [], ...this.cropped(meshes, slot, selfOccluders, whole, factor) } : {}),
                 };
                 if (Array.isArray(subject.clear_of)) {
                     const others = new Set();

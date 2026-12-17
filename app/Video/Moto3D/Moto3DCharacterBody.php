@@ -7,14 +7,6 @@ namespace App\Video\Moto3D;
 use App\Video\Superyacht\Support\CanonicalJson;
 use RuntimeException;
 
-/**
- * The body and the height of each person of a shot, read from the description of that person in the approved script by
- * the released rules (Moto3DCharacterBodyRules-1.0.0.json, format moto-3d-character-body-rules-v1). Only the sex word the
- * description opens with and a height written as an attribute of its own are read, each with its evidence (pointer and
- * quoted span); nothing else of the prose. A stated sex gives the body bound to its role in the asset set; no stated sex
- * gives the default body of the configuration; an ambiguity is undetermined, never guessed, and takes the default of its
- * field. A height not read leaves the person at the default height of the runtime.
- */
 final class Moto3DCharacterBody
 {
     public const FILE = 'resources/ai/moto/3d/Moto3DCharacterBodyRules-1.0.0.json';
@@ -67,8 +59,6 @@ final class Moto3DCharacterBody
     }
 
     /**
-     * The sex a description opens with.
-     *
      * @param  ?string  $pointer  the JSON pointer of the description in the approved script
      * @param  ?array<string, mixed>  $document  rules to read with (tests); the released file when left out
      * @return array{status: string, value: ?string, reason: ?string, pointer: ?string, span: ?string} value female or male when stated; span the opening word as written
@@ -111,8 +101,6 @@ final class Moto3DCharacterBody
     }
 
     /**
-     * The height a description gives as an attribute of its own.
-     *
      * @param  ?string  $pointer  the JSON pointer of the description in the approved script
      * @param  ?array<string, mixed>  $document  rules to read with (tests); the released file when left out
      * @return array{status: string, value: ?float, reason: ?string, pointer: ?string, span: ?string} value in metres when stated; span the attribute as written
@@ -180,8 +168,6 @@ final class Moto3DCharacterBody
     }
 
     /**
-     * Reads one character of the approved script.
-     *
      * @param  array<string, mixed>  $character  {id, description, pointer?} a character of document.data.characters with the pointer of its description
      * @param  ?array<string, mixed>  $document  rules to read with (tests)
      * @return array{id: string, pointer: ?string, sex: array<string, mixed>, height: array<string, mixed>}
@@ -195,10 +181,6 @@ final class Moto3DCharacterBody
     }
 
     /**
-     * The body and the height every person of a plan is drawn at: the asset of the role of the stated sex in the bindings
-     * of the asset set, the default asset for a person whose description states no sex (or is missing or undetermined),
-     * the stated height or none (the default of the runtime).
-     *
      * @param  ?list<array<string, mixed>>  $characters  the approved script characters of the shot (Video3DSourceService script_characters); null when the script was not read: no person is cast
      * @param  list<string>  $people  the persons of the plan, CHnn, in its order
      * @param  list<array{target: string, asset: string}>  $bindings  the bindings of the asset set (Moto3DAssetCatalog::set()['bindings'])
@@ -257,9 +239,6 @@ final class Moto3DCharacterBody
     }
 
     /**
-     * cast() of the persons of one shot as its sources give them: the approved script characters Video3DSourceService
-     * read for it, the bindings of the asset set and the default body of the configuration.
-     *
      * @param  array<string, mixed>  $sources  Video3DSourceService::forShot() (or one row of forExecutions()) of the shot
      * @param  string  $set  the asset set of Moto3DAssetCatalog the persons are drawn from
      * @return list<array<string, mixed>> cast(); empty when the sources carry no script characters (not read, or a source of before)
@@ -287,9 +266,6 @@ final class Moto3DCharacterBody
     }
 
     /**
-     * The block of the persons an asset pin draws (Moto3DAssetCatalog pins `people`): the rules read with, the default body,
-     * and each person's asset, height and the evidence of both.
-     *
      * @param  list<array<string, mixed>>  $cast  cast()
      * @return ?array{rules: array{version: string, sha256: string}, default_body: string, characters: list<array<string, mixed>>} null for an empty cast
      */
@@ -307,9 +283,6 @@ final class Moto3DCharacterBody
     }
 
     /**
-     * What a plan of these persons assumes because a description does not state it: the default body of a person whose sex is
-     * not read, the default height of a person whose height is not read, each with its pointer and reason.
-     *
      * @param  list<array<string, mixed>>  $cast  cast()
      * @param  float  $defaultHeight  the height of a person the runtime draws when none is given, in metres
      * @return list<array{path: string, value: mixed, basis: string}> entries of the plan's assumptions
@@ -336,9 +309,6 @@ final class Moto3DCharacterBody
     }
 
     /**
-     * Every problem of a rules document: format, version, the fields the reader needs, reasons for every reason code, and
-     * every case read as it expects.
-     *
      * @param  ?array<string, mixed>  $document  the released file when left out
      * @return list<string> in Vietnamese, empty when the rules hold
      */

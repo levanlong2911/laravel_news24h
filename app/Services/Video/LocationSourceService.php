@@ -764,6 +764,35 @@ final class LocationSourceService
         return ModelSheetService::sourceOnce(self::class, $projectId, fn (): array => $this->readApprovedSource($projectId));
     }
 
+    /**
+     * The set in use as its run and the choice of every plate stored it, for a page that only shows it: nothing is derived again and
+     * no file is read. A step that plans, approves, exports or sends reads approvedSource().
+     *
+     * @return array{locations: list<array<string, mixed>>, manifest: list<array{background: string, image_id: mixed, artifact_id: mixed, sha256: mixed}>, token: array{source_fingerprint: string}}
+     *
+     * @throws RuntimeException when no set is in use, its run is gone or its content is not the one in use
+     */
+    public function storedSource(string $projectId): array
+    {
+        $selection = $this->selection($projectId);
+        $text = $selection['text'] ?? throw new RuntimeException('Chưa có bộ bối cảnh nào đang dùng — bấm Render Plate ở một bộ đạt kiểm để dùng bộ đó.');
+        $stage = $this->stages->findSucceededSourceStageWithoutSnapshot($projectId, (string) ($text['stage_id'] ?? ''), PlanningStageName::LOCATIONS)
+            ?? throw new RuntimeException('Bộ bối cảnh đang dùng không còn hoặc không thuộc dự án.');
+        $output = (array) $stage->output_json;
+
+        if (! hash_equals((string) ($output['content_hash'] ?? ''), (string) ($text['content_hash'] ?? ''))) {
+            throw new RuntimeException('Nội dung bộ bối cảnh không khớp bộ đang dùng.');
+        }
+
+        $manifest = [];
+
+        foreach ((array) ($selection['images'] ?? []) as $background => $image) {
+            $manifest[] = ['background' => (string) $background] + (array) $image;
+        }
+
+        return ['locations' => array_values((array) ($output['derived']['locations'] ?? $output['document']['data']['locations'] ?? [])), 'manifest' => $manifest, 'token' => ['source_fingerprint' => CanonicalJson::hash($this->source($stage))]];
+    }
+
     private function readApprovedSource(string $projectId): array
     {
         $text = $this->approvedText($projectId);

@@ -441,6 +441,77 @@ final class MotoShotFilmInput
         return $index;
     }
 
+    /** @var list<string> the path of every list of the input whose records index() reads by their id */
+    private const ID_LISTS = ['characters', 'roles', 'beats', 'evidence', 'locations', 'backgrounds', 'scene_plan.scenes', 'scene_plan.actions', 'scene_plan.uses', 'scene_plan.props', 'design.parts', 'design.features', 'design.connections', 'design.motorcycle.palette', 'design.operational_limits'];
+
+    /**
+     * The records of the input that cannot be told apart by id. index() and every lookup by id keep one record of an id
+     * and drop the others without a word, and never find a record that has no id: a list with either is a source
+     * nothing may be read from.
+     *
+     * @param  array<string, mixed>  $input  the payload of a shot run
+     * @return list<array{list: string, id: ?string, at: list<string>}> for every list read by id — the lists of ID_LISTS, the zones and the objects of each place, the configurations and the lights of all parts — each record that is not a record or holds no id isId() accepts (missing, null, a number, a boolean, a list, an object, an empty or blank text, invalid UTF-8: id null, at its path) and each id held by more than one record, compared exactly as written (at the path of every record that holds it); empty when every record has its own id
+     */
+    public static function idFaults(array $input): array
+    {
+        $lists = [];
+
+        foreach (self::ID_LISTS as $path) {
+            $records = $input;
+
+            foreach (explode('.', $path) as $key) {
+                $records = is_array($records) ? ($records[$key] ?? []) : [];
+            }
+
+            foreach ((array) $records as $position => $record) {
+                $lists[$path]["{$path}.{$position}"] = $record;
+            }
+        }
+
+        foreach (['locations' => ['zones', 'objects'], 'design.parts' => ['configurations', 'lighting']] as $owners => $nested) {
+            foreach ($lists[$owners] ?? [] as $at => $owner) {
+                foreach ($nested as $key) {
+                    $list = $owners === 'locations' ? "{$at}.{$key}" : "{$owners}.{$key}";
+
+                    foreach (is_array($owner) ? (array) ($owner[$key] ?? []) : [] as $position => $record) {
+                        $lists[$list]["{$at}.{$key}.{$position}"] = $record;
+                    }
+                }
+            }
+        }
+
+        $faults = [];
+
+        foreach ($lists as $list => $records) {
+            $held = [];
+
+            foreach ($records as $at => $record) {
+                if (is_array($record) && self::isId($record['id'] ?? null)) {
+                    $held[$record['id']][] = $at;
+                } else {
+                    $faults[] = ['list' => $list, 'id' => null, 'at' => [$at]];
+                }
+            }
+
+            foreach ($held as $id => $at) {
+                if (count($at) > 1) {
+                    $faults[] = ['list' => $list, 'id' => (string) $id, 'at' => $at];
+                }
+            }
+        }
+
+        return $faults;
+    }
+
+    /** @var string a character outside Unicode White_Space: an id needs at least one */
+    private const ID_CHARACTER = '/[^\x{0009}-\x{000D}\x{0020}\x{0085}\x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}]/u';
+
+    /** @return bool whether a value is an id a record may be read by: a text of valid UTF-8 holding a character outside Unicode White_Space, taken exactly as it is */
+    public static function isId(mixed $value): bool
+    {
+        return is_string($value) && mb_check_encoding($value, 'UTF-8') && preg_match(self::ID_CHARACTER, $value) === 1;
+    }
+
     /**
      * @param  array<string, mixed>  $index  self::index()
      * @param  list<string>  $kinds  the kinds the reference may be of
@@ -615,7 +686,7 @@ final class MotoShotFilmInput
             }
 
             if (array_is_list($value)) {
-                $match = array_values(array_filter($value, static fn (mixed $record): bool => is_array($record) && (string) ($record['id'] ?? '') === $segment));
+                $match = array_values(array_filter($value, static fn (mixed $record): bool => is_array($record) && ($record['id'] ?? null) === $segment));
 
                 if (count($match) !== 1) {
                     return ['found' => false, 'value' => null];
@@ -650,8 +721,8 @@ final class MotoShotFilmInput
         }
 
         foreach ((array) ($input['evidence'] ?? []) as $entry) {
-            if ($entry['id'] === $id) {
-                return ['id' => $id, 'source' => 'scene_evidence', 'path' => (string) $entry['path'], 'value' => $entry['value']];
+            if (is_array($entry) && ($entry['id'] ?? null) === $id) {
+                return ['id' => $id, 'source' => 'scene_evidence', 'path' => is_string($entry['path'] ?? null) ? $entry['path'] : '', 'value' => $entry['value'] ?? null];
             }
         }
 

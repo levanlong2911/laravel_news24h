@@ -20,6 +20,7 @@ use App\Video\Moto3D\Moto3DCoordinates;
 use App\Video\Moto3D\Moto3DEnvironmentCatalog;
 use App\Video\Moto3D\Moto3DExecutionCheck;
 use App\Video\Moto3D\Moto3DExecutionDraft;
+use App\Video\Moto3D\Moto3DFilmSet;
 use App\Video\Moto3D\Moto3DFilmShotSource;
 use App\Video\Moto3D\Moto3DPlanningRules;
 use App\Video\Moto3D\Moto3DPropCatalog;
@@ -31,6 +32,7 @@ use App\Video\Moto3D\Moto3DShotPlanCheck;
 use App\Video\Moto3D\Moto3DShotPlanner;
 use App\Video\Moto3D\Moto3DStructure;
 use App\Video\Moto3D\Moto3DTolerances;
+use App\Video\Superyacht\Support\CanonicalJson;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -88,7 +90,7 @@ final class Video3DShotService
     public const CAMERA_SEARCH_BUDGET = 12;
 
     /** @var string the search/report contract; runtime proposals still need rendered-frame verification and approval */
-    public const CAMERA_SEARCH_VERSION = 'moto-3d-camera-search-v2';
+    public const CAMERA_SEARCH_VERSION = 'moto-3d-camera-search-v3';
 
     /** @var array<string, ?array{speed: ?float, characters: list<array<string, mixed>>, camera: ?array<string, mixed>}> alone() of this process by the planning key of the plan of a shot made on its own */
     private static array $alone = [];
@@ -277,6 +279,7 @@ final class Video3DShotService
                 'warnings' => array_values(array_filter($problems, static fn (array $problem): bool => ($problem['severity'] ?? 'error') !== 'error')),
                 ...array_replace(self::codeVersions(), array_intersect_key(array_filter((array) ($result['build'] ?? []), 'is_string'), self::codeVersions())),
                 'tried' => (int) ($result['build']['tried'] ?? 0),
+                'search' => is_array($result['build']['search'] ?? null) ? $result['build']['search'] : null,
                 'planning_key' => $key,
                 'operation_ids' => [$operationId],
                 'layout_only' => $status === self::LAYOUT_ONLY,
@@ -429,6 +432,10 @@ final class Video3DShotService
             $content = $runtimeContent;
         }
 
+        if (is_string($result['build']['execution_version'] ?? null) && isset($executionDraft['fixed']['values']['/schema_version'])) {
+            $executionDraft['fixed']['values']['/schema_version'] = $result['build']['execution_version'];
+        }
+
         return [
             'blocked' => null,
             'status' => $status,
@@ -464,7 +471,7 @@ final class Video3DShotService
      * @param  array<string, mixed>  $manifest  the manifest of the 3D model in use
      * @param  list<array<string, mixed>>  $steps  the approved action timeline of the shot
      * @param  array<string, mixed>  $context  policy, bodies and, for a plan of camera and layout only, layout_only
-     * @return array{plan: array<string, mixed>, problems: list<array<string, mixed>>, warnings: list<array<string, mixed>>} warnings: what the compiler leaves to answer on a camera it compiled (a subject a whole framing cuts), kept with the build
+     * @return array{plan: array<string, mixed>, execution: array<string, mixed>, problems: list<array<string, mixed>>, warnings: list<array<string, mixed>>} execution: the execution given, with the two hands on a part and the way it goes (two_hand_hold) the camera was solved on: an execution that states none yet has them chosen again before the camera of the shot, and the camera solved on that choice, so every later compile plays what was measured; warnings: what the compiler leaves to answer on a camera it compiled (a subject a whole framing cuts), kept with the build
      */
     private static function withCameraPlan(Moto3DCameraBindings $bindings, array $shot, array $pin, array $plan, array $execution, array $manifest, array $steps, array $context): array
     {
@@ -472,14 +479,25 @@ final class Video3DShotService
         $camera = $bindings->plan($shot, $pin, $compiledPlan, $compiledExecution, $manifest, $context);
 
         if ($camera['plan'] === null || $camera['problems'] !== []) {
-            return ['plan' => $plan, 'problems' => $camera['problems'], 'warnings' => []];
+            return ['plan' => $plan, 'execution' => $execution, 'problems' => $camera['problems'], 'warnings' => []];
         }
 
         $opening = Moto3DCameraCompiler::stateAtFrame($camera['plan'], 0.0);
         $plan['camera']['plan'] = $camera['plan'];
         $plan['camera']['start'] = ['position' => $opening['position'], 'look_at' => $opening['look_at'], 'focal_mm' => $opening['focal_mm'], 'focus_m' => $opening['focus_m'], 'aperture' => $opening['aperture']];
+        $holds = static fn (array $execution): array => array_values(array_filter((array) ($execution['constraints'] ?? []), static fn (mixed $constraint): bool => is_array($constraint) && ($constraint['kind'] ?? null) === 'two_hand_hold'));
+        $chosen = $holds($compiledExecution);
 
-        return ['plan' => $plan, 'problems' => [], 'warnings' => array_values((array) ($camera['warnings'] ?? []))];
+        if ($chosen !== [] && $holds($execution) === []) {
+            $seen = $holds(Moto3DRuntimeCheck::compiled($plan, $execution, $manifest, $steps, Moto3DCameraCheck::sourceContext($shot), $context)[1]);
+            $execution['constraints'] = [...(array) ($execution['constraints'] ?? []), ...$seen];
+
+            if ($seen !== $chosen && $seen !== []) {
+                return self::withCameraPlan($bindings, $shot, $pin, $plan, $execution, $manifest, $steps, $context);
+            }
+        }
+
+        return ['plan' => $plan, 'execution' => $execution, 'problems' => [], 'warnings' => array_values((array) ($camera['warnings'] ?? []))];
     }
 
     /**
@@ -650,17 +668,21 @@ final class Video3DShotService
      * the ride that eases into a shot that opens on the vehicle still moving), each ease with the speed it reaches: the
      * speed that shot enters at when it is planned on its own (exitSpeed()); an ease whose shot code cannot plan is left
      * out (that ride keeps its speed). And opening_after: the shot the source opens in place right after it, as it opens
-     * when planned on its own (openingAfter()), so the solver leaves the people where that shot can open them.
+     * when planned on its own (openingAfter()), so the solver leaves the people where that shot can open them. And rest:
+     * the object that holds the vehicle in this shot and the shots around it, with the headings their texts ask of it
+     * there (Moto3DFilmSet::restView()), so each of them turns it the same way.
      *
      * @param  array<string, array<string, mixed>>  $reads  Video3DSourceService::forExecution() of the run of shots of one set around the shot, by shot id, in film order
-     * @return ?array<string, mixed> null when the shot rides with no other shot and no shot opens in place after it
+     * @return ?array<string, mixed> null when the shot rides with no other shot, no shot opens in place after it, none of the run ends on the finished vehicle and no object holds the vehicle
      */
     public static function groupFrom(string $projectId, string $shotId, array $reads): ?array
     {
         $shots = array_values(array_filter(array_map(static fn (array $read): mixed => ($read['ready'] ?? false) === true ? ($read['shot'] ?? null) : null, $reads), 'is_array'));
         $group = Moto3DShotPlanner::rideGroup($shotId, $shots);
         $after = self::openingAfter($projectId, $shotId, $reads);
-        $opening = $after === null ? [] : ['opening_after' => $after];
+        $footprint = self::runFootprint($shotId, $reads);
+        $rest = Moto3DFilmSet::restView($shotId, $shots, array_values(array_filter((array) ($reads[$shotId]['model']['manifest']['parts'] ?? []), 'is_array')));
+        $opening = ($after === null ? [] : ['opening_after' => $after]) + ($footprint === null ? [] : ['footprint' => $footprint]) + ($rest === null ? [] : ['rest' => $rest]);
 
         if ($group === null) {
             return $opening === [] ? null : $opening;
@@ -744,6 +766,25 @@ final class Video3DShotService
 
         return $characters === [] ? null : ['shot_id' => (string) $nextId, 'camera' => $alone['camera'], 'characters' => $characters, 'planning_key' => $alone['key'],
             'basis' => "{$nextId} mở tại chỗ ngay sau {$shotId} và camera mở đầu đã duyệt của nó phải thấy ".implode(', ', array_column($characters, 'id')).' (người đó hoặc vật người đó cầm); lập riêng (không continuity_in), nó đặt hộp của thứ được thấy ở chỗ này trên thân người'];
+    }
+
+    private static function runFootprint(string $shotId, array $reads): ?array
+    {
+        $ids = array_keys($reads);
+        $at = array_search($shotId, $ids, true);
+
+        foreach ($at === false ? [] : array_slice($ids, $at) as $id) {
+            $state = $reads[$id]['shot']['states']['after']['states']['vehicle|completion'] ?? null;
+
+            if (($reads[$id]['ready'] ?? false) === true && is_array($state) && ($state['value'] ?? null) === 'finished') {
+                $evidence = is_string($state['evidence_ref'] ?? null) ? $state['evidence_ref'] : null;
+
+                return ['parts' => 'all', 'shot_id' => (string) $id, 'evidence_ref' => $evidence,
+                    'basis' => "{$id} kết thúc với xe hoàn chỉnh (states.after vehicle|completion = finished".($evidence === null ? '' : ", {$evidence}").') trên cùng bối cảnh liền mạch, nên chỗ đặt xe chừa đủ cho xe hoàn chỉnh'];
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -849,12 +890,20 @@ final class Video3DShotService
             return [];
         }
 
+        return self::cameraOptionsForFilm($projectId, $this->filmReads($projectId, $shotIds), $shotIds, $budget, $this->planner, $this->cameraBindings);
+    }
+
+    /**
+     * @param  non-empty-list<string>  $shotIds
+     * @return array<string, array<string, mixed>> forExecutions() of every shot of the film in timeline order, then the shots asked that the timeline does not name
+     */
+    private function filmReads(string $projectId, array $shotIds): array
+    {
         $first = $this->sources->forExecution($projectId, $shotIds[0]);
         $timeline = (array) ($first['execution_inputs']['timeline_index'] ?? $first['execution_inputs']['timeline'] ?? []);
         $ids = array_values(array_filter(array_column($timeline, 'id'), 'is_string'));
-        $reads = $this->sources->forExecutions($projectId, array_values(array_unique([...$ids, ...$shotIds])));
 
-        return self::cameraOptionsForFilm($projectId, $reads, $shotIds, $budget, $this->planner, $this->cameraBindings);
+        return $this->sources->forExecutions($projectId, array_values(array_unique([...$ids, ...$shotIds])));
     }
 
     /**
@@ -927,7 +976,8 @@ final class Video3DShotService
     /**
      * The camera revisions the search finds for one shot whose approved camera fails a check: changes of the approved
      * numbers (CAMERA_STEPS, inside MotoShotsFilmCheck::CAMERA_RANGES) — one number at a time, nearest first, then two at
-     * once from the best single changes of two numbers — each planned whole by codePlan() and the gate a stored plan passes
+     * once: the best single changes of two numbers, then the two best values of each number crossed (cameraTrials(),
+     * cameraPairs()) — each set of numbers planned once, whole, by codePlan() and the gate a stored plan passes
      * (layout, reach, contact, the runtime check on the frames), up to $budget plans. Each option says its cells before and
      * after as rows of a patch of video:shots-camera-revision ({shot, field, from, to}), its numbers, the errors it clears
      * and those it adds, and its weakest requirement (the smallest share of frames passed); an option code cannot plan
@@ -940,37 +990,12 @@ final class Video3DShotService
      * @param  array<string, mixed>  $read  Video3DSourceService::forExecution() of the shot
      * @param  ?array<string, mixed>  $continuity  continuityIn() of the shot
      * @param  ?array<string, mixed>  $group  groupIn() of the shot
-     * @return array{shot_id: string, blocked: ?string, tried: int, before: list<array<string, mixed>>, options: list<array<string, mixed>>, limit: ?array<string, mixed>}
+     * @return array{shot_id: string, blocked: ?string, tried: int, before: list<array<string, mixed>>, options: list<array<string, mixed>>, limit: ?array<string, mixed>, search?: array{original: int, tried: int, reused: int, pairs: int, priority: list<string>, budget: int, elapsed_ms: int}}
      */
     public static function cameraOptions(string $projectId, string $shotId, array $read, ?array $continuity, ?array $group, int $budget = self::CAMERA_SEARCH_BUDGET, ?\Closure $planner = null, ?Moto3DCameraBindings $cameraBindings = null): array
     {
         $camera = (array) ($read['execution_inputs']['shot']['camera'] ?? $read['shot']['camera'] ?? []);
-        $errors = static function (array $changes) use ($projectId, $shotId, $read, $continuity, $group, $planner, $cameraBindings): array {
-            foreach ($changes as $field => $value) {
-                $read['shot']['camera'][$field] = $value;
-
-                if (is_array($read['execution_inputs']['shot']['camera'] ?? null)) {
-                    $read['execution_inputs']['shot']['camera'][$field] = $value;
-                }
-            }
-
-            $code = self::codePlan($projectId, $shotId, $read, $continuity, $planner, $cameraBindings, $group);
-
-            if ($code['blocked'] !== null) {
-                return ['planner.blocked|' => ['code' => 'planner.blocked', 'severity' => 'error', 'message' => (string) $code['blocked']['message']]];
-            }
-
-            $gate = self::executionGate($code['plan'], $code['execution'], (array) $read['model']['manifest'], $code['on']['applied'], $code['on']['fixed'], $code['on']['plan_context'], $code['on']['previous'], $code['unperformed']);
-            $found = [];
-
-            foreach ([...$code['problems'], ...$code['content'], ...$gate['problems'], ...$gate['content']] as $problem) {
-                if (($problem['severity'] ?? 'error') === 'error') {
-                    $found[self::cameraProblemKey($problem)] ??= $problem;
-                }
-            }
-
-            return $found;
-        };
+        $errors = static fn (array $changes): array => self::gatedPlan($projectId, $shotId, self::withCamera($read, $changes), $continuity, $group, $planner, $cameraBindings)['errors'];
         $before = $errors([]);
         $isCamera = static fn (array $problem): bool => str_starts_with((string) ($problem['code'] ?? ''), 'camera.');
         $out = ['version' => self::CAMERA_SEARCH_VERSION, 'shot_id' => $shotId, 'blocked' => null, 'tried' => 0, 'before' => array_values($before), 'options' => [], 'limit' => null,
@@ -1001,51 +1026,147 @@ final class Video3DShotService
                 'after' => array_values($after),
                 'rank' => [$blocked === null ? 0 : 1, count(array_diff(array_keys($after), array_keys($before))), count($after), count(array_filter($after, $isCamera)), -($weakest['share'] ?? 1.0)]];
         };
-        $clean = self::cleanCameraOption(...);
-
-        $singles = [];
-
-        foreach (self::cameraSearchSteps($camera) as [$field, $value]) {
-            if ($out['tried'] >= $budget) {
-                break;
-            }
-
-            $out['tried']++;
-            $singles[] = $option([$field => $value]);
-        }
-
-        usort($singles, static fn (array $a, array $b): int => $a['rank'] <=> $b['rank']);
-        $bestOf = [];
-
-        foreach ($singles as $single) {
-            $bestOf[array_key_first($single['changes'])] ??= $single;
-        }
-
-        $pairs = [];
-        $fields = array_keys($bestOf);
-
-        foreach ($fields as $i => $first) {
-            foreach (array_slice($fields, $i + 1) as $second) {
-                if ($out['tried'] >= $budget || $clean($singles[0] ?? null)) {
-                    break 2;
-                }
-
-                $out['tried']++;
-                $pairs[] = $option($bestOf[$first]['changes'] + $bestOf[$second]['changes']);
-            }
-        }
-
-        $options = [...$singles, ...$pairs];
-        usort($options, static fn (array $a, array $b): int => $a['rank'] <=> $b['rank']);
+        $started = hrtime(true);
+        $trials = self::cameraTrials($camera, array_values($before), $budget, $option);
+        $options = $trials['options'];
+        $out['tried'] = $trials['tried'];
         $out['options'] = $options;
+        $out['search'] = ['original' => 1, 'tried' => $trials['tried'], 'reused' => $trials['reused'], 'pairs' => $trials['pairs'], 'priority' => $trials['priority'], 'budget' => $budget, 'elapsed_ms' => (int) round((hrtime(true) - $started) / 1e6)];
 
-        if (! $clean($options[0] ?? null)) {
+        if (! self::cleanCameraOption($options[0] ?? null)) {
             $out['limit'] = ['code' => 'planner.solver_limit', 'severity' => 'warning', 'shot_id' => $shotId,
                 'message' => "Tìm camera cho {$shotId}: đã lập {$out['tried']}/{$budget} phương án trong miền cho phép, chưa có phương án đạt mọi kiểm bắt buộc (tốt nhất ".(($options[0]['blocked'] ?? null) !== null ? 'cũng không lập được' : 'còn '.($options[0]['errors'] ?? count($before)).' lỗi, trong đó '.($options[0]['camera_errors'] ?? count(array_filter($before, $isCamera))).' lỗi camera').') — dừng trong miền và ngân sách tìm, chưa kết luận vô nghiệm.',
                 'actual' => ['tried' => $out['tried'], 'budget' => $budget, 'before' => count(array_filter($before, $isCamera))]];
         }
 
         return $out;
+    }
+
+    /**
+     * @param  array<string, array<string, float>>  $changes  by shot, the numbers of its opening camera to try together
+     * @return array{blocked: ?string, errors: array{before: int, after: int}, added: int, shots: array<string, array<string, mixed>>} cameraFilm() on the sources in use; nothing is stored and no AI is called
+     */
+    public function cameraFilmCheck(string $projectId, array $changes): array
+    {
+        if ($changes === []) {
+            return ['blocked' => null, 'errors' => ['before' => 0, 'after' => 0], 'added' => 0, 'shots' => []];
+        }
+
+        return self::cameraFilm($projectId, $this->filmReads($projectId, array_keys($changes)), $changes, $this->planner, $this->cameraBindings);
+    }
+
+    /**
+     * Every shot of the film planned again in order with the camera changes of all shots at once, each with the continuity
+     * and the group the changed film gives it: an option found for one shot can move the state the next shot opens on, and
+     * two options that each pass alone can fail together.
+     *
+     * @param  array<string, array<string, mixed>>  $reads  forExecutions(), in timeline order
+     * @param  array<string, array<string, float>>  $changes  by shot, the numbers of its opening camera
+     * @return array{blocked: ?string, errors: array{before: int, after: int}, added: int, shots: array<string, array{changed: bool, reused: bool, before: list<array<string, mixed>>, after: list<array<string, mixed>>, cleared: list<string>, added: list<string>}>} the mandatory errors of each shot before and after; blocked names the shot that cannot be read or planned, and no shot after it is measured
+     */
+    public static function cameraFilm(string $projectId, array $reads, array $changes, ?\Closure $planner = null, ?Moto3DCameraBindings $cameraBindings = null): array
+    {
+        $films = ['before' => $reads, 'after' => $reads];
+
+        foreach ($changes as $shotId => $numbers) {
+            if (! isset($reads[$shotId])) {
+                return ['blocked' => "{$shotId}: shot không có trong chuỗi nguồn hiện tại.", 'errors' => ['before' => 0, 'after' => 0], 'added' => 0, 'shots' => []];
+            }
+
+            $films['after'][$shotId] = self::withCamera($reads[$shotId], $numbers);
+        }
+
+        $out = ['blocked' => null, 'errors' => ['before' => 0, 'after' => 0], 'added' => 0, 'shots' => []];
+        $previous = ['before' => null, 'after' => null];
+
+        foreach ($reads as $shotId => $read) {
+            if (($read['ready'] ?? false) !== true || ! is_array($read['execution_inputs'] ?? null)) {
+                $out['blocked'] = $shotId.': '.(implode(' ', (array) (($read['ready'] ?? false) ? ($read['execution_missing'] ?? []) : ($read['missing'] ?? []))) ?: 'Chưa đủ nguồn đã duyệt.');
+
+                break;
+            }
+
+            $index = array_column((array) ($read['execution_inputs']['timeline_index'] ?? $read['execution_inputs']['timeline'] ?? []), null, 'id');
+            $inputs = [];
+            $planned = [];
+
+            foreach ($films as $side => $film) {
+                $last = $previous[$side];
+                $inputs[$side] = [
+                    $film[$shotId],
+                    $last === null ? null : self::continuityFrom($shotId, $film[$shotId], $index[$last['id']] ?? ['id' => $last['id']], $last['plan'], $last['execution']),
+                    self::groupFrom($projectId, $shotId, $film),
+                ];
+                $planned[$side] = $side === 'after' && $inputs['after'] === $inputs['before']
+                    ? $planned['before']
+                    : self::gatedPlan($projectId, $shotId, $inputs[$side][0], $inputs[$side][1], $inputs[$side][2], $planner, $cameraBindings);
+                $previous[$side] = ['id' => $shotId, 'plan' => $planned[$side]['code']['plan'] ?? [], 'execution' => $planned[$side]['code']['execution'] ?? []];
+                $out['errors'][$side] += count($planned[$side]['errors']);
+            }
+
+            $added = array_values(array_diff(array_keys($planned['after']['errors']), array_keys($planned['before']['errors'])));
+            $out['added'] += count($added);
+            $out['shots'][$shotId] = ['changed' => isset($changes[$shotId]), 'reused' => $inputs['after'] === $inputs['before'],
+                'before' => array_values($planned['before']['errors']), 'after' => array_values($planned['after']['errors']),
+                'cleared' => array_values(array_diff(array_keys($planned['before']['errors']), array_keys($planned['after']['errors']))), 'added' => $added];
+            $stopped = $planned['after']['code']['blocked'] ?? $planned['before']['code']['blocked'] ?? null;
+
+            if ($stopped !== null) {
+                $out['blocked'] = $shotId.': '.$stopped['message'];
+
+                break;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<string, mixed>  $read  Video3DSourceService::forExecution() of the shot
+     * @param  array<string, float>  $changes  numbers of its opening camera
+     * @return array<string, mixed> the read with those numbers, its fingerprint changed with them so a plan kept by planning key (alone()) is never the plan of the approved camera
+     */
+    private static function withCamera(array $read, array $changes): array
+    {
+        if ($changes === []) {
+            return $read;
+        }
+
+        foreach ($changes as $field => $value) {
+            $read['shot']['camera'][$field] = $value;
+
+            if (is_array($read['execution_inputs']['shot']['camera'] ?? null)) {
+                $read['execution_inputs']['shot']['camera'][$field] = $value;
+            }
+        }
+
+        return ['source_fingerprint' => CanonicalJson::hash(['source_fingerprint' => $read['source_fingerprint'] ?? null, 'camera' => $changes])] + $read;
+    }
+
+    /**
+     * @param  array<string, mixed>  $read  Video3DSourceService::forExecution() of the shot
+     * @param  ?array<string, mixed>  $continuity  continuityIn() of the shot
+     * @param  ?array<string, mixed>  $group  groupIn() of the shot
+     * @return array{code: array<string, mixed>, errors: array<string, array<string, mixed>>} codePlan() of the shot and the mandatory errors left at the gate a stored plan passes, by cameraProblemKey(); a shot code cannot plan has the one error planner.blocked
+     */
+    private static function gatedPlan(string $projectId, string $shotId, array $read, ?array $continuity, ?array $group, ?\Closure $planner, ?Moto3DCameraBindings $cameraBindings): array
+    {
+        $code = self::codePlan($projectId, $shotId, $read, $continuity, $planner, $cameraBindings, $group);
+
+        if ($code['blocked'] !== null) {
+            return ['code' => $code, 'errors' => ['planner.blocked|' => ['code' => 'planner.blocked', 'severity' => 'error', 'message' => (string) $code['blocked']['message']]]];
+        }
+
+        $gate = self::executionGate($code['plan'], $code['execution'], (array) $read['model']['manifest'], $code['on']['applied'], $code['on']['fixed'], $code['on']['plan_context'], $code['on']['previous'], $code['unperformed']);
+        $errors = [];
+
+        foreach ([...$code['problems'], ...$code['content'], ...$gate['problems'], ...$gate['content']] as $problem) {
+            if (($problem['severity'] ?? 'error') === 'error') {
+                $errors[self::cameraProblemKey($problem)] ??= $problem;
+            }
+        }
+
+        return ['code' => $code, 'errors' => $errors];
     }
 
     /** @return string identity of a failure, preserving distinct contacts and measures of the same binding or requirement */
@@ -1082,6 +1203,142 @@ final class Video3DShotService
     private static function cleanCameraOption(?array $option): bool
     {
         return $option !== null && array_key_exists('blocked', $option) && $option['blocked'] === null && ($option['errors'] ?? null) === 0;
+    }
+
+    /**
+     * @param  array<string, mixed>  $camera  the opening camera of the shot
+     * @param  list<array<string, mixed>>  $before  the mandatory errors of the approved camera
+     * @param  \Closure(array<string, float>): array<string, mixed>  $evaluate  the option of a change of the approved numbers, planned whole and checked, with its rank (cameraOptions())
+     * @return array{tried: int, reused: int, pairs: int, priority: list<string>, options: list<array<string, mixed>>} the single changes in turns (cameraSearchSteps()), then the pairs of cameraPairs() while no option is clean and the budget lasts; each set of numbers is planned once (one met again is counted reused and never planned again), the options ranked best first in a stable order
+     */
+    private static function cameraTrials(array $camera, array $before, int $budget, \Closure $evaluate): array
+    {
+        $seen = [self::cameraNumbersKey($camera, []) => true];
+        $tried = 0;
+        $reused = 0;
+        $pairs = 0;
+        $byRank = static fn (array $a, array $b): int => $a['rank'] <=> $b['rank'];
+        $try = static function (array $changes) use (&$seen, &$tried, &$reused, $camera, $evaluate): ?array {
+            $key = self::cameraNumbersKey($camera, $changes);
+
+            if (isset($seen[$key])) {
+                $reused++;
+
+                return null;
+            }
+
+            $seen[$key] = true;
+            $tried++;
+
+            return $evaluate($changes);
+        };
+        $singles = [];
+
+        foreach (self::cameraSearchSteps($camera) as [$field, $value]) {
+            if ($tried >= $budget) {
+                break;
+            }
+
+            $found = $try([$field => $value]);
+
+            if ($found !== null) {
+                $singles[] = $found;
+            }
+        }
+
+        usort($singles, $byRank);
+        $options = $singles;
+        $priority = self::cameraPriority($before);
+
+        foreach (self::cameraPairs($singles, $priority) as $changes) {
+            if ($tried >= $budget || self::cleanCameraOption($options[0] ?? null)) {
+                break;
+            }
+
+            $found = $try($changes);
+
+            if ($found !== null) {
+                $pairs++;
+                $options[] = $found;
+                usort($options, $byRank);
+            }
+        }
+
+        return ['tried' => $tried, 'reused' => $reused, 'pairs' => $pairs, 'priority' => $priority, 'options' => $options];
+    }
+
+    /**
+     * @param  list<array{changes: array<string, float>}>  $singles  the single changes planned, ranked best first
+     * @param  list<string>  $priority  the fields whose crossed pairs come first (cameraPriority())
+     * @return list<array<string, float>> the pairs of two fields to try after the singles: first the best value of each field with the best of each other field, in the order the fields first rank (the pairs of the released search); then the pairs crossing the two best distinct values of each field not met yet, the fields of $priority first, each pair once, in a stable order (at most 24 pairs for four fields)
+     */
+    private static function cameraPairs(array $singles, array $priority): array
+    {
+        $top = [];
+
+        foreach ($singles as $single) {
+            $field = (string) array_key_first($single['changes']);
+            $value = (float) $single['changes'][$field];
+
+            if (count($top[$field] ?? []) < 2 && ! in_array($value, $top[$field] ?? [], true)) {
+                $top[$field][] = $value;
+            }
+        }
+
+        $fields = array_keys($top);
+        $pairs = [];
+        $add = static function (string $first, float $a, string $second, float $b) use (&$pairs): void {
+            $pair = [$first => $a, $second => $b];
+            $key = $pair;
+            ksort($key);
+            $pairs[json_encode($key, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION)] ??= $pair;
+        };
+
+        foreach ($fields as $i => $first) {
+            foreach (array_slice($fields, $i + 1) as $second) {
+                $add($first, $top[$first][0], $second, $top[$second][0]);
+            }
+        }
+
+        $ordered = [...array_values(array_intersect($priority, $fields)), ...array_values(array_diff($fields, $priority))];
+
+        foreach ($ordered as $i => $first) {
+            foreach (array_slice($ordered, $i + 1) as $second) {
+                foreach ($top[$first] as $a) {
+                    foreach ($top[$second] as $b) {
+                        $add($first, $a, $second, $b);
+                    }
+                }
+            }
+        }
+
+        return array_values($pairs);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $before  the mandatory errors of the approved camera
+     * @return list<string> the fields whose crossed pairs are tried first: azimuth and the vertical number when something hides a subject (camera.obstructed), distance and lens when a subject leaves the frame or reads too small; both when both
+     */
+    private static function cameraPriority(array $before): array
+    {
+        $codes = array_column($before, 'code');
+        $hidden = in_array('camera.obstructed', $codes, true);
+        $outside = array_intersect($codes, ['camera.subject_unreadable', 'camera.detail_unreadable', 'camera.framing_mismatch', 'camera.zone_exit']) !== [];
+
+        return [...($hidden ? ['azimuth_deg', 'vertical_value'] : []), ...($outside ? ['distance_m', 'lens_mm'] : [])];
+    }
+
+    /**
+     * @param  array<string, mixed>  $camera  the opening camera of the shot
+     * @param  array<string, float>  $changes  the numbers changed
+     * @return string the identity of the numbers a plan is made with: each number of the opening camera after the changes as the cell the revision patch stores
+     */
+    private static function cameraNumbersKey(array $camera, array $changes): string
+    {
+        $numbers = array_replace(array_intersect_key($camera, array_flip(['lens_mm', 'distance_m', 'azimuth_deg', 'vertical_value'])), $changes);
+        ksort($numbers);
+
+        return ($camera['vertical_mode'] ?? '').'|'.implode('|', array_map(static fn (string $field, mixed $value): string => $field.'='.(is_numeric($value) ? self::cameraCell((float) $value) : ''), array_keys($numbers), array_values($numbers)));
     }
 
     /** @return list<array{0: string, 1: float}> interleave fields so a small budget also tries height, distance and lens */
@@ -1162,7 +1419,7 @@ final class Video3DShotService
      * @param  array<string, mixed>  $before  the row of the shot before it in the approved timeline (id, used_start_ms, used_duration_ms)
      * @param  array<string, mixed>  $document  plan_json of the plan of the shot before it
      * @param  array<string, mixed>  $execution  execution_json of that plan
-     * @return ?array<string, mixed> continuityIn() of the shot from that plan of the shot before it; null when the sources neither link an action into the shot, nor open it continuous, nor open it in the same set on the vehicle still moving on from it (Moto3DFilmShotSource::opensMoving(): a cut between two sets carries no layout), nor open it in place in the same set after it (Moto3DFilmShotSource::opensInPlace() on the row of that shot in the timeline index: the staging of the scene stands and only the camera changes)
+     * @return ?array<string, mixed> continuityIn() of the shot from that plan of the shot before it; null when the sources neither link an action into the shot, nor open it continuous, nor open it in the same set on the vehicle still moving on from it (Moto3DFilmShotSource::opensMoving(): a cut between two sets carries no layout, and a plan before that leaves the vehicle at rest, speed 0 at the end of its used range, is no ride the shot moves on from), nor open it in place in the same set after it (Moto3DFilmShotSource::opensInPlace() on the row of that shot in the timeline index: the staging of the scene stands and only the camera changes)
      */
     public static function continuityFrom(string $shotId, array $read, array $before, array $document, array $execution): ?array
     {
@@ -1181,7 +1438,11 @@ final class Video3DShotService
         $fingerprint = $read['environment_fingerprint'] ?? $read['sources']['environment_fingerprint'] ?? null;
         $sameSet = is_string($set['location_id'] ?? null) && $set['location_id'] === ($read['location_id'] ?? null)
             && (! is_string($set['environment_fingerprint'] ?? null) || ! is_string($fingerprint) || $set['environment_fingerprint'] === $fingerprint);
-        $moving = $sameSet && Moto3DFilmShotSource::opensMoving($shot, (string) $before['id']);
+        $duration = (int) ($document['output']['duration_ms'] ?? 0);
+        $usedEnd = (int) ($before['used_start_ms'] ?? 0) + (int) ($before['used_duration_ms'] ?? $duration);
+        $state = self::continuityState($document, $usedEnd, $sameSet, $execution);
+        $stopped = is_numeric($state['vehicle']['speed_mps'] ?? null) && (float) $state['vehicle']['speed_mps'] <= 0.0;
+        $moving = $sameSet && ! $stopped && Moto3DFilmShotSource::opensMoving($shot, (string) $before['id']);
         $index = array_column(array_values(array_filter((array) ($read['execution_inputs']['timeline_index'] ?? []), static fn (mixed $row): bool => is_array($row) && is_string($row['id'] ?? null))), null, 'id');
         $inPlace = $sameSet && Moto3DFilmShotSource::opensInPlace($shot, $index[(string) $before['id']] ?? null);
 
@@ -1189,10 +1450,7 @@ final class Video3DShotService
             return null;
         }
 
-        $duration = (int) ($document['output']['duration_ms'] ?? 0);
-        $usedEnd = (int) ($before['used_start_ms'] ?? 0) + (int) ($before['used_duration_ms'] ?? $duration);
-
-        return ['shot_id' => (string) $before['id'], 'links' => $links, 'continuous' => $continuous, 'moving' => $moving, 'in_place' => $inPlace] + self::continuityState($document, $usedEnd, $sameSet, $execution);
+        return ['shot_id' => (string) $before['id'], 'links' => $links, 'continuous' => $continuous, 'moving' => $moving, 'in_place' => $inPlace] + $state;
     }
 
     /**
@@ -1500,7 +1758,7 @@ final class Video3DShotService
             $surfaces[] = [
                 'id' => $row['id'], 'target' => (string) $row['target'], 'kind' => (string) $row['kind'], 'path' => $path, 'width_m' => (float) $row['width_m'],
                 'depth_m' => isset($row['depth_m']) ? (float) $row['depth_m'] : null, 'color' => (string) $row['color'], 'params' => (array) ($row['params'] ?? []),
-                'normal' => self::markNormal($execution, (string) $row['target'], $path[0] ?? null),
+                'normal' => self::markNormal($execution, (string) $row['target'], $path),
                 'from' => ['source' => 'shot_before', 'shot_id' => $shotId, 'binding_id' => is_string($row['binding_id'] ?? null) ? $row['binding_id'] : null, 'item_id' => $row['id'], 'at_ms' => (int) $row['end_ms'], 'pointer' => "shot:{$shotId}/execution/surface_events/{$k}"],
             ];
         }
@@ -1517,31 +1775,46 @@ final class Video3DShotService
         return $end > $start ? $t >= $end : $t >= $start;
     }
 
+    /** @var float how far apart, in metres, two faces lie before a path counts as nearer to one of them (execution-runtime.js FACE_STEP_M) */
+    private const FACE_STEP_M = 0.005;
+
     /**
      * @param  ?array<string, mixed>  $execution  execution_json
-     * @return ?list<float> the normal of the interaction point in the frame of a target nearest a point of it that has one (execution-runtime.js markNormal()), null when none has
+     * @param  list<list<float>>  $path  the path of a mark, in the frame of its target
+     * @return ?list<float> the normal of the face of the target the path lies on: of the interaction points in its frame and the catalogue points of its prop that have one, the one the path leaves least, then the nearest to its start (execution-runtime.js markNormal()); null when none has
      */
-    private static function markNormal(?array $execution, string $target, ?array $start): ?array
+    private static function markNormal(?array $execution, string $target, array $path): ?array
     {
-        $from = array_map('floatval', array_values((array) ($start ?? [0, 0, 0])) + [0, 0, 0]);
-        $best = null;
-        $nearest = INF;
+        $points = array_filter((array) ($execution['interaction_points'] ?? []), static fn (mixed $point): bool => is_array($point) && ($point['frame'] ?? null) === $target);
 
-        foreach ((array) ($execution['interaction_points'] ?? []) as $point) {
-            if (! is_array($point) || ($point['frame'] ?? null) !== $target || count((array) ($point['position'] ?? [])) !== 3 || count((array) ($point['normal'] ?? [])) !== 3) {
-                continue;
-            }
+        foreach ((array) ($execution['resources'] ?? []) as $resource) {
+            if (is_array($resource) && ($resource['id'] ?? null) === $target) {
+                $scale = (float) ($resource['scale'] ?? 1.0);
 
-            $at = array_map('floatval', array_values((array) $point['position']));
-            $distance = sqrt(($at[0] - $from[0]) ** 2 + ($at[1] - $from[1]) ** 2 + ($at[2] - $from[2]) ** 2);
-
-            if ($distance < $nearest) {
-                $nearest = $distance;
-                $best = array_map('floatval', array_values((array) $point['normal']));
+                foreach ((array) (Moto3DPropCatalog::prop((string) ($resource['prop_id'] ?? ''))['points'] ?? []) as $point) {
+                    $points[] = Moto3DStructure::vec3($point['position'] ?? null) ? ['position' => array_map(static fn (mixed $value): float => (float) $value * $scale, $point['position'])] + $point : $point;
+                }
             }
         }
 
-        return $best;
+        $path = array_values(array_filter($path, static fn (mixed $at): bool => Moto3DStructure::vec3($at))) ?: [[0.0, 0.0, 0.0]];
+        $ranked = [];
+
+        foreach ($points as $point) {
+            if (! Moto3DStructure::vec3($point['position'] ?? null) || ! Moto3DStructure::vec3($point['normal'] ?? null)) {
+                continue;
+            }
+
+            $at = array_map('floatval', array_values($point['position']));
+            $normal = array_map('floatval', array_values($point['normal']));
+            $length = sqrt($normal[0] ** 2 + $normal[1] ** 2 + $normal[2] ** 2) ?: 1.0;
+            $off = max(array_map(static fn (array $on): float => abs(($on[0] - $at[0]) * $normal[0] + ($on[1] - $at[1]) * $normal[1] + ($on[2] - $at[2]) * $normal[2]) / $length, $path));
+            $ranked[] = ['off' => (int) round($off / self::FACE_STEP_M), 'away' => sqrt(($at[0] - $path[0][0]) ** 2 + ($at[1] - $path[0][1]) ** 2 + ($at[2] - $path[0][2]) ** 2), 'normal' => $normal];
+        }
+
+        usort($ranked, static fn (array $a, array $b): int => [$a['off'], $a['away']] <=> [$b['off'], $b['away']]);
+
+        return $ranked[0]['normal'] ?? null;
     }
 
     /**

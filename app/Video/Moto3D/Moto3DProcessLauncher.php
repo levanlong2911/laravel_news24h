@@ -7,11 +7,6 @@ namespace App\Video\Moto3D;
 use Illuminate\Support\Facades\File;
 use Throwable;
 
-/**
- * Starts `php artisan <command>` as a hidden background process that outlives the HTTP request which starts it, and returns at
- * once. Windows: `start "" /B` through popen (a web SAPI runs it without a console window); Linux: nohup (setsid when present),
- * its output appended to a log file and stdin from /dev/null. It never waits for the process and never kills anything.
- */
 class Moto3DProcessLauncher
 {
     /**

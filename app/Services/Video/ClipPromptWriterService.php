@@ -53,6 +53,9 @@ final class ClipPromptWriterService extends ShotPromptWriterService
     /** @var array<string, ?string> by approved shot plan, why its pinned chain of sources no longer holds, null when it holds */
     private array $chains = [];
 
+    /** @var array<string, true> the projects whose queued run a worker is preparing right now, to call the model with it */
+    private array $sending = [];
+
     public function __construct(
         PlanningStageStore $stageStore,
         LlmClient $llm,
@@ -165,6 +168,22 @@ final class ClipPromptWriterService extends ShotPromptWriterService
         }
 
         return $result;
+    }
+
+    /**
+     * @return array{run: array<string, mixed>, sources: list<array<string, mixed>>, fingerprint: string} queuedPackage() of the writer, prepared as a run that is about to call the model: beside the fingerprint it was queued with, its 3D motion reference must be one a new run would take, so a reference blocked since the click — a capture report that no longer passes, an approval that no longer holds — stops the run before any model call. Reading a stored run for a page or an approval (storedPackage()) is not held to this
+     *
+     * @throws RuntimeException when a source of the run changed since it was queued, its motion reference is blocked, or the run cannot be prepared
+     */
+    protected function queuedPackage(string $projectId, VideoPlanningStage $stage): array
+    {
+        $this->sending[$projectId] = true;
+
+        try {
+            return parent::queuedPackage($projectId, $stage);
+        } finally {
+            unset($this->sending[$projectId]);
+        }
     }
 
     /** The shot plan, keyframes and reference inputs a screen has already read are used for the package, and the package is kept for that one reading. */
@@ -299,13 +318,22 @@ final class ClipPromptWriterService extends ShotPromptWriterService
         $shot = collect((array) $source['plan']['shots'])->firstWhere('id', $shotId) ?? throw new RuntimeException("Shot {$shotId} không có trong kế hoạch shot đã duyệt.");
         $inputs ??= $this->clips->inputs($projectId, $source, (array) $clipFlow['settings']);
         $input = (array) ($inputs[$shotId] ?? []);
-        $twelfth = $flow['adapter']->inputsVersion() === MotoContract::CLIP_PROMPT_INPUT_V12;
+        $thirteenth = in_array($flow['adapter']->inputsVersion(), MotoClipPrompt::RENDER_FORMATS, true);
+        $twelfth = $thirteenth || $flow['adapter']->inputsVersion() === MotoContract::CLIP_PROMPT_INPUT_V12;
         $choice = $twelfth ? $this->executionChoice($projectId, $shotId, $source, $input) : null;
         $video3d = $twelfth && ($input['mode'] ?? null) === MotoClipSourceService::VIDEO_3D;
+        $content = $choice === null ? 0 : (int) $choice['policy']['content_duration_ms'];
+        $sentMs = $video3d ? MotoClipPlanBuilder::referenceVideoDuration((array) $choice['render'], $content) : null;
+
+        if ($sentMs !== null && ! $thirteenth) {
+            throw new RuntimeException("Prompt video của shot {$shotId} viết theo đầu vào ".$flow['adapter']->inputsVersion().', không có model và video tham chiếu gửi dạng reference_video — viết lại prompt ở cột Prompt clip.');
+        }
+
         $references = ($input['mode'] ?? null) === MotoClipSourceService::REFERENCES || $video3d;
         $mode = $video3d ? MotoClipSourceService::VIDEO_3D : ($references ? MotoClipSourceService::REFERENCES : MotoClipSourceService::KEYFRAME);
         $keyframe = null;
-        $sourceVideo = $video3d ? $this->sourceVideo($shotId, $input, $pins) : null;
+        $sourceVideo = $video3d ? $this->sourceVideo($shotId, $input, $pins, $sentMs === null ? 'source_video' : MotoClipPlanBuilder::REFERENCE_VIDEO, $contract === null || isset($this->sending[$projectId])) : null;
+        $closed = MotoClipPrompt::closesHold((array) $pins['manifest']);
 
         if ($sourceVideo !== null && \App\Video\Moto\MotoShotFilmSource::isShot($shot)) {
             $sourceVideo += array_intersect_key((array) ($input['video_3d']['reference'] ?? []), array_flip(['reference_kind', 'unperformed']));
@@ -351,8 +379,11 @@ final class ClipPromptWriterService extends ShotPromptWriterService
             'used' => ['start_ms' => 0, 'duration_ms' => (int) $choice['policy']['content_duration_ms']],
             'aspect_ratio' => (string) ($source['context']['aspect_ratio'] ?? ''),
             'images' => $sent,
-        ] + ($sourceVideo === null ? [] : ['source_video' => $sourceVideo]);
-        $payload = MotoClipPrompt::inputs($shot, ['shot_order' => $order] + $context,$pins['design'], $pins['script'], ['mode' => $mode, 'keyframe' => $keyframe, 'images' => $images, 'plate' => $plate], $audio, '', (int) $settings['max_prompt_chars'], $flow['adapter']->inputsVersion(), $execution);
+        ] + ($sourceVideo === null ? [] : ['source_video' => $sourceVideo]) + (! $thirteenth || $choice === null ? [] : [
+            'model' => $choice['render']['model'],
+            'render' => array_intersect_key((array) $choice['render'], array_flip(['mode', 'transport', 'adapter'])),
+        ] + ($sentMs === null ? [] : ['reference_video' => MotoClipPlanBuilder::referenceVideo($sourceVideo, $sentMs, $content, ['start_ms' => 0, 'duration_ms' => $content])]));
+        $payload = MotoClipPrompt::inputs($shot, ['shot_order' => $order] + $context,$pins['design'], $pins['script'], ['mode' => $mode, 'keyframe' => $keyframe, 'images' => $images, 'plate' => $plate], $audio, '', (int) $settings['max_prompt_chars'], $flow['adapter']->inputsVersion(), $execution, $closed);
         $pin = [
             'inputs' => (string) $payload['payload']['input_format'],
             'phase' => ['id' => (string) $pins['phase']->id, 'prompt_sha256' => (string) $pins['phase']->content_sha256],
@@ -364,7 +395,8 @@ final class ClipPromptWriterService extends ShotPromptWriterService
             'keyframe' => $keyframe === null ? null : ['image_id' => (string) $keyframe['image_id'], 'artifact_id' => (string) $keyframe['artifact_id'], 'sha256' => (string) $keyframe['sha256']],
             'images' => array_map(static fn (array $image): array => ['position' => (int) $image['position'], 'artifact_id' => (string) $image['artifact_id'], 'sha256' => (string) $image['sha256'], 'kind' => (string) $image['kind'], 'target' => $image['target'] ?? null], $images),
             'audio' => $audio,
-        ] + ($choice === null ? [] : ['execution' => $payload['payload']['execution'], 'plate' => $plate]);
+        ] + ($choice === null ? [] : ['execution' => $payload['payload']['execution'], 'plate' => $plate])
+            + ($closed && $sourceVideo !== null ? ['source_report' => ['render_id' => (string) $sourceVideo['render_id'], 'sha256' => is_string($input['video_3d']['reference']['report_sha256'] ?? null) ? $input['video_3d']['reference']['report_sha256'] : null]] : []);
 
         return ['sources' => $sources] + $this->runOf($projectId, (string) $source['stage_id'], $shotId, $flow, $pins, $payload, $pin);
     }
@@ -372,11 +404,13 @@ final class ClipPromptWriterService extends ShotPromptWriterService
     /**
      * @param  array<string, mixed>  $input  MotoClipSourceService::inputs() of a shot of input video_3d, with video_3d
      * @param  array<string, mixed>  $pins  pins() or pinsUnder(): the phase revision the prompt is written to
-     * @return array{send_as: string, render_id: string, sha256: string, duration_ms: ?int, width: ?int, height: ?int, fps: ?int} what the writer is told of the 3D motion reference video the clip edits: that it is the source video, which render and file, its length, size and frame rate; the frames themselves are never sent to the writer
+     * @param  string  $sendAs  how the clip sends it: source_video, edited by Omni, or reference_video, sent to MAGI-2 prepared to the length generated or to Omni as it is
+     * @param  bool  $fresh  true when a new run is prepared, or a queued run is prepared by the worker that calls the model with it (queuedPackage()): a motion reference that is blocked, such as one whose capture report does not pass, is refused before any prompt is written; false when the package of a stored run is read again, which keeps reading the reference it was written from
+     * @return array{send_as: string, render_id: string, sha256: string, duration_ms: ?int, width: ?int, height: ?int, fps: ?int} what the writer is told of the 3D motion reference video of the clip: how it is sent, which render and file, its length, size and frame rate; the frames themselves are never sent to the writer
      *
      * @throws RuntimeException when the revision does not declare the video_3d input, or the shot has no motion reference it can send
      */
-    private function sourceVideo(string $shotId, array $input, array $pins): array
+    private function sourceVideo(string $shotId, array $input, array $pins, string $sendAs = 'source_video', bool $fresh = false): array
     {
         $phase = $pins['phase'];
 
@@ -386,12 +420,12 @@ final class ClipPromptWriterService extends ShotPromptWriterService
 
         $reference = is_array($input['video_3d']['reference'] ?? null) ? $input['video_3d']['reference'] : null;
 
-        if ($reference === null) {
+        if ($reference === null || ($fresh && is_array($input['video_3d']['blocked'] ?? null))) {
             throw new RuntimeException((string) ($input['video_3d']['blocked']['message'] ?? "Shot {$shotId} chưa chọn Video tham chiếu chuyển động đã duyệt."));
         }
 
         return [
-            'send_as' => 'source_video',
+            'send_as' => $sendAs,
             'render_id' => (string) $reference['render_id'],
             'sha256' => (string) $reference['artifact']['sha256'],
             'duration_ms' => $reference['duration_ms'],
@@ -404,7 +438,7 @@ final class ClipPromptWriterService extends ShotPromptWriterService
     /**
      * @param  array<string, mixed>  $source  MotoClipSourceService::source()
      * @param  array<string, mixed>  $input  MotoClipSourceService::inputs() of the shot, with its settings
-     * @return array{policy: array<string, mixed>, render: array<string, mixed>} the execution policy of the release and how the clip of the shot is sent as its settings choose it (MotoClipPlanBuilder::capability()): a video prompt of the twelfth input is written for what the writer is told of that choice — the group execution of its payload: the way of moving, the input, the length of the content, of the file and of the part kept, the frame and the images sent — and its fingerprint pins exactly that group. The model and the resolution are no part of it, so choosing another that renders a file of the same length keeps an approved prompt
+     * @return array{policy: array<string, mixed>, render: array<string, mixed>} the execution policy of the release and how the clip of the shot is sent as its settings choose it (MotoClipPlanBuilder::capability()): a video prompt of the twelfth input is written for what the writer is told of that choice — the group execution of its payload: the way of moving, the input, the length of the content, of the file and of the part kept, the frame and the images sent — and its fingerprint pins exactly that group. Under the twelfth input the model and the resolution are no part of it, so choosing another that renders a file of the same length keeps an approved prompt; the thirteenth adds the model, how it renders and the MAGI-2 reference video, so choosing another model asks for the prompt anew
      *
      * @throws RuntimeException when the release declares no execution policy, the settings cannot be read, the clip is a dynamic crop, which needs no video prompt, or the choice cannot be sent
      */

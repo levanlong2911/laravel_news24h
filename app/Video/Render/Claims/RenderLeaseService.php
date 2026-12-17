@@ -20,9 +20,10 @@ final class RenderLeaseService
     ) {
     }
 
-    public function heartbeat(string $renderId, string $claimToken, string $workerId): void
+    /** @param  ?int  $seconds  how long the lease runs from now: the step that follows may take longer than the usual lease (leaseSeconds) */
+    public function heartbeat(string $renderId, string $claimToken, string $workerId, ?int $seconds = null): void
     {
-        DB::transaction(function () use ($renderId, $claimToken, $workerId): void {
+        DB::transaction(function () use ($renderId, $claimToken, $workerId, $seconds): void {
             $render = $this->renders->lockRenderOrFail($renderId);
             $this->assertOwner($render, $claimToken, $workerId);
 
@@ -40,7 +41,7 @@ final class RenderLeaseService
 
             $this->renders->saveRender($render, [
                 'heartbeat_at' => $now,
-                'lease_expires_at' => $now->add(new DateInterval('PT'.$this->leaseSeconds.'S')),
+                'lease_expires_at' => $now->add(new DateInterval('PT'.max(1, $seconds ?? $this->leaseSeconds).'S')),
                 'execution_version' => $render->execution_version + 1,
             ]);
         });

@@ -313,8 +313,13 @@ final class ShotWriterService implements QueuedStageService
                 $cell = (int) array_search($field, $kinds[$list]['cells'], true);
                 $current = $list === 'camera' ? ($revised['data']['shots'][$index]['camera']['cells'][$cell] ?? null) : ($revised['data']['shots'][$index]['composition'][0][$cell] ?? null);
 
+                if ($list === 'camera') {
+                    $change['from'] = self::approvedCell($current, $change['from']);
+                    $patch[$list][$k]['from'] = $change['from'];
+                }
+
                 if ($current !== $change['from']) {
-                    return ['reason' => "Bản sửa {$list}[{$k}]: {$change['shot']}.{$list}.{$field} của bản đã duyệt là ".json_encode($current, JSON_UNESCAPED_UNICODE).', không phải '.json_encode($change['from'], JSON_UNESCAPED_UNICODE).' mà thay đổi được duyệt từ đó.'] + $report;
+                    return ['reason' => "Bản sửa {$list}[{$k}]:{$change['shot']}.{$list}.{$field} của bản đã duyệt là ".json_encode($current, JSON_UNESCAPED_UNICODE).', không phải '.json_encode($change['from'], JSON_UNESCAPED_UNICODE).' mà thay đổi được duyệt từ đó.'] + $report;
                 }
 
                 if ($list === 'camera') {
@@ -408,6 +413,16 @@ final class ShotWriterService implements QueuedStageService
         $selected = $this->sources->selection($projectId)['stage_id'] ?? null;
 
         return ['reason' => $stored === null ? 'applied' : 'already_applied', 'approved' => $selected === $report['revision_stage_id'], 'approval' => $decision === null ? $approval : null, 'selection_stage_id' => $selected] + $report;
+    }
+
+    /**
+     * @param  mixed  $current  the number cell of the approved plan
+     * @param  string  $from  the cell a revision says it changes from
+     * @return string the approved cell when both write the same number ("1.0" and the "1" the camera search writes), so one change has one patch hash; $from as given otherwise
+     */
+    private static function approvedCell(mixed $current, string $from): string
+    {
+        return is_string($current) && is_numeric($current) && is_numeric($from) && (float) $current === (float) $from ? $current : $from;
     }
 
     /**

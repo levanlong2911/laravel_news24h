@@ -77,7 +77,7 @@ interface VideoRenderRepositoryInterface extends RepositoryInterface
     /**
      * @param  ?string  $renderId  null still runs the lookup (id is null)
      * @param  string  $shotId
-     * @return ?VideoRender the render when it belongs to the shot, of any purpose but a 3D motion reference (findMotionReferenceOfShot())
+     * @return ?VideoRender the render when it belongs to the shot, of any purpose but a 3D motion reference
      */
     public function findRenderOfShot(?string $renderId, string $shotId): ?VideoRender;
 
@@ -87,21 +87,6 @@ interface VideoRenderRepositoryInterface extends RepositoryInterface
      * @return ?VideoRender the render when it is a production render of the shot
      */
     public function findProductionRenderOfShot(?string $renderId, string $shotId): ?VideoRender;
-
-    /**
-     * @param  ?string  $renderId
-     * @param  string  $shotId
-     * @return VideoRender the render when it is a production render of the shot
-     *
-     * @throws \Illuminate\Database\Eloquent\ModelNotFoundException
-     */
-    public function findProductionRenderOfShotOrFail(?string $renderId, string $shotId): VideoRender;
-
-    /**
-     * @param  array<int, string>|Collection<int, string>  $shotIds  an empty list still runs the query
-     * @return Collection<int, VideoRender> the production videos of these shots, by attempt number
-     */
-    public function findProductionVideoRendersOfShots(array|Collection $shotIds): Collection;
 
     /**
      * @param  array<int, string>|Collection<int, string>  $shotIds
@@ -254,13 +239,6 @@ interface VideoRenderRepositoryInterface extends RepositoryInterface
     public function findMotionReference(?string $renderId): ?VideoRender;
 
     /**
-     * @param  ?string  $renderId
-     * @param  string  $shotId  the video_shots id
-     * @return ?VideoRender the render when it is a 3D motion reference video of the shot
-     */
-    public function findMotionReferenceOfShot(?string $renderId, string $shotId): ?VideoRender;
-
-    /**
      * @param  string  $shotId  the video_shots id
      * @return Collection<int, VideoRender> the 3D motion reference videos of the shot, every status, newest first
      */
@@ -268,27 +246,29 @@ interface VideoRenderRepositoryInterface extends RepositoryInterface
 
     /**
      * @param  array<int, string>|Collection<int, string>  $shotIds  an empty list still runs the query
-     * @return Collection<int, VideoRender> the 3D motion reference videos of these shots, every status, newest first
+     * @return Collection<int, VideoRender> the 3D motion reference videos of these shots, every status, newest first, with what tells where each stands: its status, the plan it pins (the request holds nothing else), the first artifact without its media check, and the last poll without the capture report, the log and the seek check
      */
     public function findMotionReferencesOfShots(array|Collection $shotIds): Collection;
 
     /**
-     * @param  string  $shotId  the video_shots id
-     * @return ?VideoRender the newest 3D motion reference video of the shot, of any status
+     * @param  string  $projectId
+     * @param  string  $shotId  the shot of the approved shot plan, SCnn_SHnn
+     * @return Collection<int, VideoRender> the 3D motion reference videos of every revision of that shot, every status, newest first, with what a page shows of them (Video3DRenderService::progressOf()): the request without its documents, its policy, its assets and the warnings of the planner, the first artifact without its media check, the seek check, and the last poll without the capture report and the log
      */
-    public function latestMotionReferenceOfShot(string $shotId): ?VideoRender;
+    public function motionReferenceHistory(string $projectId, string $shotId): Collection;
+
+    /**
+     * @param  string  $projectId
+     * @param  string  $shotId  the shot of the approved shot plan, SCnn_SHnn
+     * @return Collection<int, VideoRender> the production clips of every revision of that shot made from a 3D motion reference (their request names source_video.render_id), newest first, each with its shot
+     */
+    public function clipsOfMotionReferences(string $projectId, string $shotId): Collection;
 
     /**
      * @param  string  $renderId
      * @return ?VideoRender the render when it is a 3D motion reference video, locked FOR UPDATE; call inside the caller's transaction
      */
     public function lockMotionReference(string $renderId): ?VideoRender;
-
-    /**
-     * @param  string  $shotId  the video_shots id
-     * @return Collection<int, VideoRender> the 3D motion reference videos of the shot that have not ended (not succeeded, failed or cancelled), locked FOR UPDATE; call inside the caller's transaction
-     */
-    public function lockOpenMotionReferencesOfShot(string $shotId): Collection;
 
     /**
      * @param  DateTimeImmutable  $now

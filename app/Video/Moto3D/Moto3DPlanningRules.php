@@ -6,16 +6,6 @@ namespace App\Video\Moto3D;
 
 use RuntimeException;
 
-/**
- * The rule set of the code planner as released (Moto3DPlanningRules-1.0.0.json, format moto-3d-planning-rules-v1):
- * recognition rules (structured conditions on the situation of a step and patterns on its `action` text, each with
- * pass and fail examples), the roles and the parameters each behavior takes from the sources, the parameters left to
- * the layout solver, the allocation policy and the default search budget. This class is the only place the planner
- * reads prose, and it reads only the action text of a step: the clause of the actor, its words against the patterns
- * of the rules, against the words of the props a role may take and against the words of the names of the objects of
- * the set (token equality, no meaning). A clause two behaviors read on the same words is ambiguous; actions on separate
- * words map only to a composite behavior that covers the others; a clause no rule reads is outside the library.
- */
 final class Moto3DPlanningRules
 {
     public const FILE = 'resources/ai/moto/3d/Moto3DPlanningRules-1.0.0.json';
@@ -213,8 +203,6 @@ final class Moto3DPlanningRules
     }
 
     /**
-     * Reads the behavior of one clause in its situation.
-     *
      * @param  array<string, mixed>  $situation  what the sources say of the step and actor (Moto3DShotPlanner::situation()): actor (person|vehicle), work (list of {operation, part_kinds, start_status, end_status}), set_kinds, vehicle_motion {start, end}, support_change (transfer|removed|null), support_by_actor, configuration_change (joint roles), rider
      * @return array{status: 'ok'|'ambiguous'|'unsupported', behavior_id: ?string, rule_id: ?string, matches: list<array{rule_id: string, behavior_id: string, anchor: string, at: int, length: int}>, reason: string}
      */

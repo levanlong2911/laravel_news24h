@@ -1,7 +1,7 @@
 import { GLTFExporter } from '../../vendor/three/addons/exporters/GLTFExporter.js';
 import { createStage, createStageWithAssets, checkViewState } from './stage.js';
 import { loadPinnedAssets } from './asset-loader.js';
-import { createRenderer, createEnvironmentMap, FramePipeline, SubjectMaskPass, actionHands, subjectObjects, wornObjects } from './render-passes.js';
+import { createRenderer, createEnvironmentMap, FramePipeline, SubjectMaskPass, actionHands, stageOwners, subjectObjects, wornObjects } from './render-passes.js';
 import { applyCameraState } from './camera-rig.js';
 import { contactCovers, coverCorners, cutawayOf, cutawayProblems, maskSubjectsAt, renderLayerProblems, requirementFrames } from './camera-check.js';
 import { applyPolicy, inputPolicy, policyContent, policyWarning } from './execution-contract.js';
@@ -443,7 +443,9 @@ function regionOccluders(stage, item) {
  * contacts); a result never is. A part a requirement reads on a region of the part regions contract (`region`) is drawn
  * on that region — its lens faces with the lamp kept beside them, or the part with the rest of the vehicle kept beside
  * it (regionOccluders()) —, with the box of what is seen (`seen_box`); a region the model does not give (regionBuilt())
- * or the stage has nothing for is measured as showing nothing, never left unjudged.
+ * or the stage has nothing for is measured as showing nothing, never left unjudged. Each row names, from the owners of
+ * the stage (render-passes.js stageOwners()), what hides the subject on that frame (`occluders`) and what of it the frame
+ * cuts off (`cropped_frac`), so a subject out of the frame is never told as hidden, nor the reverse.
  * @param {{renderer:object, stage:object, plan:object, execution:object, frames:Array<number|{frame:number, t_ms:number}>, width:number, height:number, tolerances?:object|null, library?:{model?:object|null, behaviors?:object|null}|null, apply:function(object, number):void, Pass?:Function}} options Pass = the ID pass class (SubjectMaskPass)
  * @return {{rows:Array<{frame:number, t_ms:number, measured:Array<object>}>, problems:Array<object>, summary:{pass:string, frames:number[], measured:number}}}
  */
@@ -487,7 +489,7 @@ export function measureRenderLayer(options) {
                 ...(found.item.region ? { self_occluders: regionOccluders(stage, found.item), seen_box: true } : {}),
                 ...(found.item.scale ? { scale: found.item.scale } : {}), ...(found.item.clear_of ? { clear_of: subjectObjects(stage, found.item.clear_of) } : {}),
                 ...(found.covers.length > 0 ? { covers: found.covers.map(coverCorners) } : {}),
-            })));
+            })), stageOwners(stage));
             measuredCount += measured.length;
             rows.push({ frame: n, t_ms: t, measured: measured.map((value, k) => ({ ...measurable[k].item, ...value, objects: measurable[k].objects.length, hands: hands[k] })) });
         }

@@ -2,27 +2,17 @@
     $m3d = $moto3dTimeline ?? null;
 @endphp
 @if($m3d === null)
-<details class="vk-edit m3d-block m3d-shot m3d-timeline" id="m3d-timeline" data-keep-open="m3d-timeline" data-m3d-block="timeline"
-         @if(($moto3dOffline ?? null) === null) data-m3d-url="{{ route('video-projects.3d-timeline', $id) }}" @endif
-         @if(($moto3dOffline ?? null) === null && ($moto3dTimelineInitial ?? null) !== null) data-m3d-loaded @endif>
+<details class="vk-edit m3d-block m3d-shot m3d-timeline" id="m3d-timeline" data-keep-open="m3d-timeline" data-m3d-block="timeline" data-m3d-url="{{ route('video-projects.3d-timeline', $id) }}">
     <summary class="vp-btn sm">Xem trước toàn timeline 3D</summary>
     <div class="m3d-body">
-        @if(($moto3dOffline ?? null) !== null)
-            <div class="m3d-line warn">{{ $moto3dOffline }}</div>
-        @else
-            <div class="m3d-tools">
-                <span class="m3d-line dim">Mọi shot của kế hoạch shot đã duyệt theo đúng thứ tự và thời lượng của nó — để kiểm continuity và chuyển cảnh; chỉ xem được khi mọi shot đã có kế hoạch 3D được duyệt</span>
-                <button type="button" class="vp-btn sm" data-m3d-reload>↻ Tải lại</button>
-            </div>
-            <div class="m3d-state" data-m3d-state>
-                @if(($moto3dTimelineInitial ?? null) !== null)
-                    @include('video-projects.partials.moto-3d-timeline-panel', ['moto3dTimeline' => $moto3dTimelineInitial['timeline'], 'moto3dBatch' => $moto3dTimelineInitial['batch'], 'moto3dTimelineInitial' => null])
-                @else
-                    <div class="m3d-line dim">Mở khối để tải trạng thái…</div>
-                @endif
-            </div>
-            <div class="m3d-stage" data-m3d-stage hidden></div>
-        @endif
+        <div class="m3d-tools">
+            <span class="m3d-line dim">Mọi shot của kế hoạch shot đã duyệt theo đúng thứ tự và thời lượng của nó — để kiểm continuity và chuyển cảnh; chỉ xem được khi mọi shot đã có kế hoạch 3D được duyệt</span>
+            <button type="button" class="vp-btn sm" data-m3d-reload>↻ Tải lại</button>
+        </div>
+        <div class="m3d-state" data-m3d-state>
+            <div class="m3d-line dim" data-m3d-note>Mở khối để tải trạng thái…</div>
+        </div>
+        <div class="m3d-stage" data-m3d-stage hidden></div>
     </div>
 </details>
 @elseif(! $m3d['supported'])
@@ -191,7 +181,7 @@
                 {{ $file['shots'] }} shot · ghép lúc {{ $at($file['created_at']) }}
             </div>
             <div class="m3d-line dim">{{ $file['width'] }}×{{ $file['height'] }} · {{ $file['fps'] }} fps · {{ $file['frames'] }} khung · {{ $file['duration_ms'] }} ms · {{ $size($file['bytes']) }} · sha256 {{ $short($file['sha256']) }} · {{ implode(', ', $file['shot_ids']) }}</div>
-            <video class="m3d-video" controls playsinline preload="none" data-m3d-preload="{{ $index === 0 ? 'metadata' : 'none' }}" src="{{ $fileUrl($file['key']) }}"></video>
+            <video class="m3d-video" controls playsinline preload="{{ $index === 0 ? 'metadata' : 'none' }}" src="{{ $fileUrl($file['key']) }}"></video>
             <div class="vk-actions">
                 <a class="vp-btn sm" href="{{ $fileUrl($file['key']) }}?download=1">⬇ Tải về</a>
             </div>
@@ -384,7 +374,7 @@
                         <div class="m3d-export">
                             <div class="m3d-line"><b>MP4 toàn timeline của lượt {{ $batch['short'] }}</b> · {{ $composed['width'] ?? '—' }}×{{ $composed['height'] ?? '—' }} · {{ $composed['fps'] ?? '—' }} fps · {{ $composed['frames'] ?? '—' }} khung{{ isset($composed['duration_ms']) ? ' · '.$composed['duration_ms'].' ms' : '' }}{{ isset($composed['sha256']) ? ' · sha256 '.$short((string) $composed['sha256']) : '' }}</div>
                             @if(is_string($composed['key'] ?? null))
-                                <video class="m3d-video" controls playsinline preload="none" data-m3d-preload="metadata" src="{{ $fileUrl($composed['key']) }}"></video>
+                                <video class="m3d-video" controls playsinline preload="metadata" src="{{ $fileUrl($composed['key']) }}"></video>
                                 <div class="vk-actions">
                                     <a class="vp-btn sm" href="{{ $fileUrl($composed['key']) }}?download=1">⬇ Tải về</a>
                                 </div>

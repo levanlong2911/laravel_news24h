@@ -1,0 +1,85 @@
+{
+  "kind": "documented_contract",
+  "provider": "sand",
+  "model": "magi-2",
+  "method": "sandGenerations",
+  "api_version": "v2",
+  "recorded_at": "2026-12-12",
+  "verified_by_run": false,
+  "note": "Hợp đồng chép từ tài liệu chính hãng Sand.ai. Chưa có lượt gọi thật nào: tệp này không phải bằng chứng canary.",
+  "sources": [
+    "https://platform.sand.ai/docs/api-reference/",
+    "https://platform.sand.ai/docs/limits/",
+    "https://platform.sand.ai/docs/errors/",
+    "https://platform.sand.ai/docs/model-pricing/",
+    "https://sand.ai/resource/magi-2-prompt-guide/"
+  ],
+  "documented": {
+    "base_url": "https://api.sand.ai",
+    "auth": "Authorization: Bearer <API key>",
+    "upload": {
+      "endpoint": "POST /v1/assets",
+      "content_type": "multipart/form-data",
+      "fields": ["file"],
+      "response": {"id": "JSON number (int64); a generation part takes it as a decimal string"},
+      "max_request_bytes": 201048576
+    },
+    "create": {
+      "endpoint": "POST /v2/generations",
+      "status": 202,
+      "response": {"id": "string"},
+      "idempotent": false,
+      "idempotency_key": false,
+      "retry_rule": "Do not automatically resend after a timeout, a lost response, or a 5xx response.",
+      "body": {
+        "model": "magi-2",
+        "parts": "1–21 items: exactly one text item (≤ 15,000 code points) and media items in order",
+        "part_types": {
+          "text": {"type": "text", "text": "string"},
+          "reference_image": {"type": "reference_image", "image": {"assetId": "string"}},
+          "reference_video": {"type": "reference_video", "video": {"assetId": "string"}}
+        },
+        "duration": "whole positive seconds, or -1",
+        "aspectRatio": "width:height or adaptive",
+        "resolution": "1080p only",
+        "enhancePrompt": "bool",
+        "generateAudio": "bool, default true",
+        "seed": "omit or -1 for random; 0–4294967295 fixes it"
+      }
+    },
+    "retrieve": {
+      "endpoint": "GET /v2/generations/{id}",
+      "fields": ["id", "status", "output", "error", "createdAt", "safetyIdentifier"],
+      "statuses": ["queued", "processing", "succeeded", "failed", "canceled"],
+      "output": ["videoUrl", "urlExpiresAt", "duration", "aspectRatio", "resolution", "seed", "width", "height", "mediaDuration"],
+      "error": ["code", "message"],
+      "poll_every_seconds": 10
+    },
+    "errors": {
+      "shape": {"code": "string", "message": "string", "details": "object of strings, optional"},
+      "generation_id_detail": "details.generation_id names a generation that exists; retrieve it, never create again"
+    },
+    "limits": {
+      "reference_images": {"max": 10, "max_bytes": 30000000, "formats": ["jpeg", "png", "webp", "bmp", "tiff", "gif", "heic", "heif"], "side_px": [16, 10000], "max_pixels": 16000000, "max_side_ratio": 100},
+      "reference_videos": {"max": 5, "min_seconds": 2, "max_seconds": 30, "max_total_seconds": 30, "max_bytes": 200000000, "containers": ["mp4", "mov"], "codecs": ["h264", "hevc"]},
+      "parts": {"min": 1, "max": 21},
+      "prompt_max_code_points": 15000,
+      "rate_limit": {"create": "20 requests / 60 s", "retrieve": "20 requests / 60 s", "upload": "20 requests / 60 s", "scope": "organization"},
+      "concurrent_generations": 5
+    },
+    "output": {
+      "container": "mp4",
+      "codec": "h264",
+      "fps": 25,
+      "resolution": "1080p",
+      "durations_seconds": {"min": 4, "max": 30},
+      "url_valid_minutes": 60,
+      "download_needs_key": false
+    },
+    "pricing": {
+      "1080p_usd_per_second": 0.08,
+      "batch_1080p_usd_per_second": 0.05,
+      "basis": "seconds generated (duration of the request)"
+    }
+  }
+}

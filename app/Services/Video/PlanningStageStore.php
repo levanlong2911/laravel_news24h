@@ -26,6 +26,9 @@ class PlanningStageStore
     /** @var array<string, ?string> the snapshot payloads already read in this request, by stage id */
     private array $payloads = [];
 
+    /** @var array<string, true> the stages whose payload is being read from the run they revise, by stage id */
+    private array $inheriting = [];
+
     public function __construct(
         private readonly VideoPlanningStageRepositoryInterface $stages,
         private readonly VideoProjectRepositoryInterface $projects,
@@ -663,8 +666,18 @@ class PlanningStageStore
 
         if ($raw === null) {
             $metadata = self::metadataOf($input);
+            $payload = is_string($metadata['payload'] ?? null) ? $metadata['payload'] : null;
+            $of = $metadata['revision']['of']['stage_id'] ?? null;
+            $source = $payload === null && is_string($of) && ! isset($this->inheriting[$of]) && $of !== $id && is_string($input['payload_sha256'] ?? null) ? $this->stages->findStageForProject((string) $stage->project_id, $of) : null;
+            $this->inheriting[$id] = true;
 
-            return $this->payloads[$id] = is_string($metadata['payload'] ?? null) ? $metadata['payload'] : null;
+            try {
+                $inherited = $source === null ? null : $this->payloadOf($source);
+            } finally {
+                unset($this->inheriting[$id]);
+            }
+
+            return $this->payloads[$id] = $payload ?? ($inherited !== null && hash_equals((string) $input['payload_sha256'], hash('sha256', $inherited)) ? $inherited : null);
         }
 
         $snapshot = json_decode($raw, true);

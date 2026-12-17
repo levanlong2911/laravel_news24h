@@ -6,7 +6,9 @@ namespace App\Video\Moto;
 
 /**
  * The check of the schedule a shot plan of moto-shots-v5 states once: the film time every use ends, the film interval
- * every action plays, and the film time every shot ends. From the approved source it derives where each use and each
+ * every action plays, and the film time every shot ends. It first refuses a source it cannot read by id — a record with
+ * no id or two records with one id in a list MotoShotFilmInput::idFaults() reads — and concludes nothing else from such
+ * a source, whatever the answer cites. From the approved source it then derives where each use and each
  * shot starts, and refuses a use, an action or a shot that is missing, unknown, repeated or out of the approved order,
  * a use that does not fill its beat, an action outside the uses it may play in, two actions overlapping without the
  * permission of the policy, a shot that leaves its scene or holds more than one location or background, an interval
@@ -19,13 +21,35 @@ final class MotoShotsScheduleCheck
     public const VERSION = 'moto-shots-schedule-check-v1';
 
     /**
+     * @param  array<string, mixed>  $input  the input the run pinned
+     * @return list<array{code: string, subject: string, path: string, expected: string, actual: string}> the errors of a source that cannot be read by id (MotoShotFilmInput::idFaults()): source.1 a record without an id, at its path; source.2 an id held by several records, with the path of each; empty for a source every lookup by id may read
+     */
+    public static function sourceErrors(array $input): array
+    {
+        $errors = [];
+
+        foreach (MotoShotFilmInput::idFaults($input) as $fault) {
+            $errors[] = $fault['id'] === null
+                ? ['code' => 'MotoShotsScheduleCheck.source.1', 'subject' => $fault['list'], 'path' => 'input.'.$fault['at'][0], 'expected' => 'bản ghi của nguồn mang ID là chuỗi có ký tự ngoài khoảng trắng', 'actual' => 'không có ID']
+                : ['code' => 'MotoShotsScheduleCheck.source.2', 'subject' => $fault['id'], 'path' => 'input.'.$fault['list'], 'expected' => 'mỗi ID của nguồn chỉ một bản ghi', 'actual' => count($fault['at']).' bản ghi cùng ID: '.implode(', ', $fault['at'])];
+        }
+
+        return $errors;
+    }
+
+    /**
      * @param  array{uses: list<array{use_id: string, end_ms: int}>, actions: list<array{action_id: string, start_ms: int, end_ms: int}>, shots: list<array<string, mixed>>, conflicts: list<array<string, string>>}  $data  MotoShotsCompactCodec::decode() of the answer
      * @param  array<string, mixed>  $input  the input the run pinned
-     * @return array{schedule: ?array{uses: array<string, array{0: int, 1: int}>, actions: array<string, array{0: int, 1: int}>, shots: list<array{id: string, scene: string, start: int, end: int}>}, errors: list<array{code: string, subject: string, path: string, expected: string, actual: string}>} the film interval of every use, action and shot, uses in the approved order and shots as listed; null with every error when the schedule does not hold
+     * @return array{schedule: ?array{uses: array<string, array{0: int, 1: int}>, actions: array<string, array{0: int, 1: int}>, shots: list<array{id: string, scene: string, start: int, end: int}>}, errors: list<array{code: string, subject: string, path: string, expected: string, actual: string}>} the film interval of every use, action and shot, uses in the approved order and shots as listed; null with every error when the schedule does not hold, and null with the errors of the source alone (source.1 a record without an id, source.2 an id held by several records) when the source cannot be read by id
      */
     public static function evaluate(array $data, array $input): array
     {
-        $errors = [];
+        $errors = self::sourceErrors($input);
+
+        if ($errors !== []) {
+            return ['schedule' => null, 'errors' => $errors];
+        }
+
         $fail = static function (string $code, string $subject, string $path, string $expected, string $actual) use (&$errors): void {
             $errors[] = ['code' => 'MotoShotsScheduleCheck.'.$code, 'subject' => $subject, 'path' => $path, 'expected' => $expected, 'actual' => $actual];
         };

@@ -8,7 +8,11 @@
  * canonical point: the declared point projected on the axis of a cylinder hold (grip-fit.js holdPrimitive().point), the
  * one the compiler, the fitter, the runtime and the contact gate all use.
  *
- *   node scripts/moto3d/fit-prop-grips.mjs [--version=1.1.0] [--only=prop_id,...]
+ *   node scripts/moto3d/fit-prop-grips.mjs [--version=1.1.0] [--props=1.0.0] [--only=prop_id,...]
+ *
+ * --props names the release of Moto3DPropCatalog the props are read from; --only fits the props it lists and keeps the
+ * others of the file being written as they are (a new file then holds only the listed ones). Moto3DPropHolds-1.2.0.json
+ * holds the writing tools of the film: --version=1.2.0 --props=1.2.0 --only=pencil,pen,paint_pen,charcoal_stick
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -33,7 +37,8 @@ const base = new URL('../../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, base));
 const sha = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 const source = JSON.parse(read('scripts/moto3d/prop-holds.source.json'));
-const propCatalogBytes = read('resources/ai/moto/3d/Moto3DPropCatalog-1.0.0.json');
+const propsVersion = process.argv.find((arg) => arg.startsWith('--props='))?.slice(8) || '1.0.0';
+const propCatalogBytes = read(`resources/ai/moto/3d/Moto3DPropCatalog-${propsVersion}.json`);
 const props = JSON.parse(propCatalogBytes).props;
 const assets = JSON.parse(read('resources/ai/moto/3d/Moto3DAssetCatalog-1.0.0.json')).assets;
 const ASSETS = ['character.neutral_male_v2', 'character.neutral_female_v2'];
@@ -220,8 +225,9 @@ const out = {
     props: {},
 };
 for (const [propId, entry] of Object.entries(source.props)) {
-    if (entry.refuse) { out.props[propId] = { refuse: entry.refuse }; continue; }
     if (only && !only.includes(propId)) { if (previous?.props?.[propId]) out.props[propId] = previous.props[propId]; continue; }
+    if (entry.since && entry.since.localeCompare(version, 'en', { numeric: true }) > 0) continue;
+    if (entry.refuse) { out.props[propId] = { refuse: entry.refuse }; continue; }
     out.props[propId] = {};
     const fitted = {};
     for (const kind of ['one', 'two']) {

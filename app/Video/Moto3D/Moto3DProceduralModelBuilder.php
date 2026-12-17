@@ -7,10 +7,9 @@ namespace App\Video\Moto3D;
 use App\Video\Superyacht\Support\CanonicalJson;
 use RuntimeException;
 
-/** Pure builder: no DB, image decoding, provider, queue or mutable global state. */
 final class Moto3DProceduralModelBuilder
 {
-    public const VERSION = 'moto-procedural-builder-v3';
+    public const VERSION = 'moto-procedural-builder-v4';
 
     /**
      * @param  ?array<string, mixed>  $bindingCatalog  the catalog Moto3DPartGeometryBindings read: its format, version, file hash and resolver hash enter the identity; null for a build without geometry bindings
@@ -58,7 +57,6 @@ final class Moto3DProceduralModelBuilder
             $part['generator'] = $recipe['generator'];
             $part['material'] = self::material($source, $design);
             foreach ($part['variants'] as &$variant) {
-                // The template supplies a rough reference silhouette, never a finished custom finish during work.
                 $variant['material'] = ['color' => '#888888', 'roughness' => 0.88, 'metalness' => 0.25, 'label' => 'unfinished reference silhouette'];
                 $assumptions[] = ['part_id' => $part['part_id'], 'path' => 'variants.'.$variant['state_id'], 'basis' => 'Same reference silhouette, raw neutral material; fabrication topology is unspecified.'];
             }
@@ -70,9 +68,9 @@ final class Moto3DProceduralModelBuilder
                     $assumptions[] = ['part_id' => $part['part_id'], 'path' => 'joints.'.$joint['id'], 'basis' => 'Template steering range ±30 degrees; source pivot and axis retained.'];
                 }
                 if ($joint['role'] === 'kickstand') {
-                    $joint['axis'] = self::standAxis($joint['pivot'], $part['extent_mm'], (float) $document['coordinate']['x_anchor_mm']);
-                    $joint['max'] = 95;
-                    $assumptions[] = ['part_id' => $part['part_id'], 'path' => 'joints.'.$joint['id'], 'basis' => 'Stand axis = folded direction (design pivot to the far corner of the design extent) × down, so the stand swings from where it lies folded towards the ground; range 0–95 degrees; pivot retained from design; requires visual review.'];
+                    $swing = self::standSwing($part, $joint, (float) $document['coordinate']['x_anchor_mm']);
+                    $joint = array_replace($joint, array_intersect_key($swing, ['axis' => true, 'min' => true, 'max' => true]));
+                    $assumptions[] = ['part_id' => $part['part_id'], 'path' => 'joints.'.$joint['id'], 'basis' => $swing['basis']];
                 }
             }
             unset($joint);
@@ -93,11 +91,58 @@ final class Moto3DProceduralModelBuilder
     }
 
     /**
-     * The swing axis of a side stand, from the design: the stand lies folded from its pivot to the far corner of its
-     * extent (the corner farthest from the pivot) and swings down to the ground, so the axis is folded × down
-     * (vehicle space, +Y up), normalised; a positive joint angle turns the folded stand towards the ground. A stand
-     * whose folded direction is vertical swings about the lateral axis.
-     *
+     * @param  array<string, mixed>  $part  the side stand with its generator, transform and extent_mm
+     * @param  array<string, mixed>  $joint  its joint of the role kickstand
+     * @param  float  $anchorMm  the x anchor of the vehicle frame (coordinate.x_anchor_mm)
+     * @return array{axis: list<float>, min: float, max: float, basis: string} the swing of the stand, whose largest angle is always the stand let down: a stand drawn down to the ground folds up from there (min to 0), a stand drawn clear of the ground swings down from there (0 to max)
+     */
+    private static function standSwing(array $part, array $joint, float $anchorMm): array
+    {
+        $leg = (float) $part['extent_mm']['z_min'] <= Moto3DShotPlanner::STAND_GROUND_MM ? self::standLeg($part, $joint) : null;
+        $across = $leg === null ? 0.0 : hypot($leg[0], $leg[1]);
+
+        if ($leg === null || $leg[1] >= 0 || $across < 1e-9) {
+            return [
+                'axis' => self::standAxis($joint['pivot'], $part['extent_mm'], $anchorMm), 'min' => 0, 'max' => 95,
+                'basis' => 'Stand axis = folded direction (design pivot to the far corner of the design extent) × down, so the stand swings from where it lies folded towards the ground; range 0–95 degrees; pivot retained from design; requires visual review.',
+            ];
+        }
+
+        $fold = rad2deg(atan2($across, -$leg[2]));
+
+        return [
+            'axis' => [round($leg[1] / $across, 9) + 0.0, round(-$leg[0] / $across, 9) + 0.0, 0.0], 'min' => -round($fold, 3), 'max' => 0,
+            'basis' => 'The design extent of the stand reaches the ground, so the geometry at 0 degrees is the stand let down; the axis is square to the drawn leg and to the rear of the motorcycle, and at '.-round($fold, 3).' degrees the leg lies level from the design pivot towards the rear, under the frame; pivot retained from design; requires visual review.',
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $part  a side stand with its generator and transform
+     * @param  array<string, mixed>  $joint  its joint of the role kickstand
+     * @param  float  $degrees  the angle of the joint
+     * @return ?list<float> from the pivot to the point of the stand furthest from it, in vehicle space; null when the part has no geometry to read
+     */
+    public static function standLeg(array $part, array $joint, float $degrees = 0.0): ?array
+    {
+        $leg = null;
+        $length = 0.0;
+
+        foreach (Moto3DModelCheck::marks((array) $part['generator']) as $mark) {
+            $arm = array_map(static fn (float $value, float|int $pivot): float => $value - (float) $pivot, Moto3DModelCheck::placed($mark, (array) $part['transform']), $joint['pivot']);
+            $reach = sqrt($arm[0] ** 2 + $arm[1] ** 2 + $arm[2] ** 2);
+
+            if ($reach > $length + 1e-12) {
+                $length = $reach;
+                $leg = $arm;
+            }
+        }
+
+        $size = sqrt(array_sum(array_map(static fn (float|int $value): float => (float) $value ** 2, $joint['axis'])));
+
+        return $leg === null || $degrees === 0.0 || $size < 1e-9 ? $leg : Moto3DPropCatalog::rotate($leg, array_map(static fn (float|int $value): float => (float) $value / $size, $joint['axis']), $degrees);
+    }
+
+    /**
      * @param  array{0: float|int, 1: float|int, 2: float|int}  $pivot  the joint pivot in vehicle space
      * @param  array<string, mixed>  $extent  the design extent of the stand in millimetres
      * @param  float  $anchorMm  the x anchor of the vehicle frame (coordinate.x_anchor_mm)

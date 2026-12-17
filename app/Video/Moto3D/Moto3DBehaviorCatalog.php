@@ -7,14 +7,6 @@ namespace App\Video\Moto3D;
 use RuntimeException;
 use Throwable;
 
-/**
- * The behavior library of the 3D execution (moto-3d-behavior-catalog-v1): what each behavior a binding plays takes
- * (roles, parameters), the stages it plays in their order with the share of the step each may take, the shortest and
- * longest step it can be played in, the property keys it writes, what it compiles to and the results it must leave.
- * Released as a file with a version and a hash an execution pins. Read only here; the compiler, the draft and the
- * checks ask this class, never the file. It also gives the one stage allocation of the library (allocate()) and the
- * one expansion of its write templates (writes()), so the compiler and the checks derive them the same way.
- */
 final class Moto3DBehaviorCatalog
 {
     public const FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.0.0.json';
@@ -27,17 +19,25 @@ final class Moto3DBehaviorCatalog
 
     public const KEY_STROKE_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.3.0.json';
 
-    /** Studio 1.9.0: receive_object 2, carry_place 2 and fasten 4 take catalog props at their fitted holds (prop_holds). */
     public const HOLD_FIT_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.4.0.json';
 
-    /** Studio 1.10.0: the refined holds (canonical hold points, receive_object 3, carry_place 3, fasten 5; execution 1.7.0). */
     public const HOLD_POINT_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.5.0.json';
 
-    /** The shots of the film handoff before ride_through 2: 1.0.0 unchanged plus mill_recess, fit_material and ride_through (props 1.1.0). */
     public const PREVIOUS_FILM_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.6.0.json';
 
-    /** The shots of the film handoff: 1.6.0 with ride_through 2, a ride that eases its speed over a range of its action clock (props 1.1.0). */
-    public const FILM_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.7.0.json';
+    /** @var string the film release with ride_through 2 (a ride that eases its speed), which the plans made before 1.8.0 pin */
+    public const RIDE_EASE_FILM_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.7.0.json';
+
+    /** @var string the film release with the charcoal stick as a tool of draw_stroke and rest_hand, which the plans made before 1.9.0 pin */
+    public const REST_HAND_FILM_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.8.0.json';
+
+    /** @var string the film release with one part fitted by both hands of one person, which the plans made before 1.10.0 pin */
+    public const TWO_HAND_FILM_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.9.0.json';
+
+    public const FILM_FILE = 'resources/ai/moto/3d/Moto3DBehaviorCatalog-1.10.0.json';
+
+    /** @var array<string, string> by version of a film release of this library, the release of the prop catalogue its prop_ids name entries of */
+    public const FILM_PROPS = ['1.6.0' => Moto3DPropCatalog::PREVIOUS_FILM_FILE, '1.7.0' => Moto3DPropCatalog::PREVIOUS_FILM_FILE, '1.8.0' => Moto3DPropCatalog::FILM_FILE, '1.9.0' => Moto3DPropCatalog::FILM_FILE, '1.10.0' => Moto3DPropCatalog::FILM_FILE];
 
     /** @var array<string, array{json: string, document: array<string, mixed>, sha256: string, by_id: array<string, array<string, mixed>>}> libraries a saved revision froze, by the hash it pinned */
     private static array $frozen = [];
@@ -156,10 +156,6 @@ final class Moto3DBehaviorCatalog
     }
 
     /**
-     * Makes the library a saved revision froze readable under the hash the revision pinned, when no released file has that
-     * hash (a release rewritten after it was pinned): the revision then recompiles with exactly the library it saved,
-     * never with a newer one. A released file of that hash always wins.
-     *
      * @param  array<string, mixed>  $document  the behavior library as the revision snapshot holds it
      *
      * @throws RuntimeException when the document is not a behavior library
@@ -181,7 +177,6 @@ final class Moto3DBehaviorCatalog
         self::$frozen[$sha256] = ['json' => json_encode($document, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR), 'document' => $document, 'sha256' => $sha256, 'by_id' => $byId];
     }
 
-    /** Studio opts into this release; the default remains 1.0.0 for existing execution callers. */
     public static function studioHash(): string
     {
         return self::loadFile(self::STUDIO_FILE)['sha256'];
@@ -387,20 +382,6 @@ final class Moto3DBehaviorCatalog
     }
 
     /**
-     * The one stage allocation of the library. Each stage takes share_min / sum(share_min) of the step. When results
-     * show from the end of a stage that is not the last, the stages after it must hold readMs; if they do not, time
-     * moves to them (in order, each up to share_max) from that stage and then from the stages before it (latest first,
-     * each down to share_min). Boundaries are rounded to whole milliseconds; the step itself never moves.
-     * A binding that already holds the objects of its behavior's held rule is allocated by heldAllocation() instead; so is
-     * one that does not hold them when the rule gives unheld_stage_min_ms (nothing skipped, those minimums);
-     * when that cannot fit the step, the shares above are used and the caller reports the step too short.
-     * A demand (the milliseconds the motion of a stage needs: the length of its real path at the speed limit of the
-     * behavior) that the allocation above leaves a stage short of re-sizes the stages: every stage keeps at least its
-     * share_min, its stage minimum and its demand, the read time stays after the read stage, the rest is shared as
-     * above (heldAllocation() with the demands); when the step cannot hold that, the allocation above stays and the
-     * caller reports the motion too fast. Demands an allocation already meets change nothing. Every limit used is
-     * labelled with its basis.
-     *
      * @param  array<string, mixed>  $behavior
      * @param  ?string  $readStage  the latest stage results show from the end of; null when none
      * @param  float  $readMs  how long a result must be seen: tolerances result.min_frames frames
@@ -474,8 +455,6 @@ final class Moto3DBehaviorCatalog
     }
 
     /**
-     * The allocation without demands: heldAllocation() when it fits, else the shares (allocate()).
-     *
      * @param  list<array<string, mixed>>  $stages
      * @return array{segments: list<array{stage: string, start_ms: int, end_ms: int}>, short_ms: float, held: bool, fitted: bool}
      */
@@ -554,17 +533,6 @@ final class Moto3DBehaviorCatalog
     }
 
     /**
-     * The allocation of a binding that already holds the objects of the held rule, in whole milliseconds. A skipped
-     * stage takes its share_min of the step (the contract plays every stage) and nothing of its own happens in it: its
-     * time goes to the motion of the next stage, which starts with the step. Every stage still played takes at least
-     * its share_min and its stage_min_ms less the skipped time just before it; the stages after the read stage hold
-     * readMs between them. What is left is shared by the played stages in proportion to share_min, each up to
-     * share_max (then by the skipped ones). Null when the step cannot hold all of that. A binding that does not hold them
-     * is allocated the same way with nothing skipped and the unheld_stage_min_ms of the rule (null when the rule has none).
-     * A demand (allocate()) is one more floor of its stage, for every behavior: with demands a behavior without a held
-     * rule, or one whose binding does not hold its objects and whose rule gives no unheld minimums, is allocated the
-     * same way with nothing skipped and no stage minimum.
-     *
      * @param  array<string, mixed>  $behavior
      * @param  list<array<string, mixed>>  $stages
      * @param  bool  $held  whether the binding holds the objects of the rule when the step starts
@@ -726,7 +694,8 @@ final class Moto3DBehaviorCatalog
         }
 
         $seen = [];
-        $props = Moto3DPropCatalog::ids(in_array($document['version'] ?? null, [self::loadFile(self::PREVIOUS_FILM_FILE)['document']['version'], self::loadFile(self::FILM_FILE)['document']['version']], true) ? Moto3DPropCatalog::filmSha256() : null);
+        $propsFile = is_string($document['version'] ?? null) ? (self::FILM_PROPS[$document['version']] ?? null) : null;
+        $props = Moto3DPropCatalog::ids($propsFile === null ? null : Moto3DPropCatalog::releaseSha256($propsFile));
         $tolerances = Moto3DTolerances::keys();
 
         foreach ((array) ($document['behaviors'] ?? []) as $index => $entry) {
@@ -991,10 +960,8 @@ final class Moto3DBehaviorCatalog
         if ($sha256 === null) {
             return self::loadFile(self::FILE);
         }
-        // A release file that is missing or unreadable does not stop the lookup: the other releases, then the library a
-        // revision froze under this hash, are still tried; only when none of them has the hash is the pin refused.
         $unreadable = [];
-        foreach (array_unique([self::FILE, self::PREVIOUS_STUDIO_FILE, self::TOOL_STUDIO_FILE, self::STUDIO_FILE, self::KEY_STROKE_FILE, self::HOLD_FIT_FILE, self::HOLD_POINT_FILE, self::PREVIOUS_FILM_FILE, self::FILM_FILE]) as $file) {
+        foreach (array_unique([self::FILE, self::PREVIOUS_STUDIO_FILE, self::TOOL_STUDIO_FILE, self::STUDIO_FILE, self::KEY_STROKE_FILE, self::HOLD_FIT_FILE, self::HOLD_POINT_FILE, self::PREVIOUS_FILM_FILE, self::RIDE_EASE_FILM_FILE, self::REST_HAND_FILM_FILE, self::TWO_HAND_FILM_FILE, self::FILM_FILE]) as $file) {
             try {
                 $released = self::loadFile($file);
             } catch (Throwable) {
@@ -1015,10 +982,6 @@ final class Moto3DBehaviorCatalog
             .($unreadable === [] ? '' : ' (no frozen copy of it, and these release files could not be read: '.implode(', ', $unreadable).')'));
     }
 
-    /**
-     * Points the store at another directory of release files (tests), or back at the application when null; drops what
-     * was read, and the frozen libraries too when asked.
-     */
     public static function useRoot(?string $root, bool $forgetFrozen = false): void
     {
         self::$root = $root === null ? null : rtrim($root, '/\\');

@@ -1,15 +1,13 @@
 /**
- * Page glue of the 3D blocks of the screen Tham chiếu 3D: "Mô hình Moto 3D", the whole timeline and "Tham chiếu chuyển động 3D" (one per shot).
- * The state of a shot block is drawn in tabs ([data-m3d-tab] panes, [data-m3d-tab-go] buttons): the block keeps the tab shown in its
+ * Page glue of the 3D blocks of the screen Tham chiếu 3D: "Mô hình Moto 3D", the whole timeline and the frame of the shot shown.
+ * The state of a shot is drawn in tabs ([data-m3d-tab] panes, [data-m3d-tab-go] buttons): its block keeps the tab shown in its
  * data-tab, so a redraw of its state stays on it.
  * A block is an element [data-m3d-block] with the address of its state (data-m3d-url), a holder for that state ([data-m3d-state]) and a
  * holder for its viewer ([data-m3d-stage]). This script loads the state as an HTML part, follows a running export, and mounts the
  * preview of the JS engine. The engine and Three.js are imported only when a viewer is opened, never on page load.
- * Forms of a block are sent by vpAjaxPage of the page; the page calls vpMoto3d.after() when one was answered and vpMoto3d.scan()
- * when it drew its parts again, vpMoto3d.release() when it stops showing a block and vpMoto3d.close() to close its viewer.
- * A block whose state came with the page is not read again when it is shown: it only follows what runs in it.
- * A block the page let go of keeps the state it read to the end: shown again, it follows what runs in it again without reading it;
- * a state it had not read to the end, or one an answer changed while it was away, is read again when it is shown.
+ * A closed block (details) reads its state when it is opened; the page reads the others with vpMoto3d.load(). Forms of a block are
+ * sent by vpAjaxPage of the page, which calls vpMoto3d.after() when one was answered, vpMoto3d.renew() when a state no longer holds,
+ * vpMoto3d.release() to empty a block before it shows something else and vpMoto3d.close() to close its viewer.
  * A block raises m3d:state each time its state was drawn again and m3d:stage ({open}) when its viewer opens or closes.
  */
 (function () {
@@ -22,20 +20,26 @@
     var stages = [];
 
     /**
-     * The record of a block. A block whose state came with the page (data-m3d-loaded before this script read it) counts as read to the
-     * end and not yet followed: scan() makes it follow what runs in it once it is shown, without reading it again.
      * @param {HTMLElement} block
-     * @return {{load: number, bind: number, exporting: Object<string, {at: number, logAt: string}>, stage: ?object, problems: Object<string, Array<object>>, drawn: boolean, away: boolean}}
+     * @return {{request: ?AbortController, bind: number, exporting: Object<string, {at: number, logAt: string}>, stage: ?object, problems: Object<string, Array<object>>}} the record of a block
      */
     function own(block) {
-        var given;
-
-        if (!owned.has(block)) {
-            given = block.hasAttribute('data-m3d-loaded');
-            owned.set(block, { load: 0, bind: 0, exporting: {}, stage: null, problems: {}, drawn: given, away: given });
-        }
+        if (!owned.has(block)) { owned.set(block, { request: null, bind: 0, exporting: {}, stage: null, problems: {} }); }
 
         return owned.get(block);
+    }
+
+    /**
+     * Makes a call now, or when the person comes back to a browser tab that is hidden: nothing is read for a page no one sees.
+     * @param {function(): void} call
+     * @return {void}
+     */
+    function whenVisible(call) {
+        if (document.hidden) {
+            document.addEventListener('visibilitychange', call, { once: true });
+        } else {
+            call();
+        }
     }
 
     /**
@@ -167,67 +171,64 @@
     }
 
     /**
-     * Loads the state of a block and follows what is running in it.
+     * Loads the state of a block, in place of a load still under way, and follows what is running in it.
      * @param {HTMLElement} block
      * @return {void}
      */
     function load(block) {
         var state = block.querySelector('[data-m3d-state]');
         var mine = own(block);
-        var seq = ++mine.load;
+        var request = new AbortController();
 
-        if (state === null || !block.getAttribute('data-m3d-url')) { return; }
-
-        mine.drawn = false;
+        if (mine.request !== null) { mine.request.abort(); }
+        mine.request = request;
         block.setAttribute('data-m3d-loaded', '1');
-        fetch(block.getAttribute('data-m3d-url'), { credentials: 'same-origin', headers: { 'Accept': 'text/html', 'X-Requested-With': 'XMLHttpRequest' } })
+        fetch(block.getAttribute('data-m3d-url'), { credentials: 'same-origin', signal: request.signal, headers: { 'Accept': 'text/html', 'X-Requested-With': 'XMLHttpRequest' } })
             .then(function (response) {
                 if (response.headers.get('X-M3d-Fragment') !== '1') { throw new Error(response.ok ? 'phiên làm việc có thể đã hết — tải lại trang' : 'HTTP ' + response.status); }
 
                 return response.text();
             })
             .then(function (html) {
-                if (seq !== mine.load || !block.isConnected) { return; }
+                if (mine.request !== request || !block.isConnected) { return; }
 
                 if (held(state)) {
-                    window.setTimeout(function () { if (seq === mine.load) { load(block); } }, 2000);
+                    window.setTimeout(function () { if (mine.request === request) { load(block); } }, 2000);
 
                     return;
                 }
 
+                mine.request = null;
                 swap(state, html);
-                mine.drawn = true;
-                mine.away = false;
+                state.style.minHeight = '';
                 bind(block);
-                wake(block);
                 block.dispatchEvent(new CustomEvent('m3d:state', { bubbles: true }));
             })
             .catch(function (error) {
                 var note;
 
-                if (seq !== mine.load || !block.isConnected) { return; }
+                if (mine.request !== request || !block.isConnected) { return; }
 
-                note = state.querySelector('[data-m3d-load-error]') || make('div', 'm3d-line bad');
-                note.setAttribute('data-m3d-load-error', '1');
+                mine.request = null;
+                note = state.querySelector('[data-m3d-note]') || make('div');
+                note.setAttribute('data-m3d-note', '');
+                note.className = 'm3d-line bad';
                 note.textContent = 'Không tải được trạng thái của khối 3D (' + error.message + ') — bấm ↻ Tải lại.';
                 state.insertBefore(note, state.firstChild);
             });
     }
 
     /**
-     * Lets the videos of a block that is shown read what their player shows before play: a video drawn with preload none and
-     * data-m3d-preload (the block may be drawn with the page while it is closed) takes that preload once its block is open, so a closed
-     * block reads none of its files.
+     * Reads the state of a block again: now when it is shown, when it is opened again when it is closed.
      * @param {HTMLElement} block
      * @return {void}
      */
-    function wake(block) {
-        if (block.tagName === 'DETAILS' && !block.open) { return; }
-
-        block.querySelectorAll('video[data-m3d-preload]').forEach(function (video) {
-            video.preload = video.getAttribute('data-m3d-preload');
-            video.removeAttribute('data-m3d-preload');
-        });
+    function renew(block) {
+        if (block.tagName === 'DETAILS' && !block.open) {
+            block.removeAttribute('data-m3d-loaded');
+        } else {
+            load(block);
+        }
     }
 
     /**
@@ -240,29 +241,18 @@
         var mine = own(block);
         var seq = ++mine.bind;
 
-        function alive() {
-            return seq === mine.bind && block.isConnected;
+        function later(delay, call) {
+            window.setTimeout(function () {
+                whenVisible(function () { if (seq === mine.bind && block.isConnected) { call(); } });
+            }, delay);
         }
 
         function follow(url, every, onData) {
-            window.setTimeout(function tick() {
-                if (!alive()) { return; }
-
-                if (document.hidden) {
-                    window.setTimeout(tick, every);
-
-                    return;
-                }
-
+            later(every, function read() {
                 json(url)
-                    .then(function (data) {
-                        if (!alive()) { return; }
-                        if (onData(data) !== false) { window.setTimeout(tick, every); }
-                    })
-                    .catch(function () {
-                        if (alive()) { window.setTimeout(tick, every * 2); }
-                    });
-            }, every);
+                    .then(function (data) { if (seq === mine.bind && onData(data) !== false) { later(every, read); } })
+                    .catch(function () { later(every * 2, read); });
+            });
         }
 
         state.querySelectorAll('[data-m3d-progress]').forEach(function (box) {
@@ -271,7 +261,7 @@
                 var text = box.querySelector('[data-m3d-progress-text]');
 
                 if (data.done) {
-                    load(block);
+                    renew(block);
 
                     return false;
                 }
@@ -294,7 +284,7 @@
             var button = state.querySelector('form[data-m3d-export-form="' + id + '"] button');
 
             if (box.getAttribute('data-running') === '1') {
-                window.setTimeout(function () { if (alive()) { load(block); } }, 3000);
+                later(3000, function () { renew(block); });
 
                 return;
             }
@@ -310,7 +300,7 @@
             if (idle !== null) { idle.hidden = true; }
             if (wait !== null) { wait.hidden = false; }
             if (button !== null) { button.disabled = true; }
-            window.setTimeout(function () { if (alive()) { load(block); } }, 3000);
+            later(3000, function () { renew(block); });
         });
 
         gate(block);
@@ -354,11 +344,18 @@
      */
     function closeStage(stage) {
         var index = stages.indexOf(stage);
+        var canvases = stage.host.querySelectorAll('canvas');
 
         stage.players.forEach(function (player) {
             try { player.destroy(); } catch (error) { }
         });
         stage.players = [];
+        canvases.forEach(function (canvas) {
+            var context = canvas.getContext('webgl2');
+            var loss = context === null ? null : context.getExtension('WEBGL_lose_context');
+
+            if (loss !== null) { loss.loseContext(); }
+        });
 
         if (index !== -1) { stages.splice(index, 1); }
         if (stage.host.isConnected) {
@@ -895,103 +892,39 @@
     }
 
     /**
-     * Finds the blocks of the page: frees the viewers of blocks that left it, loads the state of every block that shows it at once
-     * or was opened, and makes a block shown again after release() follow what runs in the state it kept.
-     * @return {void}
-     */
-    function scan() {
-        stages.slice().forEach(function (stage) {
-            if (!stage.block.isConnected) { closeStage(stage); }
-        });
-        document.querySelectorAll('[data-m3d-block][data-m3d-url]').forEach(function (block) {
-            var shown = block.hasAttribute('data-m3d-auto') || (block.tagName === 'DETAILS' && block.open);
-            var mine;
-
-            if (!shown) { return; }
-
-            if (!block.hasAttribute('data-m3d-loaded')) {
-                load(block);
-
-                return;
-            }
-
-            mine = own(block);
-            if (mine.away) {
-                mine.away = false;
-                bind(block);
-            }
-        });
-    }
-
-    /**
-     * Reads the state of a block again now; a block the page let go of reads it when it is shown again.
-     * @param {HTMLElement} block
-     * @return {void}
-     */
-    function renew(block) {
-        if (own(block).away) {
-            block.removeAttribute('data-m3d-loaded');
-        } else {
-            load(block);
-        }
-    }
-
-    /**
-     * Called by the page when vpAjaxPage answered a form: the block of that form, and the block of every shot whose part was drawn
-     * again, read their state again (renew()) if they read it before.
-     * @param {Array<HTMLElement>|HTMLElement|null} parts
-     * @param {?HTMLFormElement} form
+     * Called by the page when vpAjaxPage answered a form: the block of that form reads its state again, unless it shows something
+     * else by now.
+     * @param {HTMLFormElement} form
      * @param {boolean} done
-     * @return {void}
+     * @return {?HTMLElement} the block that reads its state again
      */
-    function after(parts, form, done) {
-        var block = form ? (form.m3dBlock || (form.closest ? form.closest('[data-m3d-block]') : null)) : null;
-        var mine;
-        var model;
+    function after(form, done) {
+        var block = form.m3dBlock || null;
+        var model = form.getAttribute('data-m3d-export-form');
         var box;
 
-        if (block && block.isConnected) {
-            mine = own(block);
-            model = form.getAttribute('data-m3d-export-form');
+        if (block === null || !block.isConnected || form.m3dUrl !== block.getAttribute('data-m3d-url')) { return null; }
 
-            if (done && model) {
-                box = block.querySelector('[data-m3d-export="' + model + '"]');
-                mine.exporting[model] = { at: Date.now(), logAt: box === null ? '' : box.getAttribute('data-log-at') };
-            }
-
-            if (block.hasAttribute('data-m3d-loaded')) { renew(block); }
+        if (done && model) {
+            box = block.querySelector('[data-m3d-export="' + model + '"]');
+            own(block).exporting[model] = { at: Date.now(), logAt: box === null ? '' : box.getAttribute('data-log-at') };
         }
 
-        (Array.isArray(parts) ? parts : []).forEach(function (part) {
-            var shotBlock = part && part.id && part.id.indexOf('clip-') === 0 ? document.getElementById('m3d-shot-' + part.id.slice(5)) : null;
+        renew(block);
 
-            if (shotBlock !== null && shotBlock !== block && shotBlock.hasAttribute('data-m3d-loaded')) { renew(shotBlock); }
-        });
+        return block;
     }
 
     document.addEventListener('toggle', function (event) {
         var block = event.target;
-        var mine;
 
         if (!(block instanceof HTMLElement) || !block.matches('details[data-m3d-block]')) { return; }
 
-        if (block.open) {
-            mine = own(block);
-
-            if (block.getAttribute('data-m3d-url') && !block.hasAttribute('data-m3d-loaded')) {
-                load(block);
-            } else if (mine.away) {
-                mine.away = false;
-                bind(block);
-            }
-
-            wake(block);
-
-            return;
+        if (!block.open) {
+            close(block);
+        } else if (!block.hasAttribute('data-m3d-loaded')) {
+            load(block);
         }
-
-        mine = own(block);
-        if (mine.stage !== null) { closeStage(mine.stage); }
     }, true);
 
     document.addEventListener('click', function (event) {
@@ -1044,36 +977,12 @@
 
     document.addEventListener('submit', function (event) {
         var form = event.target;
-        var shot;
-        var live;
-        var part;
-
-        if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-m3d-choose')) { return; }
-
-        shot = form.getAttribute('data-m3d-choose');
-        live = document.getElementById('cpSettings' + shot);
-        part = document.getElementById('clip-' + shot);
-
-        if (part !== null && part.matches('.vp-pending, .vp-saving, .vp-unsaved')) {
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            notify('Thiết lập của shot chưa lưu xong — chờ lưu xong rồi chọn lại.', false);
-
-            return;
-        }
-
-        if (live !== null) {
-            ['expected_revision', 'expected_source_stage', 'expected_source_hash'].forEach(function (name) {
-                if (live.elements[name] && form.elements[name]) { form.elements[name].value = live.elements[name].value; }
-            });
-        }
-    }, true);
-
-    document.addEventListener('submit', function (event) {
-        var form = event.target;
         var block = form instanceof HTMLFormElement ? form.closest('[data-m3d-block]') : null;
 
-        if (block !== null) { form.m3dBlock = block; }
+        if (block !== null) {
+            form.m3dBlock = block;
+            form.m3dUrl = block.getAttribute('data-m3d-url');
+        }
     });
 
     /**
@@ -1088,24 +997,25 @@
     }
 
     /**
-     * Lets go of a block the page no longer shows: a state still loading is dropped, what its state followed stops, its viewer
-     * closes and frees its WebGL contexts, and its videos pause. The state it read to the end stays drawn: scan() makes it follow
-     * again once the page shows it again, and reads only a state it had not read to the end.
+     * Empties a block before it shows something else: a state still loading is dropped, what its state followed stops, its viewer
+     * closes and frees its WebGL contexts, and its state, with its forms, leaves the page. The holder keeps its height until the
+     * next state is drawn, so the page does not move.
      * @param {HTMLElement} block
      * @return {void}
      */
     function release(block) {
+        var state = block.querySelector('[data-m3d-state]');
         var mine = own(block);
+        var note = make('div', 'm3d-line dim', 'Đang tải trạng thái…');
 
-        if (!mine.drawn) { block.removeAttribute('data-m3d-loaded'); }
-        mine.away = true;
-        mine.load += 1;
+        if (mine.request !== null) { mine.request.abort(); }
+        mine.request = null;
         mine.bind += 1;
         close(block);
-        block.querySelectorAll('video').forEach(function (video) { video.pause(); });
-        block.removeAttribute('data-m3d-auto');
+        note.setAttribute('data-m3d-note', '');
+        state.style.minHeight = state.offsetHeight + 'px';
+        state.replaceChildren(note);
     }
 
-    window.vpMoto3d = { scan: scan, after: after, close: close, release: release };
-    scan();
+    window.vpMoto3d = { load: load, renew: renew, after: after, close: close, release: release, whenVisible: whenVisible };
 })();

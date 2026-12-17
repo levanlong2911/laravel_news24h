@@ -1,0 +1,277 @@
+{
+  "format": "moto-shots-v8",
+  "status": "ok",
+  "data": {
+    "uses": [["U001","2500"],["U002","4500"],["U003","6500"],["U004","9000"],["U005","13000"],["U006","16000"],["U007","18000"]],
+    "actions": [
+      ["AC01","0","2000"],
+      ["AC02","2500","4000"],
+      ["AC03","4500","6000"],
+      ["AC04","6500","8500"],
+      ["AC05","9000","12000"],
+      ["AC06","13000","15500"],
+      ["AC07","16000","17000"]
+    ],
+    "shots": [
+      {
+        "id": "SC01_SH01",
+        "end_ms": 2500,
+        "purpose": "Show the single charcoal stroke drawn along the pale study and left standing as one line.",
+        "in_frame": ["character:CH01","prop:PR02","prop:PR01"],
+        "off_frame": [],
+        "must_show": [["prop:PR02","2000","2500","single unbroken charcoal stroke on the pale study"]],
+        "camera": {
+          "pose_mode": "spherical",
+          "scale": "medium",
+          "vertical_mode": ["height"],
+          "cells": ["prop:PR02","character:CH01","35","object:LOC01/O01","3","0","1.4","",""]
+        },
+        "camera_path": [
+          {
+            "technique": "dolly",
+            "framing": "medium",
+            "look_mode": "lock",
+            "direction": "in",
+            "path_shape": "line",
+            "easing": "smooth",
+            "join": "settle",
+            "param_keys": ["travel_m"],
+            "cells": ["2500","character:CH01","prop:PR02","Slow push toward the study as the stroke is drawn and finishes.","0.5"]
+          }
+        ],
+        "camera_effects": [],
+        "composition": [
+          ["prop:PR02","prop:PR01","west wall of the store","CH01 stands at the stand, study upright in front of the wall","Vertical frame, study centred, grey slanted daylight"]
+        ],
+        "first_frame": "CH01 at the pale study with charcoal at the crest end.",
+        "end_frame": "The finished single stroke on the study.",
+        "results": [["action:AC01:result beat:B01:result","2000","2500","prop:PR02"]],
+        "cut": [["",""]],
+        "assumptions": ["Camera stands east of the stand; azimuth 0 taken as facing the profile.","Action ends at 2000 ms so the result is readable for 500 ms."],
+        "evidence_refs": ["IN:beats.B01","IN:scene_plan.actions.AC01","IN:scene_plan.scenes.SC01"]
+      },
+      {
+        "id": "SC02_SH01",
+        "end_ms": 4500,
+        "purpose": "The tank is lowered onto the frame above the engine and its crest and septa read in the daylight.",
+        "in_frame": ["character:CH02","part:P11","part:P01","part:P07"],
+        "off_frame": [],
+        "must_show": [["part:P11","4000","4500","crest and curved colour boundary with septa lit by the slot of daylight"]],
+        "camera": {
+          "pose_mode": "spherical",
+          "scale": "medium",
+          "vertical_mode": ["height"],
+          "cells": ["part:P11","part:P01","50","object:LOC01/O02","2.2","90","1.2","",""]
+        },
+        "camera_path": [
+          {
+            "technique": "truck",
+            "framing": "medium",
+            "look_mode": "lock",
+            "direction": "right",
+            "path_shape": "line",
+            "easing": "smooth",
+            "join": "settle",
+            "param_keys": ["travel_m"],
+            "cells": ["4500","part:P01","part:P11","Gentle sideways slide keeping the tank in view as it settles.","0.5"]
+          }
+        ],
+        "camera_effects": [],
+        "composition": [
+          ["part:P11","character:CH02","Pale stone south wall, closed double door and flagged floor behind the empty portions of the matte dark-grey steel assembly stand.","Tank above the engine on the frame","Vertical frame, side view from the north"]
+        ],
+        "first_frame": "CH02 holds the tank above the open engine.",
+        "end_frame": "Tank seated on the frame, crest readable.",
+        "results": [["action:AC02:result beat:B02:result","4000","4500","part:P11 part:P01"]],
+        "cut": [["",""]],
+        "assumptions": ["Azimuth 90 assumed to view the tank side from the north."],
+        "evidence_refs": ["IN:beats.B02","IN:scene_plan.actions.AC02","IN:scene_plan.scenes.SC02"]
+      },
+      {
+        "id": "SC02_SH02",
+        "end_ms": 6500,
+        "purpose": "The seat is laid behind the tank so tank and seat read as one curve.",
+        "in_frame": ["character:CH02","part:P12","part:P11","part:P01"],
+        "off_frame": [],
+        "must_show": [
+          ["part:P12","6000","6500","seat nose meeting the tank roll"],
+          ["part:P11","6000","6500","tank roll continuing into the seat"]
+        ],
+        "camera": {
+          "pose_mode": "spherical",
+          "scale": "medium",
+          "vertical_mode": ["height"],
+          "cells": ["part:P12","part:P11","50","object:LOC01/O02","2","90","1.1","",""]
+        },
+        "camera_path": [
+          {
+            "technique": "dolly",
+            "framing": "medium",
+            "look_mode": "lock",
+            "direction": "in",
+            "path_shape": "line",
+            "easing": "smooth",
+            "join": "settle",
+            "param_keys": ["travel_m"],
+            "cells": ["6500","part:P11","part:P12","Push toward the join of tank and seat.","0.4"]
+          }
+        ],
+        "camera_effects": [],
+        "composition": [["part:P12","character:CH02","store wall","Seat behind tank, nose meeting the roll","Profile of the continuous curve"]],
+        "first_frame": "CH02 holds the seat behind the tank.",
+        "end_frame": "Tank and seat form one curve in profile.",
+        "results": [["action:AC03:result beat:B03:result","6000","6500","part:P12 part:P11"]],
+        "cut": [["cut","Omit the fastening time. Inherit the secured tank on the same assembly stand and enter on the approaching seat."]],
+        "assumptions": ["Action ends at 6000 ms to leave 500 ms for the result."],
+        "evidence_refs": ["IN:beats.B03","IN:scene_plan.actions.AC03","IN:scene_plan.scenes.SC02"]
+      },
+      {
+        "id": "SC02_SH03",
+        "end_ms": 9000,
+        "purpose": "The rolled lip is fitted over the rear tyre, closing the coil of the unlit motorcycle.",
+        "in_frame": ["character:CH02","part:P22","part:P04","part:P17","part:P27","part:P11","part:P12","part:P01"],
+        "off_frame": [],
+        "must_show": [["part:P22","8500","9000","rolled lip finishing the coil"],["part:P17","8500","9000","red slot unlit"]],
+        "camera": {
+          "pose_mode": "spherical",
+          "scale": "medium",
+          "vertical_mode": ["height"],
+          "cells": ["part:P22","part:P04","50","object:LOC01/O02","2.5","90","1","",""]
+        },
+        "camera_path": [
+          {
+            "technique": "orbit",
+            "framing": "medium",
+            "look_mode": "lock",
+            "direction": "counterclockwise",
+            "path_shape": "orbit",
+            "easing": "smooth",
+            "join": "settle",
+            "param_keys": ["angle_deg"],
+            "cells": ["9000","part:P04","part:P22","Slow arc toward the rear to read the closed coil and the lip.","25"]
+          }
+        ],
+        "camera_effects": [],
+        "composition": [["part:P22","part:P04","store floor and wall","Fender over wide rear tyre, lip at the rear","Coil closed crest to lip"]],
+        "first_frame": "CH02 holds the fender over the rear tyre.",
+        "end_frame": "The fender is fitted, lamps unlit.",
+        "results": [["action:AC04:result beat:B04:result","8500","9000","part:P22 part:P04 part:P11 part:P12"]],
+        "cut": [["cut","Omit the fastening time. Keep the seat and tank installed and pick up the line toward the rear tyre."]],
+        "assumptions": ["Result shown through parts; lamps remain unlit."],
+        "evidence_refs": ["IN:beats.B04","IN:scene_plan.actions.AC04","IN:scene_plan.scenes.SC02"]
+      },
+      {
+        "id": "SC03_SH01",
+        "end_ms": 13000,
+        "purpose": "Hero image: the whole motorcycle at rest on the apron as the low sun crosses it and the red slot glows.",
+        "in_frame": ["vehicle","part:P03","part:P04","part:P11","part:P16","part:P17","part:P22"],
+        "off_frame": [],
+        "must_show": [
+          ["vehicle","12000","13000","side-on silhouette with the wide rear tyre grounded"],
+          ["part:P17","12000","13000","red slot glowing against the calm sea"]
+        ],
+        "camera": {
+          "pose_mode": "spherical",
+          "scale": "wide",
+          "vertical_mode": ["height"],
+          "cells": ["vehicle","vehicle","35","location:LOC02","6","90","1","",""]
+        },
+        "camera_path": [
+          {
+            "technique": "orbit",
+            "framing": "wide",
+            "look_mode": "lock",
+            "direction": "counterclockwise",
+            "path_shape": "orbit",
+            "easing": "smooth",
+            "join": "settle",
+            "param_keys": ["angle_deg"],
+            "cells": ["13000","vehicle","vehicle","Slow arc toward the rear so the silhouette turns toward the lit slot.","35"]
+          }
+        ],
+        "camera_effects": [],
+        "composition": [["vehicle","apron stone","calm sea and horizon","Motorcycle side-on on its stand","Tall frame, full silhouette"]],
+        "first_frame": "Side-on motorcycle in low sun.",
+        "end_frame": "Rear three-quarter with the red slot lit.",
+        "results": [["action:AC05:result beat:B05:result","12000","13000","vehicle part:P17 part:P03 part:P04"]],
+        "cut": [["",""]],
+        "assumptions": ["Azimuth 90 taken as the left side; the slot is read at the end of the arc."],
+        "evidence_refs": ["IN:beats.B05","IN:scene_plan.actions.AC05","IN:scene_plan.scenes.SC03"]
+      },
+      {
+        "id": "SC03_SH02",
+        "end_ms": 16000,
+        "purpose": "The coil moves in profile along the breakwater.",
+        "in_frame": ["vehicle","character:CH03","part:P11","part:P12"],
+        "off_frame": [],
+        "must_show": [["vehicle","15500","16000","motorcycle in profile against the water"]],
+        "camera": {
+          "pose_mode": "spherical",
+          "scale": "medium",
+          "vertical_mode": ["height"],
+          "cells": ["vehicle","part:P11","50","location:LOC02","5","90","1","",""]
+        },
+        "camera_path": [
+          {
+            "technique": "tracking",
+            "framing": "medium",
+            "look_mode": "lock",
+            "direction": "none",
+            "path_shape": "rig",
+            "easing": "linear",
+            "join": "cut",
+            "param_keys": [],
+            "cells": ["16000","part:P11","vehicle","Keep pace with the rider in profile."]
+          }
+        ],
+        "camera_effects": [],
+        "composition": [["vehicle","CH03 seated","sea and crown","Motorcycle in profile","Coil reads as one line"]],
+        "first_frame": "Motorcycle rolling in profile.",
+        "end_frame": "Motorcycle still rolling in profile.",
+        "results": [["action:AC06:result beat:B06:result","15500","16000","vehicle character:CH03 part:P11 part:P12"]],
+        "cut": [["cut","Omit mounting and departure. Open with the seated rider already rolling, without a second start."]],
+        "assumptions": ["Pass is slow enough for tracking within speed limits."],
+        "evidence_refs": ["IN:beats.B06","IN:scene_plan.actions.AC06","IN:scene_plan.scenes.SC03"]
+      },
+      {
+        "id": "SC03_SH03",
+        "end_ms": 18000,
+        "purpose": "CH03 stands beside the motorcycle with a hand on the seat, the coil closed and the slot lit.",
+        "in_frame": ["character:CH03","vehicle","part:P12","part:P11","part:P22","part:P17"],
+        "off_frame": [],
+        "must_show": [["part:P12","17000","18000","gloved hand resting on the scooped seat"],["part:P17","17000","18000","red slot still lit"]],
+        "camera": {
+          "pose_mode": "spherical",
+          "scale": "medium",
+          "vertical_mode": ["height"],
+          "cells": ["part:P12","vehicle","50","vehicle","2.5","135","1.1","",""]
+        },
+        "camera_path": [
+          {
+            "technique": "dolly",
+            "framing": "medium",
+            "look_mode": "lock",
+            "direction": "in",
+            "path_shape": "line",
+            "easing": "smooth",
+            "join": "settle",
+            "param_keys": ["travel_m"],
+            "cells": ["18000","vehicle","part:P12","Slow push to close the coil with the lit slot.","0.4"]
+          }
+        ],
+        "camera_effects": [],
+        "composition": [["part:P12","character:CH03","still water","Rider beside the motorcycle on its stand","Coil closed, rear slot lit"]],
+        "first_frame": "CH03 beside the motorcycle.",
+        "end_frame": "Held image of the coil and lit slot.",
+        "results": [["action:AC07:result beat:B07:result","17000","18000","character:CH03 vehicle part:P12 part:P22 part:P17"]],
+        "cut": [
+          ["cut","The stop and deployment of the stand happen in the omitted time. Open with the rider already beside the parked bike."]
+        ],
+        "assumptions": ["Azimuth 135 assumed to show the rear lip slot."],
+        "evidence_refs": ["IN:beats.B07","IN:scene_plan.actions.AC07","IN:scene_plan.scenes.SC03"]
+      }
+    ],
+    "conflicts": []
+  },
+  "flags": []
+}

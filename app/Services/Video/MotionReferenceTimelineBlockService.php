@@ -22,28 +22,17 @@ final class MotionReferenceTimelineBlockService
     ) {}
 
     /**
-     * The block read on its own, as its block reads it again after an action, in one chain of reads (ModelSheetService::readOnce()),
-     * so every approved source is checked once for its two parts:
-     * 1. timeline(): the timeline of the approved shot plan;
-     * 2. blockOf(): the block with the run of the whole film.
+     * The timeline of the approved shot plan (timeline()) and the run of the whole film (batch()), read in one chain of reads
+     * (ModelSheetService::readOnce()), so what both ask for is read once.
      *
      * @return array{timeline: array<string, mixed>, batch: array<string, mixed>}
      */
     public function block(string $projectId): array
     {
-        return ModelSheetService::readOnce(fn (): array => $this->blockOf($projectId, $this->timeline($projectId)));
-    }
-
-    /**
-     * @param  array<string, mixed>  $timeline  Video3DTimelineService::timeline() read already, as the page reads it once for its summary and this block
-     * @return array{timeline: array<string, mixed>, batch: array<string, mixed>} the block: that timeline and the run of the whole film (batch())
-     */
-    public function blockOf(string $projectId, array $timeline): array
-    {
-        return [
-            'timeline' => $timeline,
+        return ModelSheetService::readOnce(fn (): array => [
+            'timeline' => $this->timeline($projectId),
             'batch' => $this->batch($projectId),
-        ];
+        ]);
     }
 
     /** @return array<string, mixed> Video3DTimelineService::timeline(); when it cannot be read, a timeline that is not supported with the reason */

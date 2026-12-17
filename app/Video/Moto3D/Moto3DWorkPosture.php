@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Video\Moto3D;
 
-/** Explicit seated blocking, represented by existing support constraints, not a changed ShotPlan contract. */
 final class Moto3DWorkPosture
 {
     public const VERSION = 'moto-3d-work-posture-v1';
@@ -44,7 +43,6 @@ final class Moto3DWorkPosture
                     break;
                 }
             }
-            // When only opposite long sides are specified, choose the two opposite seats as a production choice.
             $side ??= $index % 2 === 0 ? 'north' : 'south';
             [$dx, $dz, $heading] = match ($side) {
                 'west' => [-$table['size'][0] / 2 - 0.18, 0, 90],

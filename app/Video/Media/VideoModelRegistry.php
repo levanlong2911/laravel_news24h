@@ -16,13 +16,19 @@ use InvalidArgumentException;
  */
 final class VideoModelRegistry
 {
-    /** @var list<string> */
-    private const PROVIDERS = ['gemini'];
+    /** @var array<string, list<string>> the providers the registry accepts, each with the API versions its entries may declare */
+    private const PROVIDERS = ['gemini' => ['v1', 'v1beta'], self::SAND => ['v2']];
 
     public const INTERACTIONS = 'interactions';
 
+    /** @var string the provider of Sand.ai, whose entries are proven by a documented contract, never by the Google models list */
+    public const SAND = 'sand';
+
+    /** @var string the asynchronous generation of Sand.ai: assets uploaded, a generation created, then retrieved by its id */
+    public const SAND_GENERATIONS = 'sandGenerations';
+
     /** @var array<string, string> */
-    private const PROTOCOLS = ['predictLongRunning' => 'async', self::INTERACTIONS => 'sync'];
+    private const PROTOCOLS = ['predictLongRunning' => 'async', self::INTERACTIONS => 'sync', self::SAND_GENERATIONS => 'async'];
 
     /** @var list<string> */
     public const DURATION_CONTROLS = ['unverified', 'prompt_only', 'request_field'];
@@ -120,7 +126,7 @@ final class VideoModelRegistry
             }
         }
 
-        if (! in_array($entry['provider'], self::PROVIDERS, true)) {
+        if (! isset(self::PROVIDERS[$entry['provider']])) {
             throw new InvalidArgumentException("{$at}: provider la {$entry['provider']}.");
         }
 
@@ -128,12 +134,16 @@ final class VideoModelRegistry
             throw new InvalidArgumentException("{$at}: id phai la provider:model.");
         }
 
-        if (! in_array($entry['api_version'], ['v1', 'v1beta'], true)) {
-            throw new InvalidArgumentException("{$at}: api_version phai la v1 hoac v1beta.");
+        if (! in_array($entry['api_version'], self::PROVIDERS[$entry['provider']], true)) {
+            throw new InvalidArgumentException("{$at}: api_version cua {$entry['provider']} phai la ".implode(' hoac ', self::PROVIDERS[$entry['provider']]).'.');
         }
 
         if ((self::PROTOCOLS[$entry['method']] ?? null) !== $entry['mode']) {
-            throw new InvalidArgumentException("{$at}: chi ho tro predictLongRunning bat dong bo hoac interactions dong bo.");
+            throw new InvalidArgumentException("{$at}: chi ho tro predictLongRunning hoac sandGenerations bat dong bo, interactions dong bo.");
+        }
+
+        if (($entry['provider'] === self::SAND) !== ($entry['method'] === self::SAND_GENERATIONS)) {
+            throw new InvalidArgumentException("{$at}: provider sand chi goi sandGenerations, va sandGenerations chi thuoc provider sand.");
         }
 
         if (! is_bool($entry['default'] ?? null)) {
@@ -155,13 +165,13 @@ final class VideoModelRegistry
         $this->assertChoice($at, $controls, 'aspect_ratios', 'default_aspect_ratio');
         $this->assertChoice($at, $controls, 'resolutions', 'default_resolution');
 
-        if (! is_string($entry['evidence']['models'] ?? null) || $entry['evidence']['models'] === '') {
+        if ($entry['provider'] !== self::SAND && (! is_string($entry['evidence']['models'] ?? null) || $entry['evidence']['models'] === '')) {
             throw new InvalidArgumentException("{$at}: thieu evidence.models.");
         }
 
-        if ($entry['method'] === self::INTERACTIONS
+        if (in_array($entry['method'], [self::INTERACTIONS, self::SAND_GENERATIONS], true)
             && (! is_string($entry['evidence']['contract'] ?? null) || $entry['evidence']['contract'] === '')) {
-            throw new InvalidArgumentException("{$at}: interactions can evidence.contract.");
+            throw new InvalidArgumentException("{$at}: {$entry['method']} can evidence.contract.");
         }
     }
 
@@ -200,6 +210,12 @@ final class VideoModelRegistry
     /** @param array<string, mixed> $entry */
     private function assertEvidence(string $at, array $entry): void
     {
+        if ($entry['provider'] === self::SAND) {
+            $this->assertContract($at, $entry);
+
+            return;
+        }
+
         $file = $this->evidenceFile($at, (string) $entry['evidence']['models']);
         $listed = $file['versions'][$entry['api_version']] ?? [];
 

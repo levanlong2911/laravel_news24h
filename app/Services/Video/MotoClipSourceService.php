@@ -7,14 +7,17 @@ namespace App\Services\Video;
 use App\Enums\DesignImageStatus;
 use App\Models\VideoArtifact;
 use App\Models\VideoDesignImage;
+use App\Models\VideoProject;
 use App\Repositories\Interfaces\VideoArtifactRepositoryInterface;
 use App\Repositories\Interfaces\VideoDesignImageRepositoryInterface;
 use App\Repositories\Interfaces\VideoProjectRepositoryInterface;
+use App\Video\Media\SandMagiVideoClient;
 use App\Video\Media\VideoModelRegistry;
 use App\Video\Moto\MotoClipPlanBuilder;
 use App\Video\Moto\MotoContract;
 use App\Video\Moto\MotoKeyframePrompt;
 use App\Video\Moto\MotoPipelineRelease;
+use App\Video\Moto\MotoShotFilmSource;
 use App\Video\Render\Video\SceneClipDispatchService;
 use App\Video\Superyacht\Support\CanonicalJson;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
@@ -53,13 +56,24 @@ final class MotoClipSourceService
     public function __construct(
         private readonly ShotSourceService $shots,
         private readonly FilesystemFactory $storage,
-        private readonly MotoKeyframeSourceService $frames,
         private readonly VideoModelRegistry $registry,
         private readonly VideoProjectRepositoryInterface $projects,
         private readonly VideoArtifactRepositoryInterface $artifacts,
         private readonly VideoDesignImageRepositoryInterface $images,
-        private readonly MotoClipVideo3DService $video3d,
+        private readonly SandMagiVideoClient $sand,
     ) {}
+
+    /** @return MotoKeyframeSourceService what reads the keyframes and the reference images of the shots, made only when they are read */
+    private function frames(): MotoKeyframeSourceService
+    {
+        return app(MotoKeyframeSourceService::class);
+    }
+
+    /** @return MotoClipVideo3DService what reads a chosen motion reference, made only when a shot has one: it brings the whole 3D module with it */
+    private function video3d(): MotoClipVideo3DService
+    {
+        return app(MotoClipVideo3DService::class);
+    }
 
     /**
      * @return ?array<string, mixed> the execution policy the release of the project declares (policy.clip_execution), as MotoClipPlanBuilder::executionPolicy reads it; null for a release that declares none, whose clips are made as before
@@ -69,14 +83,26 @@ final class MotoClipSourceService
     public function execution(string $projectId): ?array
     {
         $project = $this->projects->findProject($projectId);
-        $declared = $project === null || ! MotoPipelineRelease::cinematic($project) ? [] : MotoPipelineRelease::policy($project, 'clip_execution');
+
+        return $project === null ? null : self::executionOf($project);
+    }
+
+    /**
+     * @param  VideoProject  $project  a project with its release (metadata_json), read already
+     * @return ?array<string, mixed> execution() of that project
+     *
+     * @throws RuntimeException when the release declares a policy this code cannot read
+     */
+    public static function executionOf(VideoProject $project): ?array
+    {
+        $declared = MotoPipelineRelease::cinematic($project) ? MotoPipelineRelease::policy($project, 'clip_execution') : [];
 
         return $declared === [] ? null : MotoClipPlanBuilder::executionPolicy($declared, (string) config('video.provider_evidence_dir'));
     }
 
     /**
      * @param  array<string, mixed>  $execution  execution()
-     * @return list<array<string, mixed>> the models of the registry the policy offers, as the registry describes them; none when the registry cannot be read, so every choice of a model is blocked rather than sent
+     * @return list<array<string, mixed>> the models of the registry the policy offers, as the registry describes them; a model of Sand without its key configured carries why it cannot be used (unavailable), which blocks that model alone; none when the registry cannot be read, so every choice of a model is blocked rather than sent
      */
     public function executionModels(array $execution): array
     {
@@ -89,7 +115,11 @@ final class MotoClipSourceService
         }
 
         try {
-            return array_values(array_filter($this->registry->forTask(SceneClipDispatchService::TASK), static fn (array $entry): bool => in_array($entry['id'], $offered, true)));
+            $models = array_values(array_filter($this->registry->forTask(SceneClipDispatchService::TASK), static fn (array $entry): bool => in_array($entry['id'], $offered, true)));
+
+            return array_map(fn (array $entry): array => $entry['provider'] === VideoModelRegistry::SAND && ! $this->sand->configured()
+                ? $entry + ['unavailable' => 'chưa cấu hình khoá Sand (SAND_API_KEY) — MAGI-2 chưa dùng được, các model khác vẫn dùng bình thường.']
+                : $entry, $models);
         } catch (InvalidArgumentException $e) {
             Log::warning('Registry clip hỏng: '.$e->getMessage());
 
@@ -153,7 +183,7 @@ final class MotoClipSourceService
      */
     public function keyframes(string $projectId, array $source, array $settings, ?array $context = null): array
     {
-        $context ??= $this->frames->context($projectId);
+        $context ??= $this->frames()->context($projectId);
         $result = [];
 
         foreach ((array) $source['plan']['shots'] as $row) {
@@ -172,7 +202,7 @@ final class MotoClipSourceService
     /** @return array<string, mixed> what the Keyframes screen reads for the project, for keyframes() and inputs() to share one reading */
     public function frameContext(string $projectId): array
     {
-        return $this->frames->context($projectId);
+        return $this->frames()->context($projectId);
     }
 
     /**
@@ -183,7 +213,7 @@ final class MotoClipSourceService
      */
     public function inputs(string $projectId, array $source, array $settings, ?array $context = null): array
     {
-        $context ??= $this->frames->context($projectId);
+        $context ??= $this->frames()->context($projectId);
         $stored = $this->storedChoices($projectId, $source);
         $limit = (int) ($settings['reference_limit'] ?? 0);
         $default = ($settings['default_input'] ?? null) === self::REFERENCES ? self::REFERENCES : self::KEYFRAME;
@@ -195,7 +225,7 @@ final class MotoClipSourceService
             $choice = (array) ($stored[$shotId] ?? []);
             $mode = in_array($choice['mode'] ?? null, [self::KEYFRAME, self::REFERENCES], true) ? $choice['mode'] : $default;
             $excluded = array_map('strval', (array) ($choice['excluded'] ?? []));
-            $built = $this->frames->cards($context, (array) ($context['shots'][$shotId] ?? $row), false, false);
+            $built = $this->frames()->cards($context, (array) ($context['shots'][$shotId] ?? $row), false, false);
             $own = array_values(array_filter($built['cards'], static fn (array $card): bool => in_array($card['kind'], self::REFERENCE_KINDS, true)));
 
             if ($execution !== null) {
@@ -288,7 +318,7 @@ final class MotoClipSourceService
                 default => null,
             },
             'settings' => $settings,
-        ] + ($video3d ? ['video_3d' => $this->video3d->reference((string) $projectId, $shotId, is_string($settings['source_3d_render_id'] ?? null) ? $settings['source_3d_render_id'] : null)] : []);
+        ] + ($video3d ? ['video_3d' => $this->video3d()->reference((string) $projectId, $shotId, is_string($settings['source_3d_render_id'] ?? null) ? $settings['source_3d_render_id'] : null)] : []);
     }
 
     /**
@@ -439,55 +469,41 @@ final class MotoClipSourceService
     }
 
     /**
-     * @return array<string, string> by shot id of the approved shot plan, the motion reference export (source_3d_render_id) its AI clip is made from now: settings (settingsOf(), read as stored) of an AI video of input video_3d with nothing to fix; empty for a release without an execution policy
-     *
-     * @throws RuntimeException when no shot plan is approved or the approved one is no longer valid
+     * @param  array<string, mixed>  $choice  what the project metadata holds for the shot
+     * @param  array<string, mixed>  $execution  execution()
+     * @return ?string the motion reference export (source_3d_render_id) the AI clip of the shot is made from now: settings (settingsOf(), read as stored) of an AI video of input video_3d with nothing to fix; null for any other
      */
-    public function chosenReferences(string $projectId): array
+    public static function chosenReference(array $choice, array $execution): ?string
     {
-        $execution = $this->execution($projectId);
+        $settings = self::settingsOf($choice, $execution, []);
+        $fromReference = $settings['problem'] === null && $settings['motion_method'] === MotoContract::MOTION_AI_VIDEO && $settings['input_mode'] === self::VIDEO_3D;
 
-        if ($execution === null) {
-            return [];
-        }
-
-        $source = $this->source($projectId);
-        $stored = $this->storedChoices($projectId, $source);
-        $chosen = [];
-
-        foreach ((array) $source['plan']['shots'] as $row) {
-            $settings = self::settingsOf((array) ($stored[(string) $row['id']] ?? []), $execution, []);
-
-            if ($settings['problem'] === null && $settings['motion_method'] === MotoContract::MOTION_AI_VIDEO && $settings['input_mode'] === self::VIDEO_3D && is_string($settings['source_3d_render_id'])) {
-                $chosen[(string) $row['id']] = $settings['source_3d_render_id'];
-            }
-        }
-
-        return $chosen;
+        return $fromReference && is_string($settings['source_3d_render_id']) ? $settings['source_3d_render_id'] : null;
     }
 
     /**
-     * @return array{source: array<string, mixed>, execution: array<string, mixed>, settings: array<string, mixed>, video_3d: ?array<string, mixed>} one shot read without building the images of any shot: the approved shot plan, the execution policy, the settings of the shot as stored (settingsOf() read as saved, the images it offers left out) and, for an AI video of input video_3d, MotoClipVideo3DService::reference() of the render they chose, as inputs() carries it
+     * @return array{source: array<string, mixed>, execution: array<string, mixed>, settings: array<string, mixed>, video_3d: ?array<string, mixed>} one shot read for a page that only shows it, without building the images of any shot: the approved shot plan as it is stored (ShotSourceService::storedSource()), the execution policy of the shot (MotoShotFilmSource::execution(): the content length of a shot of a film handoff, as its clip plan builds it), the settings of the shot as stored (settingsOf() read as saved, the images it offers left out) and, for an AI video of input video_3d, MotoClipVideo3DService::reference() of the render they chose, as inputs() carries it
      *
-     * @throws RuntimeException when the release has no execution policy, no shot plan is approved or the approved one is no longer valid, or the shot is not in it
+     * @throws RuntimeException when the release has no execution policy, no shot plan is approved or the stored one is not the one approved, or the shot is not in it
      */
     public function storedChoice(string $projectId, string $shotId): array
     {
         $execution = $this->execution($projectId) ?? throw new RuntimeException('Bản phát hành của dự án không khai chính sách thực thi clip — thiết lập theo shot không áp dụng.');
-        $source = $this->source($projectId);
+        $source = $this->shots->storedSource($projectId);
+        $row = collect((array) ($source['plan']['shots'] ?? []))->firstWhere('id', $shotId);
 
-        if (! in_array($shotId, array_map(static fn (array $row): string => (string) $row['id'], (array) $source['plan']['shots']), true)) {
+        if (! is_array($row)) {
             throw new RuntimeException("Shot {$shotId} không có trong kế hoạch shot đã duyệt.");
         }
 
-        $settings = self::settingsOf((array) ($this->storedChoices($projectId, $source)[$shotId] ?? []), $execution, []);
+        $settings = self::settingsOf((array) ($source['metadata'][self::INPUTS][$source['stage_id']][$shotId] ?? []), $execution, []);
         $video3d = $settings['motion_method'] === MotoContract::MOTION_AI_VIDEO && $settings['input_mode'] === self::VIDEO_3D;
 
         return [
             'source' => $source,
-            'execution' => $execution,
+            'execution' => MotoShotFilmSource::execution($execution, $row),
             'settings' => $settings,
-            'video_3d' => $video3d ? $this->video3d->reference($projectId, $shotId, is_string($settings['source_3d_render_id'] ?? null) ? $settings['source_3d_render_id'] : null) : null,
+            'video_3d' => $video3d ? $this->video3d()->reference($projectId, $shotId, is_string($settings['source_3d_render_id'] ?? null) ? $settings['source_3d_render_id'] : null) : null,
         ];
     }
 
@@ -546,11 +562,11 @@ final class MotoClipSourceService
 
         $chosen = $changes['source_3d_render_id'] ?? null;
 
-        if (is_string($chosen) && $chosen !== '' && ! $layoutOnlyConfirmed && ($lacking = $this->video3d->layoutOnly($chosen)) !== null) {
+        if (is_string($chosen) && $chosen !== '' && ! $layoutOnlyConfirmed && ($lacking = $this->video3d()->layoutOnly($chosen)) !== null) {
             throw new RuntimeException("Thiết lập clip của shot {$shotId} không lưu được: video 3D ".substr($chosen, 0, 8).' CHỈ CÓ CAMERA VÀ BỐ CỤC — chưa diễn: '.implode(', ', $lacking).'. Dùng nó làm đầu vào của clip AI cần xác nhận rõ ràng ("Vẫn dùng video thiếu hành động"). Chưa có gì được ghi.');
         }
 
-        if (is_string($chosen) && $chosen !== '' && ($refused = $this->video3d->reference($projectId, $shotId, $chosen, true)['blocked']) !== null) {
+        if (is_string($chosen) && $chosen !== '' && ($refused = $this->video3d()->reference($projectId, $shotId, $chosen, true)['blocked']) !== null) {
             throw new RuntimeException("Thiết lập clip của shot {$shotId} không lưu được: ".$refused['message'].' Chưa có gì được ghi.');
         }
 
@@ -635,7 +651,7 @@ final class MotoClipSourceService
     {
         $source = $this->source($projectId);
         $settings = $this->workflowFor($projectId)['settings'];
-        $context = $this->frames->context($projectId);
+        $context = $this->frames()->context($projectId);
         $inputs = $this->inputs($projectId, $source, $settings, $context);
         $before = app(PartsDetailService::class)->savedPartsByShot($projectId);
         $video = app(ClipPromptWriterService::class)->current($projectId, $source, $this->keyframes($projectId, $source, $settings, $context), $inputs);
@@ -650,8 +666,8 @@ final class MotoClipSourceService
             $shotId = (string) $row['id'];
             $shot = (array) ($context['shots'][$shotId] ?? $row);
             $byReferences = $inputs[$shotId]['mode'] === self::REFERENCES;
-            $built = $this->frames->cards($context, $shot, false, ! $byReferences);
-            $earlier = $this->frames->cards($context, ['id' => $shotId, 'reference_needs' => [], 'parts' => array_map(static fn (string $part): array => ['part' => $part, 'presentation' => ''], (array) ($before[$shotId] ?? []))], false, ! $byReferences);
+            $built = $this->frames()->cards($context, $shot, false, ! $byReferences);
+            $earlier = $this->frames()->cards($context, ['id' => $shotId, 'reference_needs' => [], 'parts' => array_map(static fn (string $part): array => ['part' => $part, 'presentation' => ''], (array) ($before[$shotId] ?? []))], false, ! $byReferences);
             $left = $byReferences ? array_column(array_filter($inputs[$shotId]['cards'], static fn (array $card): bool => $card['kind'] === 'design' && $card['artifact_id'] !== null && ! $card['included']), 'artifact_id') : [];
             $now = array_values(array_diff($mastersOn($built), $left));
             $was = array_values(array_diff($mastersOn($earlier), $left));
@@ -663,7 +679,7 @@ final class MotoClipSourceService
             $removed = array_values(array_diff($was, $now));
             $missing = array_merge([], ...array_map(static fn (array $card): array => $card['kind'] === 'design' && $card['source'] === null ? (array) $card['parts'] : [], $built['cards']));
             $imagePrompt = ($context['prompts'][$shotId] ?? null) === null ? null
-                : ($imageWriter->screen($projectId, $context, $shot, $this->frames->cards($context, $shot), $frames->settingsFor($context, $shot))['stale'] ? 'nguồn đã đổi — cần viết hoặc duyệt lại' : 'dùng được');
+                : ($imageWriter->screen($projectId, $context, $shot, $this->frames()->cards($context, $shot), $frames->settingsFor($context, $shot))['stale'] ? 'nguồn đã đổi — cần viết hoặc duyệt lại' : 'dùng được');
             $videoPrompt = match ($video[$shotId]['blocked']['code'] ?? null) {
                 null => 'dùng được',
                 'prompt_missing' => null,
@@ -765,7 +781,7 @@ final class MotoClipSourceService
             return self::blocked('keyframe_unapproved', "Keyframe của shot {$shotId} chưa có quyết định duyệt cho một file.");
         }
 
-        $frame = $this->frames->approvedFrame($context, $shotId);
+        $frame = $this->frames()->approvedFrame($context, $shotId);
         $held = $frame !== null && (string) $frame['image']->id === (string) $image->id;
 
         if ($held && $frame['framed'] && $frame['handoff'] === null) {
@@ -785,7 +801,7 @@ final class MotoClipSourceService
             return self::blocked($problem[0], "Keyframe của shot {$shotId}: {$problem[1]}");
         }
 
-        $stale = $this->frames->keyframeProblem($context, $image);
+        $stale = $this->frames()->keyframeProblem($context, $image);
 
         if ($stale !== null) {
             return self::blocked('keyframe_source_changed', "Keyframe của shot {$shotId}: {$stale}.");

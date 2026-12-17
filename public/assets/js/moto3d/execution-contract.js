@@ -1240,12 +1240,16 @@ function resourceProblems(execution, w) {
  * @param {object} owner the binding the item belongs to
  * @param {string} list
  * @param {object} item
- * @return {number[]} [start, end] the span an item of a binding lies in (Moto3DExecutionCheck::itemSpan): the span of the binding, but a seated support (posture sit_chair, persistent) of the person who sits down in it lasts to the end of the shot, and one carried from the shot before (carried) from its start
+ * @return {number[]} [start, end] the span an item of a binding lies in (Moto3DExecutionCheck::itemSpan): the span of the binding, but a seated support (posture sit_chair, persistent) of the person who sits down in it lasts to the end of the shot, and one carried from the shot before (carried) from its start; the persistent contact of the hand a rest_hand binding rests, and the hand action of that hand, last from its start to the end of the shot at most; those of a rider on the grips of a ride_through last while the vehicle rolls on after it (continue_ms)
  */
 function itemSpan(w, owner, list, item) {
     const seat = list === 'constraints' && item.kind === 'support' && item.params?.persistent === true && item.params?.posture === 'sit_chair';
     const carried = seat && item.params?.carried === true;
     if (carried || (seat && owner.behavior_id === 'sit_down' && item.subject === `character:${owner.actor}`)) return [carried ? 0 : owner.start_ms, w.duration_ms];
+    if (['rest_hand', 'ride_through'].includes(owner.behavior_id) && ((list === 'constraints' && item.kind === 'contact' && item.params?.persistent === true && String(item.subject || '').startsWith(`${owner.actor}.hand_`)) || (list === 'hand_actions' && item.actor === owner.actor))) {
+        const rolls = owner.behavior_id === 'ride_through' ? owner.end_ms + Math.max(0, Number(owner.parameters?.continue_ms) || 0) : w.duration_ms;
+        return [owner.start_ms, Math.min(rolls, w.duration_ms)];
+    }
     return [owner.start_ms, owner.end_ms];
 }
 

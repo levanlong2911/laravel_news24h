@@ -23,15 +23,6 @@ interface Video3DShotPlanRepositoryInterface extends RepositoryInterface
     public function findForProject(string $projectId, ?string $id): ?Video3DShotPlan;
 
     /**
-     * @param  string  $projectId
-     * @param  ?string  $id
-     * @return Video3DShotPlan the plan when it belongs to the project
-     *
-     * @throws \Illuminate\Database\Eloquent\ModelNotFoundException
-     */
-    public function findForProjectOrFail(string $projectId, ?string $id): Video3DShotPlan;
-
-    /**
      * @param  string  $id
      * @return ?Video3DShotPlan the plan locked FOR UPDATE; call inside the caller's transaction
      */
@@ -80,13 +71,6 @@ interface Video3DShotPlanRepositoryInterface extends RepositoryInterface
     /**
      * @param  string  $projectId
      * @param  string  $shotId
-     * @return ?Video3DShotPlan the plan of the shot in use (is_selected), whatever its status — a stale one included
-     */
-    public function selectedShotPlan(string $projectId, string $shotId): ?Video3DShotPlan;
-
-    /**
-     * @param  string  $projectId
-     * @param  string  $shotId
      * @param  list<string>  $columns
      * @return Collection<int, Video3DShotPlan> every plan of the shot, newest first
      */
@@ -94,9 +78,28 @@ interface Video3DShotPlanRepositoryInterface extends RepositoryInterface
 
     /**
      * @param  string  $projectId
+     * @param  string  $shotId
+     * @return Collection<int, Video3DShotPlan> every plan of the shot, newest first, without its documents: plan_json, execution_json and sources_json are not read, validation_json leaves out its execution and the warnings and bindings of its build
+     */
+    public function shotPlanHistory(string $projectId, string $shotId): Collection;
+
+    /**
+     * @param  string  $projectId
      * @return Collection<int, Video3DShotPlan> the plan in use of every shot of the project that has one, by shot id
      */
     public function selectedShotPlansOfProject(string $projectId): Collection;
+
+    /**
+     * Everything the list of the screen "Tham chiếu 3D" is made from, in one query: the shots of the approved shot plan
+     * (metadata_json.shots_selection, never a newer run), each with the plan in use, else its newest plan, the 3D model it pins and,
+     * however long the history is, three motion reference exports of exactly the plan in use at most: the newest finished one, the
+     * newest one waiting, running or failed and the one its AI clip is made from. The big documents stay in the database: only the
+     * parts the list reads are taken out of them, and the request of an export made before the plan is not opened.
+     *
+     * @param  string  $projectId
+     * @return list<array<string, mixed>> one row per shot in the order of the approved shot plan, one row with shot_id null when there is no shot to read, none for an unknown project. The first row alone carries project: {title, release, shots_selection, scenes_selection, stage_id (null when the approved stage is gone), stage_hash, stage_scenes, plan: {version, format, film}}. Of the shot: position, scene_id, purpose, film_start_ms, film_duration_ms, used_start_ms, used_duration_ms, render_duration_ms and clip_input. Of its plan: plan_id, plan_revision, plan_status, is_selected, plan_sha256, plan_json (shot_id, model_id, model_sha256, output and sources.shot_token alone) and validation_json (build.warnings, execution.policy.mode and execution.gate.problems alone). Of its model: model_id, model_revision, model_status, model_sha256, model_has_manifest. exports, newest first, null without one: {id, execution_status, failure_code, failure_message, created_at, render_request_json (plan alone), provider_last_poll_response_json (without report, log and seek_check), artifact_manifest (the video alone)}, as the columns hold them. The JSON parts are text
+     */
+    public function motionReferenceRows(string $projectId): array;
 
     /**
      * @param  string  $modelId

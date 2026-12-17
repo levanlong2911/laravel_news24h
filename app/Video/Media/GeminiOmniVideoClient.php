@@ -17,6 +17,12 @@ final class GeminiOmniVideoClient
     /** @var string the body of an Omni video edit: the source video first (a Files API uri, or its bytes inline), then the images, then the prompt; the output follows the length of the source, so no duration is asked for */
     public const EDIT_PAYLOAD_VERSION = 'omni-edit-video-v1';
 
+    /** @var string the body of a new Omni video made from one reference video and reference images: the reference video first (a Files API uri), then the images, then the prompt; the length of the new video is asked for and is not the length of the reference video */
+    public const REFERENCE_VIDEO_PAYLOAD_VERSION = 'omni-reference-video-v1';
+
+    /** @var string the one task a request of REFERENCE_VIDEO_PAYLOAD_VERSION names */
+    public const REFERENCE_VIDEO_TASK = 'reference_to_video';
+
     /** @var string the source video of an edit goes up through the Files API (resumable upload) and is sent by its uri once it is ACTIVE */
     public const VIDEO_FILES_API = 'files_api';
 
@@ -100,29 +106,20 @@ final class GeminiOmniVideoClient
      */
     public static function editPayload(array $entry, array $video, array $images, string $prompt, array $output, ?string $task = null): array
     {
-        return [
-            'model' => (string) $entry['model'],
-            'input' => [
-                isset($video['uri'])
-                    ? ['type' => 'video', 'uri' => (string) $video['uri'], 'mime_type' => (string) $video['mime']]
-                    : ['type' => 'video', 'data' => (string) ($video['base64'] ?? ''), 'mime_type' => (string) $video['mime']],
-                ...array_map(static fn (array $image): array => [
-                    'type' => 'image',
-                    'data' => $image['base64'],
-                    'mime_type' => $image['mime'],
-                ], $images),
-                ['type' => 'text', 'text' => $prompt],
-            ],
-            'response_format' => [
-                'type' => 'video',
-                'aspect_ratio' => $output['aspect_ratio'],
-                'resolution' => $output['resolution'],
-                'delivery' => 'uri',
-            ],
-            ...($task === null ? [] : ['generation_config' => ['video_config' => ['task' => $task]]]),
-            'background' => false,
-            'store' => true,
-        ];
+        return self::request($entry, $images, $prompt, ['aspect_ratio' => $output['aspect_ratio'], 'resolution' => $output['resolution']], $task, $video);
+    }
+
+    /**
+     * @param  array<string, mixed>  $entry  the registry entry, or model and controls as a request froze them
+     * @param  array{mime: string, uri: string}  $video  the reference video: the uri of an ACTIVE Files API file
+     * @param  list<array{mime: string, base64: string}>  $images  the reference images, in their order
+     * @param  array{aspect_ratio: string, resolution: string, duration: string}  $output  duration, such as "3s": the length of the new video, which is not the length of the reference video
+     * @param  ?string  $task  the task to send; null sends no generation_config
+     * @return array<string, mixed> the body of a new Omni video made from one reference video and reference images (REFERENCE_VIDEO_PAYLOAD_VERSION): the video, the images, the prompt, then the frame, the resolution and the length asked for, uri delivery
+     */
+    public static function referenceVideoPayload(array $entry, array $video, array $images, string $prompt, array $output, ?string $task): array
+    {
+        return self::request($entry, $images, $prompt, $output, $task, ['mime' => (string) $video['mime'], 'uri' => (string) $video['uri']]);
     }
 
     /**
@@ -137,6 +134,27 @@ final class GeminiOmniVideoClient
             'aspect_ratio' => (string) $spec['aspect_ratio'],
             'resolution' => (string) $spec['resolution'],
         ], is_string($spec['task'] ?? null) ? $spec['task'] : null);
+    }
+
+    /**
+     * @param  array<string, mixed>  $spec  the frozen request of an Omni reference video render (provider_payload_version REFERENCE_VIDEO_PAYLOAD_VERSION)
+     * @param  array{mime: string, uri: string}  $video  the reference video as it is sent now: the uri of its ACTIVE Files API file
+     * @param  list<array{mime: string, base64: string}>  $images  the images it froze, in their order
+     * @return array<string, mixed> the body the render sends, built by the one builder a probe of this body uses (referenceVideoPayload()): the reference video, the images in the frozen order, the prompt word for word, the frame, the resolution and the length it froze, and its task
+     *
+     * @throws \InvalidArgumentException when the request froze no length to ask for, another task than REFERENCE_VIDEO_TASK, or the video is not given by a uri: such a body is another kind of request and is never sent as this one
+     */
+    public static function specReferenceVideoPayload(array $spec, array $video, array $images): array
+    {
+        if (! is_string($spec['response_duration'] ?? null) || ($spec['task'] ?? null) !== self::REFERENCE_VIDEO_TASK || ! is_string($video['uri'] ?? null) || $video['uri'] === '') {
+            throw new \InvalidArgumentException('Request Omni video tham chiếu cần thời lượng yêu cầu, task '.self::REFERENCE_VIDEO_TASK.' và video gửi bằng uri của Files API.');
+        }
+
+        return self::referenceVideoPayload(['model' => (string) $spec['model']], $video, $images, (string) $spec['compiled_prompt']['prompt'], [
+            'aspect_ratio' => (string) $spec['aspect_ratio'],
+            'resolution' => (string) $spec['resolution'],
+            'duration' => $spec['response_duration'],
+        ], self::REFERENCE_VIDEO_TASK);
     }
 
     /**
@@ -325,13 +343,19 @@ final class GeminiOmniVideoClient
      * @param  list<array{mime: string, base64: string}>  $images
      * @param  array{aspect_ratio: string, resolution: string, duration?: string}  $output
      * @param  ?string  $task  the task to send; null sends no generation_config, so the prompt alone tells the model how to use the images
+     * @param  ?array{mime: string, uri?: string, base64?: string}  $video  a video sent before the images: the uri of an ACTIVE Files API file, or its bytes as base64; null for a request of images alone
      * @return array<string, mixed>
      */
-    private static function request(array $entry, array $images, string $prompt, array $output, ?string $task): array
+    private static function request(array $entry, array $images, string $prompt, array $output, ?string $task, ?array $video = null): array
     {
         return [
             'model' => (string) $entry['model'],
             'input' => [
+                ...match (true) {
+                    $video === null => [],
+                    isset($video['uri']) => [['type' => 'video', 'uri' => (string) $video['uri'], 'mime_type' => (string) $video['mime']]],
+                    default => [['type' => 'video', 'data' => (string) ($video['base64'] ?? ''), 'mime_type' => (string) $video['mime']]],
+                },
                 ...array_map(static fn (array $image): array => [
                     'type' => 'image',
                     'data' => $image['base64'],

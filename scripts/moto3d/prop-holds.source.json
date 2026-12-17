@@ -6,6 +6,7 @@
         "pencil": { "one": [{ "name": "grip", "point": "grip", "grip": "pen", "shape": "cylinder", "part": "body", "axis": [-1, 0, 0] }] },
         "pen": { "one": [{ "name": "grip", "point": "grip", "grip": "pen", "shape": "cylinder", "part": "grip_band", "axis": [-1, 0, 0] }] },
         "paint_pen": { "one": [{ "name": "grip", "point": "grip", "grip": "pen", "shape": "cylinder", "part": "barrel", "axis": [-1, 0, 0] }] },
+        "charcoal_stick": { "since": "1.2.0", "one": [{ "name": "grip", "position": [0.064, 0, 0], "grip": "pen", "shape": "cylinder", "part": "body", "axis": [-1, 0, 0] }] },
         "paper_sheet": {
             "one": [{ "name": "edge_near", "point": "edge_near", "grip": "pinch", "shape": "slab", "axis": [1, 0, 0] }],
             "two": [

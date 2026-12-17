@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Video\Moto;
 
 use App\Video\Media\GeminiOmniVideoClient;
+use App\Video\Media\SandMagiVideoClient;
 use App\Video\Media\VideoModelRegistry;
 use App\Video\Render\Video\SceneClipDispatchService;
 use App\Video\Superyacht\Support\CanonicalJson;
@@ -53,6 +54,15 @@ final class MotoClipPlanBuilder
         MotoContract::MOTION_AI_VIDEO => ['keyframe' => 'first_frame', self::REFERENCES => 'references', self::VIDEO_3D => 'source_video'],
         MotoContract::MOTION_DYNAMIC_CROP => ['keyframe' => 'crop_source'],
     ];
+
+    /** @var string how a video_3d offer of MAGI-2 hands its source video on: as a reference video Sand reads for motion, layout and camera, prepared to the length generated (an offer of Omni sends it as source_video, which the model edits) */
+    public const REFERENCE_VIDEO = 'reference_video';
+
+    /** @var string the checks of the source video of a MAGI-2 clip: its length against the content with the tolerance of the 3D export, the longest Sand reads and its type; no frame size or frame rate of Omni editing applies */
+    public const SOURCE_VIDEO_POLICY_V2 = 'moto-clip-source-video-policy-v2';
+
+    /** @var string the checks of the reference video prepared for MAGI-2: the processor, how far its length may be off the length generated, the lengths and bytes Sand takes and its type */
+    public const REFERENCE_VIDEO_POLICY = 'moto-clip-reference-video-policy-v1';
 
     /** @var list<string> what an execution plan keeps of an image beside how it is sent */
     private const SENT_FIELDS = ['position', 'artifact_id', 'sha256', 'kind', 'role', 'usage', 'target', 'send_as'];
@@ -317,7 +327,7 @@ final class MotoClipPlanBuilder
         $fail = static function (string $why): never {
             throw new RuntimeException('Chính sách thực thi clip của bản phát hành không đọc được: '.$why.' — không lập kế hoạch clip.');
         };
-        $unknown = array_diff(array_keys($declared), ['version', 'content_duration_ms', 'default_motion_method', 'default_input_mode', 'audio_policy', 'offers', 'dynamic_crop']);
+        $unknown = array_diff(array_keys($declared), ['version', 'content_duration_ms', 'default_motion_method', 'default_input_mode', 'audio_policy', 'offers', 'dynamic_crop', 'plan_schema']);
 
         if ($unknown !== [] || ($declared['version'] ?? null) !== MotoContract::CLIP_EXECUTION) {
             $fail($unknown === [] ? 'cần version '.MotoContract::CLIP_EXECUTION : 'khoá lạ '.implode(', ', $unknown));
@@ -365,6 +375,12 @@ final class MotoClipPlanBuilder
                 foreach ($list as $index => $offer) {
                     $offers[$way][$input][] = self::offer(is_array($offer) ? $offer : [], $way, (string) $input, "offers.{$way}.{$input}.{$index}", $evidenceDir, $fail);
                 }
+
+                $named = array_values(array_filter(array_column($offers[$way][$input], 'model'), 'is_string'));
+
+                if (count(array_unique($named)) !== count($named)) {
+                    $fail("offers.{$way}.{$input} khai một model hai lần — mỗi cặp đầu vào và model chỉ có một cách gửi");
+                }
             }
         }
 
@@ -383,6 +399,13 @@ final class MotoClipPlanBuilder
             $fail("dynamic_crop {$crop['frames']} frame ở {$crop['fps']} fps không bằng {$content} ms nội dung");
         }
 
+        $pinned = $declared['plan_schema'] ?? null;
+        $senders = array_filter((array) ($offers[MotoContract::MOTION_AI_VIDEO][self::VIDEO_3D] ?? []), static fn (array $offer): bool => $offer['send'] === self::REFERENCE_VIDEO);
+
+        if ($pinned !== null && ($pinned !== MotoContract::CLIP_PLAN_SCHEMA_V33 || $senders === [])) {
+            $fail('plan_schema chỉ nhận '.MotoContract::CLIP_PLAN_SCHEMA_V33.', cho chính sách có lựa chọn video_3d gửi reference_video');
+        }
+
         return [
             'version' => MotoContract::CLIP_EXECUTION,
             'content_duration_ms' => $content,
@@ -391,7 +414,7 @@ final class MotoClipPlanBuilder
             'audio_policy' => $audio,
             'offers' => $offers,
             'dynamic_crop' => array_intersect_key($crop, array_flip(['processor', 'width', 'height', 'fps', 'frames', 'sar', 'codec', 'pixel_format', 'duration_tolerance_ms'])),
-        ];
+        ] + ($pinned === null ? [] : ['plan_schema' => $pinned]);
     }
 
     /**
@@ -428,8 +451,10 @@ final class MotoClipPlanBuilder
         $evidence = $offer['evidence'] ?? null;
         $max = $offer['max_images'] ?? null;
 
-        if (($offer['send'] ?? null) !== self::SENDS[$motion][$input]) {
-            $fail("{$at}.send phải là ".self::SENDS[$motion][$input]);
+        $sends = $input === self::VIDEO_3D ? [self::SENDS[$motion][$input], self::REFERENCE_VIDEO] : [self::SENDS[$motion][$input]];
+
+        if (! in_array($offer['send'] ?? null, $sends, true)) {
+            $fail("{$at}.send phải là ".implode(' hoặc ', $sends));
         }
 
         if (($task !== null && (! is_string($task) || preg_match('/^[a-z_]+$/', $task) !== 1)) || ($crop && $task !== null)) {
@@ -462,7 +487,7 @@ final class MotoClipPlanBuilder
             }
         }
 
-        return ['model' => $model, 'send' => self::SENDS[$motion][$input], 'task' => $task, 'processor' => $crop ? MotoContract::DYNAMIC_CROP_PROCESSOR : null, 'resolutions' => $resolutions, 'unavailable_resolutions' => $closed, 'max_images' => $max, 'evidence' => $evidence, 'unavailable' => null];
+        return ['model' => $model, 'send' => (string) $offer['send'], 'task' => $task, 'processor' => $crop ? MotoContract::DYNAMIC_CROP_PROCESSOR : null, 'resolutions' => $resolutions, 'unavailable_resolutions' => $closed, 'max_images' => $max, 'evidence' => $evidence, 'unavailable' => null];
     }
 
     /**
@@ -471,7 +496,7 @@ final class MotoClipPlanBuilder
      * @param  list<array<string, mixed>>  $models  the registry models the policy offers, as the registry describes them
      * @param  string  $aspect  the frame of the film
      * @param  string  $subject  who the messages are about, such as "Shot SC01_SH01"
-     * @return array{motion_method: string, input_mode: string, offer: ?array<string, mixed>, entry: ?array<string, mixed>, render: array<string, mixed>, audio_policy: string, max_images: int, blocked: ?array{code: string, message: string}} what the choice sends: the offer of the policy and the registry entry, how the request goes (render: mode, transport, task, model, adapter, processor, aspect_ratio, resolution and duration_ms, the smallest length the model makes that covers the content), the audio rule, the most images it takes and why it cannot be sent; a choice the policy or the registry does not hold is blocked, never changed for another
+     * @return array{motion_method: string, input_mode: string, offer: ?array<string, mixed>, entry: ?array<string, mixed>, render: array<string, mixed>, audio_policy: string, max_images: int, blocked: ?array{code: string, message: string}} what the choice sends: the offer of the policy and the registry entry, how the request goes (render: mode, transport, task, model, adapter, processor, aspect_ratio, resolution and duration_ms, the smallest length the model makes that covers the content; an Omni edit asks for no length and gives back the length of its source video, which is the content), the audio rule, the most images it takes and why it cannot be sent; a choice the policy or the registry does not hold is blocked, never changed for another. The 3D input goes one of three ways, by the send of the offer and the transport of the registry model: Omni over interactions sent as source_video is an edit (video_edit); Omni over interactions sent as reference_video is reference_to_video with the adapter of the reference video body and the length the registry gives; MAGI-2 over sandGenerations is reference_to_video sent as reference_video. A model the registry holds without its key is blocked as model_unavailable with its resolution and duration_ms still planned; a reference video clip of the 3D input whose send, task, frame, resolution or length cannot be planned keeps transport, adapter and duration_ms null, so its clip pins no reference video
      */
     public static function capability(array $execution, array $settings, array $models, string $aspect, string $subject): array
     {
@@ -539,34 +564,54 @@ final class MotoClipPlanBuilder
         }
 
         $interactions = ($entry['method'] ?? null) === VideoModelRegistry::INTERACTIONS;
+        $sand = ($entry['method'] ?? null) === VideoModelRegistry::SAND_GENERATIONS;
         $controls = (array) $entry['controls'];
         $edit = $mode === self::VIDEO_3D;
-        $render = array_replace($render, ['transport' => (string) $entry['method'], 'task' => $offer['task'], 'adapter' => match (true) {
+        $sent = $offer['send'] === self::REFERENCE_VIDEO;
+        $omniReference = $interactions && $edit && $sent;
+        $render = array_replace($render, ['mode' => $sand || $omniReference ? MotoContract::REFERENCE_TO_VIDEO : $render['mode'], 'transport' => (string) $entry['method'], 'task' => $offer['task'], 'adapter' => match (true) {
+            $sand => SandMagiVideoClient::PAYLOAD_VERSION,
+            $omniReference => GeminiOmniVideoClient::REFERENCE_VIDEO_PAYLOAD_VERSION,
             $interactions && $edit => GeminiOmniVideoClient::EDIT_PAYLOAD_VERSION,
             $interactions => GeminiOmniVideoClient::PAYLOAD_VERSION,
             default => SceneClipDispatchService::PROVIDER_PAYLOAD_VERSION,
         }]);
+        $unplanned = ($sand && $edit) || $omniReference ? array_replace($render, ['transport' => null, 'adapter' => null, 'duration_ms' => null]) : $render;
 
-        if ($edit && ! $interactions) {
+        if (($sand && ! ($sent && $edit)) || ($sent && ! $sand && ! $omniReference)) {
+            return $result($unplanned, $block('model_unsupported', $sand
+                ? "{$offer['model']} chỉ nhận Video tham chiếu 3D của shot (đầu vào video_3d) gửi dạng reference_video."
+                : "{$offer['model']} không đọc Video tham chiếu 3D gửi dạng reference_video — chỉ MAGI-2 và Omni (interactions) nhận cách gửi này."), $offer, $entry);
+        }
+
+        if ($omniReference && $offer['task'] !== MotoContract::REFERENCE_TO_VIDEO) {
+            return $result($unplanned, $block('model_unsupported', "{$offer['model']} nhận Video tham chiếu 3D dạng reference_video chỉ với task reference_to_video — chính sách thực thi khai task khác."), $offer, $entry);
+        }
+
+        if ($edit && ! $interactions && ! $sand) {
             return $result($render, $block('model_unsupported', "{$offer['model']} không sửa video — Video tham chiếu chuyển động chỉ gửi qua interactions (Omni)."), $offer, $entry);
         }
 
         if (! in_array($aspect, (array) ($controls['aspect_ratios'] ?? []), true)) {
-            return $result($render, $block('aspect_unsupported', "registry không khai khung {$aspect} cho {$offer['model']}."), $offer, $entry);
+            return $result($unplanned, $block('aspect_unsupported', "registry không khai khung {$aspect} cho {$offer['model']}."), $offer, $entry);
         }
 
         if (! in_array($resolution, (array) ($controls['resolutions'] ?? []), true)) {
-            return $result($render, $block('resolution_unsupported', "registry không khai resolution {$resolution} cho {$offer['model']}."), $offer, $entry);
+            return $result($unplanned, $block('resolution_unsupported', "registry không khai resolution {$resolution} cho {$offer['model']}."), $offer, $entry);
         }
 
         $render['resolution'] = $resolution;
-        $render['duration_ms'] = self::sourceDuration($controls, $resolution, (int) $execution['content_duration_ms']);
+        $render['duration_ms'] = $edit && $interactions && ! $omniReference ? (int) $execution['content_duration_ms'] : self::sourceDuration($controls, $resolution, (int) $execution['content_duration_ms']);
 
         if ($render['duration_ms'] === null) {
-            return $result($render, $block('duration_unsupported', "{$offer['model']} ở {$resolution} không làm được file dài ít nhất ".self::seconds((int) $execution['content_duration_ms']).' giây. Kế hoạch shot vẫn giữ nguyên.'), $offer, $entry);
+            return $result(array_replace($unplanned, ['resolution' => $resolution]), $block('duration_unsupported', "{$offer['model']} ở {$resolution} không làm được file dài ít nhất ".self::seconds((int) $execution['content_duration_ms']).' giây. Kế hoạch shot vẫn giữ nguyên.'), $offer, $entry);
         }
 
-        return $result($render, null, $offer, $entry, $interactions ? min((int) $offer['max_images'], (int) ($controls['max_reference_images'] ?? 0)) : (int) $offer['max_images']);
+        if (is_string($entry['unavailable'] ?? null)) {
+            return $result($render, $block('model_unavailable', "model {$offer['model']} chưa dùng được — {$entry['unavailable']}"), $offer, $entry);
+        }
+
+        return $result($render, null, $offer, $entry, $interactions || $sand ? min((int) $offer['max_images'], (int) ($controls['max_reference_images'] ?? 0)) : (int) $offer['max_images']);
     }
 
     /**
@@ -651,9 +696,10 @@ final class MotoClipPlanBuilder
             return null;
         }
 
-        $policy = self::executionMedia($capability['render'], $capability['audio_policy'], ['start_ms' => 0, 'duration_ms' => (int) $execution['content_duration_ms']], $media, $execution, true);
+        $pin = is_array($video['reference'] ?? null) ? self::sourceVideoPin((array) $video['reference']) : null;
+        $policy = self::executionMedia($capability['render'], $capability['audio_policy'], ['start_ms' => 0, 'duration_ms' => (int) $execution['content_duration_ms']], $media, $execution, true, $pin['fps'] ?? null);
 
-        return self::sourceVideoBlocked($subject, $video, is_array($video['reference'] ?? null) ? self::sourceVideoPin((array) $video['reference']) : null, $policy);
+        return self::sourceVideoBlocked($subject, $video, $pin, $policy, $media);
     }
 
     /**
@@ -689,12 +735,20 @@ final class MotoClipPlanBuilder
     }
 
     /**
-     * @param  array<string, mixed>  $execution  executionPolicy()
-     * @return string the schema an execution plan of that policy follows: MotoClipPlan 3.1.0 once the policy offers the input video_3d, else 3.0.0
+     * @param  array<string, mixed>  $execution  executionPolicy(), or policy.clip_execution of a release as config gives it
+     * @return string the schema an execution plan of that policy follows, chosen by the release alone, never by the registry, a key being configured or the model a shot chose: the schema the policy pins (plan_schema, MotoClipPlan 3.3.0 for the release that sends the 3D video to Omni as a reference video), else 3.2.0 once a model is offered the input video_3d sent as reference_video, 3.1.0 once the policy offers the input video_3d, else 3.0.0
      */
     public static function planSchema(array $execution): string
     {
-        return isset($execution['offers'][MotoContract::MOTION_AI_VIDEO][self::VIDEO_3D]) ? MotoContract::CLIP_PLAN_SCHEMA_V31 : MotoContract::CLIP_PLAN_SCHEMA_V3;
+        $video3d = $execution['offers'][MotoContract::MOTION_AI_VIDEO][self::VIDEO_3D] ?? null;
+        $sent = is_array($video3d) ? array_filter($video3d, static fn (array $offer): bool => ($offer['send'] ?? null) === self::REFERENCE_VIDEO) : [];
+
+        return match (true) {
+            is_string($execution['plan_schema'] ?? null) => $execution['plan_schema'],
+            $sent !== [] => MotoContract::CLIP_PLAN_SCHEMA_V32,
+            is_array($video3d) => MotoContract::CLIP_PLAN_SCHEMA_V31,
+            default => MotoContract::CLIP_PLAN_SCHEMA_V3,
+        };
     }
 
     /**
@@ -725,7 +779,8 @@ final class MotoClipPlanBuilder
         $used = ['start_ms' => 0, 'duration_ms' => $content];
         $set = ! $references && is_array($keyframe['keyframe'] ?? null) && is_array($keyframe['set'] ?? null) ? $keyframe['set'] : null;
         $pin = $set === null ? null : self::keyframePin((array) $keyframe['keyframe'], $set, $crop);
-        $sourceVideo = $video3d && is_array($input['video_3d']['reference'] ?? null) ? self::sourceVideoPin((array) $input['video_3d']['reference']) : null;
+        $sent = $video3d ? self::referenceVideoDuration($capability['render'], $content) : null;
+        $sourceVideo = $video3d && is_array($input['video_3d']['reference'] ?? null) ? self::sourceVideoPin((array) $input['video_3d']['reference'], $sent === null ? 'source_video' : self::REFERENCE_VIDEO, self::planSchema($execution) === MotoContract::CLIP_PLAN_SCHEMA_V33) : null;
         $images = match (true) {
             $references => array_values(array_map(static fn (array $image): array => array_intersect_key($image + ['send_as' => 'reference'], array_flip(self::SENT_FIELDS)), (array) ($input['images'] ?? []))),
             $pin === null || ($crop && ! $pin['framed']) => [],
@@ -733,7 +788,7 @@ final class MotoClipPlanBuilder
         };
         $cropPath = $crop ? self::cropPath($settings['crop_plan'] ?? null, $pin, $execution, $subject) : ['plan' => null, 'problem' => null];
         $prompt = ! $crop && is_array($approved['prompt'] ?? null) ? $approved['prompt'] : null;
-        $policy = $capability['blocked'] === null ? self::executionMedia($capability['render'], $capability['audio_policy'], $used, $media, $execution, $video3d) : null;
+        $policy = $capability['blocked'] === null ? self::executionMedia($capability['render'], $capability['audio_policy'], $used, $media, $execution, $video3d, $sourceVideo['fps'] ?? null) : null;
         $clip = [
             'shot_id' => $shotId,
             'scene_id' => (string) $row['scene'],
@@ -754,11 +809,11 @@ final class MotoClipPlanBuilder
             'blocked' => match (true) {
                 is_string($settings['problem'] ?? null) => ['code' => 'settings_invalid', 'message' => $subject.': '.$settings['problem']],
                 $capability['blocked'] !== null => $capability['blocked'],
-                default => ($video3d ? self::sourceVideoBlocked($subject, (array) ($input['video_3d'] ?? []), $sourceVideo, $policy) : null)
+                default => ($video3d ? self::sourceVideoBlocked($subject, (array) ($input['video_3d'] ?? []), $sourceVideo, $policy, $media) : null)
                     ?? self::sourceBlocked($subject, $references, $crop, $keyframe, $set, $pin, $input, $images, $capability['max_images'], $cropPath['problem'])
                     ?? self::executionBlocked($row, $prompt, (array) ($approved['blocked'] ?? []), $ids, $policy, $crop),
             },
-        ] + ($video3d ? ['source_video' => $sourceVideo] : []);
+        ] + ($video3d ? ['source_video' => $sourceVideo] : []) + ($sent === null ? [] : ['reference_video' => self::referenceVideo($sourceVideo === null ? null : ['render_id' => (string) $sourceVideo['render_id'], 'sha256' => (string) $sourceVideo['artifact']['sha256']], $sent, $content, $used)]);
 
         return $clip + ['hash' => CanonicalJson::hash([
             'source' => ['stage_id' => $source['stage_id'], 'content_hash' => $source['token']['content_hash']],
@@ -858,18 +913,71 @@ final class MotoClipPlanBuilder
      * @param  array{start_ms: int, duration_ms: int}  $used
      * @param  array<string, array<string, mixed>>  $media
      * @param  array<string, mixed>  $execution
-     * @param  bool  $sourceVideo  a video_3d clip: the policy also pins source_video, how its source video is checked (sourceVideoProblem()) — the length of the content with the tolerance of the 3D export, the most the model edits, the size of the frame, the frame rate and the type of file — from the edit rules of interactions; null when those rules are missing
+     * @param  bool  $sourceVideo  a video_3d clip: the policy also pins source_video, how its source video is checked (sourceVideoProblem()) — the length of the content with the tolerance of the 3D export, the most the model edits, the size of the frame, the frame rate and the type of file — from the edit rules of interactions; an Omni reference video pins the length of the content, its tolerance, the most the model reads of a reference video and the type of file from the reference_video rules of interactions, no size, no frame rate and no processor, the file going as it is; null when those rules are missing
+     * @param  ?int  $sourceFps  the frame rate the chosen source video recorded: Omni editing pins it when it is one of the frame rates its edit rules take (source_fps), else the first of them, which sourceVideoBlocked() refuses
      * @return ?array<string, mixed> the checks the file of the clip must pass, pinned with the plan: the length asked for with its tolerance, the size (always for interactions; for a long-running model the size measured for that frame and resolution when the media rules hold one, else null), the drift of sound and picture, the part the film keeps, the audio rule, and for a dynamic crop the frame rate, frames, codec, pixel format and pixel shape it declares; null when the model has none for this setting
      */
-    private static function executionMedia(array $render, string $audio, array $used, array $media, array $execution, bool $sourceVideo = false): ?array
+    private static function executionMedia(array $render, string $audio, array $used, array $media, array $execution, bool $sourceVideo = false, ?int $sourceFps = null): ?array
     {
+        if ($sourceVideo && $render['transport'] === VideoModelRegistry::SAND_GENERATIONS) {
+            $policy = self::executionMedia($render, $audio, $used, $media, $execution);
+            $rules = (array) ($media['sand']['reference_video'] ?? []);
+            $whole = static fn (string $key): bool => is_int($rules[$key] ?? null) && $rules[$key] >= 0;
+
+            if ($policy === null || ! $whole('source_duration_tolerance_ms') || ! $whole('max_source_ms') || ! $whole('prepared_duration_tolerance_ms') || ! $whole('min_sent_ms') || ! $whole('max_sent_ms') || ! $whole('max_bytes')
+                || ! is_string($rules['mime'] ?? null) || ! is_string($rules['processor'] ?? null)) {
+                return null;
+            }
+
+            return $policy + [
+                'source_video' => [
+                    'version' => self::SOURCE_VIDEO_POLICY_V2,
+                    'duration_ms' => (int) $execution['content_duration_ms'],
+                    'duration_tolerance_ms' => (int) $rules['source_duration_tolerance_ms'],
+                    'max_duration_ms' => (int) $rules['max_source_ms'],
+                    'size' => null,
+                    'fps' => null,
+                    'mime' => (string) $rules['mime'],
+                ],
+                'reference_video' => [
+                    'version' => self::REFERENCE_VIDEO_POLICY,
+                    'processor' => (string) $rules['processor'],
+                    'duration_tolerance_ms' => (int) $rules['prepared_duration_tolerance_ms'],
+                    'min_ms' => (int) $rules['min_sent_ms'],
+                    'max_ms' => (int) $rules['max_sent_ms'],
+                    'max_bytes' => (int) $rules['max_bytes'],
+                    'mime' => (string) $rules['mime'],
+                ],
+            ];
+        }
+
+        if ($sourceVideo && $render['transport'] === VideoModelRegistry::INTERACTIONS && $render['adapter'] === GeminiOmniVideoClient::REFERENCE_VIDEO_PAYLOAD_VERSION) {
+            $policy = self::executionMedia($render, $audio, $used, $media, $execution);
+            $rules = (array) ($media['interactions']['reference_video'] ?? []);
+
+            if ($policy === null || ! is_int($rules['max_source_ms'] ?? null) || $rules['max_source_ms'] < 1 || ! is_int($rules['source_duration_tolerance_ms'] ?? null) || $rules['source_duration_tolerance_ms'] < 0 || ! is_string($rules['source_mime'] ?? null)) {
+                return null;
+            }
+
+            return $policy + ['source_video' => [
+                'version' => self::SOURCE_VIDEO_POLICY_V2,
+                'duration_ms' => (int) $execution['content_duration_ms'],
+                'duration_tolerance_ms' => $rules['source_duration_tolerance_ms'],
+                'max_duration_ms' => $rules['max_source_ms'],
+                'size' => null,
+                'fps' => null,
+                'mime' => $rules['source_mime'],
+            ]];
+        }
+
         if ($sourceVideo) {
             $policy = self::executionMedia($render, $audio, $used, $media, $execution);
             $edit = (array) ($media['interactions']['edit'] ?? []);
             $size = $edit['source_sizes'][$render['aspect_ratio']] ?? null;
+            $rates = self::editFrameRates($media);
 
             if ($policy === null || $render['transport'] !== VideoModelRegistry::INTERACTIONS || ! is_int($edit['max_source_ms'] ?? null) || ! is_int($edit['source_duration_tolerance_ms'] ?? null)
-                || ! is_array($size) || count($size) !== 2 || ! is_int($edit['source_fps'] ?? null) || ! is_string($edit['source_mime'] ?? null)) {
+                || ! is_array($size) || count($size) !== 2 || $rates === [] || ! is_string($edit['source_mime'] ?? null)) {
                 return null;
             }
 
@@ -879,7 +987,7 @@ final class MotoClipPlanBuilder
                 'duration_tolerance_ms' => (int) $edit['source_duration_tolerance_ms'],
                 'max_duration_ms' => (int) $edit['max_source_ms'],
                 'size' => array_map('intval', array_values($size)),
-                'fps' => (int) $edit['source_fps'],
+                'fps' => in_array($sourceFps, $rates, true) ? $sourceFps : $rates[0],
                 'mime' => (string) $edit['source_mime'],
             ]];
         }
@@ -894,25 +1002,32 @@ final class MotoClipPlanBuilder
         }
 
         $interactions = $render['transport'] === VideoModelRegistry::INTERACTIONS;
-        $rules = (array) ($media[$interactions ? 'interactions' : 'long_running'] ?? []);
+        $sand = $render['transport'] === VideoModelRegistry::SAND_GENERATIONS;
+        $rules = (array) ($media[match (true) {
+            $sand => 'sand',
+            $interactions => 'interactions',
+            default => 'long_running',
+        }] ?? []);
         $size = $rules['output_sizes'][$render['aspect_ratio']][$render['resolution']] ?? null;
 
-        if (! is_int($render['duration_ms']) || ! is_int($rules['duration_tolerance_ms'] ?? null) || ! is_int($rules['av_drift_ms'] ?? null) || (($interactions || $size !== null) && (! is_array($size) || count($size) !== 2))) {
+        if (! is_int($render['duration_ms']) || ! is_int($rules['duration_tolerance_ms'] ?? null) || ! is_int($rules['av_drift_ms'] ?? null) || (($interactions || $sand || $size !== null) && (! is_array($size) || count($size) !== 2))
+            || ($sand && (! is_int($rules['fps'] ?? null) || ! is_string($rules['codec'] ?? null)))) {
             return null;
         }
 
         return ['version' => self::POLICY_VERSION_V2, 'duration_ms' => $render['duration_ms'], 'duration_tolerance_ms' => $rules['duration_tolerance_ms'], 'output_size' => $size === null ? null : array_map('intval', array_values($size)), 'av_drift_ms' => $rules['av_drift_ms']]
-            + $kept + ['fps' => null, 'frames' => null, 'codec' => null, 'pixel_format' => null, 'sar' => null];
+            + $kept + ['fps' => $sand ? (int) $rules['fps'] : null, 'frames' => null, 'codec' => $sand ? (string) $rules['codec'] : null, 'pixel_format' => null, 'sar' => null];
     }
 
     /**
      * @param  array<string, mixed>  $reference  MotoClipVideo3DService::reference()['reference']: the approved motion reference render of the shot as read now
+     * @param  bool  $report  true under a plan of MotoClipPlan 3.3.0: the pin also holds the hash of the capture report the export recorded (report_sha256, null when it recorded none), so the hash of the clip, its request and the check before it is sent all stand on the report that was read; false keeps the pin of the earlier plans as it was
      * @return array<string, mixed> what a video_3d clip pins of its source video: the render, the shot, the 3D plan and model it was exported from, its file with its hash and what was recorded of it (length, size, frame rate, frames)
      */
-    private static function sourceVideoPin(array $reference): array
+    private static function sourceVideoPin(array $reference, string $sendAs = 'source_video', bool $report = false): array
     {
         return [
-            'send_as' => 'source_video',
+            'send_as' => $sendAs,
             'kind' => 'motion_reference',
             'render_id' => (string) $reference['render_id'],
             'shot_id' => (string) $reference['shot_id'],
@@ -924,16 +1039,65 @@ final class MotoClipPlanBuilder
             'height' => (int) $reference['height'],
             'fps' => is_int($reference['fps'] ?? null) ? $reference['fps'] : null,
             'frames' => is_int($reference['frames'] ?? null) ? $reference['frames'] : null,
+        ] + ($report ? ['report_sha256' => is_string($reference['report_sha256'] ?? null) ? $reference['report_sha256'] : null] : []);
+    }
+
+    /**
+     * @param  array<string, mixed>  $render  capability()['render'] of a video_3d clip, or the render a clip or a prompt run pinned (mode, transport, adapter, duration_ms)
+     * @param  int  $content  the length of the content of the shot (T) in milliseconds
+     * @return ?int R — the planned length in milliseconds of the reference video the render sends, the one value the plan and the video prompt both read: for MAGI-2 over sandGenerations the length of the file asked for (G), the source prepared to it with its last frame held; for Omni over interactions with the reference video body the length of the content (T), the approved source sent as it is; null for a render that sends no reference video — an edit, images alone or one that is not planned
+     */
+    public static function referenceVideoDuration(array $render, int $content): ?int
+    {
+        if (($render['mode'] ?? null) !== MotoContract::REFERENCE_TO_VIDEO) {
+            return null;
+        }
+
+        return match ([$render['transport'] ?? null, $render['adapter'] ?? null]) {
+            [VideoModelRegistry::SAND_GENERATIONS, SandMagiVideoClient::PAYLOAD_VERSION] => is_int($render['duration_ms'] ?? null) ? $render['duration_ms'] : null,
+            [VideoModelRegistry::INTERACTIONS, GeminiOmniVideoClient::REFERENCE_VIDEO_PAYLOAD_VERSION] => $content,
+            default => null,
+        };
+    }
+
+    /**
+     * @param  ?array{render_id: string, sha256: string}  $source  the approved 3D source video of a reference video clip, null when the shot has none to send
+     * @param  int  $sent  the planned length of the reference video sent (R, referenceVideoDuration()) in milliseconds
+     * @param  int  $content  the length of the content of the shot (T) in milliseconds
+     * @param  array{start_ms: int, duration_ms: int}  $used  the part of the file the film keeps, as planned
+     * @return array{send_as: string, source: ?array{render_id: string, sha256: string}, duration_ms: int, motion: array{start_ms: int, end_ms: int}, hold_ms: int, used: array{start_ms: int, duration_ms: int}} the reference video the model is sent, as planned and as the video prompt of the thirteenth input is told it: made from the source video it names, R long, its motion from 0 to the end of the content as it was exported — never moved, sped up or stretched — and its last frame held for what R has beyond the content (none when the source goes as it is); the film keeps the part planned
+     */
+    public static function referenceVideo(?array $source, int $sent, int $content, array $used): array
+    {
+        return [
+            'send_as' => self::REFERENCE_VIDEO,
+            'source' => $source === null ? null : ['render_id' => (string) $source['render_id'], 'sha256' => (string) $source['sha256']],
+            'duration_ms' => $sent,
+            'motion' => ['start_ms' => 0, 'end_ms' => $content],
+            'hold_ms' => max(0, $sent - $content),
+            'used' => $used,
         ];
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $media  MotoClipPlanService::media()
+     * @return list<int> the frame rates Omni editing takes of a source video (interactions edit source_fps), the first the one pinned when the source video has none of them; empty when the rule is not a list of positive whole numbers
+     */
+    private static function editFrameRates(array $media): array
+    {
+        $rates = $media['interactions']['edit']['source_fps'] ?? null;
+
+        return is_array($rates) && $rates !== [] && array_is_list($rates) && array_filter($rates, static fn (mixed $rate): bool => ! is_int($rate) || $rate < 1) === [] ? $rates : [];
     }
 
     /**
      * @param  array{reference?: ?array<string, mixed>, blocked?: ?array{code: string, message: string}}  $video  MotoClipVideo3DService::reference() of the shot
      * @param  ?array<string, mixed>  $pin  sourceVideoPin() of it
      * @param  ?array<string, mixed>  $policy  the media policy of the clip, with its source_video checks
-     * @return ?array{code: string, message: string} why the source video of a video_3d clip cannot be sent: no approved motion reference, one whose plan or model is no longer approved or valid, its file missing or changed, or a video the pinned media policy does not take (sourceVideoProblem())
+     * @param  array<string, array<string, mixed>>  $media  MotoClipPlanService::media()
+     * @return ?array{code: string, message: string} why the source video of a video_3d clip cannot be sent: no approved motion reference, one whose plan or model is no longer approved or valid, its file missing or changed, a frame rate Omni editing does not take (editFrameRates()), or a video the pinned media policy does not take (sourceVideoProblem())
      */
-    private static function sourceVideoBlocked(string $subject, array $video, ?array $pin, ?array $policy): ?array
+    private static function sourceVideoBlocked(string $subject, array $video, ?array $pin, ?array $policy, array $media): ?array
     {
         if (is_array($video['blocked'] ?? null)) {
             return ['code' => (string) $video['blocked']['code'], 'message' => (string) $video['blocked']['message']];
@@ -945,6 +1109,12 @@ final class MotoClipPlanBuilder
 
         if ($policy === null) {
             return null;
+        }
+
+        $rates = self::editFrameRates($media);
+
+        if (($policy['source_video']['version'] ?? null) === self::SOURCE_VIDEO_POLICY && ! in_array($pin['fps'] ?? null, $rates, true)) {
+            return ['code' => 'motion_reference_media', 'message' => sprintf('%s: Video tham chiếu chuyển động có nhịp khung %s fps, Omni sửa video nhận %s fps — không gửi.', $subject, is_int($pin['fps'] ?? null) ? (string) $pin['fps'] : 'không rõ', implode(' hoặc ', $rates))];
         }
 
         $problem = self::sourceVideoProblem($policy, $pin);
@@ -976,8 +1146,8 @@ final class MotoClipPlanBuilder
             $duration === null => 'không ghi thời lượng',
             $duration > (int) $rules['max_duration_ms'] => sprintf('dài %d ms, vượt %d ms model sửa được', $duration, (int) $rules['max_duration_ms']),
             abs($duration - (int) $rules['duration_ms']) > (int) $rules['duration_tolerance_ms'] => sprintf('dài %d ms, nội dung của shot là %d ms (±%d ms)', $duration, (int) $rules['duration_ms'], (int) $rules['duration_tolerance_ms']),
-            $size !== array_map('intval', (array) $rules['size']) => sprintf('có kích thước %s×%s, yêu cầu %d×%d', (string) ($size[0] ?? '?'), (string) ($size[1] ?? '?'), (int) $rules['size'][0], (int) $rules['size'][1]),
-            $fps !== (int) $rules['fps'] => sprintf('có nhịp khung %s fps, yêu cầu %d fps', $fps === null ? 'không rõ' : (string) $fps, (int) $rules['fps']),
+            $rules['size'] !== null && $size !== array_map('intval', (array) $rules['size']) => sprintf('có kích thước %s×%s, yêu cầu %d×%d', (string) ($size[0] ?? '?'), (string) ($size[1] ?? '?'), (int) $rules['size'][0], (int) $rules['size'][1]),
+            $rules['fps'] !== null && $fps !== (int) $rules['fps'] => sprintf('có nhịp khung %s fps, yêu cầu %d fps', $fps === null ? 'không rõ' : (string) $fps, (int) $rules['fps']),
             $mime !== $rules['mime'] => sprintf('là %s, yêu cầu %s', is_string($mime) ? $mime : 'không rõ', (string) $rules['mime']),
             default => null,
         };

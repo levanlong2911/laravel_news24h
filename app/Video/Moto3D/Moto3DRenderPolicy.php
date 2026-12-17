@@ -7,19 +7,6 @@ namespace App\Video\Moto3D;
 use InvalidArgumentException;
 use RuntimeException;
 
-/**
- * The render policy of the 3D checks as released (Moto3DRenderPolicy-1.2.0.json; 1.0.0 and 1.1.0 kept as released): how a
- * problem is treated when a shot is
- * planned, checked and rendered. The 3D video is a motion reference: in the mode reference_readable (the default of the
- * code planner and the batch) an error whose code the policy lists as a warning is kept as a warning with its evidence
- * and the shot is planned and rendered anyway; every other error blocks (schema or structure, a pinned asset, a technical
- * render failure, a step with no performed motion, a wrong model or part), and so does a problem of a mandatory
- * visibility requirement of the source whatever its code (the block class content: mandatory()) and a contact an action
- * needs to be performed (the block class action_contact: requiredContact()). In the mode strict
- * nothing changes: every error refuses. Step times, events and actors never move. Readable references may adjust a camera path/azimuth with
- * explicit evidence; reference_relaxed keeps the source camera numbers. A plan pins the file by
- * id, version, sha256 and mode (pin()); the JS runtime reads the same document by the same keys.
- */
 final class Moto3DRenderPolicy
 {
     public const FILE = 'resources/ai/moto/3d/Moto3DRenderPolicy-1.2.0.json';
@@ -119,7 +106,6 @@ final class Moto3DRenderPolicy
         return self::load()['warnings'][$code] ?? null;
     }
 
-    /** Explicit mode overrides; structural, source-event and pin checks have no overrides. */
     private static function modeRule(string $code, string $mode): ?array
     {
         foreach ((array) (self::document()['modes'][$mode]['warning_overrides'] ?? []) as $rule) {
@@ -238,11 +224,6 @@ final class Moto3DRenderPolicy
     }
 
     /**
-     * The problems as a mode treats them. Strict: unchanged. Relaxed: an error whose code the policy lists — and that is
-     * not the problem of a mandatory requirement (mandatory()) nor a contact an action needs (requiredContact()) — becomes a warning, its code the policy code (as) when the rule gives one, with what the policy did under the key policy (id,
-     * mode, class, was: the code it came with, and speed_factor for a compressed action); every other problem is kept as
-     * it is, an error still blocking.
-     *
      * @param  list<array<string, mixed>>  $problems
      * @return list<array<string, mixed>>
      */

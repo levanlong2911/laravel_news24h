@@ -5,11 +5,16 @@ namespace App\Console\Commands;
 use App\Enums\DesignImageStatus;
 use App\Models\VideoArtifact;
 use App\Models\VideoDesignImage;
+use App\Repositories\Interfaces\VideoArtifactRepositoryInterface;
 use App\Services\Video\LocationSourceService;
+use App\Services\Video\MotoClipPlanService;
+use App\Services\Video\MotoClipVideo3DService;
 use App\Video\Media\FfmpegRunner;
 use App\Video\Media\GeminiOmniVideoClient;
 use App\Video\Media\MediaProbe;
 use App\Video\Media\VideoModelRegistry;
+use App\Video\Moto\MotoClipPlanBuilder;
+use App\Video\Moto\MotoContract;
 use App\Video\Render\Video\SceneClipDispatchService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Storage;
@@ -39,6 +44,17 @@ class VideoProbeOmni extends Command
     /** @var list<string> */
     private const RESUMABLE = [self::SUBMITTED, self::POLL_STOPPED, self::DOWNLOAD_FAILED];
 
+    /** @var list<string> the keys under which an answer of the provider gives a temporary address of a file; a record of a run keeps none of them */
+    private const TEMPORARY_URIS = ['uri', 'video_uri', 'downloadUri', 'download_uri'];
+
+    /** @var array<string, string> by pattern, what a string of an answer of the provider keeps in place of a temporary address or a credential: the scheme and the host of an address, the name of a parameter or a header, never its value */
+    private const SECRETS = [
+        '~\b((?:https?|gs)://[^/\s"\'<>?#]+)[^\s"\'<>]*~i' => '$1/[da luoc dia chi tam]',
+        '~\b(key|api_key|access_token|token|signature|x-goog-signature|x-goog-credential|upload_id)=[^\s&"\'<>]+~i' => '$1=[da luoc]',
+        '~\b(Bearer|x-goog-api-key:?)\s+[^\s"\',;<>]+~i' => '$1 [da luoc]',
+        '~\bAIza[0-9A-Za-z_\-]{35}~' => '[da luoc khoa]',
+    ];
+
     /** @var list<string> */
     private const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp'];
 
@@ -67,6 +83,7 @@ class VideoProbeOmni extends Command
         {--save-sent : Luu ban anh se gui API ra dia de duyet bang mat; khong gui gi}
         {--extend-from= : Ho so luot nguon da do xong; gui Extend tu interaction cua no}
         {--frame-from= : Ho so luot nguon da do xong; them khung cuoi cua video nguon lam anh tham chieu}
+        {--shot= : Shot (SCnn_SHnn) cua --project: gui Video tham chieu 3D da chon cua shot cung cac anh da chon theo dung thu tu de tao video moi; can --group=scene_clip, --model, --task=reference_to_video, --duration}
         {--poll-seconds=5 : Khoang cach giua hai lan hoi trang thai file}
         {--poll-limit=120 : So lan hoi toi da truoc khi dung}';
 
@@ -76,6 +93,10 @@ class VideoProbeOmni extends Command
     {
         if ((string) $this->option('resume') !== '') {
             return $this->resume($client, $probe, (string) $this->option('resume'));
+        }
+
+        if ((string) $this->option('shot') !== '') {
+            return $this->shotRun($client, $registry, $probe);
         }
 
         [$entry, $settings, $problem] = $this->settings($registry);
@@ -254,37 +275,397 @@ class VideoProbeOmni extends Command
                 return self::FAILURE;
             }
 
-            $startedAt = microtime(true);
-            $submit = $client->submit($entry, $payload);
-            $record['submit_seconds'] = round(microtime(true) - $startedAt, 1);
-            $record['submit'] = $this->plain($submit);
-            $record['interaction_id'] = is_string($submit['response']['id'] ?? null) ? $submit['response']['id'] : null;
-            $record['status'] = match (true) {
-                $submit['ok'] => self::SUBMITTED,
-                $submit['ambiguous'] => self::AMBIGUOUS,
-                default => self::SUBMIT_FAILED,
-            };
-
-            if (! $this->write($file, $record)) {
-                $this->error('Da gui nhung KHONG ghi duoc ho so '.$file.'. Ket qua: '.json_encode($record['submit'], JSON_UNESCAPED_SLASHES)
-                    .' — giu dong nay, khong gui lai.');
-
-                return self::FAILURE;
-            }
-
-            $this->line('Ho so: '.$file);
-
-            if (! $submit['ok']) {
-                $this->error(($submit['ambiguous'] ? 'KET QUA CHUA RO — khong gui lai, kiem tra tay. ' : 'Gui that bai: ').$submit['error']);
-
-                return self::FAILURE;
-            }
-
-            return $this->collect($client, $probe, $entry, $file, $record);
+            return $this->submitRecorded($client, $probe, $entry, $payload, $file, $record);
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $entry
+     * @param  array<string, mixed>  $payload  the body sent once
+     * @param  array<string, mixed>  $record  the record of the run, already written as submitting
+     * @return int the one paid request of a run: sent once, its answer written to the record before anything else, then polled, downloaded and measured (collect()); an answer that is not clear is never sent again
+     */
+    private function submitRecorded(GeminiOmniVideoClient $client, MediaProbe $probe, array $entry, array $payload, string $file, array $record): int
+    {
+        $startedAt = microtime(true);
+        $submit = $client->submit($entry, $payload);
+        $record['submit_seconds'] = round(microtime(true) - $startedAt, 1);
+        $record['submit'] = $this->plain($submit);
+        $record['interaction_id'] = is_string($submit['response']['id'] ?? null) ? $submit['response']['id'] : null;
+        $record['status'] = match (true) {
+            $submit['ok'] => self::SUBMITTED,
+            $submit['ambiguous'] => self::AMBIGUOUS,
+            default => self::SUBMIT_FAILED,
+        };
+
+        if (! $this->write($file, $record)) {
+            $this->error('Da gui nhung KHONG ghi duoc ho so '.$file.'. Ket qua: '.json_encode($record['submit'], JSON_UNESCAPED_SLASHES)
+                .' — giu dong nay, khong gui lai.');
+
+            return self::FAILURE;
+        }
+
+        $this->line('Ho so: '.$file);
+
+        if (! $submit['ok']) {
+            $this->error(($submit['ambiguous'] ? 'KET QUA CHUA RO — khong gui lai, kiem tra tay. ' : 'Gui that bai: ').$record['submit']['error']);
+
+            return self::FAILURE;
+        }
+
+        return $this->collect($client, $probe, $entry, $file, $record);
+    }
+
+    /**
+     * @return int the run of --shot: one new Omni video made from the 3D motion reference video the shot chose and the reference images it chose, in their order (GeminiOmniVideoClient::REFERENCE_VIDEO_PAYLOAD_VERSION). Without --send nothing is uploaded: it prints what would be sent and the hash to approve. With --send and the approved hash the source is read strictly again, the video goes up through the Files API, the body is compared with what was approved, and one request is sent
+     */
+    private function shotRun(GeminiOmniVideoClient $client, VideoModelRegistry $registry, MediaProbe $probe): int
+    {
+        $projectId = (string) $this->option('project');
+        $shotId = (string) $this->option('shot');
+
+        foreach (['extend-from', 'frame-from'] as $option) {
+            if ((string) $this->option($option) !== '') {
+                $this->error('--shot khong di cung --'.$option.' — chua gui gi.');
+
+                return self::FAILURE;
+            }
+        }
+
+        if ($projectId === '' || (string) $this->option('model') === '' || (string) $this->option('group') !== SceneClipDispatchService::TASK
+            || (string) $this->option('task') !== MotoContract::REFERENCE_TO_VIDEO || (string) $this->option('duration') === '') {
+            $this->error('--shot can --project, --group='.SceneClipDispatchService::TASK.', --model, --task='.MotoContract::REFERENCE_TO_VIDEO.' va --duration ghi ro — khong lay mac dinh, chua gui gi.');
+
+            return self::FAILURE;
+        }
+
+        [$entry, $settings, $problem] = $this->settings($registry);
+        $promptFile = (string) $this->option('prompt-file');
+        $prompt = is_file($promptFile) ? trim((string) file_get_contents($promptFile)) : '';
+        $problem ??= $prompt === '' ? 'Can --prompt-file tro toi mot file prompt khong rong.' : null;
+
+        if ($problem !== null) {
+            $this->error($problem);
+
+            return self::FAILURE;
+        }
+
+        $generated = (int) $settings['expected']['duration_ms'];
+        [$source, $problem] = $this->shotSource($projectId, $shotId, $entry, $generated, $probe);
+
+        if ($problem !== null) {
+            $this->error($problem.' — chua gui gi.');
+
+            return self::FAILURE;
+        }
+
+        $images = $source['images'];
+        $video = $source['video'];
+        $sentBytes = array_sum(array_map(static fn (array $image): int => (int) $image['sent']['bytes'], $images));
+        $approved = [
+            'version' => GeminiOmniVideoClient::REFERENCE_VIDEO_PAYLOAD_VERSION,
+            'project_id' => $projectId,
+            'shot_id' => $shotId,
+            'source_video' => ['render_id' => $video['render_id'], 'report_sha256' => $video['report_sha256'], 'sha256' => $video['sha256'], 'sent_sha256' => $video['sha256'], 'bytes' => $video['bytes'], 'mime' => $video['mime']],
+            'images' => array_map(static fn (array $image): array => ['position' => $image['order'], 'artifact_id' => $image['artifact_id'], 'kind' => $image['kind'], 'role' => $image['role'], 'usage' => $image['usage'], 'target' => $image['target'], 'sha256' => $image['original']['sha256'], 'sent_sha256' => $image['sent']['sha256'], 'sent_mime' => $image['sent']['mime']], $images),
+            'prompt' => $prompt,
+            'model' => $entry['model'],
+            'api_version' => $entry['api_version'],
+            'task' => $settings['task'],
+            'timing' => $source['timing'],
+            'aspect_ratio' => $settings['aspect_ratio'],
+            'resolution' => $settings['resolution'],
+            'response_duration' => $settings['duration'],
+            'audio_policy' => $source['audio_policy'],
+        ];
+        $requestHash = hash('sha256', (string) json_encode($approved, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        $seconds = intdiv($generated, 1000);
+        $summary = [
+            'group' => $settings['group'],
+            'model' => $entry['model'],
+            'model_id' => $entry['id'],
+            'api_version' => $entry['api_version'],
+            'endpoint' => 'POST '.config('video.gemini.base_url').'/'.$entry['api_version'].'/'.VideoModelRegistry::INTERACTIONS,
+            'mode' => 'reference_video',
+            'payload_version' => GeminiOmniVideoClient::REFERENCE_VIDEO_PAYLOAD_VERSION,
+            'task' => $settings['task'],
+            'task_sent' => true,
+            'store' => true,
+            'shot' => ['project_id' => $projectId, 'shot_id' => $shotId],
+            'source_video' => $approved['source_video'] + ['measured' => $video['measured'], 'delivery' => GeminiOmniVideoClient::VIDEO_FILES_API],
+            'timing' => $source['timing'],
+            'output' => ['type' => 'video', 'aspect_ratio' => $settings['aspect_ratio'], 'resolution' => $settings['resolution'], 'duration' => $settings['duration'], 'delivery' => 'uri'],
+            'expected' => $settings['expected'],
+            'images' => array_map(static fn (array $image): array => array_diff_key($image, ['base64' => true, 'mime' => true]), $images),
+            'reference_policy' => (array) config('video.omni.reference'),
+            'sent_image_bytes' => $sentBytes,
+            'audio_policy' => $source['audio_policy'],
+            'prompt' => $prompt,
+            'estimate' => $this->estimate($entry, $settings['resolution'], $seconds, false),
+            'approved' => array_diff_key($approved, ['prompt' => true]),
+            'request_sha256' => $requestHash,
+        ];
+
+        $this->line((string) json_encode($summary, self::JSON_FLAGS));
+        $this->line(sprintf('Model %s · %s · %s · task %s · shot %s', $entry['id'], $settings['aspect_ratio'], $settings['resolution'], $settings['task'], $shotId));
+        $this->line(sprintf('  T (noi dung) %d ms · R (video tham chieu thuc gui) %d ms, do duoc %d ms, khong dem · G (yeu cau tao) %d ms · dung trong phim [0, %d) ms',
+            $source['timing']['content_ms'], $source['timing']['reference_ms'], (int) $video['measured']['duration_ms'], $generated, $source['timing']['content_ms']));
+        $this->line(sprintf('  Video: luot 3D %s, %s, %.2f MB, sha256 %s, bao cao 3D %s', substr((string) $video['render_id'], 0, 8), $video['mime'], $video['bytes'] / 1048576, $video['sha256'], (string) $video['report_sha256']));
+
+        foreach ($images as $image) {
+            $this->line(sprintf('  Image %d: %s · %s%s (%s) goc %s %.2f MB -> gui %dx%d %s %.2f MB, %s',
+                $image['order'] + 1, $image['kind'], $image['role'], $image['target'] === null ? '' : ' · '.json_encode($image['target'], JSON_UNESCAPED_UNICODE), $image['artifact_id'],
+                $image['original']['mime'], $image['original']['bytes'] / 1048576, (int) $image['sent']['width'], (int) $image['sent']['height'], $image['sent']['mime'], $image['sent']['bytes'] / 1048576,
+                ($image['transform']['type'] ?? 'none') === 'none' ? 'giu nguyen' : 'thu nho/nen JPEG, khong crop'));
+        }
+
+        $summary['estimate']['usd'] === null
+            ? $this->warn('Chi phi: '.$summary['estimate']['basis'].'.')
+            : $this->warn(sprintf('Chi phi phan video uoc tinh ~ $%.3f (%s); chua gom phi dau vao.', $summary['estimate']['usd'], $summary['estimate']['basis']));
+
+        if ($this->option('save-sent') && ! $this->saveSent($images)) {
+            return self::FAILURE;
+        }
+
+        if (! $this->option('send')) {
+            $this->info('Chi xem truoc — chua upload, chua gui gi. Gui that: them --send --expect='.$requestHash);
+
+            return self::SUCCESS;
+        }
+
+        if (! hash_equals($requestHash, (string) $this->option('expect'))) {
+            $this->error('--expect khong khop ma duyet cua luot vua dung — chua upload, chua gui gi. Chay lai khong --send de xem ban hien tai.');
+
+            return self::FAILURE;
+        }
+
+        $lock = $this->lock($requestHash);
+
+        if ($lock === null) {
+            $this->error('Dang co tien trinh khac gui cung request nay, hoac khong tao duoc khoa — chua gui gi.');
+
+            return self::FAILURE;
+        }
+
+        try {
+            $blocker = $this->earlierRun($requestHash);
+
+            if ($blocker !== null) {
+                $this->error($blocker);
+
+                return self::FAILURE;
+            }
+
+            $references = app(MotoClipVideo3DService::class);
+            $refusal = $references->refusal($projectId, $shotId, $video['pin']);
+
+            if ($refusal !== null) {
+                $this->error($refusal['message'].' — chua upload, chua gui gi.');
+
+                return self::FAILURE;
+            }
+
+            $bytes = $references->pinnedBytes($video['pin'])['bytes'];
+            $file = $this->recordPath();
+            $record = [
+                'captured_at' => now()->toIso8601String(),
+                'status' => self::SUBMITTING,
+                'video_path' => trim((string) config('video.omni.canary_path'), '/').'/'.basename($file, '.json').'.mp4',
+                'request' => $summary,
+            ];
+
+            if (! $this->write($file, $record)) {
+                $this->error('Khong ghi duoc ho so luot thu '.$file.' — chua gui gi.');
+
+                return self::FAILURE;
+            }
+
+            $files = (array) config('video.omni.files');
+            $uploaded = $client->uploadVideo($entry, $bytes, (string) $video['mime'], 'moto-3d-reference-'.$video['render_id']);
+            $active = $uploaded['ok']
+                ? $client->waitForActive($entry, (string) $uploaded['name'], (int) ($files['active_timeout_seconds'] ?? 300), (int) ($files['poll_interval_ms'] ?? 2000), (int) ($files['expiry_margin_seconds'] ?? 600))
+                : $uploaded;
+            $record['upload'] = self::plain(['ok' => (bool) $active['ok'], 'name' => $uploaded['name'] ?? null, 'state' => $active['state'] ?? null, 'expires_at' => $active['expires_at'] ?? null, 'code' => $active['code'] ?? null, 'error' => $active['error'] ?? null]);
+            $payload = $active['ok'] ? GeminiOmniVideoClient::referenceVideoPayload($entry, ['mime' => (string) $video['mime'], 'uri' => (string) $active['uri']], array_map(static fn (array $image): array => ['mime' => $image['mime'], 'base64' => $image['base64']], $images), $prompt,
+                ['aspect_ratio' => $settings['aspect_ratio'], 'resolution' => $settings['resolution'], 'duration' => (string) $settings['duration']], $settings['task']) : null;
+            $mismatch = $payload === null ? 'Files API khong nhan video tham chieu: '.$record['upload']['error'] : self::payloadProblem($payload, $approved);
+
+            if ($mismatch !== null) {
+                $record['status'] = self::SUBMIT_FAILED;
+                $record['submit'] = ['ok' => false, 'ambiguous' => false, 'error' => $mismatch];
+                $this->save($file, $record);
+                $this->error($mismatch.' — chua tao tac vu nao, khong phat sinh phi video. Ho so: '.$file);
+
+                return self::FAILURE;
+            }
+
+            $this->save($file, $record);
+
+            return $this->submitRecorded($client, $probe, $entry, $payload, $file, $record);
+        } catch (\RuntimeException $e) {
+            $this->error($e->getMessage());
+
+            return self::FAILURE;
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $entry  the registry entry of the model
+     * @param  int  $generated  the length the request asks for (G), in ms
+     * @return array{0: ?array{video: array<string, mixed>, images: list<array<string, mixed>>, timing: array{content_ms: int, reference_ms: int, generated_ms: int}, audio_policy: string}, 1: ?string} what the shot sends as its settings and its clip plan stand now — the 3D motion reference video it chose, read and measured, with the hash of its capture report, and the reference images it chose in their order — or why it cannot be sent: the shot is not in the plan or is not made from a 3D video, its reference or its images are blocked, --artifact names another list, the file does not pass the rules of an Omni reference video (referenceVideoProblem()), or an image cannot be read
+     */
+    private function shotSource(string $projectId, string $shotId, array $entry, int $generated, MediaProbe $probe): array
+    {
+        try {
+            $preview = app(MotoClipPlanService::class)->preview($projectId);
+        } catch (\RuntimeException $e) {
+            return [null, 'Khong doc duoc ke hoach clip cua du an: '.$e->getMessage()];
+        }
+
+        $clip = collect((array) $preview['plan']['clips'])->firstWhere('shot_id', $shotId);
+        $input = (array) ($preview['inputs'][$shotId] ?? []);
+        $reference = $input['video_3d']['reference'] ?? null;
+
+        if (! is_array($clip) || ! array_key_exists('video_3d', $input)) {
+            return [null, 'Shot '.$shotId.' khong co trong ke hoach clip, hoac thiet lap cua shot khong lam clip tu Video tham chieu 3D'];
+        }
+
+        if (is_array($input['video_3d']['blocked'] ?? null) || ! is_array($reference)) {
+            return [null, (string) ($input['video_3d']['blocked']['message'] ?? 'Shot '.$shotId.' chua chon Video tham chieu chuyen dong da duyet')];
+        }
+
+        if (is_array($input['blocked'] ?? null)) {
+            return [null, (string) $input['blocked']['message']];
+        }
+
+        $planned = array_values((array) ($input['images'] ?? []));
+        $ids = array_map(static fn (array $image): string => (string) $image['artifact_id'], $planned);
+        $given = array_values(array_filter(array_map('trim', (array) $this->option('artifact')), static fn (string $id): bool => $id !== ''));
+        [$fewest, $most] = self::TASK_IMAGES[MotoContract::REFERENCE_TO_VIDEO];
+        $most = min($most, (int) $entry['controls']['max_reference_images']);
+
+        if ($given !== [] && $given !== $ids) {
+            return [null, '--artifact khong khop cac anh da chon cua shot theo dung thu tu ('.implode(', ', $ids).')'];
+        }
+
+        if (count($ids) < $fewest || count($ids) > $most) {
+            return [null, sprintf('Shot %s gui %d anh tham chieu, model nhan tu %d den %d anh — khong anh nao bi bo tu dong', $shotId, count($ids), $fewest, $most)];
+        }
+
+        $references = app(MotoClipVideo3DService::class);
+        $pin = array_intersect_key($reference, array_flip(['render_id', 'plan', 'model', 'artifact'])) + ['report_sha256' => $reference['report_sha256'] ?? null];
+
+        try {
+            $file = $references->pinnedBytes($pin);
+        } catch (\RuntimeException $e) {
+            return [null, $e->getMessage()];
+        }
+
+        $measured = $probe->inspect($file['local_path']);
+        $content = (int) $clip['content_duration_ms'];
+        $problem = self::referenceVideoProblem((array) config('video.omni.reference_video'), $content, $generated, $measured['ok'] ? (int) $measured['duration_ms'] : null, (string) $reference['artifact']['mime']);
+
+        if ($problem !== null) {
+            return [null, 'Shot '.$shotId.': Video tham chieu chuyen dong '.$problem];
+        }
+
+        $artifacts = app(VideoArtifactRepositoryInterface::class)->findOwnedArtifactsByIds($projectId, $ids)->keyBy(static fn (VideoArtifact $artifact): string => (string) $artifact->id);
+        $images = [];
+
+        foreach ($planned as $order => $row) {
+            $artifact = $artifacts->get((string) $row['artifact_id']);
+
+            if ($artifact === null || ! hash_equals((string) $row['sha256'], (string) $artifact->sha256)) {
+                return [null, 'Anh '.$row['artifact_id'].' cua shot khong con thuoc du an hoac khac hash da chon'];
+            }
+
+            [$image, $problem] = $this->sentImage($artifact, $order, ['kind' => (string) $row['kind'], 'artifact_id' => (string) $artifact->id, 'image_code' => $row['image_code'] ?? null, 'role' => (string) ($row['role'] ?? ''), 'usage' => (string) ($row['usage'] ?? ''), 'target' => $row['target'] ?? null]);
+
+            if ($problem !== null) {
+                return [null, $problem];
+            }
+
+            $images[] = $image;
+        }
+
+        return [[
+            'video' => [
+                'render_id' => (string) $reference['render_id'],
+                'report_sha256' => $reference['report_sha256'] ?? null,
+                'sha256' => (string) $reference['artifact']['sha256'],
+                'bytes' => strlen($file['bytes']),
+                'mime' => (string) $reference['artifact']['mime'],
+                'measured' => array_intersect_key($measured, array_flip(['duration_ms', 'width', 'height', 'video_count', 'audio_count'])),
+                'pin' => $pin,
+            ],
+            'images' => $images,
+            'timing' => ['content_ms' => $content, 'reference_ms' => $content, 'generated_ms' => $generated],
+            'audio_policy' => (string) $clip['audio_policy'],
+        ], null];
+    }
+
+    /**
+     * @param  array{max_source_ms?: int, source_duration_tolerance_ms?: int, source_mime?: string}  $rules  video.omni.reference_video
+     * @param  int  $content  the length of the approved content of the shot (T), which is the planned length of the reference video sent as it is (R = T), in ms
+     * @param  int  $generated  the length of the new video asked for (G), in ms
+     * @param  ?int  $measured  the length ffprobe measures of the file, null when it could not be measured
+     * @return ?string why Omni is not sent the file as a reference video: rules that are not configured, content longer than the video asked for, or what MotoClipPlanBuilder::sourceVideoProblem() finds — a file that is not measured, longer than the most Omni takes of a reference video (never widened by the tolerance), off the content beyond the tolerance, or of another type; null when it is sent as it is, never padded and never cut
+     */
+    public static function referenceVideoProblem(array $rules, int $content, int $generated, ?int $measured, ?string $mime): ?string
+    {
+        if (! is_int($rules['max_source_ms'] ?? null) || ! is_int($rules['source_duration_tolerance_ms'] ?? null) || ! is_string($rules['source_mime'] ?? null)) {
+            return 'chua co quy tac video tham chieu cua Omni (video.omni.reference_video)';
+        }
+
+        if ($content < 1 || $content > $generated) {
+            return sprintf('co noi dung %d ms, dai hon video %d ms yeu cau tao', $content, $generated);
+        }
+
+        if ($content > $rules['max_source_ms']) {
+            return sprintf('co noi dung %d ms, vuot %d ms Omni nhan cua mot video tham chieu — khong cat mat hanh dong', $content, $rules['max_source_ms']);
+        }
+
+        return MotoClipPlanBuilder::sourceVideoProblem(['source_video' => ['duration_ms' => $content, 'duration_tolerance_ms' => $rules['source_duration_tolerance_ms'], 'max_duration_ms' => $rules['max_source_ms'], 'size' => null, 'fps' => null, 'mime' => $rules['source_mime']]],
+            ['duration_ms' => $measured, 'width' => null, 'height' => null, 'mime' => $mime]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload  the body about to be sent
+     * @param  array<string, mixed>  $approved  what the approved hash covers: the images in their order with the hash of the bytes sent, the prompt, the model, the task, the frame, the resolution and the length asked for
+     * @return ?string what in the body is not what was approved: its parts are not one video by uri, the approved images in their order and one text; an image of other bytes; another prompt, model, task or output; null when the body is the approved request
+     */
+    public static function payloadProblem(array $payload, array $approved): ?string
+    {
+        $parts = array_values((array) ($payload['input'] ?? []));
+        $images = array_values(array_filter($parts, static fn (mixed $part): bool => is_array($part) && ($part['type'] ?? null) === 'image'));
+        $expected = array_values((array) $approved['images']);
+
+        if (array_column($parts, 'type') !== ['video', ...array_fill(0, count($expected), 'image'), 'text'] || ! is_string($parts[0]['uri'] ?? null) || $parts[0]['uri'] === '' || isset($parts[0]['data'])) {
+            return 'Body khong gom dung mot video theo uri, '.count($expected).' anh theo thu tu va mot prompt';
+        }
+
+        foreach ($expected as $index => $image) {
+            if (! hash_equals((string) $image['sent_sha256'], hash('sha256', (string) base64_decode((string) ($images[$index]['data'] ?? ''), true))) || ($images[$index]['mime_type'] ?? null) !== $image['sent_mime']) {
+                return 'Image '.($index + 1).' trong body khong phai ban da duyet';
+            }
+        }
+
+        $format = ['type' => 'video', 'aspect_ratio' => $approved['aspect_ratio'], 'resolution' => $approved['resolution'], 'duration' => $approved['response_duration'], 'delivery' => 'uri'];
+
+        return match (true) {
+            ($parts[count($parts) - 1]['text'] ?? null) !== $approved['prompt'] => 'Prompt trong body khong phai prompt da duyet',
+            ($payload['model'] ?? null) !== $approved['model'] => 'Model trong body khong phai model da duyet',
+            ($payload['generation_config']['video_config']['task'] ?? null) !== $approved['task'] => 'Task trong body khong phai task da duyet',
+            ($payload['response_format'] ?? null) !== $format => 'Khung, do phan giai hoac do dai trong body khong phai ban da duyet',
+            ($parts[0]['mime_type'] ?? null) !== $approved['source_video']['mime'] => 'Loai file video trong body khong phai ban da duyet',
+            default => null,
+        };
     }
 
     private function resume(GeminiOmniVideoClient $client, MediaProbe $probe, string $name): int
@@ -480,7 +861,7 @@ class VideoProbeOmni extends Command
             $final = $poll !== null && ! $poll['ok'] && $poll['done'];
             $record['status'] = $final ? self::DOWNLOAD_FAILED : self::POLL_STOPPED;
             $this->save($file, $record);
-            $this->error(($final ? 'File loi: ' : 'Chua san sang: ').($poll['error'] ?? 'het luot hoi')
+            $this->error(($final ? 'File loi: ' : 'Chua san sang: ').($record['poll']['error'] ?? 'het luot hoi')
                 .' — tiep tuc bang --resume='.basename($file).', khong gui lai.');
 
             return self::FAILURE;
@@ -493,7 +874,7 @@ class VideoProbeOmni extends Command
         if (! $download['ok']) {
             $record['status'] = self::DOWNLOAD_FAILED;
             $this->save($file, $record);
-            $this->error('Tai that bai: '.$download['error'].' — tai lai bang --resume='.basename($file).'.');
+            $this->error('Tai that bai: '.$record['download']['error'].' — tai lai bang --resume='.basename($file).'.');
 
             return self::FAILURE;
         }
@@ -512,7 +893,7 @@ class VideoProbeOmni extends Command
 
         $sourceMs = $record['request']['extend_from']['video_ms'] ?? null;
         $frozen = is_array($record['request']['expected'] ?? null);
-        $record['target'] = self::verdict($measured, $frozen ? array_map('intval', $record['request']['expected']) : self::legacyExpected(), is_int($sourceMs) ? $sourceMs : null)
+        $record['target'] = self::verdict($measured, $frozen ? array_map('intval', $record['request']['expected']) : self::legacyExpected(), is_int($sourceMs) ? $sourceMs : null, is_string($record['request']['audio_policy'] ?? null) ? $record['request']['audio_policy'] : null)
             + ['expected_basis' => $frozen ? 'frozen_with_request' : 'config_for_a_record_that_froze_none'];
         $record['status'] = self::MEASURED;
 
@@ -572,11 +953,13 @@ class VideoProbeOmni extends Command
     /**
      * @param  array<string, mixed>  $measured
      * @param  array<string, int>  $target  the expected values the request froze
+     * @param  ?string  $audioPolicy  the audio policy the request pinned (request.audio_policy of a run of a shot); allow_silent takes a file without an audio stream as it takes one with a stream in step with the picture, while require_audio and a request that pinned none keep the count of the target
      * @return array{met: bool, failures: list<string>, video_ms: ?int, audio_ms: ?int, video_start_ms: ?int, audio_start_ms: ?int,
      *               duration_basis: string, expected: array<string, int>, audio_content: string}
      */
-    public static function verdict(array $measured, array $target, ?int $sourceMs = null): array
+    public static function verdict(array $measured, array $target, ?int $sourceMs = null, ?string $audioPolicy = null): array
     {
+        $silent = $audioPolicy === MotoContract::AUDIO_ALLOW_SILENT && (int) $measured['audio_count'] === 0;
         $failures = [];
         $videoMs = self::streamMs($measured['video'] ?? null);
         $audioMs = self::streamMs($measured['audio'] ?? null);
@@ -615,11 +998,11 @@ class VideoProbeOmni extends Command
         $audioStart = self::startMs($measured['audio'] ?? null);
         $drift = (int) $target['av_drift_tolerance_ms'];
 
-        if ((int) $measured['audio_count'] !== (int) $target['audio_streams']) {
+        if (! $silent && (int) $measured['audio_count'] !== (int) $target['audio_streams']) {
             $failures[] = sprintf('%d luong tieng, muc tieu %d', $measured['audio_count'], $target['audio_streams']);
-        } elseif ($audioMs === null || $videoMs === null || $videoStart === null || $audioStart === null) {
+        } elseif (! $silent && ($audioMs === null || $videoMs === null || $videoStart === null || $audioStart === null)) {
             $failures[] = 'chua xac minh dong bo: thieu thoi diem bat dau hoac thoi luong cua luong hinh hay tieng';
-        } else {
+        } elseif (! $silent) {
             if (abs($audioStart - $videoStart) > $drift) {
                 $failures[] = sprintf('tieng bat dau o %d ms, hinh o %d ms, lech qua %d ms', $audioStart, $videoStart, $drift);
             }
@@ -638,8 +1021,10 @@ class VideoProbeOmni extends Command
             'video_start_ms' => $videoStart,
             'audio_start_ms' => $audioStart,
             'expected' => array_map('intval', $target),
-            'audio_content' => 'unverified: one audio stream proves sound exists, not that it holds no music or speech — listen before approval',
-        ];
+            'audio_content' => $silent
+                ? 'none: the file has no audio stream, which the audio policy allow_silent of the request takes'
+                : 'unverified: one audio stream proves sound exists, not that it holds no music or speech — listen before approval',
+        ] + ($audioPolicy === null ? [] : ['audio_policy' => $audioPolicy]);
     }
 
     private static function streamMs(mixed $stream): ?int
@@ -793,52 +1178,62 @@ class VideoProbeOmni extends Command
                 return [[], "Artifact {$id} khong phai anh DA DUYET dang duoc chon cua {$image->image_code}, cung khong phai anh nen dang chon o Phase 5."];
             }
 
-            $mime = (string) $artifact->mime_type;
-            $disk = Storage::disk((string) $artifact->storage_disk);
-            $bytes = $disk->exists((string) $artifact->storage_path) ? (string) $disk->get((string) $artifact->storage_path) : '';
+            [$sent, $problem] = $this->sentImage($artifact, $order, ['kind' => 'artifact', 'artifact_id' => (string) $artifact->id, 'image_code' => (string) $image->image_code, 'image_type' => (string) $image->image_type, 'chosen_background' => $background]);
 
-            if (! in_array($mime, self::IMAGE_MIMES, true) || $bytes === '' || strlen($bytes) > (int) config('video.omni.max_reference_bytes')) {
-                return [[], "Artifact {$id}: mime {$mime} hoac kich thuoc ".strlen($bytes).' byte ngoai gioi han.'];
+            if ($problem !== null) {
+                return [[], $problem];
             }
 
-            if (! hash_equals((string) $artifact->sha256, hash('sha256', $bytes))) {
-                return [[], "Artifact {$id}: file tren dia khong khop sha256 da ghi."];
-            }
-
-            $sent = GeminiOmniVideoClient::reference($bytes, $mime, (array) config('video.omni.reference'));
-
-            if (! $sent['ok']) {
-                return [[], "Artifact {$id}: khong tao duoc ban gui API — {$sent['error']}."];
-            }
-
-            $images[] = [
-                'order' => $order,
-                'kind' => 'artifact',
-                'artifact_id' => (string) $artifact->id,
-                'image_code' => (string) $image->image_code,
-                'image_type' => (string) $image->image_type,
-                'chosen_background' => $background,
-                'original' => [
-                    'sha256' => (string) $artifact->sha256,
-                    'mime' => $mime,
-                    'bytes' => strlen($bytes),
-                    'width' => $artifact->width,
-                    'height' => $artifact->height,
-                ],
-                'sent' => [
-                    'sha256' => $sent['sent_sha256'],
-                    'mime' => $sent['mime'],
-                    'bytes' => $sent['sent_bytes'],
-                    'width' => $sent['sent_width'],
-                    'height' => $sent['sent_height'],
-                ],
-                'transform' => $sent['transform'],
-                'mime' => (string) $sent['mime'],
-                'base64' => (string) $sent['base64'],
-            ];
+            $images[] = $sent;
         }
 
         return [$images, null];
+    }
+
+    /**
+     * @param  array<string, mixed>  $described  what the run says of the image, written between its order and its files
+     * @return array{0: ?array<string, mixed>, 1: ?string} the image as it is sent — its file read and hashed against the hash recorded, and the copy the API is sent (GeminiOmniVideoClient::reference()) with its hash, size and bytes — or why it cannot be sent
+     */
+    private function sentImage(VideoArtifact $artifact, int $order, array $described): array
+    {
+        $id = (string) $artifact->id;
+        $mime = (string) $artifact->mime_type;
+        $disk = Storage::disk((string) $artifact->storage_disk);
+        $bytes = $disk->exists((string) $artifact->storage_path) ? (string) $disk->get((string) $artifact->storage_path) : '';
+
+        if (! in_array($mime, self::IMAGE_MIMES, true) || $bytes === '' || strlen($bytes) > (int) config('video.omni.max_reference_bytes')) {
+            return [null, "Artifact {$id}: mime {$mime} hoac kich thuoc ".strlen($bytes).' byte ngoai gioi han.'];
+        }
+
+        if (! hash_equals((string) $artifact->sha256, hash('sha256', $bytes))) {
+            return [null, "Artifact {$id}: file tren dia khong khop sha256 da ghi."];
+        }
+
+        $sent = GeminiOmniVideoClient::reference($bytes, $mime, (array) config('video.omni.reference'));
+
+        if (! $sent['ok']) {
+            return [null, "Artifact {$id}: khong tao duoc ban gui API — {$sent['error']}."];
+        }
+
+        return [['order' => $order] + $described + [
+            'original' => [
+                'sha256' => (string) $artifact->sha256,
+                'mime' => $mime,
+                'bytes' => strlen($bytes),
+                'width' => $artifact->width,
+                'height' => $artifact->height,
+            ],
+            'sent' => [
+                'sha256' => $sent['sent_sha256'],
+                'mime' => $sent['mime'],
+                'bytes' => $sent['sent_bytes'],
+                'width' => $sent['sent_width'],
+                'height' => $sent['sent_height'],
+            ],
+            'transform' => $sent['transform'],
+            'mime' => (string) $sent['mime'],
+            'base64' => (string) $sent['base64'],
+        ], null];
     }
 
     /** @return ?string the background whose image a person chose in Phase 5 is this very artifact, as the keyframes read it; null when it is none */
@@ -969,11 +1364,35 @@ class VideoProbeOmni extends Command
     }
 
     /**
-     * @param  array<string, mixed>  $result
-     * @return array<string, mixed>
+     * @param  array<mixed>  $result  an answer of the provider client: of the submit, a poll or the download
+     * @return array<mixed> what the record keeps of it, at every depth: its enums as their values, no temporary address of a file (TEMPORARY_URIS), and every string cleaned of the addresses and credentials it quotes (clean()) — the ids of the task and of the file, the codes, the hashes, the measures and the words of an error stay, and a resumed run asks the provider for the address again
      */
-    private function plain(array $result): array
+    public static function plain(array $result): array
     {
-        return array_map(static fn (mixed $value): mixed => $value instanceof \BackedEnum ? $value->value : $value, $result);
+        $kept = [];
+
+        foreach ($result as $key => $value) {
+            if (in_array($key, self::TEMPORARY_URIS, true) && is_string($value)) {
+                continue;
+            }
+
+            $kept[$key] = match (true) {
+                is_array($value) => self::plain($value),
+                is_string($value) => self::clean($value),
+                $value instanceof \BackedEnum => $value->value,
+                default => $value,
+            };
+        }
+
+        return $kept;
+    }
+
+    /**
+     * @param  string  $text  a string of an answer of the provider, such as its error message
+     * @return string the same string with no temporary address and no credential (SECRETS); the rest of it unchanged
+     */
+    public static function clean(string $text): string
+    {
+        return (string) preg_replace(array_keys(self::SECRETS), array_values(self::SECRETS), $text);
     }
 }

@@ -7,24 +7,18 @@ namespace App\Video\Moto3D;
 use InvalidArgumentException;
 use RuntimeException;
 
-/**
- * The physical library of the 3D execution as released (Moto3DPropCatalog-1.0.0.json, and 1.1.0 for the shots of the
- * film handoff): the props an execution resource may name by prop_id (their parts, points, joints, scale range and
- * deformable part) and, by component type of the environment catalogue, the points and joints of the set components that
- * act (table, jig, lift, machine, screen; cradle and mill in 1.1.0). An execution pins the file by version and sha256 and
- * is read with that release; 1.1.0 only adds entries, every entry of 1.0.0 is the same in it, so an entry is looked up in
- * the newest release. public/assets/js/moto3d/props-builder.js reads the same document and resolves every point with the
- * same arithmetic as propPoints() and componentPoints().
- */
 final class Moto3DPropCatalog
 {
     public const FILE = 'resources/ai/moto/3d/Moto3DPropCatalog-1.0.0.json';
 
-    /** @var string the release the shots of the film handoff pin: 1.0.0 with the study panel, the strip, the cloth gloves, the mill head and the cradle and mill components */
-    public const FILM_FILE = 'resources/ai/moto/3d/Moto3DPropCatalog-1.1.0.json';
+    /** @var string the release the shots of the film handoff pinned before 1.2.0: 1.0.0 with the study panel, the strip, the cloth gloves, the mill head and the cradle and mill components */
+    public const PREVIOUS_FILM_FILE = 'resources/ai/moto/3d/Moto3DPropCatalog-1.1.0.json';
+
+    /** @var string the release the shots of the film handoff pin: 1.1.0 with the charcoal stick */
+    public const FILM_FILE = 'resources/ai/moto/3d/Moto3DPropCatalog-1.2.0.json';
 
     /** @var list<string> every release, oldest first; the last one holds every entry of the others unchanged */
-    public const RELEASES = [self::FILE, self::FILM_FILE];
+    public const RELEASES = [self::FILE, self::PREVIOUS_FILM_FILE, self::FILM_FILE];
 
     public const FORMAT = 'moto-3d-prop-catalog-v1';
 
@@ -103,6 +97,21 @@ final class Moto3DPropCatalog
         return self::loadFile(self::FILM_FILE)['sha256'];
     }
 
+    /**
+     * @param  string  $file  a release of RELEASES
+     * @return string the pin of that release
+     *
+     * @throws InvalidArgumentException when the file is not a release
+     */
+    public static function releaseSha256(string $file): string
+    {
+        if (! in_array($file, self::RELEASES, true)) {
+            throw new InvalidArgumentException("{$file} không phải một bản phát hành của thư viện đạo cụ 3D.");
+        }
+
+        return self::loadFile($file)['sha256'];
+    }
+
     /** @return bool whether the hash is the sha256 of a release */
     public static function knows(mixed $sha256): bool
     {
@@ -177,6 +186,39 @@ final class Moto3DPropCatalog
         }
 
         return $points;
+    }
+
+    /**
+     * @param  string  $point  the working tip of a tool that leaves a line
+     * @return ?float how wide a line the tool leaves with that tip at that scale: the diameter of the end of the part that ends at the tip, null when no round part of the prop ends there
+     */
+    public static function tipWidth(string $id, float $scale = 1.0, string $point = 'tip'): ?float
+    {
+        $prop = self::prop($id);
+        $tip = $prop['points'][$point]['position'] ?? null;
+
+        if (! Moto3DStructure::vec3($tip)) {
+            return null;
+        }
+
+        foreach ((array) ($prop['parts'] ?? []) as $part) {
+            $along = array_search($part['axis'] ?? null, ['x', 'y', 'z'], true);
+
+            if (($part['shape'] ?? null) !== 'cylinder' || $along === false || array_filter((array) ($part['rotation_deg'] ?? [])) !== []) {
+                continue;
+            }
+
+            foreach ([-1 => (float) $part['radius'], 1 => (float) ($part['radius_top'] ?? $part['radius'])] as $side => $radius) {
+                $end = array_map('floatval', (array) $part['position']);
+                $end[$along] += $side * (float) $part['length'] / 2;
+
+                if (max(array_map(static fn (float $a, mixed $b): float => abs($a - (float) $b), $end, $tip)) < 1e-6) {
+                    return 2 * $radius * $scale;
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -457,7 +499,7 @@ final class Moto3DPropCatalog
      * @param  array{0: float, 1: float, 2: float}  $axis  a unit vector
      * @return array{0: float, 1: float, 2: float} the vector turned by degrees about the axis (right hand), exact on multiples of 90
      */
-    private static function rotate(array $vector, array $axis, float $degrees): array
+    public static function rotate(array $vector, array $axis, float $degrees): array
     {
         $trig = Moto3DCoordinates::sinCosDeg($degrees);
         $dot = $axis[0] * $vector[0] + $axis[1] * $vector[1] + $axis[2] * $vector[2];

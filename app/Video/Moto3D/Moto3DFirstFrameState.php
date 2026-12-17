@@ -7,17 +7,6 @@ namespace App\Video\Moto3D;
 use App\Video\Superyacht\Support\CanonicalJson;
 use RuntimeException;
 
-/**
- * The held state at 0 ms an approved shot's `first_frame` states, as the released rules read it
- * (Moto3DFirstFrameRules-1.0.0.json, format moto-3d-first-frame-rules-v1): with the step `action` of
- * Moto3DPlanningRules, the only prose the code planner reads. Only the controlled forms of the rules are read, and only
- * who holds what: no new person, object or action, no event changed, no completed action inferred. Objects are the ids
- * the context gives (parts, props, set objects), matched by their labels as tokens, never read for meaning. A form that
- * links an object to a person without saying it is held gives an undetermined row; a form that places an object says it
- * is not held; a hand side only when the form states it. The held rows are cross-checked against the shot's structured
- * data (absent parts, the parts it does not put off the vehicle, the gear worn at the start) and the state carried in
- * from the shot before; a contradiction is an error, an ambiguity is undetermined.
- */
 final class Moto3DFirstFrameState
 {
     public const FILE = 'resources/ai/moto/3d/Moto3DFirstFrameRules-1.0.0.json';
@@ -82,8 +71,6 @@ final class Moto3DFirstFrameState
     }
 
     /**
-     * Reads who holds what at 0 ms in the first frame of a shot.
-     *
      * @param  array<string, mixed>  $shot  the approved shot: id, first_frame, people, held_parts, absent_parts, continuity_start (detached_parts, protection)
      * @param  array<string, mixed>  $context  pointer (JSON pointer of the shot in the sources, default "/shots/<id>"), people (ids, default the shot's people), parts [{id, name | labels, ref?, detached?}], props [id | {id, labels?, ref?}] (default labels: the id and the words the planning rules name the prop with), set_objects [{id, name | labels, ref?}], continuity_in ({shot_id, parts: [{part_id, parent}], resources?: [{id, parent}]}: the end state of the shot before when the sources link them)
      * @return array{held: list<array{actor: string, object: string, hand: ?string, evidence: array{pointer: string, span: string, form: string}}>, undetermined: list<array{span: string, reason: string, actor: ?string, objects: list<string>, pointer: string, form: string}>, problems: list<array<string, mixed>>, rules_sha256: string}
@@ -439,11 +426,6 @@ final class Moto3DFirstFrameState
     }
 
     /**
-     * The cross-check of the held rows: a part the shot lists absent, gear the protection at the start has on a person,
-     * an object the same text places, two holders, two stated hands → CONFLICT; a part no structured source puts off the
-     * vehicle at the start → undetermined on_vehicle; another holder, another stated hand or a placement at the end of
-     * the linked shot before → CONTINUITY_CONFLICT. A conflicting row leaves the held list; the same hold read twice is one row.
-     *
      * @param  list<array<string, mixed>>  $held
      * @param  array<string, string>  $placed  ref → the span that places it
      * @return array{held: list<array<string, mixed>>, open: list<array<string, mixed>>, problems: list<array<string, mixed>>}

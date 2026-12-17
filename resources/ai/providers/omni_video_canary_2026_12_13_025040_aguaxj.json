@@ -1,0 +1,436 @@
+{
+    "captured_at": "2026-12-13T02:50:40+00:00",
+    "status": "measured",
+    "video_path": "omni-canary/omni_video_canary_2026_12_13_025040_aguaxj.mp4",
+    "request": {
+        "group": "scene_clip",
+        "model": "gemini-omni-1.2-flash",
+        "model_id": "gemini:gemini-omni-1.2-flash",
+        "api_version": "v1beta",
+        "endpoint": "POST https://generativelanguage.googleapis.com/v1beta/interactions",
+        "mode": "reference_video",
+        "payload_version": "omni-reference-video-v1",
+        "task": "reference_to_video",
+        "task_sent": true,
+        "store": true,
+        "shot": {
+            "project_id": "a35cf7dc-45c6-4685-b247-4453bcf7ec38",
+            "shot_id": "SC05_SH01"
+        },
+        "source_video": {
+            "render_id": "c8fd6f60-20a8-4201-b12f-98690cbc0238",
+            "report_sha256": "add50f48649bc01b85c55585f708a49253d8c66376d13e98ab92704742cc77aa",
+            "sha256": "15d528e294e619ba1f6e6d80e7aaaf6e47d86c9f9853c934b959894c1e5a85cd",
+            "sent_sha256": "15d528e294e619ba1f6e6d80e7aaaf6e47d86c9f9853c934b959894c1e5a85cd",
+            "bytes": 626917,
+            "mime": "video/mp4",
+            "measured": {
+                "duration_ms": 1400,
+                "width": 1080,
+                "height": 1920,
+                "video_count": 1,
+                "audio_count": 0
+            },
+            "delivery": "files_api"
+        },
+        "timing": {
+            "content_ms": 1400,
+            "reference_ms": 1400,
+            "generated_ms": 3000
+        },
+        "output": {
+            "type": "video",
+            "aspect_ratio": "9:16",
+            "resolution": "720p",
+            "duration": "3s",
+            "delivery": "uri"
+        },
+        "expected": {
+            "duration_ms": 3000,
+            "width": 720,
+            "height": 1280,
+            "duration_tolerance_ms": 500,
+            "video_streams": 1,
+            "audio_streams": 1,
+            "av_drift_tolerance_ms": 100,
+            "extension_min_ms": 3000,
+            "extension_max_ms": 10000
+        },
+        "images": [
+            {
+                "order": 0,
+                "kind": "identity",
+                "artifact_id": "a360bb2a-df28-44af-84e7-30f410965b4e",
+                "image_code": "master_vessel_admin_04122026_042702_model_sheet_master_v1",
+                "role": "identity",
+                "usage": "reference_only",
+                "target": null,
+                "original": {
+                    "sha256": "a53753d6a3299c85fb3002b2ca2f0ecb29502fe26722c9803bf61e2427854c2c",
+                    "mime": "image/png",
+                    "bytes": 10942844,
+                    "width": 3840,
+                    "height": 2160
+                },
+                "sent": {
+                    "sha256": "a53753d6a3299c85fb3002b2ca2f0ecb29502fe26722c9803bf61e2427854c2c",
+                    "mime": "image/png",
+                    "bytes": 10942844,
+                    "width": 3840,
+                    "height": 2160
+                },
+                "transform": {
+                    "type": "none",
+                    "processor": "gd-resize-jpeg-v1"
+                }
+            },
+            {
+                "order": 1,
+                "kind": "design",
+                "artifact_id": "a367a10e-bbab-4fc2-bc92-e6320facc6c1",
+                "image_code": "master_vessel_admin_07122026_144519_parts_detail_v1",
+                "role": "part_geometry",
+                "usage": "reference_only",
+                "target": null,
+                "original": {
+                    "sha256": "b6c14c62dc26d781403e1cad12e627213a03b470cb418570e7b2008b3c36238f",
+                    "mime": "image/png",
+                    "bytes": 9912532,
+                    "width": 3840,
+                    "height": 2160
+                },
+                "sent": {
+                    "sha256": "b6c14c62dc26d781403e1cad12e627213a03b470cb418570e7b2008b3c36238f",
+                    "mime": "image/png",
+                    "bytes": 9912532,
+                    "width": 3840,
+                    "height": 2160
+                },
+                "transform": {
+                    "type": "none",
+                    "processor": "gd-resize-jpeg-v1"
+                }
+            },
+            {
+                "order": 2,
+                "kind": "environment",
+                "artifact_id": "a36322a9-ad09-4f9a-bec5-d0c031d62a53",
+                "image_code": "master_vessel_admin_05122026_090923_location_v7",
+                "role": "environment_lighting",
+                "usage": "reference_only",
+                "target": "BG05",
+                "original": {
+                    "sha256": "a6dd8eadb07697d843eab0175184f813f76846b98acd0a2a425ed40cd768b7f0",
+                    "mime": "image/png",
+                    "bytes": 2800064,
+                    "width": 1536,
+                    "height": 1024
+                },
+                "sent": {
+                    "sha256": "a6dd8eadb07697d843eab0175184f813f76846b98acd0a2a425ed40cd768b7f0",
+                    "mime": "image/png",
+                    "bytes": 2800064,
+                    "width": 1536,
+                    "height": 1024
+                },
+                "transform": {
+                    "type": "none",
+                    "processor": "gd-resize-jpeg-v1"
+                }
+            },
+            {
+                "order": 3,
+                "kind": "character",
+                "artifact_id": "a367a24b-47bf-49b3-bfe5-1836d61f4c21",
+                "image_code": "master_vessel_admin_07122026_144911_character_v4",
+                "role": "character_appearance",
+                "usage": "reference_only",
+                "target": "CH03",
+                "original": {
+                    "sha256": "6e76d331b4307c286e2beec50d8d061a10efa960fc98cdf2c3a6272fc7bbec76",
+                    "mime": "image/png",
+                    "bytes": 8305273,
+                    "width": 3840,
+                    "height": 2160
+                },
+                "sent": {
+                    "sha256": "6e76d331b4307c286e2beec50d8d061a10efa960fc98cdf2c3a6272fc7bbec76",
+                    "mime": "image/png",
+                    "bytes": 8305273,
+                    "width": 3840,
+                    "height": 2160
+                },
+                "transform": {
+                    "type": "none",
+                    "processor": "gd-resize-jpeg-v1"
+                }
+            }
+        ],
+        "reference_policy": {
+            "max_long_edge": 0,
+            "max_bytes": 20971520,
+            "jpeg_quality": 92,
+            "processor": "gd-resize-jpeg-v1"
+        },
+        "sent_image_bytes": 31960713,
+        "audio_policy": "allow_silent",
+        "prompt": "Generate one continuous photoreal live-action shot, vertical 9:16.\nFor the first 1.4 seconds, follow the reference video's framing,\nrider position, lean, path through the curve and camera timing.\n\nImage 1 defines the single motorcycle's identity. Image 2 defines\nits visible part shapes and finishes. Image 3 supplies the dry road,\nridge and low sunlight. Image 4 defines the single rider's appearance\nand clothing. Keep the low, wide composition of the video throughout.\n\nCamera [0.0–1.4s]: Pan 30 degrees right at a steady rate, following the motorcycle through the open arc. The pan is still in progress at the 1.4-second cut point.\n\nAction [0.0–1.4s]: The seated rider leans with the motorcycle through the curve. The wheels keep turning. At 1.4 seconds the motorcycle is still moving mid-arc with the rider seated. After 1.4 seconds, continue the same smooth motion and camera pan without introducing a new event or angle.\n\nSound design: Tyres hum on dry asphalt. The V-twin note rises smoothly through the arc with the belt drive, then eases. No music. No dialogue.",
+        "estimate": {
+            "usd": 0.209,
+            "basis": "0.069504 USD/giay 720p x 3 giay theo omni_video_contract_2026_11_10.json"
+        },
+        "approved": {
+            "version": "omni-reference-video-v1",
+            "project_id": "a35cf7dc-45c6-4685-b247-4453bcf7ec38",
+            "shot_id": "SC05_SH01",
+            "source_video": {
+                "render_id": "c8fd6f60-20a8-4201-b12f-98690cbc0238",
+                "report_sha256": "add50f48649bc01b85c55585f708a49253d8c66376d13e98ab92704742cc77aa",
+                "sha256": "15d528e294e619ba1f6e6d80e7aaaf6e47d86c9f9853c934b959894c1e5a85cd",
+                "sent_sha256": "15d528e294e619ba1f6e6d80e7aaaf6e47d86c9f9853c934b959894c1e5a85cd",
+                "bytes": 626917,
+                "mime": "video/mp4"
+            },
+            "images": [
+                {
+                    "position": 0,
+                    "artifact_id": "a360bb2a-df28-44af-84e7-30f410965b4e",
+                    "kind": "identity",
+                    "role": "identity",
+                    "usage": "reference_only",
+                    "target": null,
+                    "sha256": "a53753d6a3299c85fb3002b2ca2f0ecb29502fe26722c9803bf61e2427854c2c",
+                    "sent_sha256": "a53753d6a3299c85fb3002b2ca2f0ecb29502fe26722c9803bf61e2427854c2c",
+                    "sent_mime": "image/png"
+                },
+                {
+                    "position": 1,
+                    "artifact_id": "a367a10e-bbab-4fc2-bc92-e6320facc6c1",
+                    "kind": "design",
+                    "role": "part_geometry",
+                    "usage": "reference_only",
+                    "target": null,
+                    "sha256": "b6c14c62dc26d781403e1cad12e627213a03b470cb418570e7b2008b3c36238f",
+                    "sent_sha256": "b6c14c62dc26d781403e1cad12e627213a03b470cb418570e7b2008b3c36238f",
+                    "sent_mime": "image/png"
+                },
+                {
+                    "position": 2,
+                    "artifact_id": "a36322a9-ad09-4f9a-bec5-d0c031d62a53",
+                    "kind": "environment",
+                    "role": "environment_lighting",
+                    "usage": "reference_only",
+                    "target": "BG05",
+                    "sha256": "a6dd8eadb07697d843eab0175184f813f76846b98acd0a2a425ed40cd768b7f0",
+                    "sent_sha256": "a6dd8eadb07697d843eab0175184f813f76846b98acd0a2a425ed40cd768b7f0",
+                    "sent_mime": "image/png"
+                },
+                {
+                    "position": 3,
+                    "artifact_id": "a367a24b-47bf-49b3-bfe5-1836d61f4c21",
+                    "kind": "character",
+                    "role": "character_appearance",
+                    "usage": "reference_only",
+                    "target": "CH03",
+                    "sha256": "6e76d331b4307c286e2beec50d8d061a10efa960fc98cdf2c3a6272fc7bbec76",
+                    "sent_sha256": "6e76d331b4307c286e2beec50d8d061a10efa960fc98cdf2c3a6272fc7bbec76",
+                    "sent_mime": "image/png"
+                }
+            ],
+            "model": "gemini-omni-1.2-flash",
+            "api_version": "v1beta",
+            "task": "reference_to_video",
+            "timing": {
+                "content_ms": 1400,
+                "reference_ms": 1400,
+                "generated_ms": 3000
+            },
+            "aspect_ratio": "9:16",
+            "resolution": "720p",
+            "response_duration": "3s",
+            "audio_policy": "allow_silent"
+        },
+        "request_sha256": "503402c9ae13b2cf03eb76a3ac7820cb738da23cf8ad8b96d29ca30a6357495e"
+    },
+    "upload": {
+        "ok": true,
+        "name": "files/niju9pahm7zu",
+        "state": "ACTIVE",
+        "expires_at": "2026-12-15T02:50:43.387302379Z",
+        "code": null,
+        "error": null
+    },
+    "submit_seconds": 52.6,
+    "submit": {
+        "ok": true,
+        "ambiguous": false,
+        "job_id": "files/2ouglqz9mmqz",
+        "request_id": null,
+        "response": {
+            "id": "v1_ChdOUWdlYV9YWkJ2bUtvc1VQb3JXZnlBRRIXTlFnZWFfWFpCdm1Lb3NVUG9yV2Z5QUU",
+            "status": "completed",
+            "usage": {
+                "total_tokens": 31809,
+                "total_input_tokens": 13334,
+                "input_tokens_by_modality": [
+                    {
+                        "modality": "video",
+                        "tokens": 8688
+                    },
+                    {
+                        "modality": "text",
+                        "tokens": 266
+                    },
+                    {
+                        "modality": "image",
+                        "tokens": 4380
+                    }
+                ],
+                "total_cached_tokens": 0,
+                "total_output_tokens": 17376,
+                "output_tokens_by_modality": [
+                    {
+                        "modality": "video",
+                        "tokens": 17376
+                    }
+                ],
+                "total_tool_use_tokens": 0,
+                "total_thought_tokens": 1099,
+                "initial_input_tokens": 13334
+            },
+            "created": "2026-12-13T02:51:33Z",
+            "updated": "2026-12-13T02:51:33Z",
+            "service_tier": "standard",
+            "steps": [
+                {
+                    "signature": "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",
+                    "type": "thought"
+                },
+                {
+                    "content": [
+                        {
+                            "mime_type": "video/mp4",
+                            "type": "video"
+                        }
+                    ],
+                    "type": "model_output"
+                }
+            ],
+            "object": "interaction",
+            "model": "gemini-omni-1.2-flash"
+        },
+        "failure": null,
+        "error": null
+    },
+    "interaction_id": "v1_ChdOUWdlYV9YWkJ2bUtvc1VQb3JXZnlBRRIXTlFnZWFfWFpCdm1Lb3NVUG9yV2Z5QUU",
+    "polls": 2,
+    "poll": {
+        "ok": true,
+        "done": true,
+        "response": {
+            "name": "files/2ouglqz9mmqz",
+            "displayName": "Generated Video",
+            "mimeType": "video/mp4",
+            "sizeBytes": "3475273",
+            "createTime": "2026-12-13T02:51:40.199485Z",
+            "updateTime": "2026-12-13T02:51:41.961431Z",
+            "expirationTime": "2026-12-15T02:51:38.981827954Z",
+            "sha256Hash": "OTZjODEzYjUyZDM1YmYxMGY3MDIwYjc0ZDAxMWM1MTFhYTNjM2MwNzhmMDkyNTkwNzQ0M2NkMDFlOWUxZjZkMw==",
+            "state": "ACTIVE",
+            "videoMetadata": {
+                "videoDuration": "3s"
+            },
+            "source": "GENERATED"
+        },
+        "failure": null,
+        "error": null
+    },
+    "download": {
+        "ok": true,
+        "sha256": "96c813b52d35bf10f7020b74d011c511aa3c3c078f0925907443cd01e9e1f6d3",
+        "bytes": 3475273,
+        "mime": "video/mp4",
+        "failure": null,
+        "error": null,
+        "path": "omni-canary/omni_video_canary_2026_12_13_025040_aguaxj.mp4"
+    },
+    "probe": {
+        "ok": true,
+        "duration_ms": 3029,
+        "width": 720,
+        "height": 1280,
+        "error": null,
+        "video": {
+            "codec_name": "h264",
+            "profile": "High",
+            "level": 31,
+            "duration": 3,
+            "start_time": 0,
+            "nb_frames": 72,
+            "pix_fmt": "yuv420p",
+            "r_frame_rate": "24/1",
+            "avg_frame_rate": "24/1",
+            "time_base": "1/90000",
+            "width": 720,
+            "height": 1280,
+            "codec_tag_string": "avc1",
+            "extradata_hash": "SHA256:a24d5ba30201e550f8dd765e122ed6f0fb36e508c9ab42c9e30736d02ca1f496",
+            "sample_aspect_ratio": null,
+            "color_range": "tv",
+            "color_space": "smpte170m",
+            "color_transfer": "iec61966-2-1",
+            "color_primaries": "bt709",
+            "field_order": "progressive",
+            "rotation": null
+        },
+        "audio": {
+            "codec_name": "aac",
+            "profile": "LC",
+            "duration": 3.029333,
+            "start_time": 0,
+            "sample_rate": 48000,
+            "channels": 2,
+            "channel_layout": "stereo",
+            "sample_fmt": "fltp",
+            "time_base": "1/48000",
+            "codec_tag_string": "mp4a",
+            "extradata_hash": "SHA256:b65f22439176f7827a0d82a66b34477888f0287450985d8e3dc836d7e32ce79b"
+        },
+        "video_count": 1,
+        "audio_count": 1,
+        "other_count": 0,
+        "streams": [
+            {
+                "index": 0,
+                "codec_type": "video"
+            },
+            {
+                "index": 1,
+                "codec_type": "audio"
+            }
+        ]
+    },
+    "target": {
+        "met": true,
+        "failures": [],
+        "video_ms": 3000,
+        "audio_ms": 3029,
+        "duration_basis": "single_clip",
+        "video_start_ms": 0,
+        "audio_start_ms": 0,
+        "expected": {
+            "duration_ms": 3000,
+            "width": 720,
+            "height": 1280,
+            "duration_tolerance_ms": 500,
+            "video_streams": 1,
+            "audio_streams": 1,
+            "av_drift_tolerance_ms": 100,
+            "extension_min_ms": 3000,
+            "extension_max_ms": 10000
+        },
+        "audio_content": "unverified: one audio stream proves sound exists, not that it holds no music or speech — listen before approval",
+        "audio_policy": "allow_silent",
+        "expected_basis": "frozen_with_request"
+    }
+}

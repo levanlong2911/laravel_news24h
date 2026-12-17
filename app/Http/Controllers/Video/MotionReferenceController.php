@@ -8,11 +8,10 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /**
- * The page of the screen "Tham chiếu 3D" (route video-projects.motion-reference): the summary and the timeline of every shot, the
- * block "Mô hình Moto 3D", the block of the whole timeline and the block of each shot. The page comes with the state of every shot
- * and of the 3D model; a block reads its state again from its own controller (Video3DModelController, Video3DTimelineController,
- * Video3DShotController) only after one of its actions or when the summary says it changed, and the block of the whole timeline when
- * it is opened. This page reads only.
+ * The page of the screen "Tham chiếu 3D" (route video-projects.motion-reference): the list of the shots, one frame for the shot
+ * shown, the block "Mô hình Moto 3D" and the block of the whole timeline. The page comes with the list alone; its script reads the
+ * shot shown, the 3D model and the whole timeline from their own controllers (Video3DShotController, Video3DModelController,
+ * Video3DTimelineController) when they are shown. This page reads only.
  * Every action receives the services it uses as its own parameters (method injection), so a request builds only those.
  */
 final class MotionReferenceController extends Video3DController
@@ -29,30 +28,21 @@ final class MotionReferenceController extends Video3DController
     /**
      * The screen "Tham chiếu 3D", in three steps:
      * 1. open(): the 3D module is switched on and the project belongs to the person, else 404;
-     * 2. asksForOverviewOnly(): the page script asks only for the summary parts, which it draws again after an action and while a
-     *    run goes on — MotionReferenceScreenService::screen() and overviewResponse();
-     * 3. else the whole page with everything it shows read in one request — MotionReferenceScreenService::page(): the summary, the
-     *    block of every shot, the block "Mô hình Moto 3D" and the block of the whole timeline — so choosing a shot or opening a block
-     *    reads nothing more (screenPageResponse()).
+     * 2. MotionReferenceScreenService::screen(): the list of the shots, read by one query;
+     * 3. asksForOverviewOnly(): the page script asks only for the summary parts, which it draws again after an action and while a
+     *    run goes on (overviewResponse()); else the whole page (screenPageResponse()).
      * Reading writes nothing, calls no model and renders nothing.
      *
-     * @param  MotionReferenceScreenService  $motionReferenceScreenService  reads what the screen shows
+     * @param  MotionReferenceScreenService  $motionReferenceScreenService  reads the list
      * @return Response the whole page, or only its summary parts when the page script asks for them
      */
     public function screen(Request $request, MotionReferenceScreenService $motionReferenceScreenService, string $id): Response
     {
         $this->open($id);
 
-        if ($this->asksForOverviewOnly($request)) {
-            $screen = $motionReferenceScreenService->screen($id);
+        $screenData = $this->screenData($id, $motionReferenceScreenService->screen($id));
 
-            return $this->overviewResponse($this->screenData($id, $screen));
-        }
-
-        $page = $motionReferenceScreenService->page($id);
-        $pageData = $this->screenData($id, $page['screen']) + ['shotBlocks' => $page['shot_blocks'], 'modelBlock' => $page['model_block'], 'timelineBlock' => $page['timeline_block']];
-
-        return $this->screenPageResponse($pageData);
+        return $this->asksForOverviewOnly($request) ? $this->overviewResponse($screenData) : $this->screenPageResponse($screenData);
     }
 
     /**
@@ -92,7 +82,7 @@ final class MotionReferenceController extends Video3DController
     }
 
     /**
-     * @param  array<string, mixed>  $screenData  screenData(), with shotBlocks (the block of every shot, by shot id), modelBlock and timelineBlock
+     * @param  array<string, mixed>  $screenData  screenData()
      * @return Response the whole page with the layout of the admin (chrome())
      */
     private function screenPageResponse(array $screenData): Response

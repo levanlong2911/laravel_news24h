@@ -8,17 +8,6 @@ use App\Video\Moto\MotoCameraCatalog;
 use App\Video\Moto\MotoShotFilmPlanner;
 use App\Video\Moto\MotoShotFilmSource;
 
-/**
- * Compiles the typed camera of one shot of moto-shots-handoff-v2 into the numbers the 3D runtime plays
- * (moto-3d-camera-plan-v1) and evaluates that plan at any time, independent of the frames before it.
- * The plan is written on the frames of the shot: a segment runs from its start frame to its end frame, frame n is
- * shown n / fps seconds after the shot opens, so no segment is rounded on its own and summed.
- * The base camera comes first (its position and its line of sight by the technique of the segment), then the focal
- * length and the focus distance, then the handheld sway added last; the state returned is the camera after all three.
- * A decision of the shot is never changed to make a plan: a binding that is missing, a pose or a path that has no
- * solution, a join that cannot keep what it states and a motion past the limits of the profile are returned as errors
- * and no plan is returned.
- */
 final class Moto3DCameraCompiler
 {
     public const VERSION = 'moto-3d-camera-compiler-v3';
@@ -306,9 +295,6 @@ final class Moto3DCameraCompiler
     }
 
     /**
-     * The lens stands where target_ref places it; it looks at target_ref, or — when the first segment locks its aim, which
-     * holds throughout and so from the first frame — at the look_at_ref of that segment.
-     *
      * @param  array<string, mixed>  $camera
      * @param  array<string, array<string, mixed>>  $tracks
      * @return ?array<string, mixed> the camera as the shot opens: its position, its line of sight, how far its look point lies, its focal length and its focus; null when the stated numbers give no position
@@ -770,10 +756,7 @@ final class Moto3DCameraCompiler
     }
 
     /**
-     * Checks the camera the shot shows — the base camera with its effects, the handheld sway included — on the frames the
-     * shot exports, by finite differences, against the limits of the profile: its speed, the speed its line of sight
-     * turns at and its acceleration, across its joins as within its segments. A camera that keeps pace with a target is
-     * measured against that target, a camera on a rig against the rig, so what is measured is the motion the camera adds.
+     * The motion limits of the profile on the motion of the camera itself: relative to the track the camera rides with (the target of a world_offset or heading_offset, the centre of an orbit, the rig of a pov), in the world otherwise; never across two anchors.
      *
      * @param  array<string, mixed>  $plan
      * @param  array<string, mixed>  $profile
@@ -794,6 +777,7 @@ final class Moto3DCameraCompiler
             $geometry = $segment['position'];
             [$key, $anchor] = match ($geometry['kind']) {
                 'world_offset', 'heading_offset' => ['target:'.$geometry['target_ref'], self::sample($plan['tracks'][$geometry['target_ref']]['samples'], (float) $frame)['position']],
+                'orbit' => ['target:'.$geometry['centre_ref'], self::sample($plan['tracks'][$geometry['centre_ref']]['samples'], (float) $frame)['position']],
                 'rig' => ['rig:'.$geometry['rig_ref'], self::sample($plan['tracks'][$geometry['rig_ref']]['samples'], (float) $frame)['position']],
                 default => ['world', [0.0, 0.0, 0.0]],
             };
@@ -829,9 +813,6 @@ final class Moto3DCameraCompiler
     }
 
     /**
-     * Checks that a rack focus has two depths that read apart: with the focus on one reference, the other lies outside
-     * the depth of field of the lens and aperture in force, where the shift starts and where it ends.
-     *
      * @param  array<string, mixed>  $plan
      * @param  array<string, mixed>  $camera
      */
@@ -857,20 +838,6 @@ final class Moto3DCameraCompiler
     }
 
     /**
-     * Checks, with the camera after its effects, that the reference a segment frames lies inside the frame where the
-     * shot states its framing: the first frame the shot exports (the framing reference and scale of the camera), the
-     * last frame of each segment, and every frame of a segment whose camera holds still (its position kind hold), since
-     * the composition it states lasts as long as it holds. Each frame reads the reference where its track places it on
-     * that frame, so a subject that moves while the camera holds is followed through the frames it is shown.
-     * A reference whose track pins the box it fills on that frame (a volume: a zone, a feature, a part, the vehicle, an
-     * object, a tool) is in frame unless the whole box lies beyond one side of the view or behind the lens; any other
-     * reference by its point. The frames that fail make one error (camera.framing_out_of_view), with the first, the
-     * last, their count and the worst offset. Under a framing of WHOLE_FRAMINGS a subject with a body (not a zone or a
-     * location, which are places) is also held wholly inside the view, every corner of its box in front of the lens and
-     * inside the frame: the frames in frame that cut it make one warning (camera.subject_cut), measured the same way, for
-     * what places the subject to answer (the solver) or for the approved numbers to be changed; the camera is not moved.
-     * The plan carries what is read, so the camera compiled again from the pinned tracks is held to the same frame.
-     *
      * @param  array<string, mixed>  $plan
      * @param  array<string, mixed>  $camera
      */

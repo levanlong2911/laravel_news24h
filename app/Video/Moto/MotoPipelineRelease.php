@@ -57,7 +57,7 @@ final class MotoPipelineRelease
     public const HISTORY_KEY = 'moto_pipeline_release_history';
 
     /** @var list<string> the releases of three-second takes made from references: every one runs the same eventful pipeline, each with its own catalogue of revisions and its own check policy */
-    public const CINEMATIC_RELEASES = [self::CINEMATIC, self::CINEMATIC_V2, self::CINEMATIC_V3, self::CINEMATIC_V4, self::CINEMATIC_V5, self::CINEMATIC_V7, self::CINEMATIC_V8, self::CINEMATIC_V9, self::CINEMATIC_V10, self::CINEMATIC_V11, self::CINEMATIC_V12, self::CINEMATIC_V13, self::CINEMATIC_V14, self::CINEMATIC_V15, self::CINEMATIC_V16, self::CINEMATIC_V17, self::CINEMATIC_V18, self::CINEMATIC_V19, self::CINEMATIC_V20, self::CINEMATIC_V21, self::CINEMATIC_V22, self::CINEMATIC_V24, self::CINEMATIC_V25, self::CURRENT_DB, self::CURRENT_DB_CRUISER, self::CURRENT_DB_STORY_WORLD, self::CURRENT_DB_STORY_WORLD_V2, self::CURRENT_DB_STORY_WORLD_V3, self::CURRENT_DB_FILM_CONTINUOUS];
+    public const CINEMATIC_RELEASES = [self::CINEMATIC, self::CINEMATIC_V2, self::CINEMATIC_V3, self::CINEMATIC_V4, self::CINEMATIC_V5, self::CINEMATIC_V7, self::CINEMATIC_V8, self::CINEMATIC_V9, self::CINEMATIC_V10, self::CINEMATIC_V11, self::CINEMATIC_V12, self::CINEMATIC_V13, self::CINEMATIC_V14, self::CINEMATIC_V15, self::CINEMATIC_V16, self::CINEMATIC_V17, self::CINEMATIC_V18, self::CINEMATIC_V19, self::CINEMATIC_V20, self::CINEMATIC_V21, self::CINEMATIC_V22, self::CINEMATIC_V24, self::CINEMATIC_V25, self::CINEMATIC_V26, self::CINEMATIC_V27, self::CURRENT_DB, self::CURRENT_DB_CRUISER, self::CURRENT_DB_STORY_WORLD, self::CURRENT_DB_STORY_WORLD_V2, self::CURRENT_DB_STORY_WORLD_V3, self::CURRENT_DB_FILM_CONTINUOUS, self::CURRENT_DB_REFERENCE_VIDEO, self::CURRENT_DB_CAMERA_CHOREOGRAPHY];
 
     /** @var string the release that extends the two-step release with a film of at most 20 seconds whose design and assembly take half of its actual length (script.film duration_mode maximum), Claude Haiku ideas revision 2 (MotoScriptIdeas 1.0.1) and Claude Sonnet script revision 23 (MotoScript 4.2.0); the answer formats and every other revision are those of the release it extends */
     public const CINEMATIC_V15 = 'moto-cinematic-3s-v15';
@@ -89,6 +89,21 @@ final class MotoPipelineRelease
     /** @var string the release that extends the cellular shot release with a Phase 11 that cuts the transition continuous: the film policy of phase-11 revision 2 (MotoFilmPolicy 1.1.0, plans in MotoFilmPlan 1.2.0) joins it straight, and the edit policy of phase-11-edit revision 2 (MotoFilmEditPolicy 1.1.0) writes edit plans in MotoFilmEditPlan 1.1.0, whose segments may come in continuous; the shot opens on the layout and the state the shot before ends on, which is checked where the shots are made. Its policy, its design format and every other phase are those of the release it extends */
     public const CINEMATIC_V25 = 'moto-cinematic-3s-v25';
 
+    /** @var string the release that adds MAGI-2 reference to video on the 3D motion reference input of Phase 10: phase-10 revision 26 (moto-clip-prompt-input-v13, MotoClipPlan 3.2.0) appended to the revisions CINEMATIC_V25 lists, the actions spec.clips and spec.clip_prompt that read them, and the policy of CINEMATIC_V25 with clip_prompt on the thirteenth input and sand:magi-2 offered for video_3d; every other phase, action and policy step is that of CINEMATIC_V25. A project that already ran Phase 10 moves to it only through PHASE10_MAGI_UPGRADES */
+    public const CINEMATIC_V26 = 'moto-cinematic-3s-v26';
+
+    /** @var string the release that sends the 3D motion reference video of Phase 10 to Omni as a reference video: phase-10 revision 27 (moto-clip-prompt-input-v13, MotoClipPlan 3.3.0) appended to the revisions CINEMATIC_V26 lists, the actions spec.clips and spec.clip_prompt that read them, and the policy of CINEMATIC_V26 whose offers for video_3d keep one way to send per model — Omni reference_video as reference_to_video, sand:magi-2 as it was; every other phase, action and policy step is that of CINEMATIC_V26. A project that already ran Phase 10 moves to it only through PHASE10_MAGI_UPGRADES */
+    public const CINEMATIC_V27 = 'moto-cinematic-3s-v27';
+
+    /** @var array<string, string> the only moves that change the Phase 10 revision of a project that already ran Phase 10: from the release a project pinned to the one release that adds a reference video model or way of sending to it. The move appends one revision to the catalogue of Phase 10 and changes no other phase, action or policy step than those of Phase 10, with no run of Phase 10 waiting or running (phase10UpgradeProblems()); earlier runs keep the contract each pinned, only new runs read the new one */
+    public const PHASE10_MAGI_UPGRADES = [self::CINEMATIC_V25 => self::CINEMATIC_V26, self::CINEMATIC_V26 => self::CINEMATIC_V27];
+
+    /** @var list<string> the policy steps and actions a Phase 10 upgrade may change */
+    private const PHASE10_POLICY_STEPS = ['clip_prompt', 'clip_execution'];
+
+    /** @var list<string> */
+    private const PHASE10_ACTIONS = ['spec.clips', 'spec.clip_prompt'];
+
     /** @var string the release of new projects pinned to the published DB set of 2026-12-09: each of its 17 phases names its one revision by id and content hash, its actions and policy are written out in full, and it extends no release */
     public const CURRENT_DB = 'moto-current-db-20261209';
 
@@ -111,6 +126,12 @@ final class MotoPipelineRelease
 
     /** @var string the continuous transition on the story world: CURRENT_DB_STORY_WORLD_V3 as it is, its design format, policy and every other phase and action included, with phase-11 revision 2 and phase-11-edit revision 2 and the actions spec.film (MotoFilmPlan 1.2.0) and spec.film_edit (MotoFilmEditPlan 1.1.0) that read them pinned as CINEMATIC_V25 pins them. It extends CURRENT_DB_STORY_WORLD_V3 directly, so a project that never ran the film plan nor the edit plan moves to it by the ordinary change of release (moveProblems()) */
     public const CURRENT_DB_FILM_CONTINUOUS = 'moto-current-db-20261212-film-continuous-v1';
+
+    /** @var string the 3D motion reference video on the continuous transition: CURRENT_DB_FILM_CONTINUOUS as it is, its design format, policy and every other phase and action included, with the Phase 10 of CINEMATIC_V27 — its catalogue of revisions up to revision 27, the actions spec.clips and spec.clip_prompt and the policy steps clip_prompt and clip_execution. It extends CURRENT_DB_FILM_CONTINUOUS directly, so a project that never ran Phase 10 moves to it by the ordinary change of release (moveProblems()) */
+    public const CURRENT_DB_REFERENCE_VIDEO = 'moto-current-db-20261213-reference-video-v1';
+
+    /** @var string the trial release of the directed camera: CURRENT_DB_REFERENCE_VIDEO as it is, its design format, policy, schemas and every other phase and action included, with phase-7 revision 31 listed beside revision 30 in the catalogue of Phase 7 — the same input format moto-shots-input-v17, answer format moto-shots-v8, schema MotoShots 8.0.0 and camera catalog. It extends CURRENT_DB_REFERENCE_VIDEO directly; no project is pinned to it by default, and a project that already ran Phase 7 keeps reading its plan by the contract that plan pinned (moveProblems()) */
+    public const CURRENT_DB_CAMERA_CHOREOGRAPHY = 'moto-current-db-20261213-camera-choreography-v1';
 
     /** @var array<string, array{to: string, phases: list<string>, actions: list<string>, policy: list<string>}> the only moves the controlled story restart (video:moto-release --restart-story) allows: from the release a project pinned, to the one release it may move to, the phases whose pinned revision, the actions whose schema and the policy steps that move may change. Every other move keeps the policy of moveProblems() */
     public const RESTART_STORY = [
@@ -932,10 +953,10 @@ final class MotoPipelineRelease
         'phase-11-edit' => ['film_edit_plan'],
     ];
 
-    /** @return list<string> the planning stages whose runs keep a project from moving while one waits or runs */
+    /** @return list<string> the planning stages whose runs keep a project from moving while one waits or runs: those of the movable phases, and those of Phase 10, which a Phase 10 upgrade (PHASE10_MAGI_UPGRADES) moves only with none of them waiting or running */
     public static function movableStages(): array
     {
-        return array_values(array_unique(array_column(self::MOVABLE, 'stage')));
+        return array_values(array_unique([...array_column(self::MOVABLE, 'stage'), ...self::UNSTARTED['phase-10']]));
     }
 
     /**
@@ -964,6 +985,10 @@ final class MotoPipelineRelease
             return ["{$to} không mở rộng trực tiếp {$pinned} — chỉ chuyển sang bản kế tiếp của bản dự án đang ghim."];
         }
 
+        if ((self::PHASE10_MAGI_UPGRADES[$pinned] ?? null) === $to) {
+            return self::phase10UpgradeProblems($workflow, $pinned, $to, $rulesNow, $rulesNext, $busy);
+        }
+
         $problems = [];
 
         foreach (array_keys($rulesNow + $rulesNext) as $code) {
@@ -988,6 +1013,51 @@ final class MotoPipelineRelease
             } elseif (in_array($step['stage'], $busy, true)) {
                 $problems[] = "Đang có lượt {$step['stage']} chờ hoặc đang chạy.";
             }
+        }
+
+        return $problems;
+    }
+
+    /**
+     * @param  array<string, mixed>  $workflow  the moto workflow of config
+     * @param  array<string, ?array<string, mixed>>  $rulesNow  for every phase, the catalogue rule of the release the project has
+     * @param  array<string, ?array<string, mixed>>  $rulesNext  the same for the release of the upgrade
+     * @param  list<string>  $busy  the planning stages of the project with a run waiting or running
+     * @return list<string> why the Phase 10 upgrade of PHASE10_MAGI_UPGRADES cannot be made: a phase other than Phase 10 changes its rule; the catalogue of Phase 10 does not keep every revision it listed, in order, with exactly one appended; the release declares another design format, a phase or an action other than those of Phase 10, or a policy step other than clip_prompt and clip_execution changes; or a run of Phase 10 waits or runs. A run Phase 10 already made never holds it: it keeps the contract it pinned
+     */
+    private static function phase10UpgradeProblems(array $workflow, string $from, string $to, array $rulesNow, array $rulesNext, array $busy): array
+    {
+        $problems = [];
+        $changed = array_values(array_filter(array_keys($rulesNow + $rulesNext), static fn (string $code): bool => ($rulesNow[$code] ?? null) != ($rulesNext[$code] ?? null)));
+        $others = array_values(array_diff($changed, ['phase-10']));
+        $listed = array_values((array) ($rulesNow['phase-10']['revisions'] ?? []));
+        $next = array_values((array) ($rulesNext['phase-10']['revisions'] ?? []));
+        $releaseNow = (array) $workflow['releases'][$from];
+        $releaseNext = (array) $workflow['releases'][$to];
+        $policyNow = $releaseNow['policy'] ?? null;
+        $policyNext = $releaseNext['policy'] ?? null;
+        $outside = static fn (array $policy): array => array_diff_key($policy, array_flip(self::PHASE10_POLICY_STEPS));
+        $running = array_values(array_intersect(self::UNSTARTED['phase-10'], $busy));
+
+        if ($others !== []) {
+            $problems[] = "{$to} đổi revision của ".implode(', ', $others).' — nâng Phase 10 chỉ được khi mọi phase khác giữ nguyên hợp đồng.';
+        }
+
+        if ($listed === [] || count($next) !== count($listed) + 1 || array_slice($next, 0, count($listed)) !== $listed) {
+            $problems[] = "{$to} không giữ nguyên danh mục revision Phase 10 của {$from} rồi thêm đúng một revision — không nâng.";
+        }
+
+        if (array_diff(array_keys((array) ($releaseNext['phases'] ?? [])), ['phase-10']) !== [] || array_diff(array_keys((array) ($releaseNext['actions'] ?? [])), self::PHASE10_ACTIONS) !== []
+            || ($releaseNext['design_format'] ?? null) !== ($releaseNow['design_format'] ?? null)) {
+            $problems[] = "{$to} khai phase, action hoặc định dạng thiết kế ngoài Phase 10 — nâng Phase 10 không đổi bước nào khác.";
+        }
+
+        if (! is_array($policyNow) || ! is_array($policyNext) || $outside($policyNow) != $outside($policyNext)) {
+            $problems[] = "Chính sách của {$to} khác {$from} ở bước ngoài ".implode(', ', self::PHASE10_POLICY_STEPS).' — không nâng.';
+        }
+
+        if ($running !== []) {
+            $problems[] = 'Đang có lượt '.implode(', ', $running).' chờ hoặc đang chạy — chờ lượt Phase 10 xong rồi mới nâng.';
         }
 
         return $problems;

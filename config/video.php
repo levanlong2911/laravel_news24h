@@ -516,7 +516,7 @@ return [
                     'id' => 'gemini:gemini-omni-1.2-flash',
                     'provider' => 'gemini',
                     'model' => 'gemini-omni-1.2-flash',
-                    'label' => 'Omni 1.2 Flash · 3 s',
+                    'label' => 'Omni 1.2 Flash',
                     'default' => true,
                     'api_version' => 'v1beta',
                     'mode' => 'sync',
@@ -538,6 +538,26 @@ return [
                         'models' => 'gemini_models_2026_11_10.json',
                         'contract' => 'omni_video_contract_2026_11_10.json',
                     ],
+                ],
+                [
+                    'id' => 'sand:magi-2',
+                    'provider' => 'sand',
+                    'model' => 'magi-2',
+                    'label' => 'MAGI-2 (Sand.ai) · video tham chiếu',
+                    'default' => false,
+                    'api_version' => 'v2',
+                    'mode' => 'async',
+                    'method' => 'sandGenerations',
+                    'controls' => [
+                        'durations' => range(4, 30),
+                        'default_duration' => 4,
+                        'aspect_ratios' => ['9:16'],
+                        'default_aspect_ratio' => '9:16',
+                        'resolutions' => ['1080p'],
+                        'default_resolution' => '1080p',
+                        'max_reference_images' => 10,
+                    ],
+                    'evidence' => ['contract' => 'sand_magi2_contract_2026_12_12.json'],
                 ],
                 [
                     'id' => 'gemini:veo-3.1-lite-generate-preview',
@@ -679,7 +699,12 @@ return [
             'max_source_ms' => 15000,
             'source_duration_tolerance_ms' => (int) env('VIDEO_OMNI_EDIT_SOURCE_TOLERANCE_MS', 50),
             'source_sizes' => ['9:16' => [1080, 1920], '16:9' => [1920, 1080]],
-            'source_fps' => 24,
+            'source_fps' => [24, 30],
+            'source_mime' => 'video/mp4',
+        ],
+        'reference_video' => [
+            'max_source_ms' => 3000,
+            'source_duration_tolerance_ms' => (int) env('VIDEO_OMNI_EDIT_SOURCE_TOLERANCE_MS', 50),
             'source_mime' => 'video/mp4',
         ],
         'canary_path' => 'omni-canary',
@@ -694,6 +719,41 @@ return [
             'av_drift_tolerance_ms' => (int) env('VIDEO_OMNI_AV_DRIFT_TOLERANCE_MS', 100),
             'extension_min_ms' => 3000,
             'extension_max_ms' => 10000,
+        ],
+    ],
+
+    'sand' => [
+        'api_key' => env('SAND_API_KEY'),
+        'base_url' => env('SAND_BASE_URL', 'https://api.sand.ai'),
+        'timeout' => (int) env('VIDEO_SAND_HTTP_TIMEOUT', 60),
+        'upload_timeout' => (int) env('VIDEO_SAND_UPLOAD_TIMEOUT', 300),
+        'max_bytes' => (int) env('VIDEO_SAND_MAX_BYTES', 209715200),
+        'download_hosts' => array_values(array_filter(array_map('trim', explode(',', (string) env('VIDEO_SAND_DOWNLOAD_HOSTS', 'sand.ai'))))),
+        'poll_seconds' => (int) env('VIDEO_SAND_POLL_SECONDS', 20),
+        'poll_jitter_seconds' => (int) env('VIDEO_SAND_POLL_JITTER_SECONDS', 8),
+        'rate_limit' => [
+            'window_seconds' => 60,
+            'upload' => (int) env('VIDEO_SAND_UPLOADS_PER_MINUTE', 20),
+            'create' => (int) env('VIDEO_SAND_CREATES_PER_MINUTE', 20),
+            'retrieve' => (int) env('VIDEO_SAND_RETRIEVES_PER_MINUTE', 20),
+        ],
+        'reference_video' => [
+            'processor' => 'ffmpeg-hold-last-frame-v1',
+            'source_duration_tolerance_ms' => (int) env('VIDEO_SAND_SOURCE_TOLERANCE_MS', 50),
+            'max_source_ms' => 30000,
+            'min_sent_ms' => 2000,
+            'max_sent_ms' => 30000,
+            'max_bytes' => 200000000,
+            'mime' => 'video/mp4',
+            'prepared_duration_tolerance_ms' => (int) env('VIDEO_SAND_PREPARED_TOLERANCE_MS', 50),
+        ],
+        'reference_image' => ['max_bytes' => 30000000, 'mimes' => ['image/jpeg', 'image/png', 'image/webp'], 'min_side_px' => 16, 'max_side_px' => 10000, 'max_pixels' => 16000000, 'max_side_ratio' => 100],
+        'output' => [
+            'fps' => 25,
+            'codec' => 'h264',
+            'duration_tolerance_ms' => (int) env('VIDEO_SAND_DURATION_TOLERANCE_MS', 80),
+            'av_drift_ms' => (int) env('VIDEO_SAND_AV_DRIFT_MS', 100),
+            'sizes' => ['9:16' => ['1080p' => [1080, 1920]]],
         ],
     ],
 
@@ -1300,7 +1360,7 @@ return [
         'shots' => [
             'execution' => \App\Video\Moto\MotoContract::SHOTS_EXECUTION,
             'model' => env('MOTO_SHOTS_MODEL', 'sonnet55'),
-            'effort' => env('MOTO_SHOTS_EFFORT', 'medium'),
+            'effort' => env('MOTO_SHOTS_EFFORT', 'high'),
             'max_tokens' => (int) env('MOTO_SHOTS_MAX_TOKENS', 128000),
             'timeout_seconds' => (int) env('MOTO_SHOTS_TIMEOUT_SECONDS', 1200),
             'schema_heading' => 'Output JSON Schema',
@@ -2823,6 +2883,73 @@ return [
                             'policy' => $motoCinematicV24Policy,
                         ],
 
+                        \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V26 => [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V25,
+                            'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4,
+                            'phases' => [
+                                'phase-10' => ['input_format' => \App\Video\Moto\MotoContract::CLIP_PROMPT_INPUT_V13, 'revisions' => [['id' => '11c1281c-da19-41ca-be10-76a0d35c5a9f', 'sha256' => '2f97d5e96ec0d886bca12b685b82a716c9e08c0a377cd3090f650f6771bcf2cd'], ['id' => '9d094a52-251f-471b-8197-b971ac8e81c9', 'sha256' => '748327aa01fc3080023651a3ee43216630a6b9e24a02b931593178ad564f3faf'], ...($moto3dEnabled ? [['id' => '614b92f3-f57a-47f9-bcad-97987da85a3f', 'sha256' => '573bdbabd4e4ef37eeb84241538398afcdecd6ed995fd8747efef70b769e09f9'], ['id' => 'd05e9e16-fcf6-451b-8bbd-505561200faf', 'sha256' => 'b9faeebd6a60b843dda31946fe586570e3e6ffdf580684cfc078c5e211b9b393']] : [])]],
+                            ],
+                            'actions' => [
+                                'spec.clips' => [
+                                    'phase' => 'phase-10', 'instructions' => [], 'executor' => 'none', 'model_profile' => null, 'contract_version' => '1',
+                                    'stages' => ['draft' => ['clip_plan']],
+                                    'outputs' => [
+                                        'clip_plan' => $motoClipPlanV32Output = ['namespace' => 'moto', 'schema' => 'MotoClipPlan', 'version' => $moto3dEnabled ? '3.2.0' : '3.0.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 10 plan (format moto-clip-plan-v3, policy moto-clip-execution-v1, schema 3.2.0 from phase-10 revision 26 once VIDEO_3D_ENABLED is on, 3.0.0 before): the plan of schema 3.1.0, and for the 3D motion reference input sent to MAGI-2 (sand:magi-2, render mode reference_to_video, transport sandGenerations) the reference video it sends — the approved 3D source pinned by render id and hash, motion 0 to the content length, the last frame held to the whole seconds sent and the part the film keeps — with the checks of that video and of the MAGI-2 output; compiled by PHP; release moto-cinematic-3s-v26'],
+                                        'clip_prompt' => $motoClipPromptV13Output = ['namespace' => 'moto', 'schema' => 'MotoClipPrompt', 'version' => '1.0.1', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 10 Output (format moto-clip-prompt-v1, input moto-clip-prompt-input-v13): for one shot, the one English video prompt the model wrote from the approved shot, its scene, events and timeline, and what the clip is sent — its approved keyframe as first frame, the reference images a person chose, or the approved 3D motion reference video with identity images, edited by Omni or sent to MAGI-2 as reference video — with the source ids it relies on and what the sources do not give or where they disagree; release moto-cinematic-3s-v26'],
+                                    ],
+                                ],
+                                'spec.clip_prompt' => [
+                                    'phase' => 'phase-10', 'instructions' => [], 'executor' => 'none', 'model_profile' => null, 'contract_version' => '1',
+                                    'stages' => ['draft' => ['clip_prompt']],
+                                    'outputs' => [
+                                        'clip_plan' => $motoClipPlanV32Output,
+                                        'clip_prompt' => $motoClipPromptV13Output,
+                                    ],
+                                ],
+                            ],
+                            'policy' => array_replace($motoCinematicV24Policy, [
+                                'clip_prompt' => ['input_format' => \App\Video\Moto\MotoContract::CLIP_PROMPT_INPUT_V13],
+                                'clip_execution' => array_replace_recursive($motoCinematicV24Policy['clip_execution'], $moto3dEnabled ? ['offers' => [\App\Video\Moto\MotoContract::MOTION_AI_VIDEO => [\App\Video\Moto\MotoContract::INPUT_VIDEO_3D => [
+                                    ...$motoCinematicV24Policy['clip_execution']['offers'][\App\Video\Moto\MotoContract::MOTION_AI_VIDEO][\App\Video\Moto\MotoContract::INPUT_VIDEO_3D],
+                                    ['model' => 'sand:magi-2', 'send' => 'reference_video', 'task' => \App\Video\Moto\MotoContract::REFERENCE_TO_VIDEO, 'resolutions' => ['1080p'], 'max_images' => 10, 'evidence' => ['sand_magi2_contract_2026_12_12.json']],
+                                ]]]] : []),
+                            ]),
+                        ],
+
+                        \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V27 => [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V26,
+                            'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4,
+                            'phases' => $motoReferenceVideoPhases = [
+                                'phase-10' => ['input_format' => \App\Video\Moto\MotoContract::CLIP_PROMPT_INPUT_V13, 'revisions' => [['id' => '11c1281c-da19-41ca-be10-76a0d35c5a9f', 'sha256' => '2f97d5e96ec0d886bca12b685b82a716c9e08c0a377cd3090f650f6771bcf2cd'], ['id' => '9d094a52-251f-471b-8197-b971ac8e81c9', 'sha256' => '748327aa01fc3080023651a3ee43216630a6b9e24a02b931593178ad564f3faf'], ...($moto3dEnabled ? [['id' => '614b92f3-f57a-47f9-bcad-97987da85a3f', 'sha256' => '573bdbabd4e4ef37eeb84241538398afcdecd6ed995fd8747efef70b769e09f9'], ['id' => 'd05e9e16-fcf6-451b-8bbd-505561200faf', 'sha256' => 'b9faeebd6a60b843dda31946fe586570e3e6ffdf580684cfc078c5e211b9b393'], ['id' => '3d875757-bb20-4fd9-8e51-5ea2fd4c11f8', 'sha256' => 'f4da0a8fc77ca161345ada79c0fd4550c2b32fe8ccfe85e80d011f3acec674c1']] : [])]],
+                            ],
+                            'actions' => $motoReferenceVideoActions = [
+                                'spec.clips' => [
+                                    'phase' => 'phase-10', 'instructions' => [], 'executor' => 'none', 'model_profile' => null, 'contract_version' => '1',
+                                    'stages' => ['draft' => ['clip_plan']],
+                                    'outputs' => [
+                                        'clip_plan' => $motoClipPlanV33Output = ['namespace' => 'moto', 'schema' => 'MotoClipPlan', 'version' => $moto3dEnabled ? '3.3.0' : '3.0.0', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 10 plan (format moto-clip-plan-v3, policy moto-clip-execution-v1, schema 3.3.0 from phase-10 revision 27 once VIDEO_3D_ENABLED is on, 3.0.0 before): the plan of schema 3.2.0, and for the 3D motion reference input sent to Omni as a reference video (render mode reference_to_video, transport interactions, adapter omni-reference-video-v1) the approved 3D source itself — pinned by render id and hash, as long as the content, never padded or held — with the checks of that video and the file asked for at the length of the registry; each pair of input and model keeps one way to send; compiled by PHP; release moto-cinematic-3s-v27'],
+                                        'clip_prompt' => $motoClipPromptV13ReferenceOutput = ['namespace' => 'moto', 'schema' => 'MotoClipPrompt', 'version' => '1.0.1', 'pointer' => '', 'mode' => 'whole', 'required' => true, 'source' => 'Moto Phase 10 Output (format moto-clip-prompt-v1, input moto-clip-prompt-input-v13): for one shot, the one English video prompt the model wrote from the approved shot, its scene, events and timeline, and what the clip is sent — its approved keyframe as first frame, the reference images a person chose, or the approved 3D motion reference video with identity images, read as a reference video by Omni as it is or by MAGI-2 prepared to the length generated — with the source ids it relies on and what the sources do not give or where they disagree; release moto-cinematic-3s-v27'],
+                                    ],
+                                ],
+                                'spec.clip_prompt' => [
+                                    'phase' => 'phase-10', 'instructions' => [], 'executor' => 'none', 'model_profile' => null, 'contract_version' => '1',
+                                    'stages' => ['draft' => ['clip_prompt']],
+                                    'outputs' => [
+                                        'clip_plan' => $motoClipPlanV33Output,
+                                        'clip_prompt' => $motoClipPromptV13ReferenceOutput,
+                                    ],
+                                ],
+                            ],
+                            'policy' => $motoReferenceVideoPolicy = array_replace($motoCinematicV24Policy, [
+                                'clip_prompt' => ['input_format' => \App\Video\Moto\MotoContract::CLIP_PROMPT_INPUT_V13],
+                                'clip_execution' => ! $moto3dEnabled ? $motoCinematicV24Policy['clip_execution'] : array_replace($motoCinematicV24Policy['clip_execution'], ['plan_schema' => \App\Video\Moto\MotoContract::CLIP_PLAN_SCHEMA_V33, 'offers' => array_replace($motoCinematicV24Policy['clip_execution']['offers'], [\App\Video\Moto\MotoContract::MOTION_AI_VIDEO => array_replace($motoCinematicV24Policy['clip_execution']['offers'][\App\Video\Moto\MotoContract::MOTION_AI_VIDEO], [\App\Video\Moto\MotoContract::INPUT_VIDEO_3D => [
+                                    ['model' => 'gemini:gemini-omni-1.2-flash', 'send' => 'reference_video', 'task' => \App\Video\Moto\MotoContract::REFERENCE_TO_VIDEO, 'resolutions' => ['720p'], 'unavailable_resolutions' => [['resolution' => '1080p', 'reason' => 'Đợt đầu Omni đọc video tham chiếu chỉ mở 720p; 1080p chưa có bằng chứng nên chưa mở.']], 'max_images' => 6, 'evidence' => ['omni_video_contract_2026_11_10.json', 'omni_video_edit_contract_2026_11_28.json']],
+                                    ['model' => 'gemini:veo-3.1-lite-generate-preview', 'unavailable' => 'Veo không nhận video đã tải lên; Video tham chiếu chuyển động chỉ gửi qua interactions (Omni) hoặc MAGI-2.'],
+                                    ['model' => 'sand:magi-2', 'send' => 'reference_video', 'task' => \App\Video\Moto\MotoContract::REFERENCE_TO_VIDEO, 'resolutions' => ['1080p'], 'max_images' => 10, 'evidence' => ['sand_magi2_contract_2026_12_12.json']],
+                                ]])])]),
+                            ]),
+                        ],
+
                         \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V18 => [
                             'extends' => \App\Video\Moto\MotoPipelineRelease::CINEMATIC_V17,
                             'design_format' => \App\Video\Moto\MotoContract::DESIGN_FORMAT_V4,
@@ -3677,10 +3804,37 @@ return [
                             ]),
                         ]),
 
-                        \App\Video\Moto\MotoPipelineRelease::CURRENT_DB_FILM_CONTINUOUS => array_replace($motoStoryWorldV3Release, [
+                        \App\Video\Moto\MotoPipelineRelease::CURRENT_DB_FILM_CONTINUOUS => $motoFilmContinuousRelease = array_replace($motoStoryWorldV3Release, [
                             'extends' => \App\Video\Moto\MotoPipelineRelease::CURRENT_DB_STORY_WORLD_V3,
                             'phases' => array_replace($motoStoryWorldV3Release['phases'], $motoFilmContinuousPhases),
                             'actions' => array_replace($motoStoryWorldV3Release['actions'], $motoFilmContinuousActions),
+                        ]),
+
+                        \App\Video\Moto\MotoPipelineRelease::CURRENT_DB_REFERENCE_VIDEO => $motoReferenceVideoRelease = array_replace($motoFilmContinuousRelease, [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CURRENT_DB_FILM_CONTINUOUS,
+                            'phases' => array_replace($motoFilmContinuousRelease['phases'], $motoReferenceVideoPhases),
+                            'actions' => array_replace($motoFilmContinuousRelease['actions'], $motoReferenceVideoActions),
+                            'policy' => array_replace($motoFilmContinuousRelease['policy'], array_intersect_key($motoReferenceVideoPolicy, array_flip(['clip_prompt', 'clip_execution']))),
+                        ]),
+
+                        // Trial release of the directed camera (2026-12-13): reference-video-v1 above reused as it is — schemas, actions, policy and
+                        // every other phase included — with phase-7 revision 31 listed after revision 30. Both declare moto-shots-input-v17 and
+                        // answer in moto-shots-v8 under MotoShots 8.0.0, so the catalogue chooses revision 31 only here; taking its entry out
+                        // of this list gives revision 30 back. No project is pinned to it and default_release does not name it.
+                        \App\Video\Moto\MotoPipelineRelease::CURRENT_DB_CAMERA_CHOREOGRAPHY => array_replace($motoReferenceVideoRelease, [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CURRENT_DB_REFERENCE_VIDEO,
+                            'phases' => array_replace($motoReferenceVideoRelease['phases'], [
+                                'phase-7' => [
+                                    'input_format' => 'moto-shots-input-v17',
+                                    'revisions' => [
+                                        ...$motoReferenceVideoRelease['phases']['phase-7']['revisions'],
+                                        [
+                                            'id' => '872beeaa-8334-4185-bde9-b0791b71965e',
+                                            'sha256' => 'eed9023893dfdb3dabfa4d6ad59465ece339e017526405fd3af752129ce57a05',
+                                        ],
+                                    ],
+                                ],
+                            ]),
                         ]),
                     ],
                     'actions' => [

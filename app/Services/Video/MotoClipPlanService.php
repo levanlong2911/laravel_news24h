@@ -9,6 +9,7 @@ use App\Enums\VideoPlanningStageStatus;
 use App\Models\VideoPlanningStage;
 use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
 use App\Repositories\Interfaces\VideoProjectRepositoryInterface;
+use App\Services\Video\ModelSheet\ModelSheetService;
 use App\Video\Inspiration\PhaseOneEvidence;
 use App\Video\Media\VideoModelRegistry;
 use App\Video\Moto\MotoClipPlanBuilder;
@@ -69,7 +70,7 @@ final class MotoClipPlanService
         $schemas = array_values(array_filter($resolved->outputSchemas(), static fn (array $schema): bool => str_starts_with((string) $schema['label'], 'moto/MotoClipPlan@')));
         $execution = $this->sources->execution($projectId);
         $labels = array_column($schemas, 'label');
-        $pinned = in_array('moto/'.MotoContract::CLIP_PLAN_SCHEMA_V3, $labels, true) || in_array('moto/'.MotoContract::CLIP_PLAN_SCHEMA_V31, $labels, true);
+        $pinned = array_intersect(['moto/'.MotoContract::CLIP_PLAN_SCHEMA_V3, 'moto/'.MotoContract::CLIP_PLAN_SCHEMA_V31, 'moto/'.MotoContract::CLIP_PLAN_SCHEMA_V32, 'moto/'.MotoContract::CLIP_PLAN_SCHEMA_V33], $labels) !== [];
         $wanted = $execution === null ? null : MotoClipPlanBuilder::planSchema($execution);
 
         if ($execution !== null && ! in_array('moto/'.$wanted, $labels, true)) {
@@ -107,11 +108,20 @@ final class MotoClipPlanService
                 'output_sizes' => (array) config('video.omni.output_sizes'),
                 'reference' => (array) config('video.omni.reference'),
                 'edit' => (array) config('video.omni.edit'),
+                'reference_video' => (array) config('video.omni.reference_video'),
             ],
             'long_running' => [
                 'duration_tolerance_ms' => (int) config('video.veo.duration_tolerance_ms'),
                 'av_drift_ms' => (int) config('video.omni.target.av_drift_tolerance_ms'),
                 'output_sizes' => (array) config('video.veo.output_sizes'),
+            ],
+            'sand' => [
+                'duration_tolerance_ms' => (int) config('video.sand.output.duration_tolerance_ms'),
+                'av_drift_ms' => (int) config('video.sand.output.av_drift_ms'),
+                'output_sizes' => (array) config('video.sand.output.sizes'),
+                'fps' => (int) config('video.sand.output.fps'),
+                'codec' => (string) config('video.sand.output.codec'),
+                'reference_video' => (array) config('video.sand.reference_video'),
             ],
         ];
     }
@@ -142,6 +152,16 @@ final class MotoClipPlanService
      * @throws RuntimeException when the contract or the shot plan cannot be used, or the plan breaks its schema
      */
     public function preview(string $projectId): array
+    {
+        return ModelSheetService::readOnce(fn (): array => $this->readPreview($projectId));
+    }
+
+    /**
+     * @return array<string, mixed> preview(), read inside its one chain of reads: the approved shot plan and every approved source behind it are checked once for the contract, the source, the keyframes, the inputs and the prompts; nothing is kept once the chain ends, so every preview reads its sources anew
+     *
+     * @throws RuntimeException
+     */
+    private function readPreview(string $projectId): array
     {
         $contract = $this->contract($projectId);
         $source = $this->sources->source($projectId);

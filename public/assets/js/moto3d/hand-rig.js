@@ -27,19 +27,31 @@ const DEG = Math.PI / 180;
 
 /**
  * Proportions in units of the standing height (palm) and of the palm (bases: palmar offset x palm thickness,
- * y x palm length, z x palm width). Segment lengths and radii in units of the height.
+ * y x palm length, z x palm width). Segment lengths and radii in units of the height. palm_skin, palm_rows and
+ * the flesh of a finger are measured on the hands of the character meshes (character-skin.js) in units of the height: how
+ * far their skin stands off the hand bone where the palm lies on a thing; cuts across the palm from the wrist to the
+ * knuckles, each [along, [across, back, front] five times from the little finger to the thumb], back and front toward the
+ * palm from the bone; and, segment by segment, how far toward the palm the middle of a finger lies off the line of its
+ * joints and how thick it is about that middle (half of it).
  * @var {object}
  */
 const LAYOUT = Object.freeze({
     palm_length: 0.056,
     palm_width: 0.048,
     palm_thickness: 0.017,
+    palm_skin: 0.0148,
+    palm_rows: [
+        [0.002, [[-0.0145, 0, 0.003], [-0.008, -0.0075, 0.0098], [0, -0.0091, 0.01], [0.008, -0.009, 0.0092], [0.0142, 0, 0.003]]],
+        [0.014, [[-0.0183, 0.002, 0.008], [-0.01, -0.007, 0.0125], [0, -0.0089, 0.0129], [0.01, -0.008, 0.015], [0.0215, 0.0043, 0.0133]]],
+        [0.034, [[-0.023, 0.005, 0.01], [-0.012, -0.0035, 0.0113], [0, -0.0061, 0.0108], [0.012, -0.004, 0.015], [0.024, 0.005, 0.017]]],
+        [0.054, [[-0.026, 0.005, 0.0105], [-0.013, -0.0018, 0.011], [0, -0.0026, 0.0132], [0.012, -0.0005, 0.0127], [0.0225, 0.003, 0.0115]]],
+    ],
     fingers: {
-        thumb: { base: [0.3, -0.14, 0.36], lengths: [0.024, 0.0185, 0.0155], radii: [0.0068, 0.0059, 0.0055], spread: 0 },
-        index: { base: [0, -0.97, 0.375], lengths: [0.02, 0.0126, 0.0098], radii: [0.005, 0.0046, 0.0043], spread: -1 },
-        middle: { base: [0, -1, 0.125], lengths: [0.0215, 0.0135, 0.0105], radii: [0.0051, 0.0047, 0.0044], spread: -1 },
-        ring: { base: [0, -0.97, -0.125], lengths: [0.0204, 0.0128, 0.01], radii: [0.0048, 0.0045, 0.0042], spread: 1 },
-        little: { base: [0, -0.9, -0.375], lengths: [0.0166, 0.0104, 0.0081], radii: [0.0043, 0.004, 0.0037], spread: 1 },
+        thumb: { base: [0.3, -0.14, 0.36], lengths: [0.024, 0.0185, 0.0155], radii: [0.0068, 0.0059, 0.0055], flesh: [[0.0023, 0.0102], [0, 0.0069], [0.0011, 0.0049]], spread: 0 },
+        index: { base: [0, -0.97, 0.375], lengths: [0.02, 0.0126, 0.0098], radii: [0.005, 0.0046, 0.0043], flesh: [[0.0034, 0.0053], [0.003, 0.0048], [0.0023, 0.004]], spread: -1 },
+        middle: { base: [0, -1, 0.125], lengths: [0.0215, 0.0135, 0.0105], radii: [0.0051, 0.0047, 0.0044], flesh: [[0.0054, 0.007], [0.0031, 0.0046], [0.0025, 0.0038]], spread: -1 },
+        ring: { base: [0, -0.97, -0.125], lengths: [0.0204, 0.0128, 0.01], radii: [0.0048, 0.0045, 0.0042], flesh: [[0.005, 0.0064], [0.003, 0.0042], [0.0021, 0.0036]], spread: 1 },
+        little: { base: [0, -0.9, -0.375], lengths: [0.0166, 0.0104, 0.0081], radii: [0.0043, 0.004, 0.0037], flesh: [[0.0027, 0.0048], [0.0018, 0.0036], [0.0014, 0.003]], spread: 1 },
     },
 });
 
@@ -51,6 +63,81 @@ function deepFreeze(value) {
     for (const item of Object.values(value)) if (item && typeof item === 'object') deepFreeze(item);
     return Object.freeze(value);
 }
+
+/**
+ * The skin of a right hand as the character meshes wear it (character-skin.js), a sample for every patch of it, by the
+ * joint it moves with: `hand` the hand bone, else the finger and the number of its joint (handPose()). Each is
+ * [x, y, z, nx, ny, nz, area] in the frame of that joint: where it lies in ten-thousandths of the height (x toward the
+ * palm), which way it faces in hundredths, and the area it stands for in millionths of the height squared. A left hand is
+ * its mirror over x.
+ * @var {Object<string, number[][]>}
+ */
+export const HAND_SKIN = deepFreeze({
+    hand: [
+        [7, -455, -175, -90, -10, -43, 81], [44, -61, 3, 74, 54, 41, 67], [-11, -365, 189, 24, 77, -58, 18], [123, -225, -154, 94, 8, -34, 119],
+        [129, -532, 60, 98, -15, 10, 77], [-76, -246, -23, -99, -5, -11, 115], [130, -170, 48, 99, -3, -13, 98], [-32, -461, 34, -96, -26, 11, 138],
+        [120, -475, -98, 100, 4, 0, 115], [-45, -218, 147, -78, 22, 59, 134], [71, -464, 190, -16, -5, 99, 86], [-5, -296, -190, -73, -2, -69, 128],
+        [-29, -105, -80, -74, 57, -37, 110], [81, -334, 72, 3, 52, 85, 41], [-57, -114, 53, -94, 26, 23, 150], [99, -348, -220, 38, 12, -92, 81],
+        [-32, -372, 163, -87, -30, 39, 107], [121, -431, 78, 98, 18, 2, 121], [81, -60, -66, 72, 70, -1, 85], [-2, -512, 72, -91, -41, -3, 65],
+        [-33, -66, 1, -61, 55, -57, 36], [-44, -378, -73, -96, -20, -18, 162], [102, -279, -8, 98, -20, -6, 111], [122, -441, -182, 97, -11, -21, 73],
+        [37, -77, 58, 79, 62, 4, 43], [-10, -491, -46, -98, -17, -12, 69], [42, -155, 164, 29, 74, 61, 110], [25, -223, -201, -5, 21, -98, 107],
+        [125, -487, -17, 99, 10, -7, 104], [-61, -231, 98, -98, -7, 18, 104], [116, -523, 145, 90, -9, 42, 65], [41, -415, -230, -21, 12, -97, 72],
+        [-3, -461, 160, -87, -24, 42, 79], [-10, -530, 24, -87, -27, 41, 38], [19, -133, -160, -45, 48, -75, 89], [-60, -319, 44, -98, -18, 12, 104],
+        [103, -129, 45, 36, 76, 53, 79], [-51, -244, -117, -89, 9, -44, 153], [-9, -17, 15, -84, 42, 35, 58], [114, -347, -121, 99, -2, 15, 180],
+        [27, -39, -68, 1, 88, -47, 38], [-9, -382, -169, -89, -13, -44, 79], [7, -100, 110, 5, 72, 69, 81], [67, -418, 155, 36, 69, 63, 98],
+        [67, -88, -123, 41, 62, -68, 102], [119, -195, -38, 99, -5, 9, 134], [100, -365, 12, 99, 11, -11, 114], [-28, -432, -77, -96, -26, -10, 85],
+    ],
+    thumb_0: [
+        [30, -239, -135, -24, 59, 77, 23], [26, -72, -53, 79, 45, 42, 61], [-67, -206, 1, -19, -5, 98, 95], [56, -206, -119, 76, -39, -52, 113],
+        [40, -174, -12, 84, -23, 49, 182],
+    ],
+    thumb_1: [
+        [-8, -196, -47, 66, -9, 75, 91], [-27, -96, -105, -84, 38, -39, 35], [-76, -203, -117, -51, 12, -85, 77], [-22, -87, -16, -1, -29, 96, 87],
+        [-19, -179, -114, 67, 2, -74, 84], [-84, -164, -69, -79, -16, 60, 136], [-91, -65, -47, -13, 73, -68, 60], [11, -103, -72, 96, -27, -6, 99],
+    ],
+    thumb_2: [
+        [-82, -121, -72, -90, -1, 45, 64], [4, -136, -95, 97, -11, -20, 60], [-54, -162, -103, -15, -42, -89, 134], [-28, -148, -48, 18, -1, 98, 96],
+    ],
+    index_0: [
+        [36, -125, -6, -52, 3, 85, 63], [112, -76, -36, 99, -13, 6, 109], [21, -76, -53, -97, -12, -22, 91], [59, -119, -91, 4, -8, -100, 74],
+        [51, -47, 3, -11, -3, 99, 69],
+    ],
+    index_1: [
+        [35, -17, -6, -51, 0, 86, 92], [77, -17, -86, 54, -8, -84, 81], [26, -15, -70, -84, -2, -54, 87], [95, -22, -12, 93, -12, 34, 92],
+    ],
+    index_2: [
+        [14, -38, -40, -99, -5, 11, 80], [73, -51, -31, 90, -43, 7, 76], [42, -23, 1, -5, -9, 99, 52], [53, -32, -76, 13, -15, -98, 61],
+    ],
+    middle_0: [
+        [10, -142, -15, -42, 5, 90, 80], [109, -50, -78, 82, -34, -46, 87], [24, -53, -16, -69, -10, 72, 82], [22, -109, -96, -47, 3, -88, 121],
+        [82, -153, -64, 97, -24, -1, 65], [88, -54, -9, 71, -39, 59, 81], [5, -14, -92, -81, -25, -53, 63],
+    ],
+    middle_1: [
+        [-5, -51, -37, -89, -3, 46, 100], [18, -49, -92, -29, -4, -96, 111], [71, -60, -63, 99, -9, -9, 104], [49, -60, -11, 43, -9, 90, 65],
+    ],
+    middle_2: [
+        [-12, -46, -61, -98, 5, -18, 86], [32, -65, -27, 76, -39, 52, 54], [36, -63, -81, 58, -32, -75, 80], [9, -42, -18, -18, -8, 98, 50],
+    ],
+    ring_0: [
+        [7, -72, -11, -68, 4, 73, 103], [54, -25, -91, 30, -36, -88, 84], [1, -47, -73, -83, -5, -56, 87], [65, -109, -76, 51, -11, -85, 58],
+        [73, -72, -11, 87, -33, 36, 98],
+    ],
+    ring_1: [
+        [13, 7, -79, -59, -1, -81, 91], [53, 5, -13, 77, -8, 63, 81], [-1, 9, -18, -76, -6, 65, 93], [57, 9, -75, 81, -8, -58, 70],
+    ],
+    ring_2: [
+        [-11, -22, -54, -97, 3, -26, 76], [41, -33, -33, 77, -44, 47, 67], [26, -24, -77, 56, -23, -80, 67], [-1, 0, -13, -39, 3, 92, 49],
+    ],
+    little_0: [
+        [18, -28, -11, -85, 0, 52, 60], [96, -10, -24, 84, -30, -44, 57], [81, -62, -13, 88, -15, 44, 49], [45, -24, -60, -35, -2, -94, 83],
+    ],
+    little_1: [
+        [39, 37, -54, -41, -1, -91, 48], [52, 32, 9, 29, -11, 95, 39], [74, 30, -40, 96, -14, -26, 41], [18, 38, -12, -91, -2, 42, 38],
+    ],
+    little_2: [
+        [45, 46, -56, 23, -17, -96, 44], [68, 63, -12, 82, -6, 57, 39], [53, 4, -13, 36, -74, 57, 21], [16, 51, -24, -99, -8, 14, 52],
+    ],
+});
 
 /**
  * Joint angles of each grip in degrees. Fingers: [spread, mcp, pip, dip] (spread away from the middle finger, flexion
@@ -125,7 +212,7 @@ export function handKey(side) {
 /**
  * Hand sizes in metres from the character dimensions (only `height` is read).
  * @param {{height:number}} dims
- * @return {{palm_length:number, palm_width:number, palm_thickness:number, fingers:Object<string, {base:number[], lengths:number[], radii:number[], spread:number}>}}
+ * @return {{palm_length:number, palm_width:number, palm_thickness:number, palm_skin:number, palm_rows:Array<[number, number[][]]>, fingers:Object<string, {base:number[], lengths:number[], radii:number[], flesh:number[][], spread:number}>}}
  */
 export function handDimensions(dims) {
     const h = dims.height;
@@ -139,10 +226,11 @@ export function handDimensions(dims) {
             base: [layout.base[0] * palmThickness, layout.base[1] * palmLength, layout.base[2] * palmWidth],
             lengths: layout.lengths.map((value) => value * h),
             radii: layout.radii.map((value) => value * h),
+            flesh: layout.flesh.map((row) => row.map((value) => value * h)),
             spread: layout.spread,
         };
     }
-    return { palm_length: palmLength, palm_width: palmWidth, palm_thickness: palmThickness, fingers };
+    return { palm_length: palmLength, palm_width: palmWidth, palm_thickness: palmThickness, palm_skin: LAYOUT.palm_skin * h, palm_rows: LAYOUT.palm_rows.map(([along, row]) => [along * h, row.map((cut) => cut.map((value) => value * h))]), fingers };
 }
 
 /**
@@ -228,6 +316,17 @@ export function palmMatrix(side, dims) {
 }
 
 /**
+ * Palm frame in the hand bone frame with its origin on the skin of the character meshes instead of the palm of the rig.
+ * @param {string} side
+ * @param {{height:number}} dims
+ * @return {THREE.Matrix4}
+ */
+export function skinMatrix(side, dims) {
+    const hand = handDimensions(dims);
+    return palmMatrix(side, dims).setPosition(-sideSign(side) * hand.palm_skin, -hand.palm_length / 2, 0);
+}
+
+/**
  * @param {THREE.Matrix4|number[]} value
  * @return {THREE.Matrix4}
  */
@@ -290,6 +389,39 @@ export function handPose(handBone, side, dims, grip = REST_GRIP, weight = 1, fro
         tips[finger] = transforms.tip.clone().applyMatrix4(world).toArray();
     }
     return { palm: bone.clone().multiply(palmMatrix(side, dims)).toArray(), joints, tips };
+}
+
+/** @var {number} the step the place of a bar in a closed hand is looked for with, in metres */
+const BAR_STEP_M = 0.001;
+
+/**
+ * Where the middle of a bar that runs across the hand lies in the palm frame when the hand is closed on it: against the
+ * skin of the palm, or as near to it as the closed fingers leave it room, no deeper than the palm of the rig, and there
+ * as far toward the fingers as they let it; over the middle of the palm of the rig when they leave no room.
+ * @param {string} side
+ * @param {{height:number}} dims
+ * @param {string|null} grip
+ * @param {number} radius of the bar, in metres
+ * @return {number[]}
+ */
+export function barPocket(side, dims, grip, radius) {
+    const sign = sideSign(side);
+    const hand = handDimensions(dims);
+    const pose = handPose(new THREE.Matrix4(), side, dims, grip, 1, null);
+    const inverse = new THREE.Matrix4().fromArray(pose.palm).invert();
+    const flat = (matrix) => { const at = new THREE.Vector3(...matrix).applyMatrix4(inverse); return [at.x, at.y * sign]; };
+    const bones = FINGERS.filter((finger) => finger !== 'thumb').flatMap((finger) => {
+        const ends = [...pose.joints[finger].map((joint) => joint.slice(12, 15)), pose.tips[finger]].map(flat);
+        return ends.slice(1).map((end, k) => ({ from: ends[k], to: end, radius: hand.fingers[finger].radii[Math.min(k, hand.fingers[finger].radii.length - 1)] }));
+    });
+    const clear = (at) => bones.every(({ from, to, radius: thick }) => {
+        const way = [to[0] - from[0], to[1] - from[1]];
+        const share = THREE.MathUtils.clamp(((at[0] - from[0]) * way[0] + (at[1] - from[1]) * way[1]) / Math.max(1e-12, way[0] ** 2 + way[1] ** 2), 0, 1);
+        return Math.hypot(at[0] - from[0] - way[0] * share, at[1] - from[1] - way[1] * share) >= radius + thick;
+    });
+    for (let off = hand.palm_skin - hand.palm_thickness / 2; off > 0; off -= BAR_STEP_M) for (let along = hand.palm_length / 2; along > 0; along -= BAR_STEP_M) if (clear([radius + off, along])) return [radius + off, along * sign, 0];
+    for (let along = hand.palm_length / 2; along > 0; along -= BAR_STEP_M) if (clear([radius, along])) return [radius, along * sign, 0];
+    return [radius, 0, 0];
 }
 
 /**

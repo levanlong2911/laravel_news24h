@@ -146,7 +146,7 @@ export function holdFrame(primitive) {
  * The world rotation of the convention hand bone holding a hold: G · R(free) · F, the free roll (cylinder, sphere) or
  * half-turn (slab, symmetric cylinder) chosen closest to `canonical`.
  * @param {THREE.Quaternion} frame world rotation of the hold frame
- * @param {{shape:string, symmetric?:boolean}} hold
+ * @param {{shape:string, symmetric?:boolean, turn_deg?:number}} hold turn_deg: how far past the free roll closest to canonical the hand is turned about the axis of the hold
  * @param {THREE.Quaternion} fit F
  * @param {THREE.Quaternion} canonical world rotation of the canonical held hand
  * @return {THREE.Quaternion}
@@ -168,6 +168,7 @@ export function heldHandRotation(frame, hold, fit, canonical, reach = null) {
     // pinch or a flat hand turned about the slab normal swings its other fingers through the slab (measured).
     const spin = new THREE.Vector3(1, 0, 0);
     const limit = hold.shape === 'slab' ? 0 : Math.PI;
+    const turned = limit * (Number(hold.turn_deg) || 0) / 180;
     const c = new THREE.Matrix4().makeRotationFromQuaternion(canonical);
     const f = new THREE.Matrix4().makeRotationFromQuaternion(fit);
     const at = (g, roll) => g.clone().multiply(new THREE.Quaternion().setFromAxisAngle(spin, roll)).multiply(fit).normalize();
@@ -179,7 +180,8 @@ export function heldHandRotation(frame, hold, fit, canonical, reach = null) {
     };
     const ordered = (variants) => variants.map((g, i) => ({ g, roll: bestRoll(g), i }))
         .map((row) => ({ ...row, score: Math.abs(at(row.g, row.roll).dot(canonical)) }))
-        .sort((a, b) => (b.score - a.score) || (a.i - b.i));
+        .sort((a, b) => (b.score - a.score) || (a.i - b.i))
+        .map((row) => ({ ...row, roll: row.roll + turned }));
     if (!reach) return at(ordered(preferred)[0].g, ordered(preferred)[0].roll);
     // With the arm: the hand closest to the canonical one whose wrist (the target less the rotated pocket) the shoulder
     // reaches. A roll that has to leave the canonical one stops on the edge of the reach (bisected), so it moves

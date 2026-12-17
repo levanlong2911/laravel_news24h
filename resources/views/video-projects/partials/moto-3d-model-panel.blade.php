@@ -2,7 +2,7 @@
     $m3d = $moto3dModel ?? null;
 @endphp
 @if($m3d === null)
-<div class="vp-panel va-anchor m3d-block" id="moto3dModel" data-m3d-block="model" data-m3d-auto data-m3d-url="{{ route('video-projects.3d-model', $id) }}" @if(($moto3dModelInitial ?? null) !== null) data-m3d-loaded @endif>
+<div class="vp-panel va-anchor m3d-block" id="moto3dModel" data-m3d-block="model" data-m3d-url="{{ route('video-projects.3d-model', $id) }}">
     <div class="va-head">
         <b>Mô hình Moto 3D</b>
         <em>dựng từ thiết kế, model sheet và Parts Detail đã duyệt — mỗi part một nhóm hình học; xem, kiểm từng góc rồi duyệt</em>
@@ -11,11 +11,7 @@
     </div>
     <div class="va-body">
         <div class="m3d-state" data-m3d-state>
-            @if(($moto3dModelInitial ?? null) !== null)
-                @include('video-projects.partials.moto-3d-model-panel', ['moto3dModel' => $moto3dModelInitial, 'moto3dModelInitial' => null])
-            @else
-                <div class="m3d-line dim">Đang tải trạng thái Mô hình Moto 3D…</div>
-            @endif
+            <div class="m3d-line dim" data-m3d-note>Đang tải trạng thái Mô hình Moto 3D…</div>
         </div>
         <div class="m3d-stage" data-m3d-stage hidden></div>
     </div>

@@ -311,6 +311,9 @@ final class MotoContract
     /** @var string the input of a video prompt of a release whose clips follow an execution policy (CLIP_EXECUTION): the eleventh input with the pace and the emotion of the scene as the shot run pinned it, and the group execution — how the clip is moved and from which images, the length of the content, the length of the file the model renders and the part of it the film keeps, the frame of the film and every image actually sent with its role as first frame or reference; its answer is a MotoClipPrompt 1.0.1 document */
     public const CLIP_PROMPT_INPUT_V12 = 'moto-clip-prompt-input-v12';
 
+    /** @var string the input of a video prompt from phase-10 revision 26: the twelfth input whose group execution also names the model and how the request goes (render: mode, transport, adapter), and for MAGI-2 the reference video as sent — its length, the motion it keeps and the last frame held after it — so another model or another reference asks for the prompt again; its answer is a MotoClipPrompt 1.0.1 document */
+    public const CLIP_PROMPT_INPUT_V13 = 'moto-clip-prompt-input-v13';
+
     public const CLIP_PROMPT_FORMAT = 'moto-clip-prompt-v1';
 
     public const CLIP_PROMPT_EXECUTION = 'db-moto-phase-10-v1';
@@ -332,6 +335,12 @@ final class MotoContract
 
     /** @var string the schema of that plan from phase-10 revision 25: 3.0.0 with the input video_3d, where an approved motion reference video of the shot is edited by the model with identity images, its source_video pin and the checks of that video in the media policy */
     public const CLIP_PLAN_SCHEMA_V31 = 'MotoClipPlan@3.1.0';
+
+    /** @var string the schema of that plan from phase-10 revision 26: 3.1.0 with MAGI-2 reference to video on the input video_3d — render mode reference_to_video over sandGenerations, the source video pinned as sent as reference_video and the reference video prepared from it (its length, motion range, held last frame and the part kept), which the media policy also checks */
+    public const CLIP_PLAN_SCHEMA_V32 = 'MotoClipPlan@3.2.0';
+
+    /** @var string the schema of that plan from phase-10 revision 27: 3.2.0 with Omni reference to video on the input video_3d — render mode reference_to_video over interactions, the approved source video sent whole as reference_video with the images, no longer than the content and never padded, the file asked for at the length the registry gives; each pair of input and model keeps exactly one way to send */
+    public const CLIP_PLAN_SCHEMA_V33 = 'MotoClipPlan@3.3.0';
 
     /** @var string the clip input whose motion comes from the approved 3D motion reference video of the shot ("Video tham chiếu chuyển động"), sent to the model for video editing with identity images */
     public const INPUT_VIDEO_3D = 'video_3d';

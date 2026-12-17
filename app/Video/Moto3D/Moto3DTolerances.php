@@ -7,18 +7,10 @@ namespace App\Video\Moto3D;
 use InvalidArgumentException;
 use RuntimeException;
 
-/**
- * The tolerances of the 3D execution checks as released (Moto3DTolerances-1.0.0.json): one entry per kind of interaction,
- * each with its version, its limits, the checks that say which measured value is held to which limit (le: not above it,
- * ge: not below it) and fixtures of samples that must pass and must fail. An execution pins the file by version and
- * sha256; the JS checks read the same document by the same keys (execution-contract.js tolerance()). Every reader takes
- * the release an execution pins (pinOf()); with no pin, 1.0.0.
- */
 final class Moto3DTolerances
 {
     public const FILE = 'resources/ai/moto/3d/Moto3DTolerances-1.0.0.json';
 
-    /** The shots of the film handoff: 1.0.0 unchanged plus the speed of the vehicle across a boundary (continuity.speed_mps). */
     public const FILM_FILE = 'resources/ai/moto/3d/Moto3DTolerances-1.1.0.json';
 
     /** @var list<string> every release this process reads, the default first */

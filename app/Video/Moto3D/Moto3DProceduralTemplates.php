@@ -6,13 +6,21 @@ namespace App\Video\Moto3D;
 
 use RuntimeException;
 
-/** Part-local motion-reference recipes. Normalised coordinates span [-.5, .5] of the design extent.
- * Source anchors are never moved; all unspecified topology is a versioned production assumption.
- * Deliberately no name/id matching, prose-to-number extraction, or catch-all box fallback.
- */
 final class Moto3DProceduralTemplates
 {
-    public const VERSION = 'moto-procedural-templates-v13';
+    public const VERSION = 'moto-procedural-templates-v14';
+
+    /** @var float the share of the room between the tyre and the top of the extent of a fender that stays free over the tyre */
+    public const FENDER_GAP_SHARE = 0.4;
+
+    /** @var float how far the lip of a fender hangs beside the tyre below its top, as a share of the room between the tyre and the top of the extent */
+    public const FENDER_LIP_SHARE = 0.6;
+
+    /** @var array{0: float, 1: float} the thinnest lip a fender gets beside its tyre and the thickest, in metres */
+    public const FENDER_LIP_M = [0.002, 0.008];
+
+    /** @var int how many stretches a fender is lofted in round its wheel */
+    public const FENDER_SECTIONS = 14;
 
     /** @var list<string> the technical points of a turn signal part that each place one lamp, in build order */
     public const SIGNAL_POINTS = ['signal_left', 'signal_right'];
@@ -48,7 +56,6 @@ final class Moto3DProceduralTemplates
     /** @var list<string> the recipes that repeat an element as many times as the design counts it: only they read elements[].count */
     public const COUNTED = ['wheel', 'exhaust', 'signals', 'covers'];
 
-    /** Include the executable recipes: a code change invalidates the build key even if its author forgot to bump VERSION. */
     public static function hash(): string
     {
         return 'sha256:'.hash_file('sha256', __FILE__);
@@ -111,7 +118,6 @@ final class Moto3DProceduralTemplates
         }
         ksort($mounts, SORT_STRING);
         ksort($beyond, SORT_STRING);
-        /** The same point on the other side of the motorcycle: mirrored about the centreline of the vehicle, then put back from the middle of this extent. */
         $across = static fn (array $p): array => [-$p[0] - 2 * $centreline, $p[1], $p[2]];
         $room = static fn (array $p): float => min($size[0] / 2 - abs($p[0]), $size[1] / 2 - abs($p[1]), $size[2] / 2 - abs($p[2]));
         $span = static fn (array $a, array $b): float => sqrt(($a[0] - $b[0]) ** 2 + ($a[1] - $b[1]) ** 2 + ($a[2] - $b[2]) ** 2);
@@ -119,14 +125,12 @@ final class Moto3DProceduralTemplates
         $add = static function (array $g, array $position = [0, 0, 0], array $rotation = [0, 0, 0]) use (&$children): void {
             $children[] = ['generator' => $g, 'transform' => ['position' => $position, 'rotation_deg' => $rotation, 'scale' => [1, 1, 1]]];
         };
-        // Thin tubes stay inside the extent at normalised control points. Source endpoints retain their coordinates.
         $tube = static function (array $path, ?float $r = null, bool $closed = false) use ($size): array {
             $radius = $r ?? min(0.012, min($size) * 0.08);
             $segment = static fn (array $a, array $b): array => ['type' => 'tube', 'params' => ['path' => [$a, $b], 'radius_m' => $radius, 'radial_segments' => 12, 'closed' => false]];
             if (count($path) === 2 && ! $closed) {
                 return $segment($path[0], $path[1]);
             }
-            // Piecewise straight tubes: Catmull-Rom can overshoot the source extent between its control points.
             if ($closed) {
                 $path[] = $path[0];
             }
@@ -275,7 +279,6 @@ final class Moto3DProceduralTemplates
                 $add($tube([$at('grip_left', [0.45, 0.3, -0.2]), $point([0.22, -0.28, 0.1]), $point([-0.22, -0.28, 0.1]), $at('grip_right', [-0.45, 0.3, -0.2])]));
                 break;
             case 'stand':
-                // Like the shock: a thin eye centred on the pivot keeps the leg on the axis it swings about when the pivot lies on a face of the extent.
                 $path = [$at('pivot', [-0.4, 0.3, 0.2]), $point([0.3, -0.3, -0.35]), $point([0.38, -0.38, -0.4])];
                 $leg = min($size) * 0.07;
                 $neck = array_map(static fn (float $a, float $b): float => $a + 0.15 * ($b - $a), $path[0], $path[1]);
@@ -439,8 +442,19 @@ final class Moto3DProceduralTemplates
                     $assumptions[] = "Recess for seat {$recess['part_id']}: over the length of its extent the top of the shell comes down to the underside of that extent (".round($recess['floor_mm'], 1).' mm), across the whole width of the shell, with a step of 2 % of the length at each end inside the shell.';
                 }
                 break;
+            case 'fender':
+                $wheel = self::coveredWheel($row, $design);
+                $arch = $wheel === null ? [] : self::arch($size, $wheel);
+                foreach ($arch === [] ? [self::loft($size, $recipe)] : $arch as $shell) {
+                    $add($shell);
+                }
+                $assumptions[] = $arch === []
+                    ? 'Fender: a bent plate under the top of the extent; the design gives no wheel whose top lies under that top and inside its length.'
+                    : "Fender over wheel {$wheel['part_id']}: a shell that follows the wheel about its axle between the tyre and the top of the extent, ".round(($size[1] / 2 - $wheel['up'] - $wheel['radius']) * 1000, 1).' mm apart over the axle — the tyre keeps the lower '.round(self::FENDER_GAP_SHARE * 100).' % of that room free and the shell fills the rest up to the top — as far round as the length and the lower face of the extent let it; '
+                        .(count($arch) === 1 ? 'the extent is no wider than the tyre, so the shell has no lip.' : 'where the extent is wider than the tyre a lip hangs from the edge of the shell beside the tyre, '.round(self::FENDER_LIP_SHARE * 100).' % of that room below the top of the tyre.');
+                break;
             case 'straight_tube':
-                $bound = "Part {$row['part_id']} · binding {$geometryBinding['binding_id']}";
+                $bound ="Part {$row['part_id']} · binding {$geometryBinding['binding_id']}";
                 $origin = $row['transform']['position'] ?? null;
                 if (! is_array($origin) || count($origin) !== 3 || array_filter($origin, static fn ($value): bool => (! is_int($value) && ! is_float($value)) || ! is_finite((float) $value)) !== []) {
                     throw new RuntimeException("{$bound} · transform.position: phải có ba số hữu hạn.");
@@ -543,8 +557,6 @@ final class Moto3DProceduralTemplates
     }
 
     /**
-     * What of a generator a joint can be reached from, in the frame of the part: every straight piece of a tube, and the axis of every solid (lathe, wheel hub, loft, extrude) with the test whether a point lies inside that solid.
-     *
      * @param  array<string, mixed>  $generator
      * @param  array{0: float|int, 1: float|int, 2: float|int}  $at  where the generator stands in the part frame
      * @param  list<array{0: array, 1: array, 2: float}>  $segments  filled: from, to, radius of every tube piece
@@ -645,7 +657,6 @@ final class Moto3DProceduralTemplates
                 }
                 break;
             case 'extrude':
-                // The axes of the shape (u, v) and of the depth, as the generator maps them: xy: u→X v→Y depth Z; yz: u→Y v→Z depth X; xz: u→X v→Z depth Y.
                 $axes = ['xy' => [0, 1, 2], 'yz' => [1, 2, 0], 'xz' => [0, 2, 1]][$params['plane'] ?? 'xy'] ?? null;
                 if ($axes === null) {
                     break;
@@ -682,10 +693,6 @@ final class Moto3DProceduralTemplates
     }
 
     /**
-     * Where the discs of a brake stand, from the design's geometry alone: the wheel is the one part of a wheel kind the
-     * design joins the brake to (connections), and a disc stands on each side where the extent of the brake reaches at
-     * least 4 mm past that side of the wheel's extent. Names, prose and element counts are not read.
-     *
      * @return ?array{wheel: string, slabs: list<array{0: float, 1: float}>} each slab from–to across the motorcycle (local X, metres, from the middle of the brake's extent); null when the design joins the brake to no wheel, or to more than one, or the wheel has no extent
      */
     private static function brakeSlabs(array $row, array $design): ?array
@@ -720,7 +727,6 @@ final class Moto3DProceduralTemplates
         return ['wheel' => $wheel, 'slabs' => $slabs];
     }
 
-    /** Numeric counts only; multiple named groups need a specialised recipe rather than guessing which to repeat. */
     private static function count(array $part): int
     {
         $counts = array_values(array_filter(array_column((array) ($part['elements'] ?? []), 'count'), static fn ($n): bool => is_int($n) && $n > 0));
@@ -732,8 +738,6 @@ final class Moto3DProceduralTemplates
     }
 
     /**
-     * A stepped cylinder; it fills the specified axial thickness and fits the other two extents.
-     *
      * @param  array{0: float, 1: float, 2: float}  $offset  where its centre sits from the middle of the extent; its radius stops short of the nearest face
      */
     private static function disc(array $size, string $axis, array $offset = [0.0, 0.0, 0.0], string $partId = ''): array
@@ -755,8 +759,6 @@ final class Moto3DProceduralTemplates
     }
 
     /**
-     * The ends of a lamp's axis its lens faces, from the design: the end on the side of its lens_centre along the axis (the face of the extent nearest that point).
-     *
      * @param  array{0: float, 1: float, 2: float}|null  $centre  lens_centre from the middle of the extent, null when the design gives none
      * @param  int  $axis  0, 1 or 2: the axis of the lamp in the part frame
      * @return list<int> 1 the positive end, -1 the negative end; both when the design gives no point or one in the middle of the axis
@@ -771,9 +773,6 @@ final class Moto3DProceduralTemplates
     }
 
     /**
-     * A lamp in two kinds of piece: the housing (the stepped cylinder of disc(), open where a lens closes it) and, apart from it, each lens face — the flat end disc of that cylinder, a lathe whose profile stays at one height, so a renderer can light the lens alone and a mask can measure it. Together they are the same shape as disc().
-     * A lamp whose lens face has room for a strip (strip()) is that strip instead, and says so in the assumptions.
-     *
      * @param  array{0: float, 1: float, 2: float}  $size
      * @param  array{0: float, 1: float, 2: float}  $offset
      * @param  list<int>  $faces  lensFaces()
@@ -804,16 +803,6 @@ final class Moto3DProceduralTemplates
     }
 
     /**
-     * A strip lamp: the room of its lens face across the axis (from the lens point to the nearest faces of the extent, as
-     * disc() takes it) is at least STRIP_ASPECT times longer one way than the other, so the lamp is a stadium — two half
-     * circles joined by straight sides — filling 92 % of that room, where disc() would fill only the short way. Along the
-     * axis it takes the sections of the profile of disc(): the outline from 70 % of the depth one way to 70 % the other
-     * (the closed body), the rim — the stadium whose half circles have 90 % of the radius — at each end. At a lens face an
-     * open bevel takes the body in to the rim and the lens is that rim as a flat loft (two sections at one station,
-     * generators.js `flat_face`), its points running so it faces out of the lamp: the housing closes on the edge of the
-     * lens and stands a tenth of the radius outside it, as the barrel of disc() stands around its lens, so a sight line
-     * reaches the back of a lens only through the housing. A face without a lens closes the body on the rim.
-     *
      * @param  array{0: float, 1: float, 2: float}  $size
      * @param  array{0: float, 1: float, 2: float}  $offset  where the lens point sits across the axis from the middle of the extent
      * @param  list<int>  $faces  lensFaces()
@@ -878,10 +867,6 @@ final class Moto3DProceduralTemplates
     }
 
     /**
-     * Bodywork the design shapes with a technical point: closed elliptical sections (16 vertices each) along Z, each with its own top, underside and centre line.
-     *
-     * A technical point keeps its coordinates: it gets a section of its own at its station, and only the template geometry around it is cut to the extent.
-     *
      * @param  array<string, array{0: float, 1: float, 2: float}>  $anchors  the technical points of the part from the middle of its extent
      * @param  list<array{part_id: string, from: float, to: float, floor: float, floor_mm: float}>  $recesses  stretches along Z (from rear to front, frame of the part) where the top comes down to a floor height, from recesses()
      * @param  ?array<string, mixed>  $tube  the tube a crest_under_tube binding runs the crest under (its start, end and radius_m in the frame of the part), see underTube(); null for none
@@ -1031,13 +1016,6 @@ final class Moto3DProceduralTemplates
     }
 
     /**
-     * The crest of a body under the tube a crest_under_tube binding runs it under. In a plane across Z the tube is an ellipse:
-     * the band it covers across the body (half width) and its underside (half height) follow from its axis and radius. A
-     * section stands where the tube starts or ends over the body; then every section the tube passes over keeps the highest
-     * point of its outline inside that band at or under the underside of the tube: its top comes down, its underside, width
-     * and centre stay. Between two sections the loft runs straight, as the underside of the tube does, so the whole crest
-     * stays under it.
-     *
      * @param  list<array{at: float, half: float, top: float, bottom: float, centre: float, point?: string}>  $rows  the sections of the body in the frame of the part, ordered along Z; point names the technical point a section stands at
      * @param  array{binding_id: string, part_id: string, start_anchor: string, end_anchor: string, start: list<float>, end: list<float>, radius_m: float}  $tube  the tube in the frame of the part
      * @param  array{0: float, 1: float, 2: float}  $size
@@ -1122,11 +1100,6 @@ final class Moto3DProceduralTemplates
     }
 
     /**
-     * What else of a body reaches into the tube a crest_under_tube binding runs its crest under (underTube() keeps the body
-     * itself under the tube): a lug the template runs to a joint of the design reaches into the tube by design only when
-     * that joint joins the part to the part of the tube — a link the design draws there, kept as built and recorded with its
-     * joint and coordinates; a lug reaching into the tube at any other joint covers the tube by accident and is a conflict.
-     *
      * @param  list<array{joint: string, from: array{0: float, 1: float, 2: float}, to: array{0: float, 1: float, 2: float}, radius: float}>  $lugs  the lugs the template built, in the frame of the part, by the joint each runs to
      * @param  array{binding_id: string, part_id: string, start: list<float>, end: list<float>, radius_m: float}  $tube  the tube in the frame of the part
      * @param  array<string, array{parts: list<string>, kind: string, point: array{0: float, 1: float, 2: float}}>  $partners  by joint, the other parts of the joint, its kind and its point in the design (mm)
@@ -1205,8 +1178,6 @@ final class Moto3DProceduralTemplates
     }
 
     /**
-     * The seats the design sets into a tail: every present part of the design built with the seat recipe whose design extent overlaps the extent of the tail, as the stretch along the motorcycle it covers (part frame Z, rear to front) and the height of its underside (part frame Y), both from the middle of the tail extent.
-     *
      * @param  array<string, mixed>  $row  the tail part as the model draft gives it (part_id, extent_mm)
      * @param  array<string, mixed>  $design
      * @return list<array{part_id: string, from: float, to: float, floor: float, floor_mm: float}>
@@ -1237,7 +1208,91 @@ final class Moto3DProceduralTemplates
         return $found;
     }
 
-    /** Five closed, capped elliptical sections (16 vertices each). Axis Z runs along the motorcycle. */
+    /**
+     * @param  array<string, mixed>  $row  the fender as the model draft gives it (part_id, extent_mm)
+     * @param  array<string, mixed>  $design
+     * @return ?array{part_id: string, up: float, along: float, radius: float, sides: array{0: float, 1: float}} the wheel of the design the fender covers: the one whose middle lies inside the length and the width of the extent and whose top lies under the top of it, the nearest along the motorcycle; its middle from the middle of the fender up and along +Z, its radius, and how far its two sides lie along X from the middle of the fender, in metres; null when there is none
+     */
+    private static function coveredWheel(array $row, array $design): ?array
+    {
+        $e = $row['extent_mm'];
+        $best = null;
+
+        foreach ((array) ($design['parts'] ?? []) as $part) {
+            $box = is_array($part) ? ($part['extent'] ?? null) : null;
+
+            if (! is_array($box) || ($part['present'] ?? true) !== true || (self::RECIPES[$part['kind'] ?? ''] ?? null) !== 'wheel' || array_filter(['x_from', 'x_to', 'y_min', 'y_max', 'z_min', 'z_max'], static fn (string $key): bool => ! is_numeric($box[$key] ?? null)) !== []) {
+                continue;
+            }
+
+            $x = ($box['x_from'] + $box['x_to']) / 2;
+            $y = ($box['y_min'] + $box['y_max']) / 2;
+
+            if ($x <= $e['x_from'] || $x >= $e['x_to'] || $y <= $e['y_min'] || $y >= $e['y_max'] || $box['z_max'] >= $e['z_max'] || $box['z_max'] <= $e['z_min']) {
+                continue;
+            }
+
+            $along = (($e['x_from'] + $e['x_to']) / 2 - $x) / 1000;
+
+            if ($best === null || abs($along) < abs($best['along'])) {
+                $best = ['part_id' => (string) $part['id'], 'up' => (($box['z_min'] + $box['z_max']) - ($e['z_min'] + $e['z_max'])) / 2000, 'along' => $along, 'radius' => ($box['z_max'] - $box['z_min']) / 2000,
+                    'sides' => [(2 * $box['y_min'] - $e['y_min'] - $e['y_max']) / 2000, (2 * $box['y_max'] - $e['y_min'] - $e['y_max']) / 2000]];
+            }
+        }
+
+        return $best;
+    }
+
+    /**
+     * @param  list<float>  $size  the extent of the fender
+     * @param  array{up: float, along: float, radius: float, sides: array{0: float, 1: float}}  $wheel  coveredWheel()
+     * @return list<array<string, mixed>> lofts along the motorcycle: the shell, whose sections lie between two circles about the axle, the inner one FENDER_GAP_SHARE of the room over the tyre and the outer one through the top of the extent, and a lip from its edge down to FENDER_LIP_SHARE of that room below the top of the tyre on each side where the extent leaves room beside the tyre; empty when the extent leaves it no length
+     */
+    private static function arch(array $size, array $wheel): array
+    {
+        $outer = $size[1] / 2 - $wheel['up'];
+        $inner = $wheel['radius'] + ($outer - $wheel['radius']) * self::FENDER_GAP_SHARE;
+        $edge = $wheel['radius'] - ($outer - $wheel['radius']) * self::FENDER_LIP_SHARE;
+        $half = $size[0] / 2;
+        $lips = array_filter([[-$half, min($wheel['sides'][0], -$half + self::FENDER_LIP_M[1])], [max($wheel['sides'][1], $half - self::FENDER_LIP_M[1]), $half]], static fn (array $lip): bool => $lip[1] - $lip[0] >= self::FENDER_LIP_M[0]);
+        $lowest = max(0.0, -$size[1] / 2 - $wheel['up']);
+        $reach = min(0.96 * $inner, sqrt(max(0.0, $inner * $inner - $lowest * $lowest)));
+        $from = max(-$size[2] / 2, $wheel['along'] - $reach);
+        $to = min($size[2] / 2, $wheel['along'] + $reach);
+
+        if ($to - $from < 0.1 * $size[2]) {
+            return [];
+        }
+
+        $sections = [];
+        $hanging = array_fill_keys(array_keys($lips), []);
+        $first = asin(($from - $wheel['along']) / $inner);
+        $last = asin(($to - $wheel['along']) / $inner);
+
+        for ($i = 0; $i <= self::FENDER_SECTIONS; $i++) {
+            $off = $inner * sin($first + ($last - $first) * $i / self::FENDER_SECTIONS);
+            $high = sqrt($outer * $outer - $off * $off);
+            $low = sqrt(max(0.0, $inner * $inner - $off * $off));
+            $width = $lips === [] ? 0.46 * $size[0] * (1 - 0.2 * max(0.0, abs(2 * $i / self::FENDER_SECTIONS - 1) - 0.5) / 0.5) : $half;
+            $points = [];
+
+            for ($v = 0; $v < 16; $v++) {
+                $a = 2 * M_PI * $v / 16;
+                $points[] = [$width * cos($a), $wheel['up'] + ($high + $low) / 2 + ($high - $low) / 2 * sin($a)];
+            }
+
+            $sections[] = ['at' => $wheel['along'] + $off, 'points' => $points];
+            $top = $wheel['up'] + ($high + $low) / 2;
+            $bottom = $wheel['up'] + max($lowest, sqrt(max(0.0, $edge * $edge - $off * $off)));
+
+            foreach ($lips as $side => [$near, $far]) {
+                $hanging[$side][] = ['at' => $wheel['along'] + $off, 'points' => [[$near, $bottom], [$far, $bottom], [$far, $top], [$near, $top]]];
+            }
+        }
+
+        return array_map(static fn (array $rings): array => ['type' => 'loft', 'params' => ['axis' => 'z', 'sections' => $rings, 'cap_ends' => true]], [$sections, ...array_values($hanging)]);
+    }
+
     private static function loft(array $size, string $shape): array
     {
         $widths = match ($shape) {

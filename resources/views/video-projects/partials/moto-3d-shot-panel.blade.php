@@ -64,13 +64,15 @@
         $cameraSegments = static fn (array $plan): int => is_array($plan['camera']['plan'] ?? null) ? count((array) ($plan['camera']['plan']['segments'] ?? [])) : count((array) ($plan['camera']['functions'] ?? []));
         $steps = array_values(array_filter((array) ($current['execution']['bindings'] ?? []), 'is_array'));
         $said = static fn (array $binding): ?string => collect((array) ($binding['evidence'] ?? []))->first(static fn (mixed $row): bool => is_array($row) && ($row['source'] ?? null) === 'shot' && is_string($row['value'] ?? null))['value'] ?? null;
-        $preview = static fn (array $view, string $role, string $title): string => '<button type="button" class="vp-btn sm pri" data-m3d-show data-m3d-mode="shot" data-m3d-role="'.e($role).'" data-m3d-key="'.e($view['plan_sha256']).'" data-m3d-label="'.e($shotId.' · '.$title.' · bản '.$view['revision']).'" data-m3d-url="'.e(route('video-projects.3d-shot-data', [$id, $shotId, $view['id']])).'">▶ Xem trước 3D</button>';
+        $inVideo = static fn (array $view): bool => $featured !== null && ($featured['plan']['id'] ?? null) === $view['id']
+            && array_map(static fn (string $key): int => (int) ($view['plan']['output'][$key] ?? 0), ['width', 'height', 'fps', 'duration_ms'])
+                === array_map(static fn (string $key): int => (int) ($featured['artifact'][$key] ?? 0), ['width', 'height', 'fps', 'duration_ms']);
         $choosable = static fn (array $export): bool => $clip !== null && $usable($export) && $chosen !== $export['render_id'];
     @endphp
 
     <div hidden data-mref-featured
          data-src="{{ $featured === null ? '' : $fileUrl($featured['render_id']) }}"
-         data-caption="{{ $featured === null ? '' : 'lượt '.substr($featured['render_id'], 0, 8).' · kế hoạch bản '.($featured['plan']['revision'] ?? '—').' · '.$featured['artifact']['width'].'×'.$featured['artifact']['height'].' · '.$featured['artifact']['fps'].' fps · '.$featured['artifact']['duration_ms'].' ms · '.$size((int) $featured['artifact']['bytes']).($usable($featured) ? '' : ' · không phải bản xuất của kế hoạch đang dùng') }}"
+         data-caption="{{ $featured === null ? '' : 'lượt '.substr($featured['render_id'], 0, 8).' · kế hoạch bản '.($featured['plan']['revision'] ?? '—').' · '.$featured['artifact']['width'].'×'.$featured['artifact']['height'].' · '.$featured['artifact']['fps'].' fps · '.$featured['artifact']['frames'].' khung · '.$featured['artifact']['duration_ms'].' ms · '.$size((int) $featured['artifact']['bytes']).' · sha256 '.$short($featured['artifact']['sha256']).($usable($featured) ? '' : ' · không phải bản xuất của kế hoạch đang dùng') }}"
          data-empty="{{ $exportable ? 'Kế hoạch đã duyệt — chưa có '.$label.'. Bấm “Xuất video tham chiếu”.' : 'Chưa có '.$label.' — duyệt kế hoạch 3D ở tab Duyệt rồi xuất.' }}"
          data-warnings="{{ $review === null ? 0 : count($review['warnings']) }}"
          data-mark="{{ implode('|', [$inUse['id'] ?? '', ($inUse['stale'] ?? false) ? 1 : 0, $latest['id'] ?? '', $latest['status'] ?? '', ($latest['stale'] ?? false) ? 1 : 0, $exports[0]['render_id'] ?? '', $exports[0]['status'] ?? '', $chosen ?? '']) }}"></div>
@@ -86,7 +88,7 @@
                     <dt>Mô hình</dt>
                     <dd>{{ $panel['model'] === null ? '—' : substr((string) $panel['model']['id'], 0, 8).' · bản '.($panel['model']['revision'] ?? '—') }}</dd>
                     <dt>Kế hoạch</dt>
-                    <dd>@if($current !== null)bản {{ $current['revision'] }} {!! $tag($current) !!}@else chưa có @endif</dd>
+                    <dd>{{ $current === null ? 'chưa có' : $roles[$currentRole].' — bản '.$current['revision'] }}</dd>
                     <dt>Camera</dt>
                     <dd>
                         @if($camera !== [])
@@ -96,13 +98,11 @@
                         @endif
                         <div class="m3d-line dim">{{ $cameraSegments($currentPlan) }} đoạn camera trong kế hoạch{{ isset($currentPlan['camera']['start']['focal_mm']) ? ' · ống kính '.$currentPlan['camera']['start']['focal_mm'].' mm' : '' }}</div>
                     </dd>
-                    <dt>Đầu ra</dt>
-                    <dd>{{ $currentOutput['duration_ms'] ?? '—' }} ms · {{ $currentOutput['fps'] ?? $filmFps ?? '—' }} fps · {{ $currentOutput['width'] ?? '—' }}×{{ $currentOutput['height'] ?? '—' }}</dd>
+                    @if($current === null || ! $inVideo($current))
+                        <dt>Đầu ra</dt>
+                        <dd>{{ $currentOutput['duration_ms'] ?? '—' }} ms · {{ $currentOutput['fps'] ?? $filmFps ?? '—' }} fps · {{ $currentOutput['width'] ?? '—' }}×{{ $currentOutput['height'] ?? '—' }}</dd>
+                    @endif
                 </dl>
-                @if(is_string($sources['shot']['purpose'] ?? null))
-                    <div class="va-lbl">Ghi chú kế hoạch</div>
-                    <div class="mref-notes">{{ $sources['shot']['purpose'] }}</div>
-                @endif
                 <div class="va-lbl">Các bước chuyển động ({{ count($steps) }})</div>
                 @if($steps === [])
                     <div class="m3d-line dim">Chưa có kế hoạch thực thi.</div>
@@ -125,13 +125,13 @@
                 @if($exportable)
                     <form method="POST" action="{{ route('video-projects.3d-shot-export', [$id, $shotId, $inUse['id']]) }}" onsubmit="return vpLockForm(this)">
                         @csrf
-                        <input type="hidden" name="operation_id" value="{{ \Illuminate\Support\Str::uuid() }}">
+                        <input type="hidden" name="operation_id" value="{{ \Symfony\Component\Uid\Uuid::v4() }}">
                         <button class="vp-btn {{ $featured !== null && $usable($featured) ? '' : 'pri ' }}mref-wide" data-busy="Đang khởi động…">{{ $featured !== null && $usable($featured) ? 'Xuất theo bộ dựng hiện tại' : 'Xuất video tham chiếu' }}</button>
                     </form>
                     @if($featured !== null && $usable($featured))
                         <div class="m3d-line dim" data-m3d-export-same>Kế hoạch này đã có video. Cùng kế hoạch, mô hình và tài nguyên 3D thì bộ dựng cho đúng video đó: bấm sẽ dùng lại video này, chỉ xuất lượt mới khi tài nguyên hoặc bộ dựng 3D đã đổi. Muốn chuyển động khác thì lập và duyệt kế hoạch mới.</div>
                     @endif
-                    <div class="m3d-line dim">{{ $label }} {{ $currentOutput['width'] ?? '—' }}×{{ $currentOutput['height'] ?? '—' }}, {{ $currentOutput['fps'] ?? $filmFps ?? '—' }} fps, H.264, không tiếng — dựng trên máy này, không tính tiền, không gọi AI; chạy nền, đóng trang vẫn chạy tiếp.</div>
+                    <div class="m3d-line dim">{{ $label }} H.264, không tiếng — dựng trên máy này, không tính tiền, không gọi AI; chạy nền, đóng trang vẫn chạy tiếp.</div>
                 @else
                     <div class="m3d-line dim">Xuất video sau khi kế hoạch 3D được duyệt (tab Duyệt).</div>
                 @endif
@@ -159,7 +159,7 @@
                 @elseif($chosen !== null)
                     <div class="mref-chosen">
                         <span class="va-tag blue">Đang là đầu vào của clip AI</span>
-                        <div class="m3d-line">lượt {{ substr($chosen, 0, 8) }}@if(isset($finished[$chosen])) · kế hoạch bản {{ $finished[$chosen]['plan']['revision'] ?? '—' }} · {{ $finished[$chosen]['artifact']['duration_ms'] }} ms · {{ $size((int) $finished[$chosen]['artifact']['bytes']) }}@endif</div>
+                        <div class="m3d-line">lượt {{ substr($chosen, 0, 8) }}@if(isset($finished[$chosen]) && $chosen !== $featured['render_id']) · kế hoạch bản {{ $finished[$chosen]['plan']['revision'] ?? '—' }} · {{ $finished[$chosen]['artifact']['duration_ms'] }} ms · {{ $size((int) $finished[$chosen]['artifact']['bytes']) }}@endif</div>
                     </div>
                 @elseif($clip['mode'] === 'video_3d')
                     <div class="m3d-line" style="color:var(--vp-amber-fg)">Shot đang ở chế độ video_3d nhưng chưa chọn {{ $label }} nào.</div>
@@ -216,7 +216,7 @@
             </details>
         @endif
         @if($featured !== null)
-            <div class="m3d-line dim"><b>{{ $label }}</b> {{ $featured['artifact']['width'] }}×{{ $featured['artifact']['height'] }} · {{ $featured['artifact']['fps'] }} fps · {{ $featured['artifact']['frames'] }} khung · {{ $featured['artifact']['duration_ms'] }} ms · {{ $size((int) $featured['artifact']['bytes']) }} · sha256 {{ $short($featured['artifact']['sha256']) }} — chỉ là tham chiếu chuyển động cho AI, không duyệt làm clip phim. Chọn làm đầu vào chỉ lưu thiết lập của shot (AI Video, đầu vào video_3d): không render, không gọi AI, không đổi clip đang dùng.</div>
+            <div class="m3d-line dim"><b>{{ $label }}</b> — chỉ là tham chiếu chuyển động cho AI, không duyệt làm clip phim. Chọn làm đầu vào chỉ lưu thiết lập của shot (AI Video, đầu vào video_3d): không render, không gọi AI, không đổi clip đang dùng.</div>
         @endif
 
         @if($clip !== null && $clip['pairs'] !== [])
@@ -269,26 +269,16 @@
             @foreach($sources['gaps'] as $gap)
                 <div class="line"><span class="k">Thiếu dữ kiện</span><span class="v" style="color:var(--vp-amber-fg)">{{ $json($gap) }}</span></div>
             @endforeach
-            <div class="line">
-                <span class="k">Kế hoạch đang dùng</span>
-                <span class="v">
-                    @if($inUse !== null)
-                        bản {{ $inUse['revision'] }} {!! $tag($inUse) !!} · {{ $short($inUse['plan_sha256']) }}{{ $inUse['approved_at'] ? ' · duyệt lúc '.$inUse['approved_at'] : '' }}
-                        @if($inUse['stale'])
-                            <span style="color:var(--vp-amber-fg)"> · nguồn hoặc mô hình 3D đã đổi sau khi lập — lập lại và duyệt bản mới; bản này và lịch sử vẫn giữ</span>
-                        @endif
-                    @else
-                        chưa có kế hoạch chuyển động 3D nào được duyệt cho {{ $shotId }}
-                    @endif
-                </span>
-            </div>
+            @if($inUse === null)
+                <div class="line"><span class="k">Kế hoạch đang dùng</span><span class="v">chưa có kế hoạch chuyển động 3D nào được duyệt cho {{ $shotId }}</span></div>
+            @endif
         </div>
 
         <div class="vk-actions">
             <span class="m3d-line dim">{{ $latest === null ? 'Lập kế hoạch chuyển động 3D từ ShotSpec' : 'Lập lại kế hoạch chuyển động 3D từ ShotSpec' }}:</span>
             <form method="POST" action="{{ route('video-projects.3d-shot-build', [$id, $shotId]) }}" onsubmit="return vpLockForm(this)">
                 @csrf
-                <input type="hidden" name="operation_id" value="{{ \Illuminate\Support\Str::uuid() }}">
+                <input type="hidden" name="operation_id" value="{{ \Symfony\Component\Uid\Uuid::v4() }}">
                 <button class="vp-btn pri" data-busy="Đang lập bằng code…" data-m3d-build="{{ $shotId }}"
                         @if(! $sources['ready']) disabled title="{{ implode(' ', $sources['missing']) }}" @endif>Lập bằng code</button>
             </form>
@@ -306,10 +296,16 @@
                 <div class="m3d-rev-head">
                     <b>{{ $entry['title'] }} — bản {{ $view['revision'] }}</b> {!! $tag($view) !!}
                     <span class="m3d-line dim">
-                        {{ $short($view['plan_sha256']) }} · tạo lúc {{ $view['created_at'] ?? '—' }} · {{ $output['duration_ms'] ?? '—' }} ms · {{ $output['fps'] ?? '—' }} fps · {{ $frames ?? '—' }} khung · {{ $output['width'] ?? '—' }}×{{ $output['height'] ?? '—' }}
+                        {{ $short($view['plan_sha256']) }} · tạo lúc {{ $view['created_at'] ?? '—' }}{{ $view['approved_at'] ? ' · duyệt lúc '.$view['approved_at'] : '' }}
+                        @if(! $inVideo($view))
+                            · {{ $output['duration_ms'] ?? '—' }} ms · {{ $output['fps'] ?? '—' }} fps · {{ $frames ?? '—' }} khung · {{ $output['width'] ?? '—' }}×{{ $output['height'] ?? '—' }}
+                        @endif
                         · xe: {{ $plan['vehicle']['presentation'] ?? '—' }} · {{ count((array) ($plan['initial_state']['characters'] ?? [])) }} nhân vật · {{ count((array) ($plan['actions'] ?? [])) }} hành động · {{ $cameraSegments($plan) }} đoạn camera
                     </span>
                 </div>
+                @if($entry['role'] === 'in_use' && $view['stale'])
+                    <div class="m3d-line warn">Nguồn hoặc mô hình 3D đã đổi sau khi lập — lập lại và duyệt bản mới; bản này và lịch sử vẫn giữ.</div>
+                @endif
                 @if($view['feedback'])
                     <div class="m3d-line">Sửa từ bản trước theo góp ý: “{{ $view['feedback'] }}”</div>
                 @endif
@@ -347,7 +343,6 @@
                         <div class="va-brief"><pre class="raw">{{ json_encode($view['execution'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION) }}</pre></div>
                     @endif
                 </details>
-                <div class="vk-actions">{!! $preview($view, $entry['role'], $entry['title']) !!}</div>
             </div>
         @endforeach
 
@@ -417,7 +412,9 @@
                     <div class="m3d-line dim">Không có cảnh báo nào.</div>
                 @endif
                 <div class="vk-actions">
-                    {!! $preview($review, $reviewRole, $roles[$reviewRole]) !!}
+                    @if($review['id'] !== $current['id'])
+                        <button type="button" class="vp-btn sm pri" data-m3d-show data-m3d-mode="shot" data-m3d-role="{{ $reviewRole }}" data-m3d-key="{{ $review['plan_sha256'] }}" data-m3d-label="{{ $shotId }} · {{ $roles[$reviewRole] }} · bản {{ $review['revision'] }}" data-m3d-url="{{ route('video-projects.3d-shot-data', [$id, $shotId, $review['id']]) }}">▶ Xem trước 3D</button>
+                    @endif
                     @if($approvable)
                         <form method="POST" action="{{ route('video-projects.3d-shot-approve', [$id, $shotId, $review['id']]) }}" onsubmit="return vpLockForm(this)">
                             @csrf

@@ -9,16 +9,6 @@ use App\Video\Superyacht\Support\CanonicalJson;
 use RuntimeException;
 use Throwable;
 
-/**
- * The adapter of a theme of the 3D reference engine (format moto-3d-theme-v1): a theme is data only — an approved
- * location in the shape the environment catalogue builds, an approved shot with its action timeline, the 3D model it
- * pins (Moto3DModel@1.0.0), the props of the prop catalogue it uses, where its people start, and one binding per
- * (step, actor) naming a behavior of the behavior catalogue with its objects and the parameters the theme fixes. The
- * adapter turns it into the same documents the moto path makes (Moto3DShotDraft, Moto3DExecutionDraft), hands them to
- * the layout solver for the open values, compiles and gates them with the same compiler and checks as the stored path,
- * and writes the runtime input of the capture page. A theme takes the place of the recognition of prose (the planning
- * rules); nothing after it knows which theme it plays.
- */
 final class Moto3DThemeAdapter
 {
     public const FORMAT = 'moto-3d-theme-v1';
@@ -67,10 +57,6 @@ final class Moto3DThemeAdapter
     }
 
     /**
-     * What the theme does not hold for the engine: its format and keys, a model with its manifest, the location and the
-     * shot ids, one binding for each (step, actor) of the action timeline, behaviors and versions of the catalogue,
-     * roles and parameters the behavior has, resources of props the catalogue has, starts of the people of the shot.
-     *
      * @return list<array{code: string, path: string, message: string}>
      */
     public static function problems(array $theme): array
@@ -209,10 +195,6 @@ final class Moto3DThemeAdapter
     }
 
     /**
-     * The shot of the theme as one row of Video3DSourceService::forExecutions(): the approved shot, its location and the
-     * pinned model; the source fingerprint is the hash of the theme document, the environment fingerprint the hash of its
-     * location.
-     *
      * @return array<string, mixed>
      */
     public static function source(array $theme): array
@@ -271,10 +253,6 @@ final class Moto3DThemeAdapter
     }
 
     /**
-     * The plan and the execution of the theme's shot: the drafts, the bindings of the theme, the layout solver for the
-     * open values (people, props, camera), then the gate of the stored path (fixed values, compile, final state, plan
-     * check against its draft, data / executable / camera layers).
-     *
      * @param  array<string, mixed>  $context  solver (callable with the signature of Moto3DShotLayoutSolver::solve; the released solver when absent), runtime_check (a callable, false for none; the node check of Moto3DRuntimeCheck when absent), budget (over config video.moto3d.planner.budget), continuity_in (the end state of a shot before, Video3DShotService::continuityState(); the starts of the theme when absent)
      * @return array{status: 'full'|'blocked', plan: ?array<string, mixed>, execution: ?array<string, mixed>, bindings: list<array<string, mixed>>, problems: list<array<string, mixed>>, warnings: list<array<string, mixed>>, build: array<string, mixed>}
      */
@@ -353,9 +331,6 @@ final class Moto3DThemeAdapter
     }
 
     /**
-     * The runtime input of the capture page for a full plan of the theme (CONTRACT §2, mode shot): the plan with its
-     * revision, the execution pinned to it, the libraries and the preset.
-     *
      * @param  array<string, mixed>  $result  plan() with status full
      * @param  array<string, mixed>  $options  plan_id (a uuid; one derived from the theme hash when absent), render_id, assets (false: no asset pins even when the theme binds assets)
      * @return array<string, mixed> with assets, the asset pins of the theme's bindings (Moto3DAssetCatalog::pins()), when one applies to the plan
@@ -472,8 +447,6 @@ final class Moto3DThemeAdapter
     }
 
     /**
-     * The gate of the stored path, as Moto3DShotPlanner gates a solved shot: the fixed values of the execution draft, the compile, the final state, the plan check against its draft and the plan gate, the data, executable and camera layers.
-     *
      * @return array{plan: array<string, mixed>, execution: array<string, mixed>, errors: list<array<string, mixed>>, warnings: list<array<string, mixed>>}
      */
     private static function gate(array $draft, array $executionDraft, array $shot, array $plan, array $execution, array $manifest): array

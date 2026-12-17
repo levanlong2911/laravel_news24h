@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use App\Video\Moto\MotoCheckRules;
 use App\Video\Moto\MotoContract;
+use App\Video\Moto\MotoShotFilmSource;
 use RuntimeException;
 
 final class ShotSourceService
@@ -337,6 +338,59 @@ final class ShotSourceService
     }
 
     /**
+     * The approved shot plan as its run stored it, for a page that only shows it: what selectionProblem() asks holds and nothing is
+     * derived again. A step that plans, approves, exports or sends reads approvedSource().
+     *
+     * @return array{stage_id: string, revision: int, plan: array<string, mixed>, token: array{version: string, stage_id: string, content_hash: string, selection_version: int, source_fingerprint: string}, source: array<string, mixed>, context: array<string, mixed>, metadata: array<string, mixed>} the stored plan with the token approvedSource() gives it, the sources and the check context pinned with its run, and the metadata of the project
+     *
+     * @throws RuntimeException with selectionProblem()
+     */
+    public function storedSource(string $projectId): array
+    {
+        return ModelSheetService::sourceOnce(self::class.'::stored', $projectId, function () use ($projectId): array {
+            $metadata = (array) $this->projects->findMetadata($projectId);
+            $selection = $metadata[self::SELECTION_KEY] ?? null;
+            $stage = is_array($selection) ? $this->stages->findSucceededSourceStageWithoutSnapshot($projectId, (string) ($selection['stage_id'] ?? ''), PlanningStageName::SHOTS) : null;
+            $input = $stage === null ? null : $stage->input_json;
+            $output = $stage === null ? [] : (array) $stage->output_json;
+            $pinned = PlanningStageStore::metadataOf(is_array($input) ? $input : null);
+            $source = (array) ($pinned['source'] ?? []);
+            $plan = (array) ($output['derived'] ?? []);
+            $problem = self::selectionProblem($selection, $stage?->id, $output['content_hash'] ?? null, (array) ($source['scenes'] ?? []), $metadata[SceneSourceService::SELECTION_KEY] ?? null, MotoShotFilmSource::isPlan($plan));
+
+            if ($problem !== null) {
+                throw new RuntimeException($problem);
+            }
+
+            return [
+                'stage_id' => (string) $stage->id,
+                'revision' => (int) $stage->planning_revision,
+                'plan' => $plan,
+                'token' => self::tokenOf($selection, (string) $stage->id, (string) $output['content_hash'], $source),
+                'source' => $source,
+                'context' => (array) ($pinned['context'] ?? []),
+                'metadata' => $metadata,
+            ];
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $selection  metadata_json.shots_selection of the project
+     * @param  array<string, mixed>  $source  the sources pinned with the run
+     * @return array{version: string, stage_id: string, content_hash: string, selection_version: int, source_fingerprint: string} what the next step pins of the approved shot plan
+     */
+    private static function tokenOf(array $selection, string $stageId, string $contentHash, array $source): array
+    {
+        return [
+            'version' => self::TOKEN_VERSION,
+            'stage_id' => $stageId,
+            'content_hash' => $contentHash,
+            'selection_version' => (int) $selection['version'],
+            'source_fingerprint' => CanonicalJson::hash($source),
+        ];
+    }
+
+    /**
      * @param  bool  $handoff  read for the shot screen and the run that may replace the plan (approvedHandoff()): a plan of moto-shots-v4 is not refused
      */
     private function readApprovedSource(string $projectId, bool $handoff = false): array
@@ -377,14 +431,34 @@ final class ShotSourceService
             'stage_id' => (string) $stage->id,
             'document' => $evaluation['document'],
             'plan' => (array) $evaluation['derived'],
-            'token' => [
-                'version' => self::TOKEN_VERSION,
-                'stage_id' => (string) $stage->id,
-                'content_hash' => (string) $evaluation['content_hash'],
-                'selection_version' => (int) $selection['version'],
-                'source_fingerprint' => CanonicalJson::hash($source),
-            ],
+            'token' => self::tokenOf($selection, (string) $stage->id, (string) $evaluation['content_hash'], $source),
         ];
+    }
+
+    /**
+     * What a screen that only shows the approved shot plan asks of it before it shows what its run stored, with nothing derived
+     * again: the project selected a run, that run is there, its content is the one approved and the scene plan it was made from is
+     * the one in use. readApprovedSource() still makes every check for each step that plans, approves, exports or sends.
+     *
+     * @param  mixed  $selection  metadata_json.shots_selection of the project
+     * @param  ?string  $stageId  the id of the selected run, null when it is not a succeeded run of the project any more
+     * @param  ?string  $contentHash  the content hash stored with that run
+     * @param  array<string, mixed>  $scenes  the token of the scene plan the run was made from (source.scenes)
+     * @param  mixed  $scenesSelection  metadata_json.scenes_selection of the project
+     * @param  bool  $film  whether the run is a film handoff (MotoShotFilmSource::isPlan())
+     * @return ?string why the approved shot plan cannot be shown, null when it can
+     */
+    public static function selectionProblem(mixed $selection, ?string $stageId, ?string $contentHash, array $scenes, mixed $scenesSelection, bool $film): ?string
+    {
+        $current = is_array($scenesSelection) ? [$scenesSelection['stage_id'] ?? null, $scenesSelection['content_hash'] ?? null, $scenesSelection['version'] ?? null] : null;
+
+        return match (true) {
+            ! is_array($selection) => 'Dự án chưa có kế hoạch shot đã duyệt.',
+            $stageId === null => 'Kế hoạch shot đã duyệt không còn hoặc không thuộc dự án.',
+            ! hash_equals((string) $contentHash, (string) ($selection['content_hash'] ?? '')) => 'Nội dung kế hoạch shot không khớp bản đã duyệt.',
+            $current !== [$scenes['stage_id'] ?? null, $scenes['content_hash'] ?? null, $scenes['selection_version'] ?? null] => 'Kế hoạch shot đã duyệt cần cập nhật: '.($film ? 'Bản dàn dựng' : 'Bản chia scene').' đã duyệt hoặc nguồn của nó đã đổi so với lúc lập kế hoạch shot này.',
+            default => null,
+        };
     }
 
     /**

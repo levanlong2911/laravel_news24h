@@ -1,0 +1,353 @@
+{
+  "format": "moto-3d-film-set-rules-v1",
+  "version": "1.5.0",
+  "description": "Version 1.5.0 is version 1.4.0 whose visibility rules (v4) also hold the posture of a person the first or the last frame of the shot places: a placement of states.frames.first or states.frames.last whose subject is a person and whose pose word is a word of visibility.postures makes a mandatory requirement (visibility.rules.pose; composition.required of plan 1.7.0) that the person shows that posture on that frame, measured on the state of the runtime; a pose word of a person that no posture names is reported, never guessed; and that read the hands a composition text names on the hands themselves (visibility.body_parts, visibility.rules.body.hand: each hand on every frame, region.kind effector), a hand of no side, the face or the feet reported as not measured; its layout and recipes are those of 1.4.0. Version 1.4.0 is version 1.3.0 with two additions and its layout and visibility unchanged: the charcoal profile (a prop whose name says charcoal with a word of a stick and no word of a colour or a finish is the charcoal stick of the prop library 1.2.0, never a pencil or a pen; a prop profile may name with_words, one of which the name must also hold, and unless, none of which it may hold), and the recipe hold_state_hand_rest (a held state of the source whose subjects are one person and one part, of execution kind scene_state and support state_only, is played by rest_hand of the behavior library 1.8.0 on the seat point of that part; a recipe may ask the execution fields of the action (when.execution) and the kinds of its subjects (when.subjects: the count of every kind of subject_refs, a kind not listed absent); a role from subject_point is the one point of the listed kinds on a part of the subjects). Version 1.3.0 is version 1.2.0 whose visibility rules (v3) measure a part of the vehicle a detail requirement reads on the region its kind and the model give it — the geometry of a binding between its anchors, the lens of a lamp, the exposed structure of a carrier — the same region, window and frames to pass for the plan, the camera check and the ID pass (visibility.part_regions, visibility.counted_frames; composition.required of plan 1.6.0), and that hold the view of the vehicle a composition names on every frame, from the front of the vehicle and its direction of travel (visibility.rules.view, subject_views); its layout is that of 1.2.0. Version 1.2.0 is version 1.1.0 with shared tops: an object set on the top of a support keeps clear of everything that shares that top (shared_top: the other objects on it, the workpieces with their clearance, the clamp zones, the zone a machine head works in), and an object whose profile has a size range takes the size of that range that changes the set the least when its library size leaves no free spot on a top the source puts it on in some shot of the location (sizing), one size for every shot of the location; and its visibility rules (v2) measure a set object a detail requirement reads while actions of the shot work with it on its active region (visibility.active_region; composition.required of plan 1.5.0). Version 1.1.0 is version 1.0.0 with visibility: the rules that turn the structured fields of an approved shot into what its frames must show (composition.required of plan 1.4.0). How Moto3DFilmSet turns a location of the film handoff (zones and objects as text, no sizes) and the props, features and zones a shot names into a set the 3D runtime builds, with no AI: every object, prop and zone gets a profile chosen by its kind and the words of its name (then its description), the library size of that profile, and a place solved by code from its zone and the relation its position text names. Library values are assumptions pinned by this file (version and sha256); a value the source gives wins. Coordinates: metres; the floor runs along X (length) and Y (depth), world Z = -Y; the rear wall is at Y = depth, the camera strip at the front (Y near 0). Zones stand in one row along X in the order of the source, a zone whose objects name the left (right) wall first (last); each zone is large enough to hold the vehicle of the shot with clearance and a person lane on each side. An object is placed on, under, beside, left or right of the object its position text names, against the wall it names, else in its zone; a small object beside a support stands on that support. Runtime ids: an object id of two letters and digits is kept, an id of one letter and digits doubles its letter (O04 -> OO04) so it matches the component id of the environment; a prop is the tool tool:<its id in lower case>.",
+  "runtime_ids": {
+    "object_kept": "^[A-Z]{2}[0-9]{2,3}$",
+    "object_doubled": "^([A-Z])([0-9]{2,3})$",
+    "tool_prefix": "tool:"
+  },
+  "location_kinds": [
+    { "words": ["workshop", "garage", "fabrication", "factory", "atelier", "shop", "studio"], "settings": ["interior", "mixed"], "kind": "workshop" },
+    { "words": ["road", "highway", "street", "lane", "route", "track", "pass", "boulevard"], "settings": ["exterior", "mixed"], "kind": "road" },
+    { "words": ["yard", "forecourt", "lot", "courtyard", "parking"], "settings": ["exterior", "mixed"], "kind": "yard" }
+  ],
+  "default_location_kind": "other",
+  "room": {
+    "wall_margin_m": 0.6,
+    "camera_margin_m": { "interior": 3.0, "exterior": 6.0 },
+    "zone_gap_m": 0.8,
+    "height_m": { "interior": 4.0, "exterior": 6.0 },
+    "wall_thickness_m": 0.1
+  },
+  "zones": {
+    "kind": "work",
+    "shot_zone_kind": "subject",
+    "min_size_m": [2.5, 2.5],
+    "vehicle_clearance_m": 0.8,
+    "person_lane_m": 0.9,
+    "routes": {
+      "settings": ["exterior"],
+      "words": ["curve", "road", "approach", "stretch", "bend", "lane", "straight", "asphalt", "route", "roadside", "stopping", "shoulder", "highway"],
+      "length_m": 24.0,
+      "width_m": 7.0,
+      "subject_axis": "x"
+    }
+  },
+  "object_profiles": [
+    { "profile_id": "cradle", "words": ["cradle", "cradles", "saddle", "saddles"], "unless": [], "component_type": "cradle", "size_m": [0.8, 0.12, 0.45], "build": true, "small": true, "support_anchor": "deck", "basis": "Padded bench cradle 800 x 450 mm, 120 mm high." },
+    { "profile_id": "vertical_mill", "words": ["mill", "milling"], "unless": ["paper", "steel"], "component_type": "mill", "size_m": [0.7, 1.85, 0.6], "build": true, "small": false, "support_anchor": null, "head": "mill_head", "basis": "Bench vertical mill on a steel stand: column and stand 700 x 600 mm, arm at 1.55 m reaching 0.6 m forward of the column face." },
+    { "profile_id": "lathe", "words": ["lathe"], "unless": [], "component_type": "machine", "size_m": [1.5, 1.2, 0.6], "build": true, "small": false, "support_anchor": "top", "basis": "Bench lathe on its stand 1500 x 600 mm, 1.2 m high." },
+    { "profile_id": "fixture_table", "words": ["fixture", "clamping", "clamp", "clamps"], "unless": [], "component_type": "jig", "size_m": [0.9, 0.85, 0.55], "build": true, "small": false, "support_anchor": "deck", "basis": "Steel fixture table 900 x 550 mm, deck at 850 mm, a toggle clamp at each end. No size range: the deck stands centred on the work point of the mill, 0.6 m in front of the middle of its 0.6 m column, so a deeper deck runs into the column; its clamps lock the work at 0.45 of its length from the middle, so a longer deck no longer reaches the ends of the work it holds." },
+    { "profile_id": "assembly_stand", "words": ["stand", "stands", "jig", "trestle", "trestles"], "unless": ["lamp", "light", "music", "mill", "milling"], "component_type": "jig", "size_m": [1.8, 0.45, 0.6], "build": true, "small": false, "support_anchor": "deck", "spans_part_kind": "frame", "span_margin_m": 0.1, "basis": "Low assembly stand 1800 x 600 mm, deck at 450 mm, with padded cradles and chocks; it holds a frame up to 1600 mm long, and a longer frame lengthens it to the frame plus 100 mm at each end." },
+    { "profile_id": "lift", "words": ["lift", "hoist"], "unless": [], "component_type": "lift", "size_m": [2.2, 0.4, 0.8], "build": true, "small": false, "support_anchor": "deck", "basis": "Motorcycle lift table 2200 x 800 mm at 400 mm." },
+    { "profile_id": "workbench", "words": ["workbench", "bench", "desk", "table", "worktable"], "unless": [], "component_type": "table", "size_m": [1.8, 0.9, 0.75], "build": true, "small": false, "support_anchor": "top", "basis": "Workbench 1800 x 750 mm, top at 900 mm." },
+    { "profile_id": "tray", "words": ["tray", "trays", "pan", "bin"], "unless": [], "component_type": "obstacle", "size_m": [0.45, 0.05, 0.3], "build": true, "small": true, "support_anchor": null, "basis": "Shallow tray 450 x 300 mm, 50 mm deep.", "size_range_m": { "x": [0.45, 0.45], "z": [0.06, 0.3], "step_m": 0.01, "basis": "The shallow tray of the library comes in widths from 60 to 300 mm at its 450 mm length and 50 mm depth; every width still holds bar and strip stock up to 450 mm long lying flat." } },
+    { "profile_id": "trolley", "words": ["trolley", "cart", "rack", "shelf", "shelves", "cabinet", "shelving"], "unless": [], "component_type": "shelf", "size_m": [0.9, 0.9, 0.5], "build": true, "small": false, "support_anchor": null, "basis": "Rolling trolley 900 x 500 mm with shelves, 900 mm high." },
+    { "profile_id": "roller_door", "words": ["door", "doors", "shutter"], "unless": [], "if_any": ["roller", "shutter", "garage", "sliding", "folding"], "component_type": null, "size_m": [3.0, 3.0, 0.1], "build": false, "small": false, "support_anchor": null, "reason": "Cửa cuốn hoặc cửa trượt chỉ là khoảng mở trên tường của bối cảnh: không có khối để dựng, chỉ ghi vị trí.", "basis": "Wall opening 3.0 x 3.0 m." },
+    { "profile_id": "door", "words": ["door", "doors"], "unless": ["roller", "shutter", "garage", "sliding", "folding", "revolving"], "component_type": "door", "size_m": [0.9, 2.1, 0.06], "build": true, "small": false, "support_anchor": null, "basis": "Hinged door 900 x 2100 mm." },
+    { "profile_id": "window", "words": ["window", "windows", "skylight"], "unless": [], "component_type": "window", "size_m": [0.8, 1.6, 0.08], "build": true, "small": false, "support_anchor": null, "high_words": ["high", "ceiling", "upper", "clerestory"], "basis": "Window 800 x 1600 mm in the wall." },
+    { "profile_id": "lamp", "words": ["lamp", "lamps", "light", "lights"], "unless": ["window", "sun", "daylight"], "component_type": "lamp", "size_m": [0.3, 1.6, 0.3], "build": true, "small": false, "support_anchor": null, "basis": "Floor lamp 1.6 m high." },
+    { "profile_id": "screen", "words": ["screen", "monitor", "display", "tv"], "unless": [], "component_type": "screen", "size_m": [1.0, 1.4, 0.3], "build": true, "small": false, "support_anchor": null, "basis": "Display 1.0 m wide on a stand, 1.4 m high." },
+    { "profile_id": "ground", "words": ["road", "asphalt", "verge", "verges", "shoulder", "grass", "gravel", "pavement", "ground", "floor", "path", "track", "tarmac", "dirt"], "unless": [], "component_type": null, "size_m": [0, 0, 0], "build": false, "small": false, "support_anchor": null, "reason": "Mặt đất của bối cảnh: dựng bằng sàn của template, không có khối riêng.", "basis": "Ground surface." },
+    { "profile_id": "backdrop", "words": ["ridge", "horizon", "mountain", "mountains", "hill", "hills", "sky", "skyline", "distant"], "unless": [], "component_type": null, "size_m": [0, 0, 0], "build": false, "small": false, "support_anchor": null, "reason": "Phông xa của bối cảnh (đường chân trời, núi): thuộc ảnh nền, không dựng khối 3D.", "basis": "Distant backdrop." },
+    { "profile_id": "vegetation", "words": ["bush", "bushes", "shrub", "shrubs", "scrub", "tree", "trees", "hedge", "plants"], "unless": [], "component_type": "obstacle", "size_m": [1.0, 0.6, 1.0], "build": true, "small": false, "support_anchor": null, "edge": true, "basis": "Low shrub 1.0 x 1.0 m, 0.6 m high." }
+  ],
+  "fallback_object_profile": { "profile_id": "generic_block", "component_type": "obstacle", "size_m": [0.6, 0.8, 0.6], "build": true, "small": false, "support_anchor": null, "basis": "Object with no profile: a block 600 x 600 mm, 800 mm high, as an obstacle." },
+  "prop_profiles": [
+    { "profile_id": "study_panel", "kinds": ["study_piece", "study", "mockup", "template"], "words": ["study", "mockup", "template", "buck"], "prop_id": "study_panel", "scale_from": "design_ref_length", "basis": "A study piece is its own prop the size of the design part it studies; it is not that part." },
+    { "profile_id": "cloth", "kinds": ["cloth", "rag", "towel"], "words": ["cloth", "rag", "towel", "wipe"], "prop_id": "buffing_cloth", "scale_from": null, "basis": "Cloth pad from the prop library." },
+    { "profile_id": "glove", "kinds": ["wearable", "glove", "wear"], "words": ["glove", "gloves", "mitt"], "prop_id": null, "prop_by_side": { "left": "cotton_glove_left", "right": "cotton_glove_right" }, "riding_words": ["riding", "leather", "motorcycle"], "riding_by_side": { "left": "riding_glove_left", "right": "riding_glove_right" }, "scale_from": null, "basis": "Glove worn on the hand: the glove shell of the rig on the side the source names." },
+    { "profile_id": "pen", "kinds": ["hand_tool", "tool", "writing"], "words": ["pen", "marker", "felt", "sharpie"], "prop_id": "pen", "scale_from": null, "basis": "Pen from the prop library." },
+    { "profile_id": "pencil", "kinds": ["hand_tool", "tool", "writing"], "words": ["pencil"], "prop_id": "pencil", "scale_from": null, "basis": "Pencil from the prop library." },
+    { "profile_id": "charcoal", "kinds": ["hand_tool", "tool", "writing"], "words": ["charcoal"], "with_words": ["stick", "sticks", "stub", "vine", "willow", "compressed"], "unless": ["grey", "gray", "colour", "color", "coloured", "colored", "paint", "painted", "finish", "tone", "toned", "tinted", "dye", "dyed"], "prop_id": "charcoal_stick", "scale_from": null, "basis": "Charcoal stick from the prop library: the drawing tool the name says (charcoal and a stick), not the colour charcoal." },
+    { "profile_id": "strip", "kinds": ["material", "stock", "inlay"], "words": ["strip", "strips", "batten", "battens", "inlay", "band", "bar"], "prop_id": "metal_strip", "scale_from": null, "basis": "Material strip from the prop library; it is laid into a part, it does not become one." },
+    { "profile_id": "sheet", "kinds": ["material", "stock"], "words": ["sheet", "blank", "plate"], "prop_id": "sheet_metal_blank", "scale_from": null, "basis": "Sheet blank from the prop library." },
+    { "profile_id": "helmet", "kinds": ["wearable", "gear"], "words": ["helmet"], "prop_id": "helmet", "scale_from": null, "basis": "Helmet from the prop library." }
+  ],
+  "relations": {
+    "on": ["on", "centre", "center", "top", "atop", "upon"],
+    "under": ["under", "beneath", "below", "underneath"],
+    "beside": ["beside", "next", "by", "near", "alongside", "nearby"],
+    "right": ["right"],
+    "left": ["left"],
+    "wall": ["wall"],
+    "rear": ["rear", "back", "far"],
+    "front": ["front"]
+  },
+  "surface_paths": {
+    "basis": "Paths a person runs on the face of a prop (a point of the prop library with an area), in the frame of the prop, scaled by the scale of the prop. A study piece lies with the front end of the design part it studies at its -X end (the design x_from end), so words of the front name its -X end and words of the rear its +X end. A wipe runs one strip along the long axis of the face area, inset at both ends. A drawing whose action text names a fan draws its lines from one root to ends spread across the far part of the face, as one stroke that returns to the root between lines (a return retraces a drawn line); the number of lines is the number the text names, else default_lines; a text that says the lines stop short of an edge keeps every end inside the face by stop_short_share.",
+    "front_end": "-x",
+    "front_words": ["steering", "head", "front", "nose", "forward", "fore"],
+    "rear_words": ["rear", "rearward", "tail", "back", "aft"],
+    "wipe": { "inset_share": 0.1, "points": 5, "lift_m": 0.0 },
+    "stroke": { "inset_share": 0.15, "points": 6, "lift_m": 0.0012 },
+    "recess": { "inset_share": 0.15, "points": 6, "lift_m": 0.0 },
+    "part_face": { "basis": "The face of a design part a tool works on is the top of the box of its extent in its own frame (+Y up), its front end the forward axis of the model coordinate." },
+    "fan": {
+      "words": ["fan", "fans", "fanning", "radiating", "radiate"],
+      "line_words": ["line", "lines", "stroke", "strokes"],
+      "count_reach_words": 3,
+      "root_inset_share": 0.08,
+      "reach_share": 0.85,
+      "spread_share": 0.9,
+      "stop_short_words": ["short", "before"],
+      "stop_short_share": 0.12,
+      "default_lines": 5,
+      "max_lines": 12,
+      "lift_m": 0.0012
+    },
+    "count_words": { "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12 }
+  },
+  "recipes": {
+    "basis": "A runtime recipe plays a pinned source operation with a behavior of the film release of the behavior library when what the set holds fits it better than the behavior the source maps it to, or when the source maps it to none. The source operation, its execution_gap, missing and limits stay as they are (the history of the assessment by the older library); the choice is kept beside the binding with the recipe id, this release and the evidence it was read from. A recipe matches on the workflow vocabulary only: the source behavior id, the source operation, the component type of a role, the conversion a role needs — never on a project, an idea, a shot count or an action id.",
+    "list": [
+      {
+        "id": "vertical_mill_recess",
+        "source_behavior": "machine_groove",
+        "operation": null,
+        "when": { "role_component": { "role": "machine", "types": ["mill"] } },
+        "behavior_id": "mill_recess",
+        "continuation": false,
+        "roles": {
+          "machine": { "from": "source_role", "role": "machine" },
+          "target_1": { "from": "source_role", "role": "target_1" },
+          "tool": { "from": "machine_head", "of": "machine", "anchor": "head_mount", "prop_id": "mill_head" },
+          "fixture": { "from": "part_support", "of": "target_1", "optional": true }
+        },
+        "parameters": {
+          "path": { "from": "face_path", "of": "target_1", "use": "recess" },
+          "normal": { "from": "face_normal", "of": "target_1" }
+        },
+        "open": ["hand", "stand_azimuth_deg", "stand_distance_m", "depth_m", "width_m", "feed_max_speed_mps"],
+        "basis": "machine_groove of library 1.0.0 is a lathe groove (a chuck turning the work under a lathe tool); a machine role whose set component is a vertical mill is played as a recess cut by the moving head of the mill (prop mill_head on the head mount of the component) on the workpiece clamped under it, along the path the action text names on the top face of the workpiece."
+      },
+      {
+        "id": "fit_material_from_prop",
+        "source_behavior": "fit_part",
+        "operation": null,
+        "when": { "role_conversion": { "role": "part", "conversion": "part_from_prop" } },
+        "behavior_id": "fit_material",
+        "continuation": false,
+        "roles": {
+          "material": { "from": "source_staging", "role": "part" },
+          "mount": { "from": "source_role", "role": "mount" }
+        },
+        "parameters": {
+          "seat": { "from": "face_seat", "of": "mount", "material": "material", "use": "recess" }
+        },
+        "open": ["hand", "lift_m", "stand_azimuth_deg", "stand_distance_m"],
+        "basis": "fit_part of library 1.0.0 fits a design part; a part role the source stages as a prop (conversion part_from_prop) is played as the prop itself laid into the recess of the mount part and left there, never as a made-up design part."
+      },
+      {
+        "id": "ride_through_path",
+        "source_behavior": null,
+        "operation": "ride_through",
+        "when": {},
+        "behavior_id": "ride_through",
+        "continuation": true,
+        "roles": {
+          "seat": { "from": "rider_point", "kind": "seat" },
+          "grip_l": { "from": "rider_point", "kind": "grip", "side": "left" },
+          "grip_r": { "from": "rider_point", "kind": "grip", "side": "right" }
+        },
+        "parameters": {
+          "speed_mps": { "from": "speed", "portion": "whole", "end": "from" },
+          "progress": { "from": "action_progress" },
+          "ease": { "from": "ride_ease" },
+          "turn_deg": { "from": "ride_turn" }
+        },
+        "open": [],
+        "basis": "No behavior of library 1.0.0 rides along a path without stopping; ride_through plays the ride at the speed a whole ride enters with (planning allocation speeds_mps.whole.from, the speed ride_in_stop takes over), as one trajectory of the action clock: a shot plays the range of the action progress it holds, from where the vehicle stands at the start of that range, and keeps riding after the action when the shot goes on and the source leaves the vehicle moving. ride_ease: a ride that carries the vehicle to the end of the shot when the next shot of its group opens on it still moving without continuing this action (the group of the shot, Moto3DShotPlanner::rideGroup(), with exit: the speed that shot enters at when planned on its own) eases evenly from the start of the range the shot holds to the end of the shot down to that speed (ride_through 2 of behavior library 1.7.0), so the cut neither stops the vehicle nor jumps its speed. ride_turn: an arc whose text names no side turns to the side the group takes (rideGroup() turns: the default side when some opening heading of the first shot holds the view every shot of the group names, else the other)."
+      },
+      {
+        "id": "hold_state_hand_rest",
+        "source_behavior": null,
+        "operation": "hold_state",
+        "when": { "execution": { "execution_kind": "scene_state", "support_status": "state_only" }, "subjects": { "character": 1, "part": 1 }, "text": { "fields": ["start_condition", "end_condition", "result", "person_condition"], "hand": ["hand", "hands", "palm", "palms", "glove", "gloved"], "contact": ["on", "rests", "rest", "resting", "rested", "touching", "touches", "touch", "contact", "laid", "lies", "lying", "place", "places", "placed", "placing", "put", "puts", "putting", "pressed", "pressing", "leaning", "leans", "holds", "holding"], "part_name": true } },
+        "behavior_id": "rest_hand",
+        "continuation": false,
+        "roles": {
+          "contact": { "from": "subject_point", "kinds": ["seat"] }
+        },
+        "parameters": {},
+        "open": ["hand", "stand_azimuth_deg", "stand_distance_m"],
+        "basis": "No behavior of library 1.0.0 holds a state with no motion of its own; a held state of the source whose subjects are one person and one part with a seat point (the person the 3D layer maps it to, Moto3DFilmShotAdapter::stateActor()) is played by rest_hand: the person stands at the seat of that part with one hand resting on it from the first frame of the step and keeps it there, so the state reads without a made-up motion; with no seat point on the part, or with other subjects, no recipe plays it. A text field of when.text must say a hand on that part (a hand word, then a contact word, then the name of the part, in one scope of the text rules) and no field may say the hand or the person does not touch it (a negator before the contact word, a separation, or without touching it); fields that say both are a conflict of the source, reported with both texts, never played. A field that says both hands (hands, palms, both or two before the hand) rest on it asks more than rest_hand plays (one hand, when.text.hands absent or one): a capability gap, reported, never played with one hand."
+      }
+    ]
+  },
+  "continuation": {
+    "basis": "A source action that runs through a cut (phase start, middle or finish) is one action on one clock: each shot plays only the range progress_start_ms to progress_end_ms of it, never the action again from its start. A recipe says whether it plays such a range (continuation). A behavior the source pins and no recipe plays is played on a range only when it is listed in behaviors: its compiler, its runtime and its tests keep across the cut everything it leaves, with nothing of it changing over its clock, so a range of its clock is the behavior itself on that range. vehicle_hold holds the vehicle where it stands with its engine and lights as the source states them, the same at every instant of the action: the binding of the shot that plays a range before the end links (continues) to the binding of the next shot of the timeline that plays the same action, with the share of the clock played up to it; the next shot opens the vehicle where the shot before leaves it (continuity), and the share the link carries must be the share it starts its own range at (a different share is an overlap or a gap of the clock, a link to another action no continuation of this one); a shot that takes the action on past 0 with no state of the shot before is not planned (planner.sources_not_ready): the place and heading of the vehicle, its engine and lights come from that state, never laid out again from the set. The ranges of every shot that holds the action join in film order, the same action id and duration: a shot before or after that does not hold it, or holds a range that overlaps or leaves a gap, is a fault of the source (requirement action_continuation missing). A behavior that moves or changes geometry over its clock (a ride, a fitting under way, a deformation) is not listed until its compiler plays a range of it.",
+    "behaviors": ["vehicle_hold"]
+  },
+  "text": {
+    "version": "moto-3d-text-rules-v2",
+    "basis": "How the code reads a text field of the approved shot, never guessing what it does not name. A text is cut into clauses at the breaks and at the sequence words (a clause after then holds after what came before it); a clause is read as its lower-case words (letters and digits), a lone t after a word being the not of a contraction (doesn't, isn't). In a clause each thing a reader looks for is a mention, and what the clause says of it is its scope: the words from it to the next mention, with the one word before it when that is a negator. Visibility, contact and time are read apart in that scope and never stand for one another: negations.absent puts the subject out of the frame; a negator before a word of visible, or a word of hidden, says it is not seen; a negator in the three words before a phrase of negations.absent or a word of hidden (not hidden, never out of frame) denies it: the subject is in the frame, seen, never put out of it nor hidden; a negator before a word of contact, or a phrase of separations, says it does not touch — that never removes a requirement to see it; a word of temporal holds the mention after, before, until or during what the words after it name (passive: a referent said as a done state, the seat is fitted, is the end of the work, else its start). A clause with no mention that opens with a word of temporal lends its time to the next clause; a mention said with nothing after it (with both hands,) reads its scope on the next clause of the same sentence (sentence_breaks end one) when that clause names nothing of its own. throughout holds the whole shot, end the last result window of the source. Mentions joined by a word of coordinators with nothing else between them but words of stop (left hand and right hand, the tank and the seat) are said together: each reads its scope on the last of them, a negator before the first, or a coordinator that is a negator (neither ... nor), standing for each. Mentions joined so by a word of alternatives (left hand or right hand) say one of them, never which: each is marked either and makes no requirement of its own. A word of partial right before a word of hidden, a word of visible or a phrase of negations.absent says the subject is partly seen: some of it in the frame and seen, never asked whole, never wholly hidden. A word of visible, hidden or partial right after a word of determiners (the hidden rear suspension, its partly hidden hose) names a thing, never says what is seen: it is a word of that noun phrase. A noun phrase is the words of a clause before its first relation word (onto, over, with...): what it names is the subject of the clause, the words after it its context; a phrase of only words that are no name, after its, is a term of the vehicle, read in the texts of the vehicle appearance. vehicle and person name the vehicle and the one person of the frame. A reference written in a text (a kind, a colon and an id: part:P12, prop:PR02) is one word, the id: its colon never cuts a clause, the id names its own reference, and an id the shot does not list is a fault of the source. In a primary focus the noun phrase after a word of co_focus (the study with the charcoal stroke, CH02 holding the tank), up to the next relation word, is focused with the subject; a plural word naming several things alike (both wheels) names each of them.",
+    "breaks": [",", ";", ".", ":"],
+    "sequence": ["then", "afterwards", "followed", "next"],
+    "temporal": {
+      "after": ["after", "once"],
+      "before": ["before"],
+      "until": ["until", "till"],
+      "during": ["while", "during"],
+      "throughout": ["throughout"],
+      "end": [["at", "the", "end"], ["in", "the", "end"], ["by", "the", "end"]]
+    },
+    "sentence_breaks": [".", ";", ":"],
+    "passive": ["is", "are", "was", "were", "be", "been", "being", "gets", "get", "got"],
+    "negators": ["not", "never", "no", "without", "nor", "neither"],
+    "coordinators": ["and", "nor"],
+    "alternatives": ["or"],
+    "determiners": ["the", "a", "an", "its", "his", "her", "their", "this", "that"],
+    "co_focus": ["with", "holding", "holds", "carrying", "carries", "gripping", "grips"],
+    "contraction": "t",
+    "visible": ["visible", "seen", "shown", "show", "shows", "showing", "framed", "readable"],
+    "hidden": ["hidden", "unseen", "invisible", "obscured"],
+    "partial": ["partially", "partly", "half"],
+    "contact": ["touch", "touches", "touching", "touched", "contact", "rest", "rests", "resting", "rested", "on", "laid", "lies", "lying", "place", "places", "placed", "placing", "put", "puts", "putting", "pressed", "pressing", "leaning", "leans", "holds", "holding"],
+    "separations": [["off"], ["away", "from"], ["clear", "of"]],
+    "pronouns": ["it", "them"],
+    "negations": {
+      "absent": [["out", "of", "frame"], ["out", "of", "shot"], ["off", "frame"], ["off", "camera"], ["outside", "the", "frame"]],
+      "hidden": [["not", "visible"], ["not", "seen"], ["not", "shown"], ["hidden"], ["unseen"], ["invisible"], ["obscured"]]
+    },
+    "relations": ["onto", "over", "on", "into", "in", "under", "with", "against", "beside", "at", "of", "from", "toward", "towards", "meeting", "settling", "reaching", "laying", "fitting", "resting", "above", "below", "behind", "through", "across", "along", "by", "near"],
+    "stop": ["the", "a", "an", "and", "its", "his", "her", "their", "this", "that", "full", "size"],
+    "vehicle": ["motorcycle", "motorbike", "bike", "vehicle", "machine", "cruiser", "chopper"],
+    "person": ["rider", "person", "man", "woman", "worker", "mechanic", "builder", "figure", "artist", "craftsman"]
+  },
+  "ride_paths": {
+    "basis": "The turn a ride makes over its whole action: an action text that names an arc or a curve turns by arc_turn_deg, toward the side it names, else toward default_side (left is a rising heading, +X the left of the vehicle); a text that names none rides straight.",
+    "arc_words": ["arc", "arcs", "curve", "curves", "bend", "sweep"],
+    "arc_turn_deg": 45,
+    "side_words": { "left": ["left"], "right": ["right"] },
+    "default_side": "left"
+  },
+  "subject_views": {
+    "basis": "The side of the vehicle the camera of a shot sees when its composition names one: the phrases of composition.spatial_relationship, composition.depth_and_framing and the description of each camera segment, as their lower-case words joined by one space. relative_deg: the azimuths of the camera, measured from the front of the vehicle (0 head-on, 90 on its left, 180 behind, 270 on its right), the view allows. A view that gives its own tolerance_deg is held to it in place of the shared tolerance_deg (front_left_quarter: the front three-quarter view from the left of the vehicle, 45° within 15°, so 30–60°; the front view and its 30° stay as they are). A shot whose texts name two views, or none, sets no view. The heading the view gives the vehicle is the azimuth of the camera in the world (the azimuth the source gives it in its frame plus the heading of that frame) less one of these; a heading fixed by continuity or a ride handed over keeps, and a view it leaves by more than tolerance_deg is a warning. The first shot of a group of shots the vehicle rides through without stopping (Moto3DShotPlanner::rideGroup()) opens with a heading that holds, within tolerance_deg, the view every shot of the group names at the opening and the closing of that shot (the heading being a function of the action clock); the later shots take the heading continuity gives.",
+    "fields": ["composition.spatial_relationship", "composition.depth_and_framing", "camera.path.*.description"],
+    "views": {
+      "side": { "phrases": ["in profile", "profile view", "side on", "side view", "broadside", "from the side"], "relative_deg": [90, 270] },
+      "front": { "phrases": ["head on", "front on", "front view", "from the front", "toward camera", "towards camera", "toward the camera", "towards the camera"], "relative_deg": [0] },
+      "rear": { "phrases": ["from behind", "rear view", "away from camera", "away from the camera", "going away"], "relative_deg": [180] },
+      "front_left_quarter": { "phrases": ["front left three quarter", "three quarter front left", "front left quarter"], "relative_deg": [45], "tolerance_deg": 15 }
+    },
+    "frame_order": {
+      "basis": "Which end of the vehicle stands at which side of the frame, for a vehicle that stands on an object of the set (workpiece): one text of the fields that puts the front or the rear of the vehicle right before a side, or one design part at each side, says it. A part is named by the last word of its design name when no other part ends on that word, and its place is the middle of its extent along the vehicle. Front at the left: the camera is on the left of the vehicle (90); front at the right: on its right (270). The longest phrase comes first, so the word frame of a phrase is never read as a part.",
+      "sides": {
+        "left": ["at the left of frame", "at the left of the frame", "on the left of frame", "on the left of the frame", "to the left of frame", "to the left of the frame", "left of frame", "left of the frame", "at frame left", "frame left", "screen left", "at the left", "on the left", "to the left"],
+        "right": ["at the right of frame", "at the right of the frame", "on the right of frame", "on the right of the frame", "to the right of frame", "to the right of the frame", "right of frame", "right of the frame", "at frame right", "frame right", "screen right", "at the right", "on the right", "to the right"]
+      },
+      "front_words": ["front"],
+      "rear_words": ["rear"]
+    },
+    "tolerance_deg": 30
+  },
+  "workpiece": {
+    "relations": ["in", "on", "clamped_in", "mounted_on", "seated_on"],
+    "basis": "A design part the first frame of a shot places in or on an object of the set (off the vehicle) stands on the support point of that object (its support anchor in the prop library, else the middle of its top), its bottom on that point, its middle over it, with its longest horizontal side along the longest horizontal side of the support (a workpiece is clamped along the fixture). The part the vehicle is built on (the root of the design parents), or the vehicle itself, placed in or on such an object puts the whole vehicle there: the middle of the whole vehicle over the support point, the lowest of what is mounted on it at the first frame on that point, its length along the length of the object, its front to the end the texts of the shots on that object ask for (subject_views, frame_order; the default turn when they say nothing), and that part in its own place on the vehicle — what is fitted to the frame and what is fitted to the vehicle meet in one frame."
+  },
+  "clearance_m": 0.2,
+  "wall_gap_m": 0.05,
+  "high_mount_gap_m": 0.3,
+  "tolerances": { "overlap_m": 0.005 },
+  "shared_top": {
+    "basis": "What an object set on the top of a support (on, in, or a small object beside it) keeps clear of, each a footprint in the frame of that top (its middle, along its size x and z): the other built objects standing on it; the design parts and props the first frame of the shot puts in or on it (workpiece), each grown by workpiece_clearance_m on every side; the clamp zone of each point of the kind clamp_zones names for the component type of the support; and the zone the head of a machine works in over it. A machine head works over the workpiece under its work point (the footprint of that workpiece grown by half the head on each side) and never lower than the top of that workpiece, so there it keeps clear only what rises higher than that top less head_clearance_m; with no workpiece under its work point, it keeps clear the footprint of the head at the work point at any height.",
+    "workpiece_clearance_m": 0.01,
+    "head_clearance_m": 0.02,
+    "clamp_zones": {
+      "jig": { "point_kind": "mount", "size_m": [0.08, 0.14], "share_of_top": [0.1, 0.8], "basis": "The clamp block the set builder puts on each mount point of a jig (environment-builder.js jig()): the smaller of 0.08 m and 0.1 of the deck length along the deck, the smaller of 0.14 m and 0.8 of the deck depth across it." }
+    }
+  },
+  "sizing": {
+    "basis": "When library sizes leave an object some shot of the location sets on a top (or the layout of the location stands on a top) with no free spot, the objects of those placements whose profile has a size_range_m (the object set on the top, or its support) may take sizes of their ranges, on the step of the range, the height never (a work surface keeps its height; a design part is never resized). The choice changes the set the least: the smallest sum over the objects resized of the change of their footprint area (m2), then the object first in the source, then the larger size. It holds only when the layout of the location then places every object, every placement of every shot of the location finds a free spot, and every design part and prop a shot puts in or on a resized object still lies wholly on its top. One choice serves every shot of the location, so an object keeps its size from shot to shot. With no choice that holds, the library sizes stay and every placement left with no free spot is a planner.no_room naming the sizes that are fixed and the choices tried."
+  },
+  "visibility": {
+    "version": "moto-3d-visibility-rules-v4",
+    "basis": "What the frames of a shot must show comes only from the structured fields of the approved shot: must_show (a reference, a window, a detail text read by no rule), results (the references a result must show over its window at_ms–until_ms, which is never cut at the end of the binding that makes it), in_frame, off_frame, composition.primary_focus, the actions and the framing of the camera segments. An expected result of a behavior is a state check; it is read on the frames only when a requirement of the source links it: same source action, same subject. Windows are frames of the shot by the frame policy the handoff pins (moto-shots-frames-v1): the start_frame and end_frame the source gives an item, less the start_frame of the shot, as [from_frame, to_frame_exclusive); a window the source gives no frames for is read from its milliseconds on the film clock, floor((film_start_ms + ms) * fps / 1000 + 0.5) less the start_frame of the shot; frames that disagree with the milliseconds of the same item, or a window outside the shot or empty, are a source error, never repaired. A framing names how much of its subject a segment frames: whole_framings frame all of it; any other framing (medium, close, macro) frames a part of it, so a must_show of such a segment is a detail and is never held to the whole subject. A segment of sweep_techniques at a detail framing moves along its subject: the parts seen add up over the window (temporal_union). Thresholds are the camera and result entries of the tolerances the execution pins, and min_visible here.",
+    "whole_framings": ["extreme_wide", "wide"],
+    "detail_framings": ["close", "macro"],
+    "sweep_techniques": ["truck", "macro_slide", "crane", "orbit", "tracking", "follow", "pan", "tilt", "pedestal", "drone"],
+    "sweep_basis": "A sweep moves the frame across its subject, so the parts it shows change over the window and add up. A dolly (in, out) and a zoom move along the line of sight: they frame more or less of the same part, never another one, so they are no sweep.",
+    "active_region": {
+      "rules": ["must_show.detail", "must_show.sweep", "primary_focus.detail", "primary_focus.sweep"],
+      "basis": "Rules v2 (v1 is the rules of film-set rules 1.1.0): a detail framing shows the part of a machine where it works, never the whole machine. A set object (object:) a requirement of these rules reads, that an action of the shot whose window overlaps the window of the requirement names among its subject_refs, is measured on its active region (region kind active, with those actions and the steps they are played as): the props the execution mounts on the object (a resource whose parent_at_start is the object) that a binding of those steps names among its objects — the head of a mill where it cuts, not the 1.85 m column that carries it —, the object itself when they name none. The object stays an occluder of that region like every other solid. With no such action the object is measured on itself."
+    },
+    "contact_cover": {
+      "requirements": ["must_show", "composition.primary_focus", "in_frame"],
+      "basis": "Rules v2: a tool that lies on the face it works covers it while it works (a cloth on the face it wipes). While a contact of the execution is active, its subject a prop that the binding of the contact works with together with its target (both objects of that binding), within the tolerance of the contact (it really touches), the part of the target under the contact area of that prop (its catalogue point of kind contact with an area) is neither seen nor hidden on that frame: it is left out of the occlusion of the requirement and is never added to what a temporal union has seen. The rest of the target must show as any subject; the rest of the prop, the hand, the glove and the person that hold it hide like any solid. A requirement every point of which in frame lies under the area is hidden whole. A result is never read under this rule: the references of results are measured whole over their own window, after the contact ends."
+    },
+    "part_regions": {
+      "contract": "moto-3d-part-regions-v1",
+      "rules": ["must_show.detail", "must_show.sweep", "primary_focus.detail", "primary_focus.sweep", "results", "results.detail"],
+      "basis": "Rules v3 (v2 is the rules of film-set rules 1.2.0; a plan that pins them is read by them): a part of the vehicle (part:Pnn) a requirement of these rules reads is measured on the region its kind and the model in use give it — the same region for the plan (composition.required region, with this contract), the camera check of the runtime and the ID pass of the render layer, over the same window and the same frames to pass. A requirement of results keeps its region result and names that region as region.part: it reads a linked expected result as the result says, and a part it reads on itself on region.part, so that a part a result and must_show both read is measured on one region. The order is fixed: a part the model builds by a geometry binding (validation.build.geometry_bindings) is measured on that binding; else a lamp on its lens; else a carrier on its exposed structure; else the part itself (region subject). A reference the source names more narrowly than a part (a feature: the union of its parts) is measured on what it names, with every occluder, whatever the kinds of its parts. A region the model cannot give (an anchor of the binding the part lacks, a lamp with no lens face) is never replaced by another one: the plan reports it and no frame meets the requirement. The general threshold stays camera.max_occluded_frac; no material is made transparent.",
+      "binding": {
+        "region": "span",
+        "basis": "The geometry of the binding between its two anchors (start_anchor and end_anchor of the binding, anchors of the part in the model): the surface of the part whose foot on the segment from the one anchor to the other lies on it. Every solid hides it, the other parts of the vehicle included (a spine tube under the tank is hidden by the tank)."
+      },
+      "lamp": {
+        "kinds": ["headlight", "taillight", "turn_signal"],
+        "region": "lens",
+        "basis": "The lens faces of the lamp (the flat end faces its template builds, userData.lamp_lens of the runtime), lit or not. Only the lamp's own housing is intrinsic: what of the lens the lamp itself hides (the lens seen from behind) is neither seen nor hidden, and a lens the lamp hides whole is hidden whole; every other solid hides it, the other parts of the vehicle included."
+      },
+      "carrier": {
+        "kinds": ["frame", "front_suspension", "swingarm", "handlebar"],
+        "region": "exposed",
+        "checks": ["region_size"],
+        "tolerance_refs": ["camera.min_detail_px"],
+        "basis": "The structure of the assembled vehicle the camera can see: the surface of the part that the other parts of the vehicle do not hide on the frame — the assembly, neither seen nor hidden — held against every other solid (people, props, the set). It must be recognizable: the box of what of it is seen (never the box of the whole part) has a larger side of at least camera.min_detail_px on the frame (region_size); a structure the assembly hides whole, or of which nothing is seen, fails."
+      }
+    },
+    "postures": {
+      "basis": "Rules v4: the pose word of a placement is a word of the vocabulary of the project, never a posture of the runtime. A word is read as the lower-case tokens it holds once underscores and hyphens are spaces; it names a posture when a token is a word of that posture, the anchor_ref of the placement is the anchor the posture asks (when it asks one), and no other posture is named. stand: the person on their feet, upright or leaning to work, never crouching nor seated; crouch: the person low on bent knees; sit_vehicle: the person seated on the vehicle, the placement anchored on it (a seat of the set is no vehicle).",
+      "classes": {
+        "stand": { "words": ["standing", "stands", "stand", "stood", "upright"] },
+        "crouch": { "words": ["crouching", "crouches", "crouched", "crouch", "kneeling", "kneels", "kneel", "knelt", "squatting", "squats", "squat"] },
+        "sit_vehicle": { "words": ["riding", "rides", "astride", "seated", "sitting", "sits", "sit"], "anchor": "vehicle" }
+      },
+      "rules": { "source": "pose", "other": "pose.staging" }
+    },
+    "body_parts": {
+      "basis": "Rules v5: a part of a person a composition text of the approved shot names is read on that part, never on the whole person. Each part is a mention of the text rules, read in its own scope, so two hands of one clause keep what each is said to do. The person is the one the text names (CHnn), else the one person of in_frame. hands: both hands of the person, each its own requirement; left hand, right hand: that hand; a hand with no side (hand, gloved hand, glove, palm) is the hand of the action of that person whose subject the same clause names, the side that action plays (the hand of the source action, else the default of the behavior its recipe plays) — with no such action it is reported, never guessed. The window of a mention is the span of the actions of that person in the shot, the time a word of text.temporal gives it against the actions whose subjects its words name, the rest of the shot after them in a clause after a sequence word, the whole shot for a person with no action. A mention out of the frame holds the hand out of the frame (absent_rule); one said not seen holds it unseen, out of the frame or hidden whole (hidden_rule); one said partly seen holds it partly seen (partial_rule); one said not out of the frame (never out of frame) holds it in the frame (framed_rule); one said not hidden is seen as any hand (rule); neither hand says each of both hands with its negator; a mention that does not touch is still seen. Two hands said together (left hand and right hand) each keep what is said of both. A hand held seen and unseen over frames shared by two clauses is a conflict of the source, never a choice of one. The face, the head and the feet are reported as not measured.",
+      "fields": ["composition.primary_focus", "composition.foreground"],
+      "rule": "body.hand",
+      "absent_rule": "body.hand.absent",
+      "hidden_rule": "body.hand.hidden",
+      "partial_rule": "body.hand.partial",
+      "framed_rule": "body.hand.framed",
+      "parts": {
+        "hands": { "phrases": [["hands"], ["both", "hands"], ["two", "hands"], ["neither", "hand"], ["neither", "of", "the", "hands"],["left", "and", "right", "hands"], ["left", "and", "right", "hand"], ["right", "and", "left", "hands"], ["right", "and", "left", "hand"]], "effectors": ["hand_l", "hand_r"] },
+        "hand_l": { "phrases": [["left", "hand"]], "effectors": ["hand_l"] },
+        "hand_r": { "phrases": [["right", "hand"]], "effectors": ["hand_r"] },
+        "hand": { "phrases": [["gloved", "hand"], ["hand"], ["glove"], ["gloved"], ["palm"]], "effectors": [], "of_action": true }
+      },
+      "unmeasured": ["face", "head", "foot", "feet"]
+    },
+    "counted_frames": {
+      "basis": "Rules v3: a requirement is met on min_frames frames of its window, counted on frames really measured — by the camera check and by the ID pass alike, each measuring every frame of the window; a requirement measured on fewer frames than its min_frames fails, its min_frames is never lowered to the frames measured."
+    },
+    "rules": {
+      "must_show.whole": { "source": "must_show", "when": "the reference is the vehicle or a person and every camera segment over its window has a framing of whole_framings", "scope": "whole", "region": "subject", "aggregation": "simultaneous", "frames": "every", "checks": ["in_frame", "occlusion", "subject_size"], "min_visible": 1, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "camera.min_subject_height_frac"] },
+      "must_show.detail": { "source": "must_show", "when": "otherwise, and no segment over its window sweeps at a detail framing", "scope": "detail", "region": "subject", "aggregation": "simultaneous", "frames": "every", "checks": ["on_frame", "occlusion"], "min_visible": 0, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "camera.min_subject_height_frac"] },
+      "must_show.sweep": { "source": "must_show", "when": "a segment of sweep_techniques at a framing of detail_framings over its window", "scope": "detail", "region": "subject", "aggregation": "temporal_union", "frames": "every", "checks": ["on_frame", "occlusion", "union_in_frame"], "min_visible": 0.5, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "camera.min_subject_height_frac"] },
+      "primary_focus.whole": { "source": "composition.primary_focus", "when": "the primary focus is no reference of must_show (a reference must_show names over any window is held by must_show alone); as must_show.whole over the shot", "scope": "whole", "region": "subject", "aggregation": "simultaneous", "frames": "every", "checks": ["in_frame", "occlusion", "subject_size"], "min_visible": 1, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "camera.min_subject_height_frac"] },
+      "primary_focus.detail": { "source": "composition.primary_focus", "when": "as must_show.detail over the shot; a feature is measured on the union of its parts", "scope": "detail", "region": "subject", "aggregation": "simultaneous", "frames": "every", "checks": ["on_frame", "occlusion"], "min_visible": 0, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "camera.min_subject_height_frac"] },
+      "primary_focus.sweep": { "source": "composition.primary_focus", "when": "as must_show.sweep over the shot", "scope": "detail", "region": "subject", "aggregation": "temporal_union", "frames": "every", "checks": ["on_frame", "occlusion", "union_in_frame"], "min_visible": 0.5, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "camera.min_subject_height_frac"] },
+      "results.detail": { "source": "results", "when": "as results, when every camera segment over the window of the result has a framing of detail_framings: such a framing shows a part of the reference, so the result is read on what of it the frame shows (on the frame, at least camera.min_detail_px, hidden no more than camera.max_occluded_frac), never on a share of the whole reference", "scope": "result", "region": "result", "aggregation": "simultaneous", "frames": "read", "checks": ["readability", "occlusion"], "min_visible": 0, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "camera.min_detail_px", "result.min_frames"] },
+      "results": { "source": "results", "when": "each reference of must_show_refs over the window at_ms–until_ms of the result, read on the expected results the result's source actions make on it, else on the reference itself; every reference of one result is read on the same counted frames", "scope": "result", "region": "result", "aggregation": "simultaneous", "frames": "read", "checks": ["readability", "occlusion"], "min_visible": 0.5, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "camera.min_detail_px", "result.min_frames"] },
+      "interaction": { "source": "actions", "when": "an action of the shot a person plays (an actor_ref character:CHnn) whose subject_refs name a reference of must_show over an overlapping window that no camera segment frames with a framing of whole_framings: the first such reference in the order of subject_refs is the target, and the effectors, tool tips and contact points of the contacts of its steps are seen together on the counted frames of the overlap", "scope": "interaction", "region": "action_path", "aggregation": "simultaneous", "frames": "read", "checks": ["contact_visible"], "min_visible": 1, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac", "result.min_frames"] },
+      "in_frame.presence": { "source": "in_frame", "when": "each reference of in_frame over the shot: it shows on the frame, not as a whole", "scope": "presence", "region": "subject", "aggregation": "temporal_union", "frames": "read", "checks": ["on_frame"], "min_visible": 0, "mandatory": false, "tolerance_refs": ["result.min_frames"] },
+      "off_frame.absent": { "source": "off_frame", "when": "each reference of off_frame over the shot", "scope": "absent", "region": "subject", "aggregation": "simultaneous", "frames": "every", "checks": ["out_of_frame"], "min_visible": 0, "mandatory": true, "tolerance_refs": [] },
+      "view": { "source": "subject_views", "when": "the composition and camera texts of the shot name one view of the vehicle (subject_views): on every frame of the shot the camera stands within the tolerance of that view (its own tolerance_deg, else subject_views.tolerance_deg) of an azimuth of that view (relative_deg), measured on the ground plane from the vehicle to the camera, from the front of the vehicle and, while the vehicle moves, from its direction of travel too; the view is never traded for another (a front view is never met by a side view)", "scope": "view", "region": "view", "aggregation": "simultaneous", "frames": "every", "checks": ["view_direction"], "min_visible": 0, "mandatory": true, "tolerance_refs": [] },
+      "pose": { "source": "states.frames", "when": "each placement of states.frames.first and states.frames.last of basis source whose subject_ref is a person (character:CHnn), present, with a pose word of postures: on the first (last) frame of the shot the person shows the posture of that word, read on the state of the runtime (the seated share and the working pose of the person); a person whose pose word no posture names, or names two, is reported and makes no requirement", "scope": "pose", "region": "pose", "aggregation": "simultaneous", "frames": "every", "checks": ["pose"], "min_visible": 0, "mandatory": true, "tolerance_refs": [] },
+      "pose.staging": { "source": "states.frames", "when": "as pose, for a placement of any other basis (a staging assumption of the approved shot): measured and reported, never a mandatory requirement", "scope": "pose", "region": "pose", "aggregation": "simultaneous", "frames": "every", "checks": ["pose"], "min_visible": 0, "mandatory": false, "tolerance_refs": [] },
+      "body.hand": { "source": "composition", "when": "a text of body_parts.fields that names a person (CHnn, else the one person of in_frame) and a phrase of body_parts.parts: each hand that phrase names shows on every frame of the shot, measured on the hand itself (its effector, the hand mesh of the ID pass) and never on the whole person, each hand its own requirement so that two hands show together", "scope": "detail", "region": "effector", "aggregation": "simultaneous", "frames": "every", "checks": ["on_frame", "occlusion"], "min_visible": 0, "mandatory": true, "tolerance_refs": ["camera.max_occluded_frac"] },
+      "body.hand.absent": { "source": "composition", "when": "as body.hand, for a clause the text says is out of the frame (text.negations.absent): that hand stays out of the frame on every frame of the window of the clause", "scope": "absent", "region": "effector", "aggregation": "simultaneous", "frames": "every", "checks": ["out_of_frame"], "min_visible": 0, "mandatory": true, "tolerance_refs": [] },
+      "body.hand.framed": { "source": "composition", "when": "as body.hand, for a clause that denies the hand is out of the frame (not out of frame, never out of frame): that hand shows on the frame, a point of it in frame, on every frame of the window of the clause; nothing is asked of what hides it", "scope": "detail", "region": "effector", "aggregation": "simultaneous", "frames": "every", "checks": ["on_frame"], "min_visible": 0, "mandatory": true, "tolerance_refs": [] },
+      "body.hand.hidden": { "source": "composition", "when": "as body.hand, for a clause the text says is not seen (a word of hidden, a negator before a word of visible): on every frame of the window of the clause no point of that hand is seen — it is out of the frame, or every point of it in the frame is hidden by another solid (its own torso and head included, never its own arm) or under a contact patch", "scope": "hidden", "region": "effector", "aggregation": "simultaneous", "frames": "every", "checks": ["unseen"], "min_visible": 0, "mandatory": true, "tolerance_refs": [] },
+      "body.hand.partial": { "source": "composition", "when": "as body.hand, for a clause the text says is partly seen: on every frame of the window of the clause some point of that hand is seen and some other point of it is out of the frame, hidden by another solid or under a contact patch", "scope": "partial", "region": "effector", "aggregation": "simultaneous", "frames": "every", "checks": ["partly_seen"], "min_visible": 0, "mandatory": true, "tolerance_refs": [] },
+      "primary_focus.partial": { "source": "composition.primary_focus", "when": "the first clause of the primary focus says what it names is partly seen (the tank and seat are partially obscured): each reference it names shows in part on every frame of the shot, as body.hand.partial — some of it seen, some of it out of the frame, hidden by another solid or under a contact patch (its own far side is neither); never asked whole, never wholly hidden", "scope": "partial", "region": "subject", "aggregation": "simultaneous", "frames": "every", "checks": ["partly_seen"], "min_visible": 0, "mandatory": true, "tolerance_refs": [] }
+    },
+    "read": { "basis": "frames: read is the read time of the source policy (content.policy.results: hero_read_ms for a result whose source refs are in hero_refs, else read_ms) at the frame rate of the film, at least the result.min_frames of the tolerances; a window shorter than that is a policy limit of the source policy level, never a frame added", "min_frames_key": "result.min_frames" }
+  }
+}

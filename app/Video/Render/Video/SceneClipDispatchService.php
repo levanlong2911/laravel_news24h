@@ -13,6 +13,7 @@ use App\Repositories\Interfaces\VideoRenderSceneRepositoryInterface;
 use App\Repositories\Interfaces\VideoShotRepositoryInterface;
 use App\Video\Media\GeminiOmniVideoClient;
 use App\Video\Media\Mp4Probe;
+use App\Video\Media\SandMagiVideoClient;
 use App\Video\Media\VideoModelRegistry;
 use App\Video\Render\Enums\RenderStatus;
 use App\Video\Render\RenderDispatchService;
@@ -100,7 +101,7 @@ final class SceneClipDispatchService
      * @param  array<string, mixed>  $frozen  what a caller freezes into the request beside what this service freezes, so the request hash covers it; empty adds nothing
      * @param  ?array{task: ?string, references: list<array{artifact: VideoArtifact, role: string, label: string}>}  $input  for a clip made from reference images: the images to send in their order, with $source the first of them, and the task to send or null for none; null sends $source alone as the first frame
      * @param  ?array{task: ?string}  $opening  for a clip of an execution plan opened on $source: the task its plan names, sent through interactions as the task of the first frame, and for a long-running model $source as its image with never a last frame, whatever the registry says of last frames; null keeps the first frame of the registry as before
-     * @param  ?array{render_id: string, source_kind: string, disk: string, path: string, sha256: string, bytes: int, mime: string, duration_ms: int, width: int, height: int, fps: ?int}  $video  for a clip edited from a 3D motion reference: its source video, sent first through interactions with $input as the identity images (provider payload GeminiOmniVideoClient::EDIT_PAYLOAD_VERSION); the render row records it as source_render_id with source_kind; null sends no video
+     * @param  ?array{render_id: string, source_kind: string, disk: string, path: string, sha256: string, bytes: int, mime: string, duration_ms: int, width: int, height: int, fps: ?int}  $video  for a clip edited from a 3D motion reference: its source video, sent first through interactions with $input as the identity images (provider payload GeminiOmniVideoClient::EDIT_PAYLOAD_VERSION); the render row records it as source_render_id with source_kind; for a clip sent to MAGI-2 it also carries the reference video made from it (reference_video), sent through sandGenerations with $input as the identity images (SandMagiVideoClient::PAYLOAD_VERSION); for a clip sent to Omni as a reference video it carries reference_video naming the source itself, sent first through interactions with $input as the images (GeminiOmniVideoClient::REFERENCE_VIDEO_PAYLOAD_VERSION); null sends no video
      */
     public function create(
         VideoShot $shot,
@@ -275,6 +276,14 @@ final class SceneClipDispatchService
             return $this->freezeOmniRequest($shot, $source, $entry, $controls, $input, $opening, $video);
         }
 
+        if (($entry['method'] ?? null) === VideoModelRegistry::SAND_GENERATIONS) {
+            if ($purpose !== self::PURPOSE_PRODUCTION || $input === null || $opening !== null || ! is_array($video['reference_video'] ?? null)) {
+                throw new RuntimeException('Model '.$entry['model'].' chỉ nhận Video tham chiếu 3D dựng thành video tham chiếu kèm ảnh nhận diện — chưa có gì được gửi.');
+            }
+
+            return $this->freezeSandRequest($shot, $source, $entry, $controls, $input, $video);
+        }
+
         if ($video !== null) {
             throw new RuntimeException('Model '.$entry['model'].' khong sua video — Video tham chieu chuyen dong chi gui qua interactions.');
         }
@@ -365,7 +374,7 @@ final class SceneClipDispatchService
      * @param  array<string, mixed>  $entry
      * @param  array<string, mixed>  $controls
      * @param  ?array{task: ?string}  $opening
-     * @param  ?array<string, mixed>  $video  the source video of an edit, create(): the request then freezes it (source_video) with how it is sent (video_transport) under EDIT_PAYLOAD_VERSION, and asks for no duration, since the edit keeps the length of its source
+     * @param  ?array<string, mixed>  $video  the source video of a clip of the 3D input, create(). Without reference_video it is an edit: the request freezes it (source_video) with how it is sent (video_transport) under EDIT_PAYLOAD_VERSION, and asks for no duration (duration_seconds and response_duration null, whatever the controls hold), since the edit keeps the length of its source. With reference_video — the approved source itself, never a file made from it — it is a reference to video: the request freezes source_video and reference_video under REFERENCE_VIDEO_PAYLOAD_VERSION, always sent through the Files API, and asks for the length of the controls as the images-only request does
      * @return array{0: array<string, mixed>, 1: VideoRender, 2: array<string, mixed>}
      */
     private function freezeOmniRequest(VideoShot $shot, VideoArtifact $source, array $entry, array $controls, ?array $input = null, ?array $opening = null, ?array $video = null): array
@@ -388,7 +397,15 @@ final class SceneClipDispatchService
         }
 
         $policy = (array) config('video.omni.reference');
-        $seconds = $this->choice($entry, $controls, 'durations', 'default_duration', 'duration_seconds');
+        $sent = $video === null || ! is_array($video['reference_video'] ?? null) ? null : $video['reference_video'];
+        $edit = $video !== null && $sent === null;
+
+        if ($sent !== null && (($sent['sha256'] ?? null) !== $video['sha256'] || ($sent['path'] ?? null) !== $video['path'] || ($sent['processor'] ?? null) !== null
+            || ($entry['controls']['duration_control'] ?? null) !== 'request_field' || ($input['task'] ?? null) !== GeminiOmniVideoClient::REFERENCE_VIDEO_TASK)) {
+            throw new RuntimeException('Video tham chiếu Omni phải là chính Video tham chiếu 3D đã duyệt, gửi nguyên bản với task reference_to_video và thời lượng của registry — chưa có gì được gửi.');
+        }
+
+        $seconds = $edit ? null : $this->choice($entry, $controls, 'durations', 'default_duration', 'duration_seconds');
         $references = $input === null
             ? [$this->sentReference($this->freezeFrame($source, $shot->scene_id), $policy) + ['role' => 'first_frame', 'label' => (string) ($shot->shot_code ?? ''), 'candidate_id' => '']]
             : array_map(fn (array $reference): array => $this->sentReference($this->freezeFrame($reference['artifact'], null), $policy) + ['role' => (string) $reference['role'], 'label' => (string) $reference['label'], 'candidate_id' => ''], array_values($input['references']));
@@ -404,7 +421,11 @@ final class SceneClipDispatchService
         $inline = (int) config('video.omni.files.inline_video_max_bytes', 0);
         $request = [
             'kind' => self::TASK,
-            'provider_payload_version' => $video === null ? GeminiOmniVideoClient::PAYLOAD_VERSION : GeminiOmniVideoClient::EDIT_PAYLOAD_VERSION,
+            'provider_payload_version' => match (true) {
+                $sent !== null => GeminiOmniVideoClient::REFERENCE_VIDEO_PAYLOAD_VERSION,
+                $edit => GeminiOmniVideoClient::EDIT_PAYLOAD_VERSION,
+                default => GeminiOmniVideoClient::PAYLOAD_VERSION,
+            },
             'provider' => $entry['provider'],
             'model' => $entry['model'],
             'api_version' => $entry['api_version'],
@@ -415,7 +436,7 @@ final class SceneClipDispatchService
             },
             'compiled_prompt' => ['prompt' => $prompt],
             'duration_seconds' => $seconds,
-            'response_duration' => $video === null && ($entry['controls']['duration_control'] ?? null) === 'request_field' ? $seconds.'s' : null,
+            'response_duration' => ! $edit && ($entry['controls']['duration_control'] ?? null) === 'request_field' ? $seconds.'s' : null,
             'aspect_ratio' => $this->choice($entry, $controls, 'aspect_ratios', 'default_aspect_ratio', 'aspect_ratio'),
             'resolution' => $this->choice($entry, $controls, 'resolutions', 'default_resolution', 'resolution'),
             'audio' => '',
@@ -427,12 +448,116 @@ final class SceneClipDispatchService
             'motion_spec_hash' => ShotSelectionReconciler::motionSpecHash($shot),
         ] + ($video === null ? [] : [
             'source_video' => array_intersect_key($video, array_flip(['render_id', 'source_kind', 'disk', 'path', 'sha256', 'bytes', 'mime', 'duration_ms', 'width', 'height', 'fps'])),
-            'video_transport' => $inline > 0 && (int) $video['bytes'] <= $inline ? GeminiOmniVideoClient::VIDEO_INLINE : GeminiOmniVideoClient::VIDEO_FILES_API,
-        ]);
+            'video_transport' => $edit && $inline > 0 && (int) $video['bytes'] <= $inline ? GeminiOmniVideoClient::VIDEO_INLINE : GeminiOmniVideoClient::VIDEO_FILES_API,
+        ] + ($sent === null ? [] : ['reference_video' => $sent]));
 
         $this->assertPlannedDuration($shot, $entry, $request);
 
         return [$entry, $keyframe, $request];
+    }
+
+    /**
+     * @param  array<string, mixed>  $entry  the registry entry of MAGI-2
+     * @param  array<string, mixed>  $controls  the duration, frame and resolution of the clip and whether it asks for sound (generate_audio)
+     * @param  array{task: ?string, references: list<array{artifact: VideoArtifact, role: string, label: string}>}  $input  the identity images in their order
+     * @param  array<string, mixed>  $video  the source video, create(), with the reference video made from it (reference_video)
+     * @return array{0: array<string, mixed>, 1: VideoRender, 2: array<string, mixed>} the request of a MAGI-2 clip (SandMagiVideoClient::PAYLOAD_VERSION): the prompt, the length in whole seconds, frame, resolution and sound asked for, enhancePrompt off and no seed, every image as it is on its disk — its bytes, hash and type, never transformed — within the limits of the Sand contract, the source video and the reference video sent with their pins
+     *
+     * @throws RuntimeException when the prompt is empty, the sound or an image is not one the contract takes (its bytes, type, sides, pixels or side ratio, sandImageProblem()), or the images are more than the model takes; nothing was sent
+     */
+    private function freezeSandRequest(VideoShot $shot, VideoArtifact $source, array $entry, array $controls, array $input, array $video): array
+    {
+        $keyframe = $source->render_id === null ? null : $this->renders->findRender($source->render_id);
+
+        if ($keyframe === null) {
+            throw new RuntimeException('Anh da duyet khong gan voi lan render nao — khong truy duoc canonical.');
+        }
+
+        $prompt = trim((string) $shot->compiled_prompt);
+
+        if ($prompt === '') {
+            throw new RuntimeException('Shot chua co compiled_prompt cho chuyen dong.');
+        }
+
+        if (! is_bool($controls['generate_audio'] ?? null)) {
+            throw new RuntimeException('Clip MAGI-2 không nói có sinh âm thanh hay không (generate_audio) — chưa có gì được gửi.');
+        }
+
+        $rules = (array) config('video.sand.reference_image');
+        $references = array_map(fn (array $reference): array => $this->freezeFrame($reference['artifact'], null) + ['role' => (string) $reference['role'], 'label' => (string) $reference['label']], array_values($input['references']));
+
+        if ($references === [] || count($references) > (int) ($entry['controls']['max_reference_images'] ?? 0)) {
+            throw new RuntimeException(count($references).' ảnh tham chiếu ngoài giới hạn 1–'.(int) ($entry['controls']['max_reference_images'] ?? 0).' ảnh của '.$entry['model'].' — chưa có gì được gửi.');
+        }
+
+        $refused = [];
+
+        foreach ($references as $frame) {
+            $problem = self::sandImageProblem($frame, $rules);
+
+            if ($problem !== null) {
+                $refused[] = $frame['path'].': '.$problem;
+            }
+        }
+
+        if ($refused !== []) {
+            throw new RuntimeException('MAGI-2 không nhận ảnh tham chiếu — '.implode('; ', $refused).'. Chưa có gì được gửi.');
+        }
+
+        $request = [
+            'kind' => self::TASK,
+            'provider_payload_version' => SandMagiVideoClient::PAYLOAD_VERSION,
+            'provider' => $entry['provider'],
+            'model' => $entry['model'],
+            'api_version' => $entry['api_version'],
+            'task' => $input['task'],
+            'compiled_prompt' => ['prompt' => $prompt],
+            'duration_seconds' => $this->choice($entry, $controls, 'durations', 'default_duration', 'duration_seconds'),
+            'aspect_ratio' => $this->choice($entry, $controls, 'aspect_ratios', 'default_aspect_ratio', 'aspect_ratio'),
+            'resolution' => $this->choice($entry, $controls, 'resolutions', 'default_resolution', 'resolution'),
+            'generate_audio' => $controls['generate_audio'],
+            'enhance_prompt' => false,
+            'source_render_id' => $keyframe->id,
+            'source_artifact_id' => (string) $source->id,
+            'references' => $references,
+            'source_video' => array_intersect_key($video, array_flip(['render_id', 'source_kind', 'disk', 'path', 'sha256', 'bytes', 'mime', 'duration_ms', 'width', 'height', 'fps'])),
+            'reference_video' => (array) $video['reference_video'],
+            'motion_spec_hash' => ShotSelectionReconciler::motionSpecHash($shot),
+        ];
+
+        if ($request['reference_video']['duration_ms'] !== $request['duration_seconds'] * 1000) {
+            throw new RuntimeException('Video tham chiếu dài '.$request['reference_video']['duration_ms'].' ms, khác '.$request['duration_seconds'].' giây yêu cầu sinh — chưa có gì được gửi.');
+        }
+
+        $this->assertPlannedDuration($shot, $entry, $request);
+
+        return [$entry, $keyframe, $request];
+    }
+
+    /**
+     * @param  array{bytes: int, mime: string, width: int, height: int}  $frame  an image as freezeFrame() read it
+     * @param  array<string, mixed>  $rules  video.sand.reference_image: the bytes, types, sides, pixels and side ratio Sand takes for an uploaded image
+     * @return ?string why Sand would refuse the image, null when it takes it
+     */
+    private static function sandImageProblem(array $frame, array $rules): ?string
+    {
+        $width = (int) $frame['width'];
+        $height = (int) $frame['height'];
+        $short = min($width, $height);
+        $long = max($width, $height);
+        $minSide = (int) ($rules['min_side_px'] ?? 0);
+        $maxSide = (int) ($rules['max_side_px'] ?? 0);
+        $maxPixels = (int) ($rules['max_pixels'] ?? 0);
+        $maxRatio = (int) ($rules['max_side_ratio'] ?? 0);
+
+        return match (true) {
+            $frame['bytes'] > (int) ($rules['max_bytes'] ?? 0) => 'nặng '.$frame['bytes'].' byte, quá '.(int) ($rules['max_bytes'] ?? 0).' byte',
+            ! in_array($frame['mime'], (array) ($rules['mimes'] ?? []), true) => 'định dạng '.$frame['mime'].', chỉ nhận '.implode('/', (array) ($rules['mimes'] ?? [])),
+            $short < $minSide || $long > $maxSide => "khung {$width}×{$height}, mỗi cạnh phải từ {$minSide} đến {$maxSide} px",
+            $width * $height > $maxPixels => "khung {$width}×{$height} = ".($width * $height)." px, quá {$maxPixels} px",
+            $long > $short * $maxRatio => "khung {$width}×{$height}, cạnh dài gấp hơn {$maxRatio} lần cạnh ngắn",
+            default => null,
+        };
     }
 
     /**

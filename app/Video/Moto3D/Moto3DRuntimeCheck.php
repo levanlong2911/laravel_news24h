@@ -9,17 +9,6 @@ use Closure;
 use Symfony\Component\Process\Process;
 use Throwable;
 
-/**
- * The runtime check the layout solver asks about its best candidates (Moto3DShotLayoutSolver context.runtime_check), with
- * no browser: a candidate plan and execution are compiled the way the planner gates them (Moto3DBehaviorCompiler with the
- * approved steps and the source camera of the shot), given their final state (Moto3DShotPlanner::finalState()), written
- * as the runtime input of the shot and handed to the node check of the capture page (scripts/moto3d/runtime-check.mjs:
- * runShotChecks on the pure stateAt, every exported frame — the executed state and contacts against the tolerances,
- * every expected result on the frames of its step, the end state, and the camera numbers). Only its errors are
- * returned. The callback is bounded: it runs node for at most the runtime_checks of the search budget; past them, and
- * when node cannot run or answers what is not a check, it answers one problem of our capability, never an empty list
- * that would read as a clean candidate.
- */
 final class Moto3DRuntimeCheck
 {
     public const VERSION = 'moto-3d-runtime-check-v3';
@@ -30,14 +19,20 @@ final class Moto3DRuntimeCheck
     /** @var int how long one check may run, in seconds */
     public const TIMEOUT_SECONDS = 120;
 
+    public const KEPT_ANSWERS = 256;
+
+    /** @var array<string, array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>}> the errors and the warnings of the last checks, by everything node reads */
+    private static array $answers = [];
+
+    /** @var array<string, string> stamp() by script */
+    private static array $stamps = [];
+
     /**
      * @param  ?string  $node  the node binary (config video.moto3d.node_bin when null)
      */
     public function __construct(private readonly ?string $node = null, private readonly int $timeoutSeconds = self::TIMEOUT_SECONDS) {}
 
     /**
-     * The callback handed to the solver for one shot.
-     *
      * @param  list<array<string, mixed>>  $steps  the approved action timeline of the shot (Moto3DShotDraft::build() context.steps)
      * @param  array<string, mixed>  $camera  Moto3DCameraCheck::sourceContext() of the shot: camera and segments
      * @param  array<string, mixed>  $manifest  the manifest of the 3D model in use
@@ -67,8 +62,6 @@ final class Moto3DRuntimeCheck
     }
 
     /**
-     * A compiled plan with its final state and its compiled execution, checked by the node runtime check.
-     *
      * @param  array<string, mixed>  $plan  a compiled plan with its final_state
      * @param  array<string, mixed>  $execution  its compiled execution
      * @param  array<string, mixed>  $manifest  the manifest of the 3D model the plan pins
@@ -86,7 +79,14 @@ final class Moto3DRuntimeCheck
         }
 
         try {
-            file_put_contents($file, Moto3DStructure::encode(Moto3DStructure::runtime(self::input($plan, $execution, $manifest, $steps, $people, $context)), JSON_PRESERVE_ZERO_FRACTION));
+            $input = Moto3DStructure::encode(Moto3DStructure::runtime(self::input($plan, $execution, $manifest, $steps, $people, $context)), JSON_PRESERVE_ZERO_FRACTION);
+            $key = hash('sha256', self::stamp(self::SCRIPT).'|'.($this->node ?? (string) config('video.moto3d.node_bin', 'node')).'|'.$input);
+
+            if (isset(self::$answers[$key])) {
+                return $warnings ? array_merge(...self::$answers[$key]) : self::$answers[$key][0];
+            }
+
+            file_put_contents($file, $input);
             $process = new Process([$this->node ?? (string) config('video.moto3d.node_bin', 'node'), base_path(self::SCRIPT), $file], base_path());
             $process->setTimeout($this->timeoutSeconds);
             $process->run();
@@ -111,12 +111,27 @@ final class Moto3DRuntimeCheck
 
             if (($problem['severity'] ?? 'error') === 'error') {
                 $problems[] = Moto3DExecutionCheck::problem(array_diff_key($problem, ['layer' => true]) + ['shot_id' => $plan['shot_id'] ?? null]);
-            } elseif ($warnings) {
+            } else {
                 $allowed[] = Moto3DExecutionCheck::problem(array_diff_key($problem, ['layer' => true]) + ['shot_id' => $plan['shot_id'] ?? null]);
             }
         }
 
-        return [...$problems, ...$allowed];
+        if (count(self::$answers) >= self::KEPT_ANSWERS) {
+            array_shift(self::$answers);
+        }
+
+        self::$answers[$key] = [$problems, $allowed];
+
+        return $warnings ? [...$problems, ...$allowed] : $problems;
+    }
+
+    /**
+     * @param  string  $script  a node script, from the base path
+     * @return string what its answer depends on besides its input: the script and the runtime it plays, as they were written last
+     */
+    public static function stamp(string $script): string
+    {
+        return self::$stamps[$script] ??= hash('sha256', implode('|', array_map(static fn (string $path): string => $path.':'.(string) @filemtime($path), [base_path($script), ...(glob(base_path('public/assets/js/moto3d/*.js')) ?: [])])));
     }
 
     /**

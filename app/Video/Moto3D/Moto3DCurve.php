@@ -4,13 +4,6 @@ declare(strict_types=1);
 
 namespace App\Video\Moto3D;
 
-/**
- * The path of the vehicle as the runtime reads it: an open centripetal Catmull-Rom curve through the points of the plan
- * (the polynomial of THREE.CatmullRomCurve3 with curveType "centripetal"), its length from the same number of equal
- * steps of the curve parameter the runtime sums, and the distance a list of speed keys covers. Same arithmetic as
- * public/assets/js/moto3d (timeline-evaluator.js, mechanical-rig.js); tests/Fixtures/moto3d/curves.json holds the
- * vectors both sides are tested against.
- */
 final class Moto3DCurve
 {
     /** @var int the steps of the curve parameter the length is summed over */

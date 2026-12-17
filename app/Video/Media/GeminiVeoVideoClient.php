@@ -3,12 +3,15 @@
 namespace App\Video\Media;
 
 use App\Video\Render\Enums\RenderFailureClass;
+use GuzzleHttp\Exception\TransferException;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -149,10 +152,11 @@ final class GeminiVeoVideoClient
 
     /**
      * @return array{ok: bool, sha256: ?string, bytes: int, mime: ?string, local_path: ?string,
-     *               failure: ?RenderFailureClass, error: ?string}
+     *               failure: ?RenderFailureClass, error: ?string} the whole download, every redirect and the reading of the body, shares one deadline of timeoutSeconds: each request is given only the time left to it, and an answer or a part of the body that comes after it is not taken (TRANSIENT_NETWORK, nothing kept); a body cut, stalled or shorter than its Content-Length while it is read is TRANSIENT_NETWORK too, the stream and the temporary file closed and the file removed
      */
     public function download(string $uri, string $path): array
     {
+        $deadline = Carbon::now()->getTimestamp() + $this->timeoutSeconds;
         $temp = tempnam(sys_get_temp_dir(), 'veo_');
 
         if ($temp === false) {
@@ -170,14 +174,22 @@ final class GeminiVeoVideoClient
                 return $this->downloadFail(RenderFailureClass::ARTIFACT_INTEGRITY, $rejected);
             }
 
+            $left = $deadline - Carbon::now()->getTimestamp();
+
+            if ($left <= 0) {
+                @unlink($temp);
+
+                return $this->lateDownload();
+            }
+
             try {
                 $response = $this->http
                     ->withHeaders(['x-goog-api-key' => $this->apiKey])
                     ->withoutRedirecting()
                     ->withOptions(['stream' => true])
-                    ->timeout($this->timeoutSeconds)
+                    ->timeout($left)
                     ->get($current);
-            } catch (ConnectionException $e) {
+            } catch (ConnectionException|TransferException $e) {
                 @unlink($temp);
 
                 return $this->downloadFail(
@@ -186,13 +198,20 @@ final class GeminiVeoVideoClient
                 );
             }
 
+            if (Carbon::now()->getTimestamp() > $deadline) {
+                $response->toPsrResponse()->getBody()->close();
+                @unlink($temp);
+
+                return $this->lateDownload();
+            }
+
             if ($response->redirect()) {
                 $current = (string) $response->header('Location');
 
                 continue;
             }
 
-            $spilled = $this->spill($response, $temp);
+            $spilled = $this->spill($response, $temp, $deadline);
 
             if ($spilled !== null) {
                 @unlink($temp);
@@ -251,7 +270,7 @@ final class GeminiVeoVideoClient
      * @return array{ok: bool, sha256: ?string, bytes: int, mime: ?string, local_path: ?string,
      *               failure: ?RenderFailureClass, error: ?string}|null
      */
-    private function spill(Response $response, string $temp): ?array
+    private function spill(Response $response, string $temp, int $deadline): ?array
     {
         if ($response->failed()) {
             return null;
@@ -266,30 +285,56 @@ final class GeminiVeoVideoClient
         $body = $response->toPsrResponse()->getBody();
         $written = 0;
 
-        while (! $body->eof()) {
-            $chunk = $body->read(1048576);
+        try {
+            while (! $body->eof()) {
+                $chunk = $body->read(1048576);
 
-            if ($chunk === '') {
-                break;
+                if (Carbon::now()->getTimestamp() > $deadline) {
+                    return $this->lateDownload();
+                }
+
+                if ($chunk === '' && $body->eof()) {
+                    break;
+                }
+
+                if ($chunk === '') {
+                    return $this->downloadFail(RenderFailureClass::TRANSIENT_NETWORK, 'luong tai ve dung giua chung sau '.$written.' byte');
+                }
+
+                $written += strlen($chunk);
+
+                if ($written > $this->maxBytes) {
+                    return $this->downloadFail(
+                        RenderFailureClass::ARTIFACT_INTEGRITY,
+                        'file vuot gioi han '.$this->maxBytes.' byte',
+                    );
+                }
+
+                fwrite($out, $chunk);
             }
-
-            $written += strlen($chunk);
-
-            if ($written > $this->maxBytes) {
-                fclose($out);
-
-                return $this->downloadFail(
-                    RenderFailureClass::ARTIFACT_INTEGRITY,
-                    'file vuot gioi han '.$this->maxBytes.' byte',
-                );
-            }
-
-            fwrite($out, $chunk);
+        } catch (RuntimeException|TransferException $e) {
+            return $this->downloadFail(RenderFailureClass::TRANSIENT_NETWORK, 'dut khi doc noi dung tai ve sau '.$written.' byte: '.Str::limit($e->getMessage(), 200));
+        } finally {
+            fclose($out);
+            $body->close();
         }
 
-        fclose($out);
+        $declared = trim($response->header('Content-Length'));
+
+        if (ctype_digit($declared) && (int) $declared !== $written) {
+            return $this->downloadFail(RenderFailureClass::TRANSIENT_NETWORK, 'tai do: nhan '.$written.' / '.$declared.' byte');
+        }
 
         return null;
+    }
+
+    /**
+     * @return array{ok: bool, sha256: ?string, bytes: int, mime: ?string, local_path: ?string,
+     *               failure: ?RenderFailureClass, error: ?string} a download past its shared deadline
+     */
+    private function lateDownload(): array
+    {
+        return $this->downloadFail(RenderFailureClass::TRANSIENT_NETWORK, 'qua han '.$this->timeoutSeconds.' s cua luot tai (tinh ca redirect va doc noi dung) — bo phan da nhan');
     }
 
     /**

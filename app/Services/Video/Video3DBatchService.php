@@ -915,7 +915,7 @@ class Video3DBatchService
         }
 
         foreach ((array) ($coverage['dropped'] ?? []) as $segment) {
-            if ($segment['reason'] === 'no_effect') {
+            if (in_array($segment['reason'], ['no_effect', 'hand_dropped'], true)) {
                 $problems[] = self::problem(['code' => 'execution.motion_missing', 'shot_id' => $segment['shot_id'], 'step_id' => $segment['step_id'], 'source_action_id' => $segment['source_action_id'], 'message' => $segment['message'].' — không tính là đã thực hiện; lập lại kế hoạch 3D của shot.']);
             }
         }
@@ -1603,7 +1603,7 @@ class Video3DBatchService
      * @param  array<string, mixed>  $report  the capture report of a shot render (CONTRACT §5)
      * @return array{ok: bool, problems: list<array<string, mixed>>} one layer of it: passed only when the report says ok and lists no error; the problems of its samples go with the performance layer
      */
-    private static function reportLayer(string $shotId, array $report, string $layer): array
+    public static function reportLayer(string $shotId, array $report, string $layer): array
     {
         $given = (array) ($report['layers'][$layer] ?? []);
         $found = self::reportProblems($shotId, (array) ($given['problems'] ?? []));
@@ -2029,10 +2029,17 @@ class Video3DBatchService
             $bound = array_column(array_values(array_filter((array) ($plan?->execution_json['bindings'] ?? []), static fn (mixed $binding): bool => is_array($binding) && is_string($binding['binding_id'] ?? null))), null, 'binding_id');
             $built = array_column(array_values(array_filter((array) ($plan?->validation_json['build']['bindings'] ?? []), static fn (mixed $view): bool => is_array($view) && is_string($view['binding_id'] ?? null))), 'status', 'binding_id');
             $byStep = [];
+            $working = [];
             $allExecuted = $plan !== null;
 
             foreach ($map['action_map'] as $entry) {
                 $byStep[$entry['step_id']][] = $entry;
+            }
+
+            foreach ((array) ($plan?->execution_json['hand_actions'] ?? []) as $handAction) {
+                if (is_array($handAction) && is_string($handAction['binding_id'] ?? null) && is_string($handAction['hand'] ?? null) && is_numeric($handAction['start_ms'] ?? null) && is_numeric($handAction['end_ms'] ?? null)) {
+                    $working[$handAction['binding_id']][$handAction['hand']][] = [(int) $handAction['start_ms'], (int) $handAction['end_ms']];
+                }
             }
 
             foreach ($map['action_timeline'] as $step) {
@@ -2058,6 +2065,8 @@ class Video3DBatchService
                         $reason ??= $plan === null ? 'no_plan' : 'unbound';
                     } elseif (array_filter((array) ($binding['segments'] ?? []), static fn (mixed $segment): bool => is_array($segment) && is_numeric($segment['start_ms'] ?? null) && is_numeric($segment['end_ms'] ?? null) && $segment['end_ms'] > $segment['start_ms']) === []) {
                         $reason ??= 'no_effect';
+                    } elseif (! self::handsKept($entry['hand'] ?? null, $working[$entry['binding_id']] ?? [])) {
+                        $reason ??= 'hand_dropped';
                     }
                 }
 
@@ -2101,6 +2110,33 @@ class Video3DBatchService
         ] + ($notPerformed === [] ? [] : ['not_performed' => $notPerformed]) + ($unread === [] ? [] : ['unread' => $unread]);
     }
 
+    private static function handsKept(?string $hand, array $working): bool
+    {
+        $need = ['both' => ['hand_l', 'hand_r'], 'left' => ['hand_l'], 'right' => ['hand_r']][$hand ?? ''] ?? [];
+
+        if ($need === [] || $working === []) {
+            return true;
+        }
+
+        if (array_diff($need, array_keys($working)) !== []) {
+            return false;
+        }
+
+        if (count($need) < 2) {
+            return true;
+        }
+
+        foreach ($working['hand_l'] as [$leftStart, $leftEnd]) {
+            foreach ($working['hand_r'] as [$rightStart, $rightEnd]) {
+                if (min($leftEnd, $rightEnd) > max($leftStart, $rightStart)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /**
      * @param  list<string>  $actors
      * @param  string  $reason  filmCoverage() dropped reason
@@ -2116,6 +2152,7 @@ class Video3DBatchService
             'unbound' => ' không có binding trong kế hoạch thực thi đã lưu.',
             'not_performed' => ' chưa diễn: kế hoạch chỉ có camera và bố cục ở bước này.',
             'contact_lost' => ' chưa đạt: tiếp xúc cần cho thao tác hụt quá dung sai đã ghim — không tính là đã thực hiện.',
+            'hand_dropped' => ' chưa đạt: nguồn ghi rõ tay làm thao tác (hand), kế hoạch thực thi thiếu tay đó hoặc không cho hai tay cùng làm một lúc.',
             default => ' có binding nhưng không biên dịch ra đoạn chuyển động hay kết quả nào.',
         };
     }

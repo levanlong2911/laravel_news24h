@@ -4,30 +4,6 @@ declare(strict_types=1);
 
 namespace App\Video\Moto3D;
 
-/**
- * The design drawing on a drawing surface of the set, in two layers, all in the frame of that surface (metres):
- * the sketch already on the paper when the shot starts (what the shot names as drawn: the parts it presents as a
- * drawing — a wheel as the circle of its extent round the centre of its extent, the body as its top profile) and the
- * stroke drawn in the shot, the top profile of the body parts drawn (every drawn part but the wheels) from the front
- * end of the first to the rear end of the last.
- *
- * Paper: the first point of the surface in the prop catalogue of kind surface, else support, that has an area (a set
- * component: frac of its size; a prop: size_m times its scale); its centre is the point, its normal the point normal.
- * The drawing lies in the side view of the design (x along the vehicle, z up, millimetres): the front of the vehicle
- * toward −right, up toward the area axis y when the area stands, else away from the front of the surface (−Z);
- * the box of every drawn part is fitted into the area less MARGIN_SHARE on each side at one scale, centred across
- * and standing on the lower margin (a side view stands on its ground line; on a lying area the lower margin is the
- * edge at the front of the surface, where the person drawing stands, so the profile stays within reach).
- *
- * Top profile: from the design only. A part that contains another drawn part (a `contains` relation) leaves the span
- * of that part to it. On the span left to a part: its design points in the upper half of its extent; the top of its
- * extent (z_max) at the middle of the longest stretch without a point when no point reaches it within
- * PEAK_TOLERANCE_MM; a contained part also at both its ends; the first and last part at the outer ends; an end takes
- * the height of the nearest sample of its part. Every sample that is not a design point is a gap of the design the
- * result names, with what it assumed. The line is the monotone cubic through the samples (it passes every sample, never
- * overshoots between two), resampled every STEP_M on the paper. A drawn part without an extent, or no body part, leaves
- * the stroke null with the gap named: no straight line stands in for it.
- */
 final class Moto3DSketchPath
 {
     public const VERSION = 'moto-3d-sketch-path-v1';
@@ -51,8 +27,6 @@ final class Moto3DSketchPath
     private const SAME_X_MM = 0.5;
 
     /**
-     * The drawing of a shot on a surface: null when the shot presents no part as a drawing.
-     *
      * @param  array<string, mixed>  $shot  the approved shot (its parts with their presentation)
      * @param  array<string, array<string, mixed>>  $designParts  the parts of the approved design by id
      * @param  array<string, array<string, mixed>>  $modelParts  the parts of the 3D model manifest by part_id (a wheel is a part with an anchor of kind axle)
@@ -151,8 +125,6 @@ final class Moto3DSketchPath
     }
 
     /**
-     * The two layers of a design drawing (see the class comment).
-     *
      * @param  array<string, array<string, mixed>>  $designParts  the parts of the approved design by id
      * @param  list<string>  $drawn  the parts drawn, in the order of the shot
      * @param  list<string>  $wheels  the drawn parts that are wheels
@@ -273,8 +245,6 @@ final class Moto3DSketchPath
     }
 
     /**
-     * The samples of the top profile and the gaps they assume (see the class comment), in order along the vehicle.
-     *
      * @param  array<string, array<string, mixed>>  $designParts
      * @param  list<string>  $body
      * @param  array<string, array{x_from: float, x_to: float, z_min: float, z_max: float}>  $boxes
@@ -450,9 +420,6 @@ final class Moto3DSketchPath
     }
 
     /**
-     * The monotone cubic through the samples (Fritsch–Carlson slopes), every sample kept, resampled so that one step is
-     * at most STEP_M on the paper (wider when the line would pass MAX_POINTS).
-     *
      * @param  list<array{x_mm: float, z_mm: float}>  $samples
      * @return list<array{0: float, 1: float}> design millimetres (x, z)
      */

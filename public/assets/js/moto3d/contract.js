@@ -278,10 +278,10 @@ const CARRIED = {
 };
 
 /** @var {string[]} the plan versions whose composition.required holds the requirements of visibility of the source (Moto3DShotDraft::REQUIREMENT_VERSIONS): the target is the semantic reference of the source, runtime_ref what the runtime builds for it, the window is from_frame–to_frame_exclusive */
-export const REQUIREMENT_VERSIONS = ['1.4.0', '1.5.0', '1.6.0'];
+export const REQUIREMENT_VERSIONS = ['1.4.0', '1.5.0', '1.6.0', '1.7.0'];
 
 /** @var {string[]} the plan versions whose every requirement is met on min_frames frames really measured, by the camera check and the ID pass alike, never on fewer (visibility rules v3, Moto3DShotDraft::SCHEMA_VERSION_FILM) */
-export const COUNTED_VERSIONS = ['1.6.0'];
+export const COUNTED_VERSIONS = ['1.6.0', '1.7.0'];
 
 /** @var {string} the part regions contract of the visibility rules v3: the region of a part requirement (span, lens, exposed) */
 export const PART_REGION_CONTRACT = 'moto-3d-part-regions-v1';
@@ -1079,7 +1079,7 @@ export function validatePlan(model, plan, options = {}) {
         if (!(Number.isInteger(item.from_frame) && Number.isInteger(item.to_frame_exclusive) && item.from_frame >= 0 && item.from_frame < item.to_frame_exclusive && item.to_frame_exclusive <= frames)) {
             out.push(problem('time.out_of_range', at, `khung ${show(item.from_frame)}–${show(item.to_frame_exclusive)} của ${show(item.id)} phải là khoảng không rỗng trong 0–${frames} khung của shot`));
         }
-        if (item.mandatory === true && typeof item.runtime_ref === 'string') resolve(item.runtime_ref, ['vehicle', 'part', 'character', 'object', 'tool'], `${at}/runtime_ref`);
+        if (item.mandatory === true && typeof item.runtime_ref === 'string') resolve(item.runtime_ref, ['vehicle', 'part', 'character', 'object', 'tool', 'effector'], `${at}/runtime_ref`);
         if (item.mandatory === true && item.region && Array.isArray(item.region.parts)) item.region.parts.forEach((part, k) => resolve(part, ['part'], `${at}/region/parts/${k}`));
     });
     return out;

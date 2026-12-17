@@ -34,6 +34,23 @@ final class RenderAttemptService
         $this->transitionAttempt($renderId, $claimToken, RenderStatus::SUBMITTING, RenderAttemptStatus::SUBMITTING);
     }
 
+    /**
+     * Keeps on the attempt still preparing the media a provider took so far, as each upload answers, so a failure, a lost lease or an
+     * unknown create still leaves which assets this attempt made; the answer of the submit replaces it with the same list and the job.
+     *
+     * @param  list<array<string, mixed>>  $assets  every medium uploaded so far with the id the provider gave it
+     */
+    public function recordUploadedAssets(string $renderId, string $claimToken, array $assets): void
+    {
+        DB::transaction(function () use ($renderId, $claimToken, $assets): void {
+            [, $attempt] = $this->lockCurrent($renderId, $claimToken);
+
+            $this->attempts->saveAttempt($attempt, [
+                'provider_submit_response_json' => ['assets' => $assets],
+            ]);
+        });
+    }
+
     public function markSubmitted(string $renderId, string $claimToken, ?string $providerRequestId): void
     {
         DB::transaction(function () use ($renderId, $claimToken, $providerRequestId): void {
