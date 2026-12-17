@@ -65,4 +65,22 @@ interface AiPhaseRepositoryInterface extends RepositoryInterface
      * @return Collection<int, \App\Models\AiPhaseSchema> the schema links of the revision with their schema eager loaded, in no given order
      */
     public function findSchemaLinksWithSchemas(AiPhase $phase): Collection;
+
+    /**
+     * @param  list<string>  $phaseCodes
+     * @param  list<string>  $contentIds
+     * @return Collection<string, AiPhase>
+     */
+    public function findAnchorPhases(string $categoryId, string $workflow, array $phaseCodes, array $contentIds): Collection;
+
+    /**
+     * @param  list<string>  $phaseIds
+     * @return Collection<int, \App\Models\AiPhaseSchema>
+     */
+    public function findAnchorSchemaLinks(array $phaseIds): Collection;
+
+    /**
+     * @return string how many phase revisions the category of the article has, with a hash of the article text, the category, and the status and content hash of each revision and of the schemas it links, read in one query: it changes whenever the article is edited or moves to another category, or a revision, a link or a schema of its category changes
+     */
+    public function changeSignatureForArticle(?string $articleId): string;
 }

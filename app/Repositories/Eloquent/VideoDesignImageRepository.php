@@ -7,11 +7,17 @@ use App\Models\VideoDesignImage;
 use App\Models\VideoRenderScene;
 use App\Repositories\Interfaces\VideoDesignImageRepositoryInterface;
 use App\Services\Video\DesignImageStore;
+use App\Services\Video\Location\LocationRenderOperationService;
 use App\Services\Video\VisualIdentityStore;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 class VideoDesignImageRepository extends BaseRepository implements VideoDesignImageRepositoryInterface
 {
+    private const CELL_COLUMNS = ['id', 'project_id', 'image_code', 'image_type', 'environment_key', 'status', 'prompt_spec_json', 'prompt_sha256', 'selected_artifact_id', 'worker_id', 'claimed_at', 'queued_at', 'render_error', 'render_queue', 'approved_at', 'created_at'];
+
+    private const OPERATION_COLUMNS = ['id', 'project_id', 'image_code', 'image_type', 'environment_key', 'status', 'prompt_sha256', 'claimed_at', 'lease_expires_at', 'render_error', 'render_queue', 'metadata_json'];
+
     public function getModel(): string
     {
         return VideoDesignImage::class;
@@ -35,11 +41,6 @@ class VideoDesignImageRepository extends BaseRepository implements VideoDesignIm
     public function findForProjectOfType(string $projectId, string $imageType, ?string $imageId): ?VideoDesignImage
     {
         return $this->model->newQuery()->where('project_id', $projectId)->where('image_type', $imageType)->find($imageId);
-    }
-
-    public function findImage(?string $imageId): ?VideoDesignImage
-    {
-        return $this->model->newQuery()->whereKey($imageId)->first();
     }
 
     public function findImageWithArtifact(string $imageId): ?VideoDesignImage
@@ -267,7 +268,7 @@ class VideoDesignImageRepository extends BaseRepository implements VideoDesignIm
     public function findPlateImagesByIds(string $projectId, array|Collection $imageIds): Collection
     {
         return $this->model->newQuery()->whereIn('id', $imageIds)->where('project_id', $projectId)
-            ->get(['id', 'project_id', 'image_type', 'status', 'environment_key', 'prompt_spec_json']);
+            ->get(['id', 'project_id', 'image_type', 'status', 'environment_key', 'prompt_spec_json', 'prompt_sha256']);
     }
 
     public function findForCameraPins(string $projectId, string $imageType, array $statuses): Collection
@@ -314,6 +315,86 @@ class VideoDesignImageRepository extends BaseRepository implements VideoDesignIm
             ->where('status', DesignImageStatus::APPROVED->value)
             ->whereNotNull('selected_artifact_id')
             ->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(prompt_spec_json, '$.design_stage_id')) = ?", [$designStageId])
+            ->get();
+    }
+
+    public function findAnchorImages(string $projectId, array $setIds, array $locationStageIds = []): Collection
+    {
+        $setIds = array_values($setIds);
+        $locationStageIds = array_values($locationStageIds);
+        $masters = static fn (Builder $query): Builder => $query
+            ->where('image_type', DesignImageStore::MODEL_SHEET_MASTER_TYPE)
+            ->where(static fn (Builder $query): Builder => $query
+                ->where('status', DesignImageStatus::APPROVED->value)
+                ->when($setIds !== [], static fn (Builder $query): Builder => $query->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(prompt_spec_json, '$.model_sheet_set_id')) IN (".implode(', ', array_fill(0, count($setIds), '?')).')', $setIds)));
+
+        return $this->model->newQuery()
+            ->where('project_id', $projectId)
+            ->when(
+                $locationStageIds === [],
+                $masters,
+                static fn (Builder $query): Builder => $query->where(static fn (Builder $query): Builder => $query
+                    ->where($masters)
+                    ->orWhere(static fn (Builder $query): Builder => self::whereLocationStages($query, $locationStageIds))),
+            )
+            ->orderByDesc('created_at')
+            ->get(self::CELL_COLUMNS)
+            ->keyBy(static fn (VideoDesignImage $image): string => (string) $image->id);
+    }
+
+    public function findLocationImagesForStages(string $projectId, array $stageIds): Collection
+    {
+        if ($stageIds === []) {
+            return collect();
+        }
+
+        return self::whereLocationStages($this->model->newQuery()->where('project_id', $projectId), array_values($stageIds))
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get(self::CELL_COLUMNS);
+    }
+
+    /** @param list<string> $stageIds */
+    private static function whereLocationStages(Builder $query, array $stageIds): Builder
+    {
+        return $query->where('image_type', DesignImageStore::LOCATION_REFERENCE_TYPE)
+            ->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(prompt_spec_json, '$.locations_stage_id')) IN (".implode(', ', array_fill(0, count($stageIds), '?')).')', $stageIds);
+    }
+
+    public function findLocationImageByOperation(string $projectId, string $operationId): ?VideoDesignImage
+    {
+        return $this->model->newQuery()
+            ->where('project_id', $projectId)
+            ->where('image_type', DesignImageStore::LOCATION_REFERENCE_TYPE)
+            ->where(static fn (Builder $query): Builder => $query
+                ->whereRaw('JSON_EXTRACT(metadata_json, ?) IS NOT NULL', ['$.'.LocationRenderOperationService::KEY.'."'.$operationId.'"'])
+                ->orWhereRaw("JSON_UNQUOTE(JSON_EXTRACT(prompt_spec_json, '$.attempt')) = ?", [$operationId]))
+            ->first(self::OPERATION_COLUMNS);
+    }
+
+    public function lockForProjectOfType(string $projectId, string $imageType, string $imageId): ?VideoDesignImage
+    {
+        return $this->model->newQuery()->whereKey($imageId)->where('project_id', $projectId)->where('image_type', $imageType)->lockForUpdate()->first();
+    }
+
+    public function saveLockedMetadata(VideoDesignImage $image, array $metadata): void
+    {
+        $image->forceFill(['metadata_json' => $metadata])->save();
+    }
+
+    public function pluckImageCodesLike(string $projectId, string $pattern): Collection
+    {
+        return $this->model->newQuery()->where('project_id', $projectId)->where('image_code', 'like', $pattern)->pluck('image_code');
+    }
+
+    public function findModelSheetMastersOfSet(string $projectId, string $setId): Collection
+    {
+        return $this->model->newQuery()
+            ->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(prompt_spec_json, '$.model_sheet_set_id')) = ?", [$setId])
+            ->where('project_id', $projectId)
+            ->where('image_type', DesignImageStore::MODEL_SHEET_MASTER_TYPE)
+            ->with(['artifacts' => fn ($query) => $query->orderBy('created_at')->orderBy('id')])
+            ->orderByDesc('created_at')
             ->get();
     }
 }

@@ -22,14 +22,7 @@ interface VideoCostEntryRepositoryInterface extends RepositoryInterface
     /**
      * @param  string  $projectId
      * @param  array<int, string>  $imageIds
-     * @return Collection<int, VideoCostEntry> per image of the project: entity_id with the sums confirmed, estimated, estimates, unclassified and unclassifieds of its design image entries
+     * @return Collection<int, VideoCostEntry> per image of the project: entity_id with the sums confirmed, estimated, estimates, unclassified, unclassifieds and unpriceds of its design image entries
      */
     public function summarizeDesignImageCosts(string $projectId, array $imageIds): Collection;
-
-    /**
-     * @param  string  $projectId
-     * @param  array<int, string>  $imageIds
-     * @return Collection<int, mixed> the distinct images of the project among these that have an unpriced design image entry
-     */
-    public function pluckUnpricedDesignImageIds(string $projectId, array $imageIds): Collection;
 }

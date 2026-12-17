@@ -11,8 +11,11 @@ final class LocationReferencePrompt
     /** @var string the composer of the story world release (planner moto-locations-plan-v6): the same parts in the same order as VERSION, each part ended once — a trailing comma, semicolon or colon the answer left is dropped before the full stop — and a part with no text never leaves its label behind. Selected by the reference variant of the planner ('composer'); a set composed under VERSION keeps its prompts and hash */
     public const VERSION_V4 = 'phase5-background-prompt-v4';
 
+    /** @var string the composer of an environment release (planner moto-locations-plan-v7): the parts of one camera in the order the plan gives them, each ended once as under VERSION_V4; the same words are sent for the standard plate of a place and for a variant of it */
+    public const VERSION_V5 = 'phase5-background-prompt-v5';
+
     /** @var list<string> the composers compose() knows */
-    public const VERSIONS = [self::VERSION, self::VERSION_V4];
+    public const VERSIONS = [self::VERSION, self::VERSION_V4, self::VERSION_V5];
 
     public const TASK = 'location_reference';
 
@@ -32,7 +35,7 @@ final class LocationReferencePrompt
             throw new \InvalidArgumentException('Bộ ghép prompt ảnh nền '.$version.' không có trong LocationReferencePrompt::VERSIONS.');
         }
 
-        $clean = $version === self::VERSION_V4;
+        $clean = $version !== self::VERSION;
         $sentence = $clean ? self::endedOnce(...) : self::sentence(...);
         $partSeparator = (string) ($config['part_separator'] ?? ' ');
         $labelSeparator = (string) ($config['label_separator'] ?? ' ');

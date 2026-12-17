@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Services\Video\ModelSheet;
 
 use App\Enums\PlanningStageName;
+use App\Enums\VideoPlanningStageStatus;
 use App\Models\AiPhase;
 use App\Models\VideoPlanningStage;
 use App\Repositories\Interfaces\AiPhaseRepositoryInterface;
 use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
+use App\Repositories\Interfaces\VideoProjectRepositoryInterface;
 use App\Services\Video\PlanningStageStore;
 use App\Video\Llm\JsonAnswer;
 use App\Video\ModelSheet\ModelSheetMaster;
@@ -18,6 +20,7 @@ use App\Video\Moto\MotoDesignCheck;
 use App\Video\Moto\MotoSheetPrompt;
 use App\Video\Moto\RetiredWorkflow;
 use App\Video\Superyacht\Support\CanonicalJson;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
@@ -34,15 +37,13 @@ final class ModelSheetSets
         private readonly PlanningStageStore $stageStore,
         private readonly VideoPlanningStageRepositoryInterface $stages,
         private readonly AiPhaseRepositoryInterface $phases,
+        private readonly VideoProjectRepositoryInterface $projects,
     ) {}
 
     /**
-     * @param  bool  $history  read only (the panel): a project of a retired workflow then gets the set it already opened for
-     *                         its current design — chỉ đọc lịch sử; every other caller renders, checks, approves or sends with
-     *                         the set, so a retired workflow gets none and nothing runs
-     * @return array{0: ?VideoPlanningStage, 1: ?string} the set the project renders now, opened from its current design when needed, or why there is none
+     * @return array{0: ?VideoPlanningStage, 1: ?string} the set the project renders now, opened from its current design when needed, or why there is none. Every caller renders, checks, approves or sends with the set, so a retired workflow gets none and nothing runs
      */
-    public function activeSet(string $projectId, bool $history = false): array
+    public function activeSet(string $projectId, ?\Closure $refuse = null): array
     {
         try {
             [, $input, $snapshot] = $this->source->source($projectId);
@@ -51,9 +52,61 @@ final class ModelSheetSets
         }
 
         if (! MotoContract::is($input['workflow'] ?? null)) {
+            return [null, RetiredWorkflow::message((string) ($input['workflow'] ?? ''))];
+        }
+
+        if (($kept = $this->setApartByLimit($projectId, $input, $snapshot)) !== null) {
+            if ($refuse === null) {
+                return [$kept, null];
+            }
+
+            if (($problem = $refuse($kept)) !== null) {
+                return [null, $problem];
+            }
+
+            return $this->underProjectLock($projectId, fn (): bool => $this->sourceKept($projectId, $input)) ? [$kept, null] : [null, ModelSheetService::SOURCE_MOVED];
+        }
+
+        $checked = null;
+
+        if ($refuse !== null) {
+            $checked = $this->stageStore->latestSucceededForInput($projectId, PlanningStageName::MODEL_SHEET, $input) ?? self::unsaved($projectId, $input, $snapshot);
+
+            if (($problem = $refuse($checked)) !== null) {
+                return [null, $problem];
+            }
+        }
+
+        [$stage, $token, $reason] = $this->stageStore->claimProjectStage($projectId, PlanningStageName::MODEL_SHEET, $input, refuse: $refuse === null ? null : fn (): bool => ! $this->sourceKept($projectId, $input));
+
+        if ($token === null) {
+            return match (true) {
+                $reason === 'already_succeeded' && $stage !== null => $checked?->exists === true && (string) $checked->id === (string) $stage->id ? [$stage, null] : self::accepted($stage, $refuse),
+                $reason === 'refused' => [null, ModelSheetService::SOURCE_MOVED],
+                default => [null, 'Không mở được bộ model sheet ('.$reason.').'],
+            };
+        }
+
+        return $this->stageStore->finishSucceeded((string) $stage->id, $token, '', $snapshot)
+            ? [$this->stages->findStageWithSnapshot((string) $stage->id), null]
+            : [null, 'Lượt mở bộ model sheet bị giành mất khi lưu — tải lại trang.'];
+    }
+
+    /**
+     * @return array{0: ?VideoPlanningStage, 1: ?string} what activeSet() would answer, read only: the stored set it would reuse, else the set it would open, composed in memory and never saved (no id), else why there is none. A project of a retired workflow gets the set it already opened for its current design
+     */
+    public function previewSet(string $projectId, bool $fresh = false): array
+    {
+        try {
+            [, $input, $snapshot] = $this->source->source($projectId, $fresh);
+        } catch (RuntimeException $e) {
+            return [null, $e->getMessage()];
+        }
+
+        if (! MotoContract::is($input['workflow'] ?? null)) {
             // A retired workflow opens no set and sends none. Chỉ đọc lịch sử: its set is the one already stored for this
             // input, else the last set it stored under any execution, shown as it was kept.
-            $kept = $history ? ($this->stageStore->latestSucceededForInput($projectId, PlanningStageName::MODEL_SHEET, $input) ?? $this->stages->findLatestSucceededStageOfKindWithSnapshot($projectId, PlanningStageName::MODEL_SHEET)) : null;
+            $kept = $this->stageStore->latestSucceededForInput($projectId, PlanningStageName::MODEL_SHEET, $input) ?? $this->stages->findLatestSucceededStageOfKindWithSnapshot($projectId, PlanningStageName::MODEL_SHEET);
 
             return $kept !== null ? [$kept, null] : [null, RetiredWorkflow::message((string) ($input['workflow'] ?? ''))];
         }
@@ -62,27 +115,73 @@ final class ModelSheetSets
             return [$kept, null];
         }
 
-        [$stage, $token, $reason] = $this->stageStore->claimProjectStage($projectId, PlanningStageName::MODEL_SHEET, $input);
-
-        if ($token === null) {
-            return $reason === 'already_succeeded' && $stage !== null ? [$stage, null] : [null, 'Không mở được bộ model sheet ('.$reason.').'];
+        if ($this->stages->findOpenStages($projectId, PlanningStageName::MODEL_SHEET)->contains(static fn (VideoPlanningStage $stage): bool => PlanningStageStore::isLive($stage))) {
+            return [null, 'Không mở được bộ model sheet (claimed_by_other).'];
         }
 
-        return $this->stageStore->finishSucceeded((string) $stage->id, $token, '', $snapshot)
-            ? [$this->stages->findStageWithSnapshot((string) $stage->id), null]
-            : [null, 'Lượt mở bộ model sheet bị giành mất khi lưu — tải lại trang.'];
+        return [$this->stageStore->latestSucceededForInput($projectId, PlanningStageName::MODEL_SHEET, $input) ?? self::unsaved($projectId, $input, $snapshot), null];
+    }
+
+    public function existingSet(string $projectId, bool $fresh = false): array
+    {
+        [$set, $error] = $this->previewSet($projectId, $fresh);
+
+        return match (true) {
+            $set === null => [null, $error],
+            ! MotoContract::is($set->input_json['workflow'] ?? null) => [null, RetiredWorkflow::message((string) ($set->input_json['workflow'] ?? ''))],
+            ! $set->exists => [null, null],
+            default => [$set, null],
+        };
+    }
+
+    private function underProjectLock(string $projectId, \Closure $check): bool
+    {
+        return DB::transaction(function () use ($projectId, $check): bool {
+            $this->projects->lockProject($projectId);
+
+            return $check();
+        });
+    }
+
+    private static function unsaved(string $projectId, array $input, array $snapshot): VideoPlanningStage
+    {
+        return (new VideoPlanningStage)->forceFill([
+            'project_id' => $projectId,
+            'stage' => PlanningStageName::MODEL_SHEET->value,
+            'status' => VideoPlanningStageStatus::SUCCEEDED->value,
+            'input_json' => $input,
+            'output_json' => $snapshot,
+        ]);
+    }
+
+    private static function accepted(VideoPlanningStage $set, ?\Closure $refuse): array
+    {
+        $problem = $refuse === null ? null : $refuse($set);
+
+        return $problem === null ? [$set, null] : [null, $problem];
+    }
+
+    private function sourceKept(string $projectId, array $input): bool
+    {
+        try {
+            [, $current] = $this->source->source($projectId, true);
+        } catch (RuntimeException) {
+            return false;
+        }
+
+        return $this->stageStore->inputHash($current) === $this->stageStore->inputHash($input);
     }
 
     /** @throws RuntimeException when the project has no set it may send to QA */
     public function qaSet(string $projectId): VideoPlanningStage
     {
-        [$set, $error] = $this->activeSet($projectId);
+        [$set, $error] = $this->existingSet($projectId);
 
-        if ($set === null) {
-            throw new RuntimeException((string) $error);
+        if ($set === null && $error !== null) {
+            throw new RuntimeException($error);
         }
 
-        if (MotoContract::is($set->input_json['workflow'] ?? null)) {
+        if ($set === null || MotoContract::is($set->input_json['workflow'] ?? null)) {
             throw new RuntimeException('Model sheet của xe dùng prompt ghép từ bản thiết kế đã kiểm — không có bước QA.');
         }
 

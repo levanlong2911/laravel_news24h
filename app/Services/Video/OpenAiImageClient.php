@@ -46,7 +46,7 @@ final class OpenAiImageClient
      * @param  array<string, mixed>  $spec
      * @return array{ok: bool, error: ?string, renders: list<array<string, mixed>>}
      */
-    public function generate(array $spec, int $budgetSeconds): array
+    public function generate(array $spec, int $budgetSeconds, \Closure $guard): array
     {
         $prompt = (string) ($spec['prompt'] ?? '');
 
@@ -77,12 +77,12 @@ final class OpenAiImageClient
         $startedAt = microtime(true);
 
         try {
-            $response = ProviderRateLimit::imageRetry($this->http
+            $response = ProviderRateLimit::imageRetry($guard($this->http
                 ->withHeaders([
                     'Authorization' => 'Bearer '.$this->apiKey,
                     'content-type' => 'application/json',
                 ])
-                ->timeout($this->timeoutSeconds))
+                ->timeout($this->timeoutSeconds)))
                 ->post(rtrim($this->baseUrl, '/').self::ENDPOINT, $payload);
         } catch (ConnectionException $exception) {
             return $this->connectionFail($exception);
@@ -95,7 +95,7 @@ final class OpenAiImageClient
      * @param  array<string, mixed>  $spec
      * @return array{ok: bool, error: ?string, renders: list<array<string, mixed>>}
      */
-    public function edit(array $spec, string $imageBytes, string $filename, int $budgetSeconds): array
+    public function edit(array $spec, string $imageBytes, string $filename, int $budgetSeconds, \Closure $guard): array
     {
         if ($imageBytes === '') {
             return $this->fail('Anh nguon rong.');
@@ -107,6 +107,7 @@ final class OpenAiImageClient
             $budgetSeconds,
             'image',
             ['source_artifact_sha256' => (string) ($spec['source_artifact_sha256'] ?? '')],
+            $guard,
         );
     }
 
@@ -115,7 +116,7 @@ final class OpenAiImageClient
      * @param  list<array{bytes: string, filename: string}>  $images
      * @return array{ok: bool, error: ?string, renders: list<array<string, mixed>>}
      */
-    public function editWithSources(array $spec, array $images, int $budgetSeconds): array
+    public function editWithSources(array $spec, array $images, int $budgetSeconds, \Closure $guard): array
     {
         if ($images === []) {
             return $this->fail('Khong co anh nguon nao.');
@@ -147,6 +148,7 @@ final class OpenAiImageClient
             $budgetSeconds,
             'image[]',
             ['reference_manifest_hash' => (string) ($spec['reference_manifest_hash'] ?? '')],
+            $guard,
         );
     }
 
@@ -162,6 +164,7 @@ final class OpenAiImageClient
         int $budgetSeconds,
         string $field,
         array $extraPayload,
+        \Closure $guard,
     ): array {
         $prompt = trim((string) ($spec['prompt'] ?? ''));
 
@@ -190,9 +193,9 @@ final class OpenAiImageClient
         $this->extendPhpLimits($budgetSeconds);
         $startedAt = microtime(true);
 
-        $request = ProviderRateLimit::imageRetry($this->http
+        $request = ProviderRateLimit::imageRetry($guard($this->http
             ->withHeaders(['Authorization' => 'Bearer '.$this->apiKey])
-            ->timeout($this->timeoutSeconds));
+            ->timeout($this->timeoutSeconds)));
 
         foreach ($images as $image) {
             $request = $request->attach($field, $image['bytes'], $image['filename']);

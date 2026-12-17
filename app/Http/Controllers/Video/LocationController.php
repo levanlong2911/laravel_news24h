@@ -2,25 +2,40 @@
 
 namespace App\Http\Controllers\Video;
 
+use App\Form\AdminCustomValidator;
+use App\Form\LocationForm;
+use App\Services\Video\Location\LocationPageService;
 use App\Services\Video\LocationReferenceService;
 use App\Services\Video\LocationSourceService;
 use App\Services\Video\LocationWriterService;
-use App\Services\Video\SceneSourceService;
+use App\Services\Video\ProjectOwnershipService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 
 final class LocationController extends VideoController
 {
+    public function __construct(
+        AdminCustomValidator $form,
+        ProjectOwnershipService $ownership,
+        private readonly LocationForm $locationForm,
+        private readonly LocationPageService $locationPageService,
+    ) {
+        parent::__construct($form, $ownership);
+    }
+
     public function index(Request $request, string $id)
     {
-        $this->ownedProject($id);
-        $stage = $request->query('stage');
+        $project = $this->locationPageService->getProject($id, $this->actor());
+
+        abort_if($project === null, 404);
+
+        $this->authorizeProject($project);
+
+        $page = $this->locationPageService->getPageData($project, $this->locationForm->requestedStage($request));
 
         return view('video-projects.locations', $this->chrome() + [
             'id' => $id,
-            'step' => app(LocationWriterService::class)->panel($id, is_string($stage) && Str::isUuid($stage) ? $stage : null),
-            'scenesSupported' => app(SceneSourceService::class)->supports($id),
+            'step' => $page['step'],
+            'scenesSupported' => $page['scenesSupported'],
         ]);
     }
 
@@ -28,11 +43,8 @@ final class LocationController extends VideoController
     {
         $this->ownedProject($id);
 
-        $data = $request->validate([
-            'operation_id' => ['required', 'uuid'],
-            'effort' => ['nullable', 'string', Rule::in((array) config('video.superyacht.locations.efforts'))],
-        ], ['operation_id.*' => 'Thiếu mã thao tác — tải lại trang.', 'effort.*' => 'Mức effort không hợp lệ.']);
-        [$stage, $reason] = app(LocationWriterService::class)->run($id, $request->boolean('rewrite'), (string) $data['operation_id'], isset($data['effort']) ? (string) $data['effort'] : null, $this->requester());
+        $data = $this->locationForm->write($request);
+        [$stage, $reason] = app(LocationWriterService::class)->run($id, (string) $data['operation_id'], isset($data['effort']) ? (string) $data['effort'] : null, $this->requester());
 
         if ($stage === null) {
             return back()->with('error', $reason);
@@ -43,7 +55,6 @@ final class LocationController extends VideoController
         }
 
         return redirect()->route('video-projects.locations', ['id' => $id, 'stage' => $stage->id])->with('success', match ($reason) {
-            'cached' => 'Nguồn và prompt không đổi — dùng lại bộ địa điểm và bối cảnh đã lưu, không gọi model.',
             'replayed' => 'Thao tác này đã chạy trước đó — không gọi model lần nữa.',
             default => 'Đã lưu địa điểm và bối cảnh — xem kết quả kiểm và prompt rồi render.',
         });
@@ -66,37 +77,25 @@ final class LocationController extends VideoController
     {
         $this->ownedProject($id);
 
-        $data = $request->validate([
-            'request_id' => ['required', 'regex:/^(P|BG)[0-9]{2}$/'],
-            'image_id' => ['nullable', 'uuid'],
-            'stage_id' => ['required_without:image_id', 'nullable', 'uuid'],
-            'content_hash' => ['required_without:image_id', 'nullable', 'string', 'max:80'],
-            'prompts_hash' => ['required_without:image_id', 'nullable', 'string', 'max:80'],
-            'prompt_sha256' => ['required_without:image_id', 'nullable', 'string', 'max:80'],
-            'selection_version' => ['required_without:image_id', 'nullable', 'integer', 'min:0'],
-            'provider_model' => ['nullable', 'string', 'max:120'],
-            'quality' => ['nullable', 'string', 'max:20'],
-            'size' => ['nullable', 'string', 'max:20'],
-            'aspect_ratio' => ['nullable', 'string', 'max:10'],
-            'image_size' => ['nullable', 'string', 'max:10'],
-            'variations' => ['nullable', 'integer', 'min:1'],
-            'operation_id' => ['required', 'uuid'],
-        ], ['*' => 'Thiết lập render không hợp lệ — tải lại trang.']);
+        $data = $this->locationForm->render($request);
         $service = app(LocationReferenceService::class);
         [$image, $reason] = isset($data['image_id'])
-            ? $service->retry($id, (string) $data['image_id'], $this->requester())
+            ? $service->retry($id, (string) $data['image_id'], (string) $data['request_id'], (string) $data['operation_id'], $this->requester())
             : $service->render($id, (string) auth()->user()?->name, (string) $data['request_id'], $data, (string) $data['operation_id'], [
                 'stage_id' => (string) $data['stage_id'],
                 'content_hash' => (string) $data['content_hash'],
                 'prompts_hash' => (string) $data['prompts_hash'],
                 'prompt_sha256' => (string) $data['prompt_sha256'],
+                'source_hash' => (string) $data['source_hash'],
                 'selection_version' => (int) $data['selection_version'],
+                'environment_hash' => $data['environment_hash'] ?? null,
             ], auth()->id(), $this->requester());
 
         return $image === null
             ? back()->with('error', $reason)
             : redirect()->to(route('video-projects.locations', $id).'#ref_'.$data['request_id'])->with('success', match ($reason) {
                 'already_exists' => 'Ảnh với đúng thiết lập này đã có — không render lại.',
+                'rendering' => "Lượt render {$data['request_id']} này đang chạy — không gửi lần nữa; trang tự cập nhật khi xong.",
                 'queued' => "Đã đưa render {$data['request_id']} vào hàng đợi — chạy nền trên server; đóng trang vẫn chạy tiếp, trang tự cập nhật khi xong.",
                 default => 'Render xong — duyệt ảnh cho bối cảnh này.',
             });
@@ -106,15 +105,48 @@ final class LocationController extends VideoController
     {
         $this->ownedProject($id);
 
-        $data = $request->validate([
-            'request_id' => ['required', 'regex:/^(P|BG)[0-9]{2}$/'],
-            'artifact_id' => ['required', 'uuid'],
-        ], ['*' => 'Thiếu dữ liệu chọn ảnh — tải lại trang.']);
+        $data = $this->locationForm->choose($request);
         $actor = auth()->id();
-        [$done, $reason] = app(LocationSourceService::class)->choose($id, (string) $data['request_id'], (string) $data['artifact_id'], $actor === null ? null : (string) $actor);
+        [$done, $reason] = app(LocationSourceService::class)->choose($id, (string) $data['request_id'], (string) $data['artifact_id'], [
+            'stage_id' => (string) $data['stage_id'],
+            'content_hash' => (string) $data['content_hash'],
+            'artifact_id' => (string) $data['expected_artifact_id'],
+            'source_hash' => (string) $data['expected_source_hash'],
+        ], $actor === null ? null : (string) $actor);
 
         return $done
-            ? redirect()->to(route('video-projects.locations', $id).'#ref_'.$data['request_id'])->with('success', 'Đã duyệt ảnh cho '.$data['request_id'].'.')
+            ? redirect()->to(route('video-projects.locations', $id).'#ref_'.$data['request_id'])->with('success', $reason === 'unchanged'
+                ? "Ảnh này đã là ảnh đang dùng của {$data['request_id']} — không đổi gì."
+                : 'Đã duyệt ảnh cho '.$data['request_id'].'.')
+            : back()->with('error', $reason);
+    }
+
+    /** @return \Illuminate\Http\RedirectResponse the text and the built environment of every place of it approved in one act, after which its images may be rendered; nothing is rendered here */
+    public function approveLayout(Request $request, string $id)
+    {
+        $this->ownedProject($id);
+
+        $data = $this->locationForm->approveLayout($request);
+        [$done, $reason] = app(LocationSourceService::class)->approveLayout(
+            $id,
+            [
+                'stage_id' => (string) $data['stage_id'],
+                'content_hash' => (string) $data['content_hash'],
+                'prompts_hash' => (string) $data['prompts_hash'],
+                'environment_hash' => (string) $data['environment_hash'],
+            ],
+            (int) $data['expected_version'],
+            $data['environments'],
+            (string) $data['operation_id'],
+            $this->actor(),
+        );
+
+        return $done
+            ? redirect()->route('video-projects.locations', ['id' => $id, 'stage' => $data['stage_id']])->with('success', match ($reason) {
+                'unchanged' => 'Bộ chữ và mặt bằng này đã là bộ đang dùng — không đổi gì.',
+                'replayed' => 'Thao tác duyệt này đã xong trước đó — bộ đang dùng giữ nguyên.',
+                default => 'Đã duyệt chữ và mặt bằng — giờ có thể render ảnh nền của bộ này.',
+            })
             : back()->with('error', $reason);
     }
 
@@ -125,15 +157,7 @@ final class LocationController extends VideoController
     {
         $this->ownedProject($id);
 
-        $data = $request->validate([
-            'location' => ['required', 'regex:/^LOC[0-9]{2}$/'],
-            'plate' => ['required', 'regex:/^BG[0-9]{2}$/'],
-            'stage_id' => ['required', 'uuid'],
-            'content_hash' => ['required', 'string', 'max:80'],
-            'prompts_hash' => ['required', 'string', 'max:80'],
-            'selection_version' => ['required', 'integer', 'min:0'],
-            'operation_id' => ['required', 'uuid'],
-        ], ['*' => 'Thiếu dữ liệu chọn ảnh chuẩn — tải lại trang.']);
+        $data = $this->locationForm->standard($request);
         $actor = auth()->id();
         [$done, $reason, $released] = app(LocationSourceService::class)->chooseStandard(
             $id,
@@ -141,7 +165,7 @@ final class LocationController extends VideoController
             (string) $data['plate'],
             (int) $data['selection_version'],
             $actor === null ? null : (string) $actor,
-            ['stage_id' => (string) $data['stage_id'], 'content_hash' => (string) $data['content_hash'], 'prompts_hash' => (string) $data['prompts_hash']],
+            ['stage_id' => (string) $data['stage_id'], 'content_hash' => (string) $data['content_hash'], 'prompts_hash' => (string) $data['prompts_hash'], 'environment_hash' => $data['environment_hash'] ?? null],
             (string) $data['operation_id'],
         );
 

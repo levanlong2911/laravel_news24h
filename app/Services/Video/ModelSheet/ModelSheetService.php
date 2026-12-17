@@ -15,6 +15,7 @@ use App\Repositories\Interfaces\VideoArtifactRepositoryInterface;
 use App\Repositories\Interfaces\VideoDesignImageRepositoryInterface;
 use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
 use App\Repositories\Interfaces\VideoProjectRepositoryInterface;
+use App\Services\Video\Anchor\AnchorReadContext;
 use App\Services\Video\DesignApprovalLock;
 use App\Services\Video\DesignImageDirectRenderer;
 use App\Services\Video\DesignImageStore;
@@ -26,6 +27,7 @@ use App\Video\Media\MediaModelRegistry;
 use App\Video\ModelSheet\ModelSheetFacts;
 use App\Video\ModelSheet\ModelSheetMaster;
 use App\Video\Moto\MotoContract;
+use App\Video\Moto\RetiredWorkflow;
 use App\Video\Queue\VideoQueues;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -58,6 +60,14 @@ final class ModelSheetService implements QueuedImageService, QueuedStageService
     /** @var string the step of RunPlanningStageJob that runs a queued QA run; stored in queued jobs, so it never changes */
     public const QA_STEP = 'qa';
 
+    public const SOURCE_MOVED = 'Prompt trên trang không còn khớp bản thiết kế đã kiểm — tải lại trang.';
+
+    public const QUEUED_SET_MOVED = 'Bộ model sheet đã đổi sau khi xếp hàng — không gửi render; bấm Render lại nếu cần.';
+
+    private const NOT_A_MASTER = 'Ảnh này không phải master đã render của bộ model sheet hiện tại.';
+
+    private const NOT_IN_SET = 'Ảnh này không thuộc bộ model sheet hiện tại.';
+
     /** the sets of this instance, read from its own source, so a design panel a page hands to panel() is the one every set read uses */
     private readonly ModelSheetSets $sets;
 
@@ -77,7 +87,7 @@ final class ModelSheetService implements QueuedImageService, QueuedStageService
         private readonly ModelSheetRenderSpec $renderSpec,
         AiPhaseRepositoryInterface $phases,
     ) {
-        $this->sets = new ModelSheetSets($source, $stageStore, $stages, $phases);
+        $this->sets = new ModelSheetSets($source, $stageStore, $stages, $phases, $projects);
     }
 
     public static function execution(?string $workflow = null): string
@@ -95,55 +105,39 @@ final class ModelSheetService implements QueuedImageService, QueuedStageService
      */
     public function render(string $projectId, string $creator, array $choice, ?array $requester = null): array
     {
-        try {
-            [$set, $error] = $this->sets->activeSet($projectId);
-            $set ?? throw new RuntimeException((string) $error);
-            $snapshot = (array) $set->output_json;
-            $this->sets->assertCompatible($snapshot);
+        [$preview, $error] = $this->sets->previewSet($projectId);
+        $queued = VideoQueues::enabled();
+        $problem = match (true) {
+            $preview === null => (string) $error,
+            ! MotoContract::is($preview->input_json['workflow'] ?? null) => RetiredWorkflow::message((string) ($preview->input_json['workflow'] ?? '')),
+            default => $this->renderProblem($preview, $choice) ?? ($queued && ($queue = VideoQueues::problem(ImageRenderQueue::jobSeconds())) !== null ? ImageRenderQueue::NOT_QUEUED.$queue : null),
+        };
 
-            if (($blocking = $this->sets->blockingNow($set)) !== []) {
-                throw new RuntimeException(implode(' ', $blocking));
-            }
-
-            $workflow = (string) ($set->input_json['workflow'] ?? '');
-
-            if (MotoContract::is($workflow)) {
-                $designStageId = (string) $set->input_json['design_stage_id'];
-                $prompt = (string) ($snapshot['final_prompt'] ?? '');
-
-                if ($choice['qa_stage_id'] !== $designStageId || ! hash_equals((string) $snapshot['prompt_sha256'], $choice['prompt_sha256'])
-                    || ! hash_equals((string) $snapshot['prompt_sha256'], hash('sha256', $prompt))) {
-                    throw new RuntimeException('Prompt trên trang không còn khớp bản thiết kế đã kiểm — tải lại trang.');
-                }
-
-                $spec = $this->renderSpec->spec($set, null, $prompt, $this->renderSpec->settings($choice, $workflow), $choice['attempt']);
-                $this->renderSpec->approvePrompt($projectId, ['design_stage_id' => $designStageId], (string) $snapshot['prompt_sha256'], $creator);
-            } else {
-                $qa = $this->qa->current($projectId, $set);
-
-                if ($qa === null || (string) $qa->id !== $choice['qa_stage_id'] || ! ModelSheetQaService::ready($qa)) {
-                    throw new RuntimeException('Chưa có lượt QA đạt kiểm cho đúng bộ model sheet này — bấm "QA & hoàn thiện prompt" rồi tải lại trang.');
-                }
-
-                if (! hash_equals((string) $qa->output_json['prompt_sha256'], $choice['prompt_sha256'])
-                    || ! hash_equals((string) $qa->output_json['prompt_sha256'], hash('sha256', (string) $qa->output_json['final_prompt']))) {
-                    throw new RuntimeException('Prompt trên trang không còn khớp lượt QA đã lưu — tải lại trang.');
-                }
-
-                $spec = $this->renderSpec->spec($set, (string) $qa->id, (string) $qa->output_json['final_prompt'], $this->renderSpec->settings($choice, $workflow), $choice['attempt']);
-                $this->renderSpec->approvePrompt($projectId, ['qa_stage_id' => (string) $qa->id], (string) $qa->output_json['prompt_sha256'], $creator);
-            }
-        } catch (RuntimeException|InvalidArgumentException $e) {
-            return [null, $e->getMessage()];
+        if ($problem !== null) {
+            return [null, $problem];
         }
 
-        $create = function () use ($projectId, $creator, $spec): array {
+        $create = function () use ($projectId, $creator, $choice): array {
+            $this->projects->lockProject($projectId);
+            [$set, $error] = $this->sets->activeSet($projectId, fn (VideoPlanningStage $set): ?string => $this->renderProblem($set, $choice));
+
+            if ($set === null) {
+                return [null, (string) $error];
+            }
+
+            try {
+                [$spec, $source, $promptSha256] = $this->renderRequest($projectId, $set, $choice);
+                $this->renderSpec->approvePrompt($projectId, $source, $promptSha256, $creator);
+            } catch (RuntimeException|InvalidArgumentException $e) {
+                return [null, $e->getMessage()];
+            }
+
             [$image, $reason] = $this->images->createModelSheetMaster($projectId, $creator, $spec);
 
             return $image === null ? [null, 'Không tạo được ô ảnh ('.$reason.').'] : [$image, $reason];
         };
 
-        if (VideoQueues::enabled()) {
+        if ($queued) {
             return app(ImageRenderQueue::class)->createQueued(
                 'model_sheet',
                 $create,
@@ -152,40 +146,204 @@ final class ModelSheetService implements QueuedImageService, QueuedStageService
             );
         }
 
-        [$image, $reason] = $create();
+        [$image, $reason] = $this->atomically($create);
 
         if ($image === null || $reason === 'already_exists') {
             return [$image, $reason];
         }
 
-        return array_slice($this->send($set, (string) $image->id), 0, 2);
+        return array_slice($this->send((string) $image->id, self::SOURCE_MOVED), 0, 2);
+    }
+
+    private function atomically(\Closure $create): array
+    {
+        DB::beginTransaction();
+
+        try {
+            $answer = $create();
+            $answer[0] === null ? DB::rollBack() : DB::commit();
+
+            return $answer;
+        } catch (\Throwable $e) {
+            DB::rollBack();
+
+            throw $e;
+        }
+    }
+
+    private function renderRequest(string $projectId, VideoPlanningStage $set, array $choice): array
+    {
+        $snapshot = (array) $set->output_json;
+        $workflow = (string) ($set->input_json['workflow'] ?? '');
+
+        if (MotoContract::is($workflow)) {
+            return [
+                $this->renderSpec->spec($set, null, (string) ($snapshot['final_prompt'] ?? ''), $this->renderSpec->settings($choice, $workflow), $choice['attempt']),
+                ['design_stage_id' => (string) $set->input_json['design_stage_id']],
+                (string) $snapshot['prompt_sha256'],
+            ];
+        }
+
+        $qa = $this->qa->current($projectId, $set);
+
+        if ($qa === null || (string) $qa->id !== $choice['qa_stage_id'] || ! ModelSheetQaService::ready($qa)) {
+            throw new RuntimeException('Chưa có lượt QA đạt kiểm cho đúng bộ model sheet này — bấm "QA & hoàn thiện prompt" rồi tải lại trang.');
+        }
+
+        if (! hash_equals((string) $qa->output_json['prompt_sha256'], $choice['prompt_sha256'])
+            || ! hash_equals((string) $qa->output_json['prompt_sha256'], hash('sha256', (string) $qa->output_json['final_prompt']))) {
+            throw new RuntimeException('Prompt trên trang không còn khớp lượt QA đã lưu — tải lại trang.');
+        }
+
+        return [
+            $this->renderSpec->spec($set, (string) $qa->id, (string) $qa->output_json['final_prompt'], $this->renderSpec->settings($choice, $workflow), $choice['attempt']),
+            ['qa_stage_id' => (string) $qa->id],
+            (string) $qa->output_json['prompt_sha256'],
+        ];
+    }
+
+    private function renderProblem(VideoPlanningStage $set, array $choice): ?string
+    {
+        $snapshot = (array) $set->output_json;
+
+        if (($error = $this->sets->compatibilityError($snapshot)) !== null) {
+            return $error.' Không gửi request.';
+        }
+
+        if (($blocking = $this->sets->blockingNow($set)) !== []) {
+            return implode(' ', $blocking);
+        }
+
+        $workflow = (string) ($set->input_json['workflow'] ?? '');
+
+        if (! MotoContract::is($workflow)) {
+            return null;
+        }
+
+        if ($choice['qa_stage_id'] !== (string) $set->input_json['design_stage_id']
+            || ! hash_equals((string) $snapshot['prompt_sha256'], $choice['prompt_sha256'])
+            || ! hash_equals((string) $snapshot['prompt_sha256'], hash('sha256', (string) ($snapshot['final_prompt'] ?? '')))) {
+            return self::SOURCE_MOVED;
+        }
+
+        try {
+            $this->renderSpec->settings($choice, $workflow);
+        } catch (RuntimeException $e) {
+            return $e->getMessage();
+        }
+
+        return null;
+    }
+
+    private function pinnedSet(string $projectId, array $spec): array
+    {
+        [$set, $error] = $this->sets->existingSet($projectId, true);
+
+        if ($set === null) {
+            return [null, $error];
+        }
+
+        return self::pinsMatch($spec, $set) ? [$set, null] : [null, null];
+    }
+
+    private static function pinsMatch(array $spec, VideoPlanningStage $set): bool
+    {
+        $pins = [
+            'project_id' => (string) $set->project_id,
+            'model_sheet_set_id' => (string) $set->id,
+            'design_stage_id' => (string) ($set->input_json['design_stage_id'] ?? ''),
+            'design_canonical_hash' => (string) ($set->input_json['design_canonical_hash'] ?? ''),
+        ];
+
+        foreach ($pins as $key => $value) {
+            if ((string) ($spec[$key] ?? '') !== $value) {
+                return false;
+            }
+        }
+
+        $snapshot = (array) $set->output_json;
+
+        return ($spec['layout_sha256'] ?? null) === ($snapshot['layout_sha256'] ?? null)
+            && ($spec['layout_guide'] ?? null) === (($snapshot['layout_guide'] ?? false) === true)
+            && ($spec['guide_sha256'] ?? null) === ($snapshot['guide_sha256'] ?? null)
+            && self::promptMatches($spec, (string) ($snapshot['prompt_sha256'] ?? ''));
+    }
+
+    private function renderAsRequested(VideoDesignImage $image, VideoPlanningStage $set): bool
+    {
+        $spec = (array) $image->prompt_spec_json;
+        $workflow = (string) ($set->input_json['workflow'] ?? '');
+
+        if (! $this->images->modelSheetIdentityMatches($image)
+            || ($spec['operation'] ?? null) !== self::MASTER_OPERATION
+            || ($spec['task'] ?? null) !== self::TASK
+            || ($spec['execution'] ?? null) !== self::execution($workflow)) {
+            return false;
+        }
+
+        try {
+            $settings = $this->renderSpec->settings(['model' => (string) ($spec['model'] ?? ''), 'quality' => (string) ($spec['quality'] ?? '')], $workflow);
+        } catch (RuntimeException) {
+            return false;
+        }
+
+        return ($spec['provider'] ?? null) === $settings['entry']['provider']
+            && ($spec['model'] ?? null) === $settings['entry']['model']
+            && ($spec['size'] ?? null) === $settings['size']->value
+            && ($spec['quality'] ?? null) === $settings['quality']->value
+            && ($spec['variations'] ?? null) === $settings['variations']->value;
+    }
+
+    private static function promptMatches(array $spec, string $expectedHash): bool
+    {
+        $prompt = $spec['prompt'] ?? null;
+        $storedHash = $spec['prompt_sha256'] ?? null;
+
+        return $expectedHash !== '' && is_string($prompt) && $prompt !== '' && is_string($storedHash)
+            && hash_equals($expectedHash, $storedHash)
+            && hash_equals($expectedHash, hash('sha256', $prompt));
+    }
+
+    private function queuedSet(VideoDesignImage $image, string $moved = self::QUEUED_SET_MOVED): array
+    {
+        [$set, $error] = $this->pinnedSet((string) $image->project_id, (array) $image->prompt_spec_json);
+
+        return match (true) {
+            $set === null => [null, $error ?? $moved],
+            ! $this->renderAsRequested($image, $set) => [null, $moved],
+            ($error = $this->sets->compatibilityError((array) $set->output_json)) !== null => [null, $error.' Không gửi render.'],
+            ($blocking = $this->sets->blockingNow($set)) !== [] => [null, implode(' ', $blocking).' Không gửi render.'],
+            default => [$set, null],
+        };
     }
 
     /** @return ?string why a queued master may no longer be sent: its set is no longer the one the project renders, or the prompt it waits with no longer passes the checks of today */
     public function checkQueued(VideoDesignImage $image): ?string
     {
-        [$set, $error] = $this->sets->activeSet((string) $image->project_id);
-
-        return match (true) {
-            $set === null => (string) $error,
-            (((array) $image->prompt_spec_json)['model_sheet_set_id'] ?? null) !== (string) $set->id => 'Bộ model sheet đã đổi sau khi xếp hàng — không gửi render; bấm Render lại nếu cần.',
-            ($blocking = $this->sets->blockingNow($set)) !== [] => implode(' ', $blocking).' Không gửi render.',
-            default => null,
-        };
+        return $this->queuedSet($image)[1];
     }
 
     /** @return array{0: ?VideoDesignImage, 1: string, 2: ?array<string, mixed>} the master rendered and cut into its eight cells */
     public function sendQueued(VideoDesignImage $image): array
     {
-        [$set, $error] = $this->sets->activeSet((string) $image->project_id);
-
-        return $set === null ? [null, (string) $error, null] : $this->send($set, (string) $image->id);
+        return $this->send((string) $image->id, self::QUEUED_SET_MOVED, $image);
     }
 
     /** @return array{0: ?VideoDesignImage, 1: string, 2: ?array<string, mixed>} the master rendered and cut into its eight cells, with what the provider answered when it refused the call */
-    private function send(VideoPlanningStage $set, string $imageId): array
+    private function send(string $imageId, string $moved, ?VideoDesignImage $queued = null): array
     {
-        [$image, $reason, $refusal] = $this->renderer->renderNow($imageId);
+        $set = null;
+        $refused = null;
+        $check = function (VideoDesignImage $claimed) use ($moved, &$set, &$refused): ?string {
+            [$set, $refused] = $this->queuedSet($claimed, $moved);
+
+            return $refused;
+        };
+        [$image, $reason, $refusal] = $queued === null ? $this->renderer->renderNow($imageId, null, $check) : $this->renderer->renderQueued($queued, $check);
+
+        if ($refused !== null) {
+            return [null, $refused, null];
+        }
 
         if ($reason !== 'rendered' || $image === null) {
             return [$image, $reason, $refusal];
@@ -233,16 +391,16 @@ final class ModelSheetService implements QueuedImageService, QueuedStageService
      */
     public function process(string $projectId, string $imageId): array
     {
-        [$set, $error] = $this->sets->activeSet($projectId);
+        [$set, $error] = $this->sets->existingSet($projectId);
 
         if ($set === null) {
-            return [false, (string) $error];
+            return [false, $error ?? self::NOT_A_MASTER];
         }
 
         $image = $this->masters->masterOf($projectId, (string) $set->id, $imageId);
 
         if ($image === null || ! in_array($image->status, [DesignImageStatus::RENDERED->value, DesignImageStatus::APPROVED->value], true)) {
-            return [false, 'Ảnh này không phải master đã render của bộ model sheet hiện tại.'];
+            return [false, self::NOT_A_MASTER];
         }
 
         return $this->masters->processArtifact($set, $image, $this->masters->fileOf($image));
@@ -256,17 +414,17 @@ final class ModelSheetService implements QueuedImageService, QueuedStageService
      */
     public function approve(string $projectId, string $artifactId, ?string $adminId): array
     {
-        [$set, $error] = $this->sets->activeSet($projectId);
+        [$set, $error] = $this->sets->existingSet($projectId);
 
         if ($set === null) {
-            return [false, (string) $error];
+            return [false, $error ?? self::NOT_IN_SET];
         }
 
         $artifact = $this->artifacts->findOwnedArtifact($projectId, $artifactId);
         $image = $artifact?->design_image_id === null ? null : $this->masters->masterOf($projectId, (string) $set->id, (string) $artifact->design_image_id);
 
         if ($artifact === null || $image === null) {
-            return [false, 'Ảnh này không thuộc bộ model sheet hiện tại.'];
+            return [false, self::NOT_IN_SET];
         }
 
         if (($problem = $this->masters->blockingProblem($image, $artifact, true)) !== null) {
@@ -356,10 +514,10 @@ final class ModelSheetService implements QueuedImageService, QueuedStageService
      */
     public function reject(string $projectId, string $imageId): array
     {
-        [$set, $error] = $this->sets->activeSet($projectId);
+        [$set, $error] = $this->sets->existingSet($projectId);
 
         if ($set === null) {
-            return [false, (string) $error];
+            return [false, $error ?? self::NOT_IN_SET];
         }
 
         return $this->images->rejectModelSheetMaster($projectId, $imageId, (string) $set->id);
@@ -484,6 +642,15 @@ final class ModelSheetService implements QueuedImageService, QueuedStageService
     }
 
     /**
+     * @param  ?array<string, mixed>  $designPanel
+     * @return array<string, mixed>
+     */
+    public function panelFromContext(AnchorReadContext $context, string $creator, ?array $designPanel): array
+    {
+        return $this->panel($context->projectId(), $creator, $designPanel);
+    }
+
+    /**
      * @param  ?array<string, mixed>  $designPanel  the design panel this page already built, so it is not built again
      * @return array<string, mixed>
      */
@@ -494,7 +661,7 @@ final class ModelSheetService implements QueuedImageService, QueuedStageService
         }
 
         $design = $this->source->designPanel($projectId);
-        [$active, $sourceError] = $this->sets->activeSet($projectId, history: true);
+        [$active, $sourceError] = $this->sets->previewSet($projectId);
         $set = $active ?? $this->sets->currentSet($projectId);
         $moto = MotoContract::is($this->source->workflowOf($projectId));
         $config = (array) config($moto ? 'video.moto.model_sheet.master' : 'video.superyacht.model_sheet.master');
@@ -533,12 +700,14 @@ final class ModelSheetService implements QueuedImageService, QueuedStageService
         }
 
         $snapshot = (array) $set->output_json;
-        $cells = $this->images->modelSheetMastersFor($projectId, (string) $set->id);
-        $rows = $this->designImages->findTaskImages($projectId, array_column($cells, 'id'))->keyBy('id');
+        $preview = ! $set->exists;
+        $images = $preview ? collect() : $this->designImages->findModelSheetMastersOfSet($projectId, (string) $set->id)->keyBy(static fn (VideoDesignImage $image): string => (string) $image->id);
+        $cells = $this->images->modelSheetMastersFor($projectId, $images);
         $masters = array_map(fn (array $cell): array => $cell + [
-            'problems' => $this->masters->cellProblems($cell),
-            'task' => isset($rows[$cell['id']]) ? ImageRenderQueue::taskOf($rows[$cell['id']]) : null,
+            'problems' => $this->masters->cellProblems($cell, $images->get((string) $cell['id'])),
+            'task' => $images->has((string) $cell['id']) ? ImageRenderQueue::taskOf($images->get((string) $cell['id'])) : null,
         ], $cells);
+        $blocking = $this->sets->blockingNow($set);
         $approvedCell = array_values(array_filter($masters, static fn (array $cell): bool => $cell['status'] === DesignImageStatus::APPROVED->value))[0] ?? null;
         $approved = null;
         $reviewed = false;
@@ -561,14 +730,15 @@ final class ModelSheetService implements QueuedImageService, QueuedStageService
 
         return [
             'set' => [
-                'id' => (string) $set->id,
+                'id' => $preview ? null : (string) $set->id,
+                'preview' => $preview,
                 'active' => $active !== null,
                 'design_stage_id' => (string) ($set->input_json['design_stage_id'] ?? ''),
                 'phase_revision' => (int) ($set->input_json['qa_phase_revision'] ?? $set->input_json['design_phase_revision'] ?? $set->input_json['phase_revision'] ?? 0),
                 'prompt_source' => $moto ? 'design' : 'qa',
                 'current_design' => ($set->input_json['design_stage_id'] ?? null) === $design['stage_id'],
                 'compatible_error' => $this->sets->compatibilityError($snapshot),
-                'blocking' => $this->sets->blockingNow($set),
+                'blocking' => $blocking,
             ],
             'master' => [
                 'draft' => $moto ? '' : ModelSheetFacts::preview((array) ($snapshot['facts'] ?? [])),
@@ -576,7 +746,7 @@ final class ModelSheetService implements QueuedImageService, QueuedStageService
                 'layout_guide' => ($snapshot['layout_guide'] ?? false) === true,
                 'views' => array_values((array) $snapshot['views']),
             ],
-            'qa' => $active === null ? null : ($moto ? self::designPromptState($active, $this->sets->blockingNow($active)) : $this->qaState($projectId, $active)),
+            'qa' => $active === null ? null : ($moto ? self::designPromptState($active, $blocking) : $this->qaState($projectId, $active)),
             'masters' => $masters,
             'approved' => $approved,
             'complete' => $approved !== null && $approved['problem'] === null,

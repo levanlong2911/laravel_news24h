@@ -30,11 +30,11 @@
         $pinnedShown = $shown !== null && $shown['text_approved'] && $refs->isNotEmpty();
         $pinnedRows = $refs->keyBy('request.id');
         $gridRows = collect($shown['images'] ?? [])->map(fn (array $row): array => $pinnedShown && $pinnedRows->has($row['request']['id'])
-            ? ['prompt' => $row['prompt'], 'sha256' => $row['sha256']] + $pinnedRows->get($row['request']['id'])
+            ? ['prompt' => $row['prompt'], 'sha256' => $row['sha256'], 'source_hash' => $row['source_hash']] + $pinnedRows->get($row['request']['id'])
             : $row + ['cells' => $shown['cells'][$row['request']['id']] ?? [], 'chosen' => null, 'problem' => null, 'can_render' => false]);
         $renderable = $shown !== null && $shown['renderable'] && ! $media['error'] && $media['default'] !== null;
         $moto = ($step['workflow'] ?? null) === \App\Video\Moto\MotoContract::WORKFLOW;
-        $film = in_array($check['format'] ?? null, [\App\Video\Moto\MotoContract::LOCATIONS_FORMAT_V5, \App\Video\Moto\MotoContract::LOCATIONS_FORMAT_V6], true);
+        $film = \App\Video\Moto\MotoContract::isFilmLocations($check['format'] ?? null);
         $kinds = $moto
             ? ['location' => 'địa điểm', 'interior' => 'không gian trong nhà', 'exterior' => 'khu ngoài trời']
             : ['location' => 'địa điểm ngoài tàu', 'interior' => 'phòng nội thất', 'exterior' => 'khu ngoài trời trên tàu'];
@@ -61,6 +61,8 @@
             \App\Video\Moto\MotoLocationImagePlan::SOURCE_UNUSABLE => 'Ảnh chuẩn không dùng được',
             \App\Video\Moto\MotoLocationImagePlan::UNPLACED => 'Không thuộc địa điểm nào',
         ];
+        $layout = $shown['layout'] ?? null;
+        $candidateUrls = $planCells->flatMap(static fn (array $cell): array => collect($cell['candidates'])->map(static fn ($candidate): array => ['id' => $candidate['id'], 'url' => $candidate['url'], 'code' => $cell['image_code']])->all())->keyBy('id');
     @endphp
 
     <div class="va-page">
@@ -72,7 +74,7 @@
                     ? 'Phase 5 — thiết kế bối cảnh từng địa điểm và các ảnh bối cảnh của từng lần dùng, lập từ kịch bản đã duyệt; mỗi ảnh bối cảnh dựng riêng từ prompt, không ảnh nguồn'
                     : 'Phase 5 — địa điểm ngoài tàu, phòng nội thất theo trạng thái thi công và khu ngoài trời trên tàu, lập từ kịch bản đã duyệt; mỗi ảnh bối cảnh dựng riêng từ prompt, không ảnh nguồn') }}</p>
             <p style="margin:0;color:var(--vp-dim)">
-                {{ in_array($step['format'] ?? null, [\App\Video\Moto\MotoContract::LOCATIONS_FORMAT_V5, \App\Video\Moto\MotoContract::LOCATIONS_FORMAT_V6], true) ? 'Nguồn: kịch bản đã duyệt' : 'Nguồn: kịch bản đã duyệt và bản thiết kế mà kịch bản đã ghim' }}
+                {{ \App\Video\Moto\MotoContract::isFilmLocations($step['format'] ?? null) ? 'Nguồn: kịch bản đã duyệt' : 'Nguồn: kịch bản đã duyệt và bản thiết kế mà kịch bản đã ghim' }}
                 @if($step['prompt'] !== null) &middot; {{ $step['prompt'] }} &middot; {{ $step['model'] }} (effort mặc định {{ $step['effort'] }}) @endif
             </p>
         </div>
@@ -100,18 +102,17 @@
                     @csrf
                     <button class="vp-btn sm dg">Reset lượt bị kẹt</button>
                 </form>
-            @elseif($step['can_run'] || $step['can_rewrite'])
+            @elseif($step['can_run'])
                 <form method="POST" action="{{ route('video-projects.locations-write', $id) }}" id="locationsWriteForm" data-modal="confirmLocationsWrite" data-ajax-whole onsubmit="return vpLockForm(this)">
                     @csrf
                     <input type="hidden" name="operation_id" value="{{ $step['operation_id'] }}">
-                    @if($step['can_rewrite'])<input type="hidden" name="rewrite" value="1">@endif
                 </form>
                 <select class="ctl" name="effort" form="locationsWriteForm" title="Effort của riêng lượt này">
                     @foreach($step['efforts'] as $effort)
                         <option value="{{ $effort }}" @selected($effort === $step['effort'])>effort {{ $effort }}{{ $effort === $step['effort'] ? ' (mặc định)' : '' }}</option>
                     @endforeach
                 </select>
-                <button type="button" class="vp-btn sm pri" data-toggle="modal" data-target="#confirmLocationsWrite" data-busy="Đang tạo…">{{ $step['can_rewrite'] ? 'Tạo lại địa điểm và bối cảnh' : 'Tạo địa điểm và bối cảnh' }}</button>
+                <button type="button" class="vp-btn sm pri" data-toggle="modal" data-target="#confirmLocationsWrite" data-busy="Đang tạo…">Tạo địa điểm và bối cảnh</button>
                 @include('modal.confirm_action', [
                     'id' => 'confirmLocationsWrite',
                     'form' => 'locationsWriteForm',
@@ -293,12 +294,21 @@
                                             <em>{{ $fit['footprint'] }} · trên đầu {{ $fit['overhead'] }} · thông thủy {{ $fit['clear_height_m']['value'] ?? '—' }} ({{ $fit['clear_height_m']['basis'] }})</em><br>
                                             {{ $fit['basis'] }}@else — @endif</td>
                                         <td>@if($film)<em>{{ count((array) $location['set_design']['objects']) }} vật thể</em>@elseif(isset($location['set_design'])){{ count((array) $location['set_design']['architecture']) }} thành phần kiến trúc<br><em>{{ count((array) $location['set_design']['objects']) }} vật thể</em>@else{{ implode(', ', (array) ($location['surfaces'] ?? [])) }}@if(($location['fixed_equipment'] ?? []) !== [])<br><em>{{ implode(', ', (array) $location['fixed_equipment']) }}</em>@endif @endif</td>
-                                        <td>@foreach((array) ($location['assumptions'] ?? []) as $assumption){{ $assumption['subject'] }}: {{ $assumption['value'] }} — {{ $assumption['reason'] }}<br>@endforeach</td>
+                                        <td>@foreach((array) ($location['assumptions'] ?? []) as $assumption){{ is_string($assumption) ? $assumption : $assumption['subject'].': '.$assumption['value'].' — '.$assumption['reason'] }}<br>@endforeach</td>
                                     </tr>
                                 @endforeach
                             </tbody>
                         </table>
                     </div>
+                @endif
+
+                @if($layout !== null)
+                    @include('video-projects.partials.location-layout', ['set' => [
+                        'stage_id' => $shown['id'], 'revision' => $shown['revision'], 'content_hash' => $shown['content_hash'], 'prompts_hash' => $shown['images_hash'],
+                        'version' => $step['selection']['version'], 'in_use' => $shown['text_approved'], 'usable' => $shown['renderable'],
+                    ]])
+                @elseif($film && $plan !== null)
+                    <div class="va-lbl" style="font-weight:400;color:var(--vp-dim)">Bộ này theo định dạng {{ $check['format'] }}, không có mặt bằng số: chữ và ảnh cũ vẫn xem và dùng như trước. Muốn dựng mặt bằng 3D đầy đủ cần tạo một bộ {{ \App\Video\Moto\MotoContract::LOCATIONS_FORMAT_V8 }}.</div>
                 @endif
 
                 @if(($plan['connections'] ?? []) !== [])
@@ -378,6 +388,7 @@
                                 $cards = collect($row['cells'])->flatMap(fn ($cell) => collect($cell['candidates'])->map(fn ($candidate) => ['cell' => $cell, 'candidate' => $candidate]))->values();
                                 $pending = collect($row['cells'])->where('candidates', []);
                                 $planRow = $planRows->get($key);
+                                $pair = ($planRow['role'] ?? null) === \App\Video\Moto\MotoLocationImagePlan::VARIANT && $planRow['source'] !== null ? $candidateUrls->get($planRow['source']['artifact_id']) : null;
                                 $rowModels = $planRow === null || $planRow['role'] === null ? $media['models'] : array_values(array_filter($media['models'], fn (array $entry): bool => in_array($entry['id'], $media['roles'][$planRow['role']] ?? [], true)));
                                 $rowDefault = collect($rowModels)->firstWhere('id', $media['default']['id'] ?? null) ?? ($rowModels[0] ?? null);
                                 $roleNote = $planRow === null || $planRow['role'] === null ? '' : ($planRow['role'] === $planStandard ? ' Ảnh chuẩn: dựng từ prompt của chính ảnh nền này, không ảnh nguồn.' : ' Biến thể: gửi kèm file ảnh đang dùng của ảnh chuẩn '.($planRow['source']['plate'] ?? '').'.');
@@ -411,12 +422,14 @@
                                     @endif
                                     <div class="ve-key"><b>Nguồn:</b> {{ $sourceTypes[$source['type']] }} {{ $source['id'] }}{{ $source['reason'] !== null ? ' — '.$source['reason'] : '' }}@foreach($source['evidence'] as $evidence) · {{ $quoteOf($evidence) }}@endforeach</div>
                                     <div class="ve-key"><b>Không gian · trạng thái:</b> {{ $request['location']['name'] ?? $request['name'] }} · {{ $request['kind'] }} {{ $source['id'] }}{{ $request['state'] !== null ? ' · '.$request['state'] : '' }}{{ $request['condition'] !== [] ? ' · tình trạng: '.implode('; ', array_column($request['condition'], 'text')) : '' }}</div>
-                                    <div class="ve-key"><b>Beat · phần:</b> {{ collect($request['parts'])->map(fn ($part) => $part['beat'].($part['tour_stop'] === null ? '' : ' #'.$part['tour_stop']).' '.$part['part'].(isset($part['sequence']) ? ' (thứ tự '.$part['sequence'].', vùng '.$part['zone'].')' : ''))->implode(' · ') }}</div>
+                                    @if($layout === null)<div class="ve-key"><b>Beat · phần:</b> {{ collect($request['parts'])->map(fn ($part) => $part['beat'].($part['tour_stop'] === null ? '' : ' #'.$part['tour_stop']).' '.$part['part'].(isset($part['sequence']) ? ' (thứ tự '.$part['sequence'].', vùng '.$part['zone'].')' : ''))->implode(' · ') }}</div>@endif
                                     <div class="ve-key"><b>Dùng chung / tách:</b> {{ $request['sharing'] }}</div>
                                     @if(isset($request['view']))
                                         @php $plateView = $request['view']; @endphp
+                                        @if($layout === null)
                                         <div class="ve-key"><b>Bố cục:</b> {{ $plateView['composition'] ?: '—' }}</div>
                                         <div class="ve-key"><b>Camera:</b> {{ $plateView['camera'] ?: '—' }}</div>
+                                        @endif
                                         <div class="ve-key"><b>Điều kiện:</b> buổi {{ $plateView['time_of_day'] ?: '—' }} · ánh sáng {{ $plateView['lighting'] ?: '—' }} · thời tiết {{ $plateView['weather'] ?: '—' }} · khí quyển {{ $plateView['atmosphere'] ?: '—' }} · mặt đất {{ $plateView['ground'] }}</div>
                                         <div class="ve-key"><b>Trong khung:</b> {{ collect($request['objects'])->map(fn (array $object): string => $object['id'].' '.$object['name'].' — '.$object['position'].' · '.$object['condition'].' · '.($object['present'] ? 'có mặt' : 'không có mặt').($object['changed'] ? ' (khác trạng thái chuẩn)' : ''))->implode('; ') ?: '—' }}</div>
                                         <div class="ve-key"><b>Trạng thái bối cảnh:</b> {{ $plateView['set_state']['name'] ?: '—' }}{{ $plateView['set_state']['changes'] === [] ? ' · không đổi gì so với thiết kế chung' : ' · '.collect($plateView['set_state']['changes'])->map(fn (array $change): string => $change['ref'].': '.implode(', ', array_filter([$change['zone'], $change['position'], $change['condition']], fn (string $text): bool => $text !== '')).' · '.($change['present'] ? 'có mặt' : 'không có mặt'))->implode('; ') }}</div>
@@ -472,12 +485,14 @@
                                         <div class="ve-locked" style="color:var(--vp-red)">Render đang khoá — danh sách model lỗi cấu hình.</div>
                                     @elseif(! $renderable)
                                         <div class="ve-locked">{{ $shown['source_problem'] ?? 'Bộ này chưa đạt RULE — không render.' }}</div>
+                                    @elseif($shown['held'] !== null)
+                                        <div class="ve-locked">{{ $shown['held'] }} <a href="#locationsLayout">Tới phần mặt bằng ↑</a></div>
                                     @elseif($request['blocked'])
                                         <div class="ve-locked" style="color:var(--vp-red)">Bối cảnh còn xung đột kịch bản / thiết kế — không render.</div>
                                     @elseif($planRow !== null && $planRow['plan_problem'] !== null)
                                         <div class="ve-locked" id="locHold_{{ $key }}" data-ajax-part>{{ $planRow['plan_problem'] }}</div>
                                     @elseif($rowDefault === null)
-                                        <div class="ve-locked" style="color:var(--vp-red)">Không có model nào trong danh sách của Phase 5 khai năng lực {{ $planRow['capability'] ?? '' }} cho {{ ($planRow['role'] ?? null) === $planStandard ? 'ảnh chuẩn' : 'biến thể' }} — không render được; hệ thống không tự đổi model.</div>
+                                        <div class="ve-locked" style="color:var(--vp-red)">Không có model nào trong danh sách của Phase 5 khai năng lực {{ $planRow['capability'] ?? '' }} cho {{ ($planRow['role'] ?? null) === $planStandard ? 'ảnh chuẩn' : 'biến thể' }}{{ $media['unframed'] === [] ? '' : ' và có khổ '.$media['plate'].' của khung nền (không có khổ này: '.implode(', ', $media['unframed']).')' }} — không render được; hệ thống không tự đổi model.</div>
                                     @else
                                         <form method="POST" action="{{ route('video-projects.locations-render', $id) }}" id="{{ $form }}" data-modal="{{ $modal }}" data-ajax-part onsubmit="return vpLockForm(this)" hidden>
                                             @csrf
@@ -486,8 +501,10 @@
                                             <input type="hidden" name="content_hash" value="{{ $shown['content_hash'] }}">
                                             <input type="hidden" name="prompts_hash" value="{{ $shown['images_hash'] }}">
                                             <input type="hidden" name="prompt_sha256" value="{{ $row['sha256'] }}">
+                                            <input type="hidden" name="source_hash" value="{{ $row['source_hash'] }}">
                                             <input type="hidden" name="selection_version" value="{{ $step['selection']['version'] }}">
                                             <input type="hidden" name="operation_id" value="{{ \Illuminate\Support\Str::uuid() }}">
+                                            @if($shown['environment_hash'] !== null)<input type="hidden" name="environment_hash" value="{{ $shown['environment_hash'] }}">@endif
                                         </form>
                                         @php
                                             $pinnedNote = $step['pinned'] === null ? ' Lần render đầu tiên dùng bộ rev '.$shown['revision'].' làm bộ bối cảnh.' : ($step['pinned']['id'] !== $shown['id'] ? ' Bộ đang dùng là rev '.$step['pinned']['revision'].'; render ở đây chuyển sang dùng rev '.$shown['revision'].', ảnh đã duyệt của rev '.$step['pinned']['revision'].' không dùng nữa.' : '');
@@ -501,6 +518,7 @@
                                                                 @selected($entry['id'] === $rowDefault['id'])>{{ $entry['label'] }}{{ $entry['pricing'] === 'unpriced' ? ' · chưa định giá' : '' }}</option>
                                                     @endforeach
                                                 </select>
+                                                @if($media['unframed'] !== [])<div class="ve-locked">Không chọn được vì không có khổ {{ $media['plate'] }} của khung nền: {{ implode(', ', $media['unframed']) }}.</div>@endif
                                             </div>
                                             @foreach($rowModels as $entry)
                                                 @php
@@ -511,6 +529,7 @@
                                                      data-provider="{{ $entry['provider'] }}" data-label="{{ $entry['label'] }}"
                                                      data-default-size="{{ $controls['default_size'] ?? '' }}"
                                                      data-default-quality="{{ $controls['default_quality'] ?? '' }}"
+                                                     data-size-note="{{ $media['plate'] === null ? '' : '. Con số chỉ tính theo chất lượng, chưa tính theo khổ ảnh.' }}"
                                                      @unless($active) hidden @endunless>
                                                     @if($entry['provider'] === 'openai')
                                                         <div class="va-field">
@@ -571,6 +590,12 @@
                                                     @endunless
                                                 </div>
                                             @endforeach
+                                            @if($layout !== null && ($planRow['role'] ?? null) === \App\Video\Moto\MotoLocationImagePlan::VARIANT)
+                                                <div class="va-field" style="grid-column:1/-1">
+                                                    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="guide" value="1" form="{{ $form }}" @disabled($media['guide_problem'] !== null)> Gửi kèm ảnh góc máy 3D làm ảnh 2 (thử nghiệm)</label>
+                                                    <div class="ve-locked">{{ $media['guide_problem'] ?? 'Ảnh 1 là ảnh chuẩn giữ nhận diện, ảnh 2 vẽ từ camera '.$key.' của mặt bằng đã duyệt. Chưa có ảnh góc máy hoặc model chưa được chứng minh thì lượt render bị từ chối trước khi gửi, không tự bỏ ảnh 2.' }}</div>
+                                                </div>
+                                            @endif
                                         </div>
                                         <div class="va-foot" style="padding-left:0;padding-right:0">
                                             <button type="button" class="vp-btn pri" data-toggle="modal" data-target="#{{ $modal }}" data-busy="Đang render…">Render Plate</button>
@@ -591,8 +616,15 @@
                                     @if($cards->isEmpty() && $pending->isEmpty())
                                         <div class="ve-empty">Chưa có ảnh nào cho bối cảnh này.</div>
                                     @endif
-                                    @if($cards->isNotEmpty())
+                                    @if($cards->isNotEmpty() || $pair !== null)
                                         <div class="va-cands">
+                                            @if($pair !== null)
+                                                <div class="va-cand vl-pair">
+                                                    <img src="{{ $pair['url'] }}" alt="Ảnh chuẩn {{ $planRow['source']['plate'] }}" loading="lazy">
+                                                    <div class="cap"><span>{{ $planRow['source']['plate'] }}</span><span class="act"><b class="mute">Ảnh chuẩn để so</b></span></div>
+                                                    <div class="meta"><span>{{ $pair['code'] }}</span></div>
+                                                </div>
+                                            @endif
                                             @foreach($cards as $card)
                                                 @php
                                                     $cell = $card['cell'];
@@ -616,6 +648,10 @@
                                                                     @csrf
                                                                     <input type="hidden" name="request_id" value="{{ $key }}">
                                                                     <input type="hidden" name="artifact_id" value="{{ $candidate['id'] }}">
+                                                                    <input type="hidden" name="stage_id" value="{{ $shown['id'] }}">
+                                                                    <input type="hidden" name="content_hash" value="{{ $shown['content_hash'] }}">
+                                                                    <input type="hidden" name="expected_artifact_id" value="{{ $row['chosen']['artifact_id'] ?? '' }}">
+                                                                    <input type="hidden" name="expected_source_hash" value="{{ $row['source_hash'] }}">
                                                                     <button class="vp-btn ok sm">✓ Duyệt</button>
                                                                 </form>
                                                             @endif
@@ -637,7 +673,7 @@
                                     @endif
 
                                     @foreach($pending as $cell)
-                                        @php($imageTask = \App\Services\Video\ImageRenderQueue::taskFor((string) $cell['id']))
+                                        @php($imageTask = $cell['task'])
                                         <div class="va-cell" style="padding-left:0;padding-right:0">
                                             <span class="code">{{ $cell['image_code'] }}</span>
                                             <span class="va-tag {{ $cell['status_tone'] }}">{{ $cell['status_label'] }}</span>
@@ -743,6 +779,8 @@
                 if (off.length) {
                     text += ' ⚠ Lệch mặc định: ' + off.join(' và ')
                         + '. Con số trên chỉ tính theo chất lượng — khổ lớn hơn sẽ đắt hơn.';
+                } else {
+                    text += group.getAttribute('data-size-note') || '';
                 }
 
                 box.textContent = text + note;

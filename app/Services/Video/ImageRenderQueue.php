@@ -23,6 +23,10 @@ final class ImageRenderQueue
 
     public const SENDING = 'sending';
 
+    public const EXPIRED = 'expired';
+
+    public const NOT_QUEUED = 'Chưa đưa vào hàng đợi, không render: ';
+
     /** @var array<string, class-string<QueuedImageService>> the cell renders a worker may send, each with the service that checks its source and sends it */
     public const STEPS = [
         'model_sheet' => ModelSheetService::class,
@@ -56,7 +60,7 @@ final class ImageRenderQueue
 
             if ($answer === null) {
                 $problem = $this->submit($step, (string) $image->id, $requester);
-                $answer = $problem === null ? [$image->fresh() ?? $image, 'queued'] : [null, 'Chưa đưa vào hàng đợi, không render: '.$problem];
+                $answer = $problem === null ? [$image->fresh() ?? $image, 'queued'] : [null, self::NOT_QUEUED.$problem];
             }
 
             $answer[0] === null ? DB::rollBack() : DB::commit();
@@ -122,7 +126,7 @@ final class ImageRenderQueue
             $problem = RetiredWorkflow::problemOf((string) $image->project_id) ?? $service->checkQueued($image);
 
             if ($problem !== null) {
-                $this->images->refuse($imageId, $problem);
+                $this->images->refuseQueued($imageId, $token, $problem);
 
                 return [null, $problem];
             }
@@ -136,7 +140,6 @@ final class ImageRenderQueue
                 return $this->wait($image, $token, $provider, $model, null, $cooldown, 'cooldown', '');
             }
 
-            $this->markSent($imageId, $token);
             [$done, $reason, $refusal] = $service->sendQueued($image);
             $limit = $reason === 'failed' && is_array($refusal) ? ProviderRateLimit::ofImage($provider, $refusal) : null;
 
@@ -148,7 +151,7 @@ final class ImageRenderQueue
 
             if (($limit['kind'] ?? null) === ProviderRateLimit::QUOTA) {
                 $message = 'Hết hạn mức hoặc tín dụng tài khoản '.$provider.' — cần người can thiệp, không tự thử lại: '.($refusal['message'] ?? '');
-                VideoDesignImage::query()->whereKey($imageId)->where('status', DesignImageStatus::FAILED->value)->update(['render_error' => Str::limit($message, 1000)]);
+                $this->images->refuseQueued($imageId, $token, Str::limit($message, 1000));
 
                 return [null, $message];
             }
@@ -171,7 +174,12 @@ final class ImageRenderQueue
             $queue = (array) ($image?->render_queue ?? []);
 
             if ($image !== null && ($queue['token'] ?? null) === $token) {
-                $image->forceFill(['render_queue' => ['token' => null, 'state' => 'done', 'ended_at' => time()] + $queue])->save();
+                $state = match (true) {
+                    ! is_int($queue['sent_at'] ?? null) => 'not_sent',
+                    is_int($queue['unanswered_at'] ?? null) => 'unknown',
+                    default => 'done',
+                };
+                $image->forceFill(['render_queue' => ['token' => null, 'state' => $state, 'ended_at' => time()] + $queue])->save();
             }
         });
     }
@@ -249,18 +257,6 @@ final class ImageRenderQueue
         });
     }
 
-    private function markSent(string $imageId, string $token): void
-    {
-        DB::transaction(function () use ($imageId, $token): void {
-            $image = VideoDesignImage::query()->lockForUpdate()->find($imageId);
-            $queue = (array) ($image?->render_queue ?? []);
-
-            if ($image !== null && ($queue['token'] ?? null) === $token) {
-                $image->forceFill(['render_queue' => ['sent_at' => time()] + $queue])->save();
-            }
-        });
-    }
-
     /** @return ?array{kind: string, id: string, status: string, requested_by: ?string, queued_at: ?string, started_at: ?string, retry_at: ?int} the render of a cell while its job waits or a worker sends it, null for every other cell */
     public static function taskOf(VideoDesignImage $image): ?array
     {
@@ -285,15 +281,7 @@ final class ImageRenderQueue
         ];
     }
 
-    /** @return ?array<string, mixed> taskOf() of the cell with this id */
-    public static function taskFor(string $imageId): ?array
-    {
-        $image = VideoDesignImage::query()->find($imageId, ['id', 'status', 'claimed_at', 'render_queue']);
-
-        return $image === null ? null : self::taskOf($image);
-    }
-
-    private static function busy(VideoDesignImage $image): bool
+    public static function busy(VideoDesignImage $image): bool
     {
         $queue = (array) ($image->render_queue ?? []);
 
@@ -303,9 +291,28 @@ final class ImageRenderQueue
 
         return match ($queue['state'] ?? null) {
             self::WAITING => true,
-            self::SENDING => (int) ($queue['sending_at'] ?? 0) + self::jobSeconds() > time(),
+            self::SENDING => self::sendingLive($queue),
             default => false,
         };
+    }
+
+    public static function ownsActiveJob(VideoDesignImage $image, string $token): bool
+    {
+        $queue = (array) ($image->render_queue ?? []);
+
+        return ($queue['token'] ?? null) === $token && ($queue['state'] ?? null) === self::SENDING && self::sendingLive($queue);
+    }
+
+    public static function takenOver(VideoDesignImage $image): ?array
+    {
+        $queue = (array) ($image->render_queue ?? []);
+
+        return is_string($queue['token'] ?? null) && ! self::busy($image) ? ['token' => null, 'state' => self::EXPIRED, 'ended_at' => time()] + $queue : null;
+    }
+
+    private static function sendingLive(array $queue): bool
+    {
+        return is_int($queue['sending_at'] ?? null) && $queue['sending_at'] + self::jobSeconds() > time();
     }
 
     /** @param array<string, mixed> $queue what the new token waits with: the step, who sent it, and any rate-limit wait so far */
@@ -353,16 +360,15 @@ final class ImageRenderQueue
 
         if (time() + $delay > $firstAt + $maxWait) {
             $message = "{$provider} vẫn giới hạn tốc độ sau {$attempt} lần chờ — hết thời hạn chờ ".intdiv($maxWait, 60).' phút, không gửi lại. Bấm render lại sau.'.($detail === '' ? '' : ' '.$detail);
-            $this->images->refuse((string) $image->id, Str::limit($message, 1000));
+            $this->images->refuseQueued((string) $image->id, $token, Str::limit($message, 1000));
 
             return [null, $message];
         }
 
         $queued = DB::transaction(function () use ($image, $token, $queue, $attempt, $firstAt, $delay, $reason, $detail): bool {
             $locked = VideoDesignImage::query()->lockForUpdate()->find($image->id);
-            $current = (array) ($locked?->render_queue ?? []);
 
-            if ($locked === null || ($current['token'] ?? null) !== $token || ! in_array($locked->status, DesignImageStatus::enqueueableValues(), true)) {
+            if ($locked === null || ! self::ownsActiveJob($locked, $token) || ! in_array($locked->status, DesignImageStatus::enqueueableValues(), true)) {
                 return false;
             }
 

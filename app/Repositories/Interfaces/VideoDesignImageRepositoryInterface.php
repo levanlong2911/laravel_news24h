@@ -28,12 +28,6 @@ interface VideoDesignImageRepositoryInterface extends RepositoryInterface
     public function findForProjectOfType(string $projectId, string $imageType, ?string $imageId): ?VideoDesignImage;
 
     /**
-     * @param  ?string  $imageId  null still runs the lookup (id is null)
-     * @return ?VideoDesignImage the image, of any project
-     */
-    public function findImage(?string $imageId): ?VideoDesignImage;
-
-    /**
      * @param  string  $imageId
      * @return ?VideoDesignImage the image, of any project, with its selected artifact eager loaded
      */
@@ -203,7 +197,7 @@ interface VideoDesignImageRepositoryInterface extends RepositoryInterface
     /**
      * @param  string  $projectId
      * @param  array<int, string>|Collection<int, string>  $imageIds
-     * @return Collection<int, VideoDesignImage> id, project_id, image_type, status, environment_key and prompt_spec_json of the images of the project with these ids
+     * @return Collection<int, VideoDesignImage> id, project_id, image_type, status, environment_key, prompt_spec_json and prompt_sha256 of the images of the project with these ids
      */
     public function findPlateImagesByIds(string $projectId, array|Collection $imageIds): Collection;
 
@@ -251,4 +245,41 @@ interface VideoDesignImageRepositoryInterface extends RepositoryInterface
      * @return Collection<int, VideoDesignImage> the approved model sheet masters of the project made from that design that select a file
      */
     public function findApprovedSelectedModelSheetMasters(string $projectId, string $designStageId): Collection;
+
+    /**
+     * @param  list<string>  $setIds
+     * @param  list<string>  $locationStageIds
+     * @return Collection<string, VideoDesignImage> the approved model sheet masters of the project, the masters rendered for these sets and the Phase 5 images rendered for these location stages, by id, newest first
+     */
+    public function findAnchorImages(string $projectId, array $setIds, array $locationStageIds = []): Collection;
+
+    /**
+     * @param  list<string>  $stageIds  prompt_spec_json.locations_stage_id
+     * @return Collection<int, VideoDesignImage> the Phase 5 images of the project rendered for these location stages, oldest first, without their artifacts
+     */
+    public function findLocationImagesForStages(string $projectId, array $stageIds): Collection;
+
+    /**
+     * @param  string  $operationId
+     * @return ?VideoDesignImage the Phase 5 image of the project that accepted this render operation, told by its operation history (metadata_json.location_render_operations) or, for an image made before that history was kept, by the operation its spec names; without its spec
+     */
+    public function findLocationImageByOperation(string $projectId, string $operationId): ?VideoDesignImage;
+
+    /**
+     * @return ?VideoDesignImage the image of the project and type, locked for the running transaction
+     */
+    public function lockForProjectOfType(string $projectId, string $imageType, string $imageId): ?VideoDesignImage;
+
+    /**
+     * @param  VideoDesignImage  $image  a row the running transaction holds
+     * @param  array<string, mixed>  $metadata
+     */
+    public function saveLockedMetadata(VideoDesignImage $image, array $metadata): void;
+
+    public function pluckImageCodesLike(string $projectId, string $pattern): Collection;
+
+    /**
+     * @return Collection<int, VideoDesignImage> the model sheet masters of the project rendered for the set, newest first, with their artifacts oldest first
+     */
+    public function findModelSheetMastersOfSet(string $projectId, string $setId): Collection;
 }

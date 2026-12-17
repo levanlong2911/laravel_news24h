@@ -511,7 +511,7 @@ final class MotoCharacterReferenceService implements QueuedImageService
             return [null, $problem];
         }
 
-        return array_slice($this->sendQueued($image), 0, 2);
+        return array_slice($this->sent(app(DesignImageDirectRenderer::class)->renderNow((string) $image->id)), 0, 2);
     }
 
     public function checkQueued(VideoDesignImage $image): ?string
@@ -547,7 +547,12 @@ final class MotoCharacterReferenceService implements QueuedImageService
 
     public function sendQueued(VideoDesignImage $image): array
     {
-        [$done, $reason, $refusal] = app(DesignImageDirectRenderer::class)->renderNow((string) $image->id);
+        return $this->sent(app(DesignImageDirectRenderer::class)->renderQueued($image));
+    }
+
+    private function sent(array $result): array
+    {
+        [$done, $reason, $refusal] = $result;
 
         if ($reason !== 'rendered' || $done === null || ! SheetCropService::cutsByLines((array) ($done->prompt_spec_json['layout'] ?? []))) {
             return [$done, $reason, $refusal];

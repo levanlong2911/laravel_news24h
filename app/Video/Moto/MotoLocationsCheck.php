@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Video\Moto;
 
+use App\Video\Moto3D\MotoEnvironmentBuilder;
+
 final class MotoLocationsCheck
 {
     public const VERSION = 'moto-locations-check-v7';
@@ -12,6 +14,12 @@ final class MotoLocationsCheck
     public const FILM_VERSION = 'moto-locations-check-v8';
 
     public const COMPACT_VERSION = 'moto-locations-check-v9';
+
+    /** @var string the check of the floor plans of moto-locations-v7: every rule of the film check, and the geometry MotoEnvironmentBuilder::problems() finds — a problem that keeps the plan from being built or seen as stated is a requirement, the rest is shown */
+    public const LAYOUT_VERSION = 'moto-locations-check-v10';
+
+    /** @var string the check of the floor plans of moto-locations-v8: that of LAYOUT_VERSION, with no camera to judge */
+    public const SOURCE_VERSION = 'moto-locations-check-v11';
 
     /** @var string the numbers a place and its subjects state agree */
     public const FITS = 'fits';
@@ -41,7 +49,7 @@ final class MotoLocationsCheck
      */
     public static function evaluate(?array $response, array $context, array $schema): array
     {
-        if (in_array($context['format'] ?? null, [MotoContract::LOCATIONS_FORMAT_V5, MotoContract::LOCATIONS_FORMAT_V6], true)) {
+        if (MotoContract::isFilmLocations($context['format'] ?? null)) {
             return ['format' => $context['format']] + self::film($response, $context, $schema);
         }
 
@@ -175,7 +183,8 @@ final class MotoLocationsCheck
     private static function film(?array $response, array $context, array $schema): array
     {
         $format = (string) $context['format'];
-        $version = $format === MotoContract::LOCATIONS_FORMAT_V6 ? self::COMPACT_VERSION : self::FILM_VERSION;
+        $family = MotoContract::locationFamily($format);
+        $version = $format === MotoContract::LOCATIONS_FORMAT_V8 ? self::SOURCE_VERSION : (['compact' => self::COMPACT_VERSION, 'layout' => self::LAYOUT_VERSION][$family] ?? self::FILM_VERSION);
         if ($response === null) {
             return self::result(self::UNSCORED, null, 'Phản hồi không đọc được JSON.', version: $version);
         }
@@ -196,13 +205,43 @@ final class MotoLocationsCheck
         }
 
         try {
-            $data = $format === MotoContract::LOCATIONS_FORMAT_V6 ? MotoLocationPlanner::compactData($response['data']) : $response['data'];
+            $data = MotoLocationPlanner::read($response, $context['frame'] ?? null);
         } catch (\InvalidArgumentException $e) {
             return self::result(self::FAIL, $status, null, [$e->getMessage()], version: $version);
         }
         $issues = self::filmIssues((array) $data, array_values(array_map('strval', array_column((array) ($context['beats'] ?? []), 'id'))));
+        $warnings = [];
 
-        return self::result($issues === [] ? self::PASS : self::FAIL, $status, null, [], $issues, [], $version);
+        if ($family === 'layout') {
+            [$layout, $warnings] = self::layoutIssues((array) $data, (array) ($context['frame'] ?? MotoLocationPlanner::FRAME));
+            $issues = [...$issues, ...$layout];
+        }
+
+        return self::result($issues === [] ? self::PASS : self::FAIL, $status, null, [], $issues, $warnings, $version);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data  MotoLocationPlanner::layoutData()
+     * @param  array{plate: string, delivery: string}  $frame
+     * @return array{0: list<Finding>, 1: list<string>} what keeps a place or a background from being built or seen as stated, and what only deserves a look, as the builder of the environment reads the numbers
+     */
+    private static function layoutIssues(array $data, array $frame): array
+    {
+        [$issues, $warnings] = [[], []];
+
+        foreach ($data['locations'] as $place) {
+            $backgrounds = array_values(array_filter($data['backgrounds'], static fn (array $background): bool => $background['location'] === $place['id']));
+
+            foreach (MotoEnvironmentBuilder::problems($place, $backgrounds, $frame) as $problem) {
+                if ($problem['blocking']) {
+                    $issues[] = Finding::requirement("MotoLocationsCheck.layout.{$problem['code']}", $problem['message']);
+                } else {
+                    $warnings[] = $problem['message'];
+                }
+            }
+        }
+
+        return [$issues, $warnings];
     }
 
     /**

@@ -297,4 +297,10 @@ interface VideoRenderRepositoryInterface extends RepositoryInterface
      * @return Collection<int, mixed> the ids of the 3D motion reference videos that have not ended and whose lease ran out, or that never took a lease and were made before $queuedBefore, oldest first
      */
     public function findStaleMotionReferenceIds(DateTimeImmutable $now, DateTimeImmutable $queuedBefore, int $limit): Collection;
+
+    /**
+     * @param  string  $renderKind
+     * @return Collection<int, VideoRender> every provider and model that has succeeded at least once at that kind of render, one row each
+     */
+    public function findSucceededModelsOfKind(string $renderKind): Collection;
 }

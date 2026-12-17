@@ -63,9 +63,11 @@ use App\Repositories\Interfaces\VideoSessionEventRepositoryInterface;
 use App\Repositories\Interfaces\VideoSessionRepositoryInterface;
 use App\Repositories\Interfaces\VideoShotRepositoryInterface;
 use App\Repositories\Eloquent\Video3DBatchRepository;
+use App\Repositories\Eloquent\Video3DEnvironmentRepository;
 use App\Repositories\Eloquent\Video3DModelRepository;
 use App\Repositories\Eloquent\Video3DShotPlanRepository;
 use App\Repositories\Interfaces\Video3DBatchRepositoryInterface;
+use App\Repositories\Interfaces\Video3DEnvironmentRepositoryInterface;
 use App\Repositories\Interfaces\Video3DModelRepositoryInterface;
 use App\Repositories\Interfaces\Video3DShotPlanRepositoryInterface;
 use Illuminate\Support\ServiceProvider;
@@ -197,6 +199,10 @@ class RepositoryServiceProvider extends ServiceProvider
         $this->app->bind(
             VideoCostEntryRepositoryInterface::class,
             VideoCostEntryRepository::class
+        );
+        $this->app->bind(
+            Video3DEnvironmentRepositoryInterface::class,
+            Video3DEnvironmentRepository::class
         );
         $this->app->bind(
             Video3DModelRepositoryInterface::class,

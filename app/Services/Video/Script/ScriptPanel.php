@@ -311,7 +311,7 @@ final class ScriptPanel
     }
 
     /** @return mixed the value of a JSON text a listed run carries; null for a key the run does not have */
-    private static function listed(VideoPlanningStage $stage, string $key): mixed
+    public static function listed(VideoPlanningStage $stage, string $key): mixed
     {
         $json = $stage->getAttribute($key);
 

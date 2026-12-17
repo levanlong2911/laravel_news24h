@@ -12,6 +12,7 @@ use App\Models\VideoProject;
 use App\Repositories\Interfaces\AiPhaseRepositoryInterface;
 use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
 use App\Repositories\Interfaces\VideoProjectRepositoryInterface;
+use App\Services\Video\Anchor\AnchorReadContext;
 use App\Services\Video\PlanningStageStore;
 use App\Services\Video\QueuedStageService;
 use App\Services\Video\StageAnswerRejected;
@@ -131,6 +132,12 @@ final class InspirationService implements QueuedStageService
      * @param  ?VideoProject  $loaded  that project when the caller already read it with its article and category, so it is not read again
      * @return array<string, mixed>
      */
+    /** @return array<string, mixed> */
+    public function panelFromContext(AnchorReadContext $context): array
+    {
+        return $this->panel($context->projectId());
+    }
+
     public function panel(string $projectId, ?VideoProject $loaded = null): array
     {
         $project = $loaded !== null && (string) $loaded->id === $projectId ? $loaded : $this->projects->getById($projectId);

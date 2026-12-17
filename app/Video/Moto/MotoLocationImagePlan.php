@@ -212,7 +212,7 @@ final class MotoLocationImagePlan
      * @param  string  $plate  a plate of that place
      * @param  ?array{source: ?array<string, mixed>, chosen?: ?array{artifact_id: string, sha256: string}, state: string, problem: ?string}  $standard  the image in use for the standard plate of the place as it stands now, read only for a variant: the source a new request sends, or why there is none — and under chosen the artifact that is chosen for the standard plate whether or not it can be used as a source (where chosen is not given, the source stands for it)
      * @param  ?array<string, mixed>  $spec  the stored spec of an image of the plate; null when a new request is asked for
-     * @return array{mechanism: string, location: string, plate: string, role: ?string, standard_plate: ?string, basis: ?string, choice_version: ?int, source: ?array<string, mixed>, state: string, problem: ?string, brief: ?string} whether the plate may be rendered now and from which source, or — given the spec of an image — whether that image still belongs to the plan: its trace names this mechanism, the role, place and standard plate the plan gives today, a standard was made from no source, and a variant from exactly the artifact chosen for the standard now, compared by artifact id and SHA-256. The comparison comes before anything else is asked of the standard: an image made from another artifact is source_changed — kept, reported and its choice taken back — whether or not the artifact chosen now can be used; source_unusable is answered only when the image was made from the very artifact chosen now and that artifact cannot serve (file gone, hash changed, prompt out of date), which blocks the image and takes no choice back. The source of today is never put in the place of the one an image was made from
+     * @return array{mechanism: string, location: string, plate: string, role: ?string, standard_plate: ?string, basis: ?string, choice_version: ?int, source: ?array<string, mixed>, state: string, problem: ?string, brief: ?string} whether the plate may be rendered now and from which source, or — given the spec of an image — whether that image still belongs to the plan: its trace names this mechanism, the role, place and standard plate the plan gives today, a standard was made from no source, and a variant from exactly the artifact chosen for the standard now, compared by artifact id and SHA-256 — beside it, under the two image trial, the still of its camera, which LocationSourceService::judge() compares with the environment in use. The comparison comes before anything else is asked of the standard: an image made from another artifact is source_changed — kept, reported and its choice taken back — whether or not the artifact chosen now can be used; source_unusable is answered only when the image was made from the very artifact chosen now and that artifact cannot serve (file gone, hash changed, prompt out of date), which blocks the image and takes no choice back. The source of today is never put in the place of the one an image was made from
      */
     public static function verdict(array $place, string $plate, ?array $standard, ?array $spec = null): array
     {
@@ -237,7 +237,7 @@ final class MotoLocationImagePlan
         if ($spec !== null) {
             $trace = is_array($spec['reference'] ?? null) ? $spec['reference'] : [];
 
-            if (($trace['mechanism'] ?? null) !== self::MECHANISM) {
+            if (($trace['mechanism'] ?? null) !== self::MECHANISM && ! MotoLocationGuide::used($spec)) {
                 return $stop(self::ROLE_CHANGED, "Ảnh này của {$plate} không được dựng theo cơ chế ảnh chuẩn chung ".self::MECHANISM.' — không dùng cho bộ này; render lại theo kế hoạch ảnh hiện tại.');
             }
 
@@ -264,7 +264,7 @@ final class MotoLocationImagePlan
             return $stop($standard['state'] ?? self::NO_STANDARD_IMAGE, (string) ($standard['problem'] ?? "Ảnh chuẩn {$place['standard']} của {$location} chưa có ảnh được duyệt."));
         }
 
-        if ($spec !== null && (count($sent) !== 1 || ($sent[0]['artifact_id'] ?? null) !== ($chosen['artifact_id'] ?? null) || ($sent[0]['sha256'] ?? null) !== ($chosen['sha256'] ?? null))) {
+        if ($spec !== null && (count($sent) !== (MotoLocationGuide::used($spec) ? MotoLocationGuide::SOURCES : self::SOURCES[self::VARIANT]) || ($sent[0]['artifact_id'] ?? null) !== ($chosen['artifact_id'] ?? null) || ($sent[0]['sha256'] ?? null) !== ($chosen['sha256'] ?? null))) {
             return $stop(self::SOURCE_CHANGED, "Ảnh này của {$plate} dựng từ một ảnh không còn là ảnh đang dùng của ảnh chuẩn {$place['standard']} — nguồn đã đổi. Ảnh cũ vẫn được giữ cùng lịch sử và chi phí; render lại {$plate} từ ảnh chuẩn hiện tại.");
         }
 
@@ -319,10 +319,14 @@ final class MotoLocationImagePlan
 
     /**
      * @param  array<string, mixed>  $spec  the stored spec of a render request
-     * @return ?string why the request must not be sent as it is stored, null when its trace and its sources still say one thing: a standard carries no source, a variant exactly one and its instruction, and the request hash is the hash of that instruction, the approved prompt and those sources. A variant whose source is missing is never sent as a text render
+     * @return ?string why the request must not be sent as it is stored, null when its trace and its sources still say one thing: a standard carries no source, a variant exactly one and its instruction, and the request hash is the hash of that instruction, the approved prompt and those sources. A variant whose source is missing is never sent as a text render. A request of the two image trial answers to its own rules (MotoLocationGuide)
      */
     public static function specProblem(array $spec): ?string
     {
+        if (MotoLocationGuide::used($spec)) {
+            return MotoLocationGuide::specProblem($spec);
+        }
+
         $trace = is_array($spec['reference'] ?? null) ? $spec['reference'] : [];
         $role = $trace['role'] ?? null;
         $sources = (array) ($spec['sources'] ?? []);

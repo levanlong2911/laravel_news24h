@@ -3568,3 +3568,15 @@ span.m3d-line {
         max-height: none;
     }
 }
+
+/* Floor plan areas of Locations */
+.vl-acts {
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.vl-pair img {
+    width: 100%;
+    height: auto;
+}

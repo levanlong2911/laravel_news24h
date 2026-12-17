@@ -4,6 +4,7 @@ namespace App\Video\Media;
 
 use App\Enums\ImageModel;
 use App\Enums\ImageQuality;
+use App\Enums\ImageSize;
 use InvalidArgumentException;
 
 final class MediaModelRegistry
@@ -91,6 +92,43 @@ final class MediaModelRegistry
         }
 
         throw new InvalidArgumentException('Khong co model mac dinh cho task: '.$task);
+    }
+
+    /**
+     * @param  array<string, mixed>  $entry  a model as forTask() gives it
+     * @param  string  $ratio  an aspect ratio W:H
+     * @return ?array<string, mixed> the model with only the sizes that give a picture of that shape, the default among them: its own default when it has that shape, else the smallest one with no fewer pixels than it, else the largest; null when the model has none
+     */
+    public static function framed(array $entry, string $ratio): ?array
+    {
+        $controls = $entry['controls'];
+
+        if ($entry['provider'] !== 'openai') {
+            return in_array($ratio, $controls['aspect_ratios'], true)
+                ? ['controls' => ['aspect_ratios' => [$ratio], 'default_aspect_ratio' => $ratio] + $controls] + $entry
+                : null;
+        }
+
+        $pixels = [];
+
+        foreach ($controls['sizes'] as $size) {
+            $known = ImageSize::tryFrom($size);
+
+            if ($known?->aspectRatio() === $ratio) {
+                $pixels[$size] = $known->width() * $known->height();
+            }
+        }
+
+        if ($pixels === []) {
+            return null;
+        }
+
+        asort($pixels);
+        $own = ImageSize::tryFrom($controls['default_size']);
+        $enough = array_filter($pixels, static fn (int $count): bool => $own === null || $count >= $own->width() * $own->height());
+        $default = isset($pixels[$controls['default_size']]) ? $controls['default_size'] : (array_key_first($enough) ?? array_key_last($pixels));
+
+        return ['controls' => ['sizes' => array_keys($pixels), 'default_size' => $default] + $controls] + $entry;
     }
 
     private function withQualities(string $at, mixed $entry): mixed

@@ -16,7 +16,9 @@ use App\Video\ModelSheet\ModelSheetMaster;
 use App\Video\Moto\MotoLocationImagePlan;
 use App\Video\Queue\ProviderRateLimit;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Log;
+use Psr\Http\Message\ResponseInterface;
 use RuntimeException;
 use Throwable;
 
@@ -52,22 +54,58 @@ class DesignImageDirectRenderer
         private RenderPriceSnapshot $prices = new RenderPriceSnapshot,
     ) {}
 
+    /** @param  ?\Closure(VideoDesignImage, \App\Models\VideoProject): ?string  $beforeSend  DesignImageQueue::authorizeProviderSend() */
+    public function renderQueued(VideoDesignImage $image, ?\Closure $refuse = null, ?\Closure $beforeSend = null): array
+    {
+        $queueToken = self::queueToken($image);
+
+        return $queueToken === null ? [$image, DesignImageQueue::QUEUE_TOKEN_LOST, null] : $this->render((string) $image->id, null, $refuse, $queueToken, $beforeSend);
+    }
+
+    /**
+     * @param  VideoDesignImage  $image  the cell as claimForDirectRender() returned it
+     * @param  string  $claimToken  the claim it was given with, held by no other render and taken before this call: none is taken here
+     * @param  ?\Closure(VideoDesignImage, \App\Models\VideoProject): ?string  $beforeSend  DesignImageQueue::authorizeProviderSend()
+     * @return array{0: ?VideoDesignImage, 1: string, 2: ?array{status: int, code: string, message: string, retry_after: ?int}, 3: bool} renderNow() of that claim, and whether a request was sent that the provider never answered
+     */
+    public function renderClaimed(VideoDesignImage $image, string $claimToken, ?\Closure $beforeSend = null): array
+    {
+        return $this->send($image, $claimToken, null, $beforeSend);
+    }
+
+    public static function queueToken(VideoDesignImage $image): ?string
+    {
+        $queue = (array) ($image->render_queue ?? []);
+
+        return ($queue['state'] ?? null) === ImageRenderQueue::SENDING && is_string($queue['token'] ?? null) ? $queue['token'] : null;
+    }
+
     /**
      * @param  list<string>|null  $acceptStatuses
      * @return array{0: ?VideoDesignImage, 1: string, 2: ?array{status: int, code: string, message: string, retry_after: ?int}} [$image, $reason, $refusal]
      *                                                reason: rendered|failed|not_enqueueable|image_not_found|<chan doan>; refusal: what the provider answered when it refused the call
      */
-    public function renderNow(string $imageId, ?array $acceptStatuses = null): array
+    public function renderNow(string $imageId, ?array $acceptStatuses = null, ?\Closure $refuse = null): array
     {
-        $budget = $this->budgetSeconds();
+        return $this->render($imageId, $acceptStatuses, $refuse, null);
+    }
 
+    private function render(string $imageId, ?array $acceptStatuses, ?\Closure $refuse, ?string $queueToken, ?\Closure $beforeSend = null): array
+    {
         [$image, $claimToken, $reason] = $this->queue->claimForDirectRender(
-            $imageId, $budget, $acceptStatuses,
+            $imageId, self::leaseSeconds(), $acceptStatuses, $refuse, $queueToken,
         );
 
-        if ($claimToken === null) {
-            return [$image, $reason, null];
-        }
+        return $claimToken === null ? [$image, $reason, null] : array_slice($this->send($image, $claimToken, $queueToken, $beforeSend), 0, 3);
+    }
+
+    /** @return array{0: ?VideoDesignImage, 1: string, 2: ?array<string, mixed>, 3: bool} */
+    private function send(VideoDesignImage $image, string $claimToken, ?string $queueToken, ?\Closure $beforeSend): array
+    {
+        $imageId = (string) $image->id;
+        $budget = self::leaseSeconds();
+        $unanswered = false;
+        $guard = $this->guard($imageId, $claimToken, $queueToken, $beforeSend, $unanswered);
 
         /*
          * Mot ngoai le thoat ra khoi day la claim treo toi het lease va so cai
@@ -104,16 +142,16 @@ class DesignImageDirectRenderer
 
             $result = match ($spec['operation']) {
                 'mirror' => $this->mirror($image, $spec, $claimToken),
-                'edit' => $this->client->edit($spec, $this->sourceBytes($image, $spec), 'approved-anchor.png', $budget),
+                'edit' => $this->client->edit($spec, $this->sourceBytes($image, $spec), 'approved-anchor.png', $budget, $guard),
                 'scene_keyframe' => $spec['provider'] === 'gemini'
-                    ? $this->gemini->generate($spec, $budget, $this->manifestBytes($image, $spec))
-                    : $this->sendManifest($spec, $this->manifestBytes($image, $spec), $budget),
-                'parts_detail_master' => $this->partsDetailMaster($image, $spec, $budget),
-                MotoCharacterReferenceService::MASTER => $this->client->generate($spec, $budget),
-                'environment_plate' => $this->byProvider($spec, $budget),
-                LocationReferencePrompt::OPERATION => $this->locationReference($image, $spec, $budget),
-                ModelSheetService::MASTER_OPERATION => $this->modelSheetMaster($spec, $budget),
-                'generate' => $this->client->generate($spec, $budget),
+                    ? $this->gemini->generate($spec, $budget, $guard, $this->manifestBytes($image, $spec))
+                    : $this->sendManifest($spec, $this->manifestBytes($image, $spec), $budget, $guard),
+                'parts_detail_master' => $this->partsDetailMaster($image, $spec, $budget, $guard),
+                MotoCharacterReferenceService::MASTER => $this->client->generate($spec, $budget, $guard),
+                'environment_plate' => $this->byProvider($spec, $budget, $guard),
+                LocationReferencePrompt::OPERATION => $this->locationReference($image, $spec, $budget, $guard),
+                ModelSheetService::MASTER_OPERATION => $this->modelSheetMaster($spec, $budget, $guard),
+                'generate' => $this->client->generate($spec, $budget, $guard),
                 default => throw new RuntimeException(
                     'Unknown render operation: '.$spec['operation'],
                 ),
@@ -133,6 +171,10 @@ class DesignImageDirectRenderer
             ];
         }
 
+        if ($queueToken !== null && $unanswered) {
+            $this->queue->markUnanswered($imageId, $queueToken);
+        }
+
         [$done, $recordReason] = $this->queue->recordDirectResult(
             $imageId,
             $claimToken,
@@ -142,10 +184,29 @@ class DesignImageDirectRenderer
         );
 
         if ($done === null) {
-            return [$image, $recordReason, null];
+            return [$image, $recordReason, null, $unanswered];
         }
 
-        return [$done, $done->status === DesignImageStatus::RENDERED->value ? 'rendered' : 'failed', is_array($result['refusal'] ?? null) ? $result['refusal'] : null];
+        return [$done, $done->status === DesignImageStatus::RENDERED->value ? 'rendered' : 'failed', is_array($result['refusal'] ?? null) ? $result['refusal'] : null, $unanswered];
+    }
+
+    private function guard(string $imageId, string $claimToken, ?string $queueToken, ?\Closure $check, bool &$unanswered): \Closure
+    {
+        return function (PendingRequest $request) use ($imageId, $claimToken, $queueToken, $check, &$unanswered): PendingRequest {
+            return $request
+                ->beforeSending(function () use ($imageId, $claimToken, $queueToken, $check, &$unanswered): void {
+                    if ($unanswered || ! $this->queue->authorizeProviderSend($imageId, $claimToken, $queueToken, $check)) {
+                        throw new RuntimeException(DesignImageQueue::SEND_NOT_AUTHORIZED);
+                    }
+
+                    $unanswered = true;
+                })
+                ->withResponseMiddleware(static function (ResponseInterface $response) use (&$unanswered): ResponseInterface {
+                    $unanswered = false;
+
+                    return $response;
+                });
+        };
     }
 
     /**
@@ -174,15 +235,10 @@ class DesignImageDirectRenderer
             : [$quality, null];
     }
 
-    private function partsDetailMaster(VideoDesignImage $image, array $spec, int $budget): array
+    private function partsDetailMaster(VideoDesignImage $image, array $spec, int $budget, \Closure $guard): array
     {
         app(PartsDetailService::class)->assertRenderSpec($image);
-        return $this->sendManifest($spec, $this->manifestBytes($image, $spec), $budget);
-    }
-
-    private function budgetSeconds(): int
-    {
-        return self::leaseSeconds();
+        return $this->sendManifest($spec, $this->manifestBytes($image, $spec), $budget, $guard);
     }
 
     /**
@@ -267,23 +323,23 @@ class DesignImageDirectRenderer
      * @param  array<string, mixed>  $spec
      * @return array{ok: bool, error: ?string, renders: list<array<string, mixed>>}
      */
-    private function byProvider(array $spec, int $budget): array
+    private function byProvider(array $spec, int $budget, \Closure $guard): array
     {
         return $spec['provider'] === 'gemini'
-            ? $this->gemini->generate($spec, $budget)
-            : $this->client->generate($spec, $budget);
+            ? $this->gemini->generate($spec, $budget, $guard)
+            : $this->client->generate($spec, $budget, $guard);
     }
 
     /**
      * @param  array<string, mixed>  $spec  the normalised spec of a Phase 5 plate
-     * @return array{ok: bool, error: ?string, renders: list<array<string, mixed>>} a plate of a set rendered plate by plate is generated from its prompt, as before. Under the shared reference (MotoLocationImagePlan) the stored trace decides: a standard is generated from its own prompt and sends no file; a variant sends the bytes of its one source — read from the artifact of this project that still belongs to its candidate, with its SHA-256 compared before anything is sent — together with the fixed instruction followed by the approved prompt. A variant whose source cannot be read is never sent as a text render. Every render then records what was really sent: the role, the plates and each source with the hash and size of the bytes
+     * @return array{ok: bool, error: ?string, renders: list<array<string, mixed>>} a plate of a set rendered plate by plate is generated from its prompt, as before. Under the shared reference (MotoLocationImagePlan) the stored trace decides: a standard is generated from its own prompt and sends no file; a variant sends the bytes of its one source — read from the artifact of this project that still belongs to its candidate, with its SHA-256 compared before anything is sent — together with the fixed instruction followed by the approved prompt. A variant of the two image trial (MotoLocationGuide) sends the still of its camera after that source. A variant whose source cannot be read is never sent as a text render. Every render then records what was really sent: the role, the plates and each source with the hash and size of the bytes
      */
-    private function locationReference(VideoDesignImage $image, array $spec, int $budget): array
+    private function locationReference(VideoDesignImage $image, array $spec, int $budget, \Closure $guard): array
     {
         $trace = $spec['reference'];
 
         if ($trace === null) {
-            return $this->byProvider($spec, $budget);
+            return $this->byProvider($spec, $budget, $guard);
         }
 
         if (($problem = MotoLocationImagePlan::specProblem($spec)) !== null) {
@@ -294,25 +350,24 @@ class DesignImageDirectRenderer
 
         if ($trace['role'] === MotoLocationImagePlan::VARIANT) {
             $images = $this->manifestBytes($image, $spec);
-            $source = $spec['sources'][0];
-            $sent = [[
-                'position' => 0,
+            $sent = array_map(static fn (array $source, array $file): array => [
+                'position' => (int) $source['position'],
                 'candidate_id' => (string) $source['candidate_id'],
                 'artifact_id' => (string) $source['artifact_id'],
-                'sha256' => hash('sha256', $images[0]['bytes']),
-                'bytes' => strlen($images[0]['bytes']),
-                'filename' => $images[0]['filename'],
-            ]];
+                'sha256' => hash('sha256', $file['bytes']),
+                'bytes' => strlen($file['bytes']),
+                'filename' => $file['filename'],
+            ], $spec['sources'], $images);
             $spec = [
                 'prompt' => MotoLocationImagePlan::requestPrompt((string) $trace['instruction'], (string) $spec['prompt']),
-                'source_artifact_id' => (string) $source['artifact_id'],
+                'source_artifact_id' => $sent[0]['artifact_id'],
                 'source_artifact_sha256' => $sent[0]['sha256'],
             ] + $spec;
             $result = $spec['provider'] === 'gemini'
-                ? $this->gemini->generate($spec, $budget, $images)
-                : $this->sendManifest($spec, $images, $budget);
+                ? $this->gemini->generate($spec, $budget, $guard, $images)
+                : $this->sendManifest($spec, $images, $budget, $guard);
         } else {
-            $result = $this->byProvider($spec, $budget);
+            $result = $this->byProvider($spec, $budget, $guard);
         }
 
         $record = [
@@ -332,10 +387,10 @@ class DesignImageDirectRenderer
      * @param  array<string, mixed>  $spec
      * @return array{ok: bool, error: ?string, renders: list<array<string, mixed>>}
      */
-    private function modelSheetMaster(array $spec, int $budget): array
+    private function modelSheetMaster(array $spec, int $budget, \Closure $guard): array
     {
         if (($spec['layout_guide'] ?? false) !== true) {
-            return $this->client->generate($spec, $budget);
+            return $this->client->generate($spec, $budget, $guard);
         }
 
         // Tuy chon thu nghiem: anh mau luoi trong (khong co hinh hoc tau). Tao lai tu config
@@ -346,7 +401,7 @@ class DesignImageDirectRenderer
             throw new RuntimeException('Ảnh mẫu lưới không còn khớp lúc mở bộ model sheet — không gửi request.');
         }
 
-        return $this->client->edit($spec, $guide, 'model-sheet-layout.png', $budget);
+        return $this->client->edit($spec, $guide, 'model-sheet-layout.png', $budget, $guard);
     }
 
     /**
@@ -354,15 +409,15 @@ class DesignImageDirectRenderer
      * @param  list<array{bytes: string, filename: string}>  $images  the files of the manifest, unchanged and in its order
      * @return array{ok: bool, error: ?string, renders: list<array<string, mixed>>} one source goes in the field `image`, two to four go together in `image[]`
      */
-    private function sendManifest(array $spec, array $images, int $budget): array
+    private function sendManifest(array $spec, array $images, int $budget, \Closure $guard): array
     {
         if ($images === [] || count($images) > OpenAiImageClient::MAX_SOURCE_IMAGES) {
             throw new RuntimeException('Scene keyframe manifest is outside the source cap.');
         }
 
         return count($images) === 1
-            ? $this->client->edit($spec, $images[0]['bytes'], $images[0]['filename'], $budget)
-            : $this->client->editWithSources($spec, $images, $budget);
+            ? $this->client->edit($spec, $images[0]['bytes'], $images[0]['filename'], $budget, $guard)
+            : $this->client->editWithSources($spec, $images, $budget, $guard);
     }
 
     /**

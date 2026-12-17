@@ -15,6 +15,7 @@ use App\Video\Script\StructureChecked;
 use App\Video\Script\NormalizesAnswer;
 use App\Video\Llm\JsonAnswer;
 use App\Video\Locations\LocationWorkflow;
+use App\Video\Moto3D\Moto3DCoordinates;
 use RuntimeException;
 
 final class MotoLocations implements LocationWorkflow, ReleaseBound, StructureChecked, NormalizesAnswer
@@ -50,7 +51,19 @@ final class MotoLocations implements LocationWorkflow, ReleaseBound, StructureCh
         $this->film = $this->eventful && MotoPipelineRelease::filmLocations($project);
         $this->compact = $this->film && (MotoPipelineRelease::policy($project, 'locations')['format'] ?? null) === MotoContract::LOCATIONS_FORMAT_V6;
         $this->storyWorld = $this->compact && (MotoPipelineRelease::policy($project, 'locations')['input_format'] ?? null) === MotoContract::LOCATIONS_INPUT_V7;
+        $this->layout = $this->film && MotoContract::locationFamily(MotoPipelineRelease::policy($project, 'locations')['format'] ?? null) === 'layout';
+        $this->cameraless = $this->layout && MotoPipelineRelease::policy($project, 'locations')['format'] === MotoContract::LOCATIONS_FORMAT_V8;
+        $this->framing = $this->layout ? (MotoPipelineRelease::policy($project, 'keyframe')['framing'] ?? null) : null;
     }
+
+    /** @var bool whether the release asks for floor plans (moto-locations-v7): the eighth input, which also says what reaches the viewer of a plate and how large the finished motorcycle is, and a plan built from measures */
+    private bool $layout = false;
+
+    /** @var bool whether those floor plans hold no measured camera (moto-locations-v8) */
+    private bool $cameraless = false;
+
+    /** @var ?array<string, mixed> the keyframe framing the release declares, read for the shape of a plate and its delivery crop */
+    private ?array $framing = null;
 
     /** @var bool whether the release sends the story world and the location history the approved script pinned (moto-locations-input-v7), and plans the answer with STORY_WORLD_VERSION */
     private bool $storyWorld = false;
@@ -66,6 +79,8 @@ final class MotoLocations implements LocationWorkflow, ReleaseBound, StructureCh
     public function format(): string
     {
         return match (true) {
+            $this->cameraless => MotoContract::LOCATIONS_FORMAT_V8,
+            $this->layout => MotoContract::LOCATIONS_FORMAT_V7,
             $this->compact => MotoContract::LOCATIONS_FORMAT_V6,
             $this->film => MotoContract::LOCATIONS_FORMAT_V5,
             $this->setDesign => MotoContract::LOCATIONS_FORMAT_V4,
@@ -75,11 +90,12 @@ final class MotoLocations implements LocationWorkflow, ReleaseBound, StructureCh
         };
     }
 
-    /** A release that took a dossier still reads the sets its projects pinned before: under moto-locations-v2 and, for a set design release, under moto-locations-v3; a release of film locations also under moto-locations-v4. */
+    /** A release that took a dossier still reads the sets its projects pinned before: under moto-locations-v2 and, for a set design release, under moto-locations-v3; a release of film locations also under moto-locations-v4. A release of moto-locations-v6 reads moto-locations-v7 and moto-locations-v8 as well: a project taken back to it keeps the floor plan sets it made, and only its new runs are written without one. A release of floor plans reads both formats of them. */
     public function formats(): array
     {
         return match (true) {
-            $this->compact => [MotoContract::LOCATIONS_FORMAT_V6, MotoContract::LOCATIONS_FORMAT_V5, MotoContract::LOCATIONS_FORMAT_V4, MotoContract::LOCATIONS_FORMAT_V3, MotoContract::LOCATIONS_FORMAT_V2],
+            $this->layout => [MotoContract::LOCATIONS_FORMAT_V8, MotoContract::LOCATIONS_FORMAT_V7, MotoContract::LOCATIONS_FORMAT_V6, MotoContract::LOCATIONS_FORMAT_V5, MotoContract::LOCATIONS_FORMAT_V4, MotoContract::LOCATIONS_FORMAT_V3, MotoContract::LOCATIONS_FORMAT_V2],
+            $this->compact => [MotoContract::LOCATIONS_FORMAT_V6, MotoContract::LOCATIONS_FORMAT_V8, MotoContract::LOCATIONS_FORMAT_V7, MotoContract::LOCATIONS_FORMAT_V5, MotoContract::LOCATIONS_FORMAT_V4, MotoContract::LOCATIONS_FORMAT_V3, MotoContract::LOCATIONS_FORMAT_V2],
             $this->film => [MotoContract::LOCATIONS_FORMAT_V5, MotoContract::LOCATIONS_FORMAT_V4, MotoContract::LOCATIONS_FORMAT_V3, MotoContract::LOCATIONS_FORMAT_V2],
             $this->setDesign => [MotoContract::LOCATIONS_FORMAT_V4, MotoContract::LOCATIONS_FORMAT_V3, MotoContract::LOCATIONS_FORMAT_V2],
             $this->dossier => [MotoContract::LOCATIONS_FORMAT_V3, MotoContract::LOCATIONS_FORMAT_V2],
@@ -89,7 +105,13 @@ final class MotoLocations implements LocationWorkflow, ReleaseBound, StructureCh
 
     public function checkVersion(): string
     {
-        return $this->compact ? MotoLocationsCheck::COMPACT_VERSION : ($this->film ? MotoLocationsCheck::FILM_VERSION : MotoLocationsCheck::VERSION);
+        return match (true) {
+            $this->cameraless => MotoLocationsCheck::SOURCE_VERSION,
+            $this->layout => MotoLocationsCheck::LAYOUT_VERSION,
+            $this->compact => MotoLocationsCheck::COMPACT_VERSION,
+            $this->film => MotoLocationsCheck::FILM_VERSION,
+            default => MotoLocationsCheck::VERSION,
+        };
     }
 
     /**
@@ -98,13 +120,13 @@ final class MotoLocations implements LocationWorkflow, ReleaseBound, StructureCh
      */
     public static function renderHold(string $format): ?string
     {
-        return in_array($format, [MotoContract::LOCATIONS_FORMAT_V4, MotoContract::LOCATIONS_FORMAT_V5, MotoContract::LOCATIONS_FORMAT_V6], true)
+        return $format === MotoContract::LOCATIONS_FORMAT_V4 || MotoContract::isFilmLocations($format)
             ? 'Bộ này theo hợp đồng '.$format.': các ảnh nền của cùng một địa điểm dựng từ một ảnh chuẩn chung ('.MotoLocationImagePlan::MECHANISM.'), không dựng riêng từng ảnh từ prompt như hợp đồng cũ — mỗi ảnh nền chỉ render khi kế hoạch ảnh của địa điểm cho phép.'
             : null;
     }
 
     /**
-     * @param  string  $format  the format of the location set the plate belongs to: a moto-locations-v5 or moto-locations-v6 set takes the sentences of its film words, every other format the sentences it has always taken
+     * @param  string  $format  the format of the location set the plate belongs to: a set of moto-locations-v5 or later takes the sentences of its film words, every other format the sentences it has always taken
      * @return array{version: string, instruction: array<string, string>, changes: array<string, string>, unstated: list<string>, separator: string} the fixed words a plate rendered from the standard image of its place is sent with before its approved prompt: the sentences of the instruction, the words for each thing a continuity entry may let change, what may change between two plates no entry names together and what joins the sentences (MotoLocationImagePlan::instruction joins them for one pair of plates). The film words name the image as the reference of the place, say what is kept and what may change, and end with the label of the target view; the words of every other format are written as an edit of that image and joined by one space. The words are part of the render request and of its hash, never of the approved prompt
      *
      * @throws RuntimeException when the configuration names another mechanism, lacks a sentence or lacks the words for a thing that may change; nothing is rendered from a source then
@@ -112,7 +134,7 @@ final class MotoLocations implements LocationWorkflow, ReleaseBound, StructureCh
     public static function sharedReference(string $format): array
     {
         $config = (array) config('video.moto.locations.shared_reference');
-        $film = in_array($format, [MotoContract::LOCATIONS_FORMAT_V5, MotoContract::LOCATIONS_FORMAT_V6], true);
+        $film = MotoContract::isFilmLocations($format);
         $sentenceSet = $film ? (array) ($config['film'] ?? []) : $config;
         $required = $film ? [...MotoLocationImagePlan::SENTENCES, 'target'] : MotoLocationImagePlan::SENTENCES;
         $separator = $film ? ($sentenceSet['separator'] ?? null) : ' ';
@@ -134,6 +156,8 @@ final class MotoLocations implements LocationWorkflow, ReleaseBound, StructureCh
     public function plannerVersion(): string
     {
         return match (true) {
+            $this->cameraless => MotoLocationPlanner::SOURCE_VERSION,
+            $this->layout => MotoLocationPlanner::LAYOUT_VERSION,
             $this->storyWorld => MotoLocationPlanner::STORY_WORLD_VERSION,
             $this->compact => MotoLocationPlanner::COMPACT_VERSION,
             $this->film => MotoLocationPlanner::FILM_VERSION,
@@ -146,6 +170,7 @@ final class MotoLocations implements LocationWorkflow, ReleaseBound, StructureCh
     public function inputsVersion(): string
     {
         return match (true) {
+            $this->layout => MotoContract::LOCATIONS_INPUT_V8,
             $this->storyWorld => MotoContract::LOCATIONS_INPUT_V7,
             $this->film => MotoContract::LOCATIONS_INPUT_V6,
             $this->setDesign => MotoContract::LOCATIONS_INPUT_V5,
@@ -183,7 +208,7 @@ final class MotoLocations implements LocationWorkflow, ReleaseBound, StructureCh
     }
 
     /**
-     * @return array{payload: array{variables: array{aspect_ratio: string, actual_duration_ms: int, visual_style: array<string, string>}, story: array<string, mixed>, beats: list<array<string, mixed>>}, source: array{script: array<string, mixed>}, context: array{format: string, beats: list<array{id: string}>}} the input of the locations of a film (moto-locations-input-v6): the aspect ratio of the script, the length of its checked timeline, the look code gives every image, three fields of its story and nine of each beat, every value and every beat as the approved script has them; nothing of the design. Under moto-locations-input-v7 the story also carries its world and the payload the location history the approved script pinned, the context that history's pin and the planner version STORY_WORLD_VERSION. The script and the payload it pinned are each read once
+     * @return array{payload: array{variables: array{aspect_ratio: string, actual_duration_ms: int, visual_style: array<string, string>}, story: array<string, mixed>, beats: list<array<string, mixed>>}, source: array{script: array<string, mixed>}, context: array{format: string, beats: list<array{id: string}>}} the input of the locations of a film (moto-locations-input-v6): the aspect ratio of the script, the length of its checked timeline, the look code gives every image, three fields of its story and nine of each beat, every value and every beat as the approved script has them; nothing of the design. Under moto-locations-input-v7 the story also carries its world and the payload the location history the approved script pinned, the context that history's pin and the planner version STORY_WORLD_VERSION. Under moto-locations-input-v8 also the frame of a plate and the size of the finished motorcycle, with a context that pins both. The script and the payload it pinned are each read once
      *
      * @throws RuntimeException when the approved script is not of moto-script-v4 or no longer holds its aspect ratio or its timeline: no run, no model call
      */
@@ -215,7 +240,7 @@ final class MotoLocations implements LocationWorkflow, ReleaseBound, StructureCh
                     'actual_duration_ms' => $duration,
                     'visual_style' => MotoLocationPlanner::style((array) config('video.moto.locations.reference'), $this->plannerVersion()),
                 ],
-                'story' => self::storyFields((array) ($answer['data']['story'] ?? []), $this->storyWorld),
+                'story' => self::storyFields((array) ($answer['data']['story'] ?? []), $this->storyWorld || $this->layout),
                 'beats' => $beats,
             ],
             'source' => ['script' => $script['token']],
@@ -225,7 +250,15 @@ final class MotoLocations implements LocationWorkflow, ReleaseBound, StructureCh
             ],
         ];
 
-        if (! $this->storyWorld) {
+        if ($this->layout) {
+            $frame = ['plate' => (string) ($this->framing['master_aspect_ratio'] ?? $aspectRatio), 'delivery' => (string) ($this->framing['delivery_aspect_ratio'] ?? $aspectRatio)];
+            $subject = self::subjectSize($projectId, (array) (PlanningStageStore::metadataOf(is_array($script['stage']->input_json) ? $script['stage']->input_json : null)['source'] ?? []));
+            $inputs['payload']['variables'] += ['frame' => ['plate_aspect_ratio' => $frame['plate'], 'delivery_aspect_ratio' => $frame['delivery'], 'crop' => 'centre']]
+                + ($subject === null ? [] : ['subject_size_m' => $subject]);
+            $inputs['context'] += ['frame' => $frame, 'subject_size_m' => $subject];
+        }
+
+        if (! $this->storyWorld && ! $this->layout) {
             return $inputs;
         }
 
@@ -234,11 +267,30 @@ final class MotoLocations implements LocationWorkflow, ReleaseBound, StructureCh
         $history = LocationHistoryBuilder::pinnedOf(is_array($script['stage']->input_json) ? $script['stage']->input_json : []);
         $inputs['payload'][LocationHistoryBuilder::KEY] = $history === null ? [] : $history['entries'];
         $inputs['context'] += [
-            'planner_version' => MotoLocationPlanner::STORY_WORLD_VERSION,
+            'planner_version' => $this->plannerVersion(),
             LocationHistoryBuilder::KEY => $history === null ? null : LocationHistoryBuilder::pin($history),
         ];
 
         return $inputs;
+    }
+
+    /**
+     * @param  array<string, mixed>  $source  the sources the approved script pinned
+     * @return ?array{length: float, width: float, height: float} the size in metres of the box around every part of the pinned design that gives its extent, rounded up to five centimetres; null when the design gives none, and nothing is made up for it
+     */
+    private static function subjectSize(string $projectId, array $source): ?array
+    {
+        $stage = VideoPlanningStage::query()->select(['id', 'raw_response', 'input_json'])->whereKey($source['design_stage_id'] ?? null)->where('project_id', $projectId)
+            ->where('stage', PlanningStageName::YACHT_DESIGN->value)->where('status', VideoPlanningStageStatus::SUCCEEDED->value)->first();
+
+        if ($stage === null || ! hash_equals((string) ($source['design_raw_sha256'] ?? ''), hash('sha256', (string) $stage->raw_response))) {
+            throw new RuntimeException('Bản thiết kế mà kịch bản đã ghim không còn hoặc không còn nguyên vẹn.');
+        }
+
+        $parts = MotoDesign::decodedRows((string) $stage->raw_response, is_array($stage->input_json) ? $stage->input_json : [])['data']['parts'] ?? [];
+        $size = Moto3DCoordinates::overallSizeM(array_column(array_filter((array) $parts, static fn (mixed $part): bool => is_array($part) && ($part['present'] ?? false) === true), 'extent'));
+
+        return $size === null ? null : array_map(static fn (float $metres): float => round(ceil(round($metres * 20, 6)) / 20, 2), $size);
     }
 
     /**

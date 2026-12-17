@@ -8,12 +8,6 @@ use Illuminate\Support\Collection;
 interface VideoArtifactRepositoryInterface extends RepositoryInterface
 {
     /**
-     * @param  ?string  $artifactId  null still runs the lookup (id is null)
-     * @return ?VideoArtifact the artifact, of any project
-     */
-    public function findArtifact(?string $artifactId): ?VideoArtifact;
-
-    /**
      * @param  ?string  $artifactId
      * @return VideoArtifact the artifact, of any project
      *
@@ -65,6 +59,12 @@ interface VideoArtifactRepositoryInterface extends RepositoryInterface
     public function findOwnedArtifactsWithRoleByIds(string $projectId, string $role, array|Collection $artifactIds): Collection;
 
     /**
+     * @param  array{background: string, environment_id: string, manifest_sha256: string, camera_sha256: string}  $binding  what the still was drawn from (MotoLocationGuide::binding())
+     * @return ?VideoArtifact the newest still of that camera, in the role $role, the project holds
+     */
+    public function findCameraGuide(string $projectId, string $role, array $binding): ?VideoArtifact;
+
+    /**
      * @param  array<int, string>|Collection<int, string>  $artifactIds
      * @return Collection<int, VideoArtifact> the artifacts with these ids, of any project
      */
@@ -96,4 +96,23 @@ interface VideoArtifactRepositoryInterface extends RepositoryInterface
      * @return Collection<int, VideoArtifact> the crops of the project in that role cut from the master that belong to no image and are not superseded
      */
     public function findSheetCrops(string $projectId, string $masterArtifactId, string $role): Collection;
+
+    /**
+     * @param  list<string>  $imageIds
+     * @return Collection<int, VideoArtifact> the artifacts of the project rendered for these images, oldest first
+     */
+    public function findArtifactsByImageIds(string $projectId, array $imageIds): Collection;
+
+    /**
+     * @param  string  $imageType
+     * @param  string  $role  the role of the files kept beside the images of that type, belonging to none of them
+     * @return string how many files the images of the project and type have, together with the files in that role, with a hash of the id, image, role, place, SHA-256 and metadata of each, read in one query without the model: it changes whenever one of them is added, taken away or written
+     */
+    public function changeSignatureOfImageType(string $projectId, string $imageType, string $role): string;
+
+    /**
+     * @param  list<string>  $masterArtifactIds  metadata_json.master_artifact_id
+     * @return Collection<int, VideoArtifact> findSheetCrops() of every one of these masters, read at once
+     */
+    public function findSheetCropsByMasterIds(string $projectId, array $masterArtifactIds, string $role): Collection;
 }

@@ -1,0 +1,187 @@
+{
+    "title": "MotoLocations 7.0.0",
+    "description": "The places of the approved script with their floor plan, and the empty background views taken inside them. One schema for API output and stored response. Coordinates are metres on the floor plan of one place: x grows to the east, y grows to the north, h is the height above the floor or the ground, the origin is the south-west corner. length runs along x, width along y. A footprint is [x_m, y_m, size_x_m, size_y_m] with the smallest x and y of the rectangle, never its centre, as the thing already stands in the place. Every row has exactly its documented columns in order; a cell that does not apply is an empty string, a list that does not apply is []. State a fact once, in the field responsible for it.",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["format", "status", "data", "flags"],
+    "properties": {
+        "format": {"type": "string", "const": "moto-locations-v7"},
+        "status": {
+            "type": "string",
+            "enum": ["ok", "partial", "fail"],
+            "description": "ok for a complete proposal; partial when some beat portions remain unassigned and are listed in unplated; fail when no usable proposal can be produced, with the reason in flags."
+        },
+        "data": {"$ref": "#/$defs/data"},
+        "flags": {"type": "array", "items": {"type": "string"}}
+    },
+    "$defs": {
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["locations", "backgrounds", "continuity", "unplated"],
+            "properties": {
+                "locations": {"type": "array", "items": {"$ref": "#/$defs/location"}, "description": "Each physical place once, however many views it serves."},
+                "backgrounds": {"type": "array", "items": {"$ref": "#/$defs/background"}, "description": "Static empty background views."},
+                "continuity": {"type": "array", "items": {"$ref": "#/$defs/continuity"}, "description": "Continuity of connected backgrounds."},
+                "unplated": {
+                    "type": "array",
+                    "items": {"type": "array", "items": {"type": "string"}, "description": "Exactly 4 string cells: [beat, part, sequence, reason]. sequence starts at \"1\"."},
+                    "description": "Unassigned beat portions; empty for status ok."
+                }
+            }
+        },
+        "material": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Exactly 3 string cells: [finish, colour, words]. finish is one of wood, metal, painted, concrete, masonry, plaster, glass, fabric, leather, rubber, plastic, paper, sand, gravel, asphalt, earth, grass, stone, water. colour is the main colour as #rrggbb. words say what it is made of and how it looks."
+        },
+        "footprint": {
+            "type": "array",
+            "items": {"type": "number"},
+            "description": "Exactly 4 numbers in metres: [x_m, y_m, size_x_m, size_y_m], x_m and y_m the smallest of the rectangle."
+        },
+        "location": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name", "kind", "setting", "space", "dimensions_m", "zones", "architecture", "objects", "terrain", "lighting_states", "identity_rules", "assumptions"],
+            "properties": {
+                "id": {"type": "string", "description": "LOC01, LOC02, ... unique in the answer."},
+                "name": {"type": "string"},
+                "kind": {"type": "string", "enum": ["studio", "workshop", "assembly_bay", "paint_booth", "yard", "road", "other"]},
+                "setting": {"type": "string", "enum": ["interior", "exterior", "mixed"], "description": "interior builds four walls from dimensions_m; exterior and mixed build none."},
+                "space": {"type": "string", "description": "The type of space and its overall organisation in one or two sentences. No measures, no light, no view."},
+                "dimensions_m": {
+                    "type": "array",
+                    "items": {"type": "number"},
+                    "description": "[length_m, width_m, height_m] for an interior; [length_m, width_m] for any other setting. Outdoors this is the part that is built, large enough to hold every view, not the real extent of the landscape."
+                },
+                "zones": {
+                    "type": "array",
+                    "items": {"type": "array", "items": {"type": "string"}, "description": "Exactly 8 string cells: [id, kind, name, purpose, x_m, y_m, size_x_m, size_y_m]. id is Z01, Z02, ... unique within this location. kind is work, subject, staging, route, camera or blocked. The last four cells are decimal numbers written as strings."},
+                    "description": "The areas of this place and what each is used for. A route stays clear of solid objects. A blocked zone is floor that nothing may use: it overlaps no other zone, no camera and no action space."
+                },
+                "architecture": {"type": "array", "items": {"$ref": "#/$defs/architecture"}, "description": "The fixed surfaces, openings and structure. Never a portable object."},
+                "objects": {"type": "array", "items": {"$ref": "#/$defs/object"}, "description": "Environmental equipment and props in their BASE state; no people, motorcycles or motorcycle components."},
+                "terrain": {"type": "array", "items": {"$ref": "#/$defs/terrain"}, "description": "The ground of an open place, strip by strip; [] for an interior."},
+                "lighting_states": {"type": "array", "items": {"$ref": "#/$defs/lighting"}, "description": "One entry for each moment this place is seen at. Views of the same moment use the same entry."},
+                "identity_rules": {"type": "array", "items": {"type": "string"}, "description": "The few features that make this place recognisable in every view. No camera side, no light state."},
+                "assumptions": {"type": "array", "items": {"type": "string"}, "description": "Each measure or arrangement the script does not state and you chose for staging, with its value."}
+            }
+        },
+        "architecture": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "kind", "wall", "offset_m", "width_m", "height_m", "sill_m", "material"],
+            "properties": {
+                "id": {"type": "string", "description": "AR01, AR02, ... unique within this location."},
+                "kind": {
+                    "type": "string",
+                    "enum": ["floor", "ceiling", "wall", "window", "door", "open_door", "sectional_door", "open_sectional_door", "opening", "column", "portal_frame"],
+                    "description": "floor, ceiling and wall give a whole surface its material. A window, a door and an opening are cut through their wall. An open_ kind stands open."
+                },
+                "wall": {"type": "string", "enum": ["north", "south", "east", "west", "none"], "description": "The wall it belongs to; none only for floor and ceiling. A portal_frame names the wall its offset is measured along and spans the room from there."},
+                "offset_m": {"type": "number", "description": "Distance from the start of that wall to the near edge of the item: from the west end on the north and south walls, from the south end on the east and west walls. 0 for floor, ceiling and wall."},
+                "width_m": {"type": "number", "description": "Along the wall. 0 for floor, ceiling and wall."},
+                "height_m": {"type": "number", "description": "Of the item itself. 0 for floor, ceiling and wall."},
+                "sill_m": {"type": "number", "description": "Height of its lower edge above the floor; 0 for anything that reaches the floor."},
+                "material": {"$ref": "#/$defs/material"}
+            }
+        },
+        "object": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["cells", "box_m", "tilt_deg", "material"],
+            "properties": {
+                "cells": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Exactly 7 string cells: [id, kind, name, zone, facing, condition, present]. id is OB01, OB02, ... unique within this location. kind is one of table, bench, cart, shelf, cabinet, tool_chest, chair, stool, platform, lift, stand, machine, screen, lamp, ceiling_light, blind, tool, prop, other. zone is a zone id or an empty string. facing is north, south, east or west: the side its front looks to. present is exactly \"true\" or \"false\"."
+                },
+                "box_m": {"type": "array", "items": {"type": "number"}, "description": "Exactly 6 numbers in metres: [x_m, y_m, size_x_m, size_y_m, base_m, height_m]. The first four are its footprint as it stands. base_m is the height of its underside above the floor: 0 on the floor, the top of the table for a thing on a table, the hanging height for a ceiling light. height_m is its own height."},
+                "tilt_deg": {"type": "number", "description": "Slope of a work surface, its front edge lower; 0 for anything level."},
+                "material": {"$ref": "#/$defs/material"}
+            }
+        },
+        "terrain": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "kind", "runs", "footprint", "height_m", "material"],
+            "properties": {
+                "id": {"type": "string", "description": "TR01, TR02, ... unique within this location."},
+                "kind": {"type": "string", "enum": ["road", "shoulder", "ground", "dunes", "hills", "water"]},
+                "runs": {"type": "string", "enum": ["east-west", "north-south"], "description": "The direction its length runs in."},
+                "footprint": {"$ref": "#/$defs/footprint"},
+                "height_m": {"type": "number", "description": "Height of the relief of dunes or hills; 0 for flat ground."},
+                "material": {"$ref": "#/$defs/material"}
+            }
+        },
+        "lighting": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "time_of_day", "weather", "atmosphere", "ground", "quality", "sources", "sun_deg"],
+            "properties": {
+                "id": {"type": "string", "description": "LS01, LS02, ... unique within this location."},
+                "time_of_day": {"type": "string"},
+                "weather": {"type": "string", "description": "An empty string where the weather is not seen."},
+                "atmosphere": {"type": "string"},
+                "ground": {"type": "string", "enum": ["dry", "wet", "unspecified"]},
+                "quality": {"type": "string", "description": "Softness, contrast and colour of the light and what must read clearly. No direction and no side of a frame: the source and the camera give them."},
+                "sources": {"type": "array", "items": {"type": "string"}, "description": "What lights the place, the key light first: the AR id of a window or an open door, the OB id of a lamp, or sun. Each is present and on in this state."},
+                "sun_deg": {"type": "array", "items": {"type": "number"}, "description": "[azimuth, elevation] of the sun when it matters: azimuth 0 north, 90 east, 180 south, 270 west, elevation above the horizon. [] for a place the sun does not light directly."}
+            }
+        },
+        "background": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name", "location", "uses", "sharing", "lighting_id", "framing", "visible_objects", "visible_architecture", "set_state", "avoid"],
+            "properties": {
+                "id": {"type": "string", "description": "BG01, BG02, ... unique in the answer."},
+                "name": {"type": "string"},
+                "location": {"type": "string", "description": "The LOC id of this place."},
+                "uses": {
+                    "type": "array",
+                    "items": {"type": "array", "items": {"type": "string"}, "description": "Exactly 4 string cells: [beat, part, sequence, zone]. beat belongs to the supplied script; part names a portion of that beat (not a motorcycle component). sequence is \"1\", \"2\", ... within the beat. zone belongs to this location. Several views may serve the same portion."},
+                    "description": "All script portions this view serves."
+                },
+                "sharing": {"type": "string", "description": "Why these portions can share this view, or why this portion needs its own."},
+                "lighting_id": {"type": "string", "description": "The LS id of this location that lights the view."},
+                "framing": {"$ref": "#/$defs/framing"},
+                "visible_objects": {"type": "array", "items": {"type": "string"}, "description": "OB ids seen from this camera, present in this view. Nothing outside the frame."},
+                "visible_architecture": {"type": "array", "items": {"type": "string"}, "description": "AR ids of the openings and structure seen from this camera."},
+                "set_state": {
+                    "type": "array",
+                    "items": {"type": "array", "items": {"type": "string"}, "description": "Exactly 6 string cells: [ref, zone, x_m, y_m, condition, present]. ref is an OB id of the location and occurs at most once here. x_m and y_m are the new smallest corner of its footprint as decimal numbers written as strings; leave both empty when it does not move. An empty zone or condition keeps its base value. present is exactly \"true\" or \"false\"."},
+                    "description": "Only the objects that differ from their BASE state in this view; [] when unchanged."
+                },
+                "avoid": {"type": "array", "items": {"type": "string"}, "description": "What this view in particular must avoid. Not the fixed empty-environment requirement, and never the environment the script chose."}
+            }
+        },
+        "framing": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["camera_m", "target_m", "vfov_deg", "composition", "visible_surfaces", "action_space_m", "horizon", "required_landmarks"],
+            "properties": {
+                "camera_m": {"type": "array", "items": {"type": "number"}, "description": "Exactly 3 numbers: [x_m, y_m, h_m], where the camera stands. The only statement of the viewpoint."},
+                "target_m": {"type": "array", "items": {"type": "number"}, "description": "Exactly 3 numbers: [x_m, y_m, h_m], the point at the centre of the frame."},
+                "vfov_deg": {"type": "number", "description": "Vertical angle of view in degrees, greater than 0 and less than 180. A normal lens is about 25 to 45."},
+                "composition": {"type": "string", "description": "What fills the frame and which part stays empty for the action. No camera height, direction or distance: the numbers give them."},
+                "visible_surfaces": {"type": "array", "items": {"type": "string"}, "description": "The large surfaces in the frame: floor, ceiling, wall_north, wall_south, wall_east, wall_west, sky, or a TR id."},
+                "action_space_m": {"type": "array", "items": {"type": "number"}, "description": "Exactly 6 numbers: [x_m, y_m, size_x_m, size_y_m, from_h_m, to_h_m], the box the action will occupy, with room for the vehicle or its part where the beat needs it. It stays empty in the plate."},
+                "horizon": {"type": "string", "enum": ["visible", "excluded", "unrestricted"], "description": "Whether the horizon line is in the frame. unrestricted for an interior."},
+                "required_landmarks": {"type": "array", "items": {"type": "string"}, "description": "The AR, OB or TR ids this view must show for the place to be recognised."}
+            }
+        },
+        "continuity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["backgrounds", "same_layout", "same_camera", "may_change", "requirement"],
+            "properties": {
+                "backgrounds": {"type": "array", "items": {"type": "string"}, "description": "Ids of the connected backgrounds."},
+                "same_layout": {"type": "boolean"},
+                "same_camera": {"type": "boolean"},
+                "may_change": {"type": "array", "items": {"type": "string", "enum": ["camera", "light", "time_of_day", "weather", "atmosphere", "ground", "objects"]}},
+                "requirement": {"type": "string", "description": "What stays the same between these backgrounds."}
+            }
+        }
+    }
+}

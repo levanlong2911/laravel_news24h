@@ -619,9 +619,79 @@ class VideoPlanningStageRepository extends BaseRepository implements VideoPlanni
             ->update($attributes);
     }
 
+    public function findAnchorStageSummaries(string $projectId, array $stages): Collection
+    {
+        $meta = PlanningStageStore::METADATA_KEY;
+        $isNull = static fn (string $column, string $path): string => "(JSON_EXTRACT({$column}, '{$path}') IS NULL OR JSON_TYPE(JSON_EXTRACT({$column}, '{$path}')) = 'NULL')";
+
+        return $this->model->newQuery()
+            ->where('project_id', $projectId)
+            ->whereIn('stage', array_map(static fn (PlanningStageName $stage): string => $stage->value, $stages))
+            ->orderByDesc('planning_revision')
+            ->select(['id', 'project_id', 'session_id', 'planning_revision', 'stage', 'status', 'input_hash', 'output_hash', 'claim_token', 'claimed_at', 'lease_expires_at', 'model', 'provider_model', 'instruction_version', 'tokens_in', 'tokens_out', 'thinking_tokens', 'cost_usd', 'error_message', 'started_at', 'finished_at', 'created_at', 'updated_at'])
+            ->selectRaw('CASE WHEN '.$isNull('input_json', '$.orphan_of_stage_id').' THEN 0 ELSE 1 END as anchor_orphan')
+            ->selectRaw("JSON_UNQUOTE(JSON_EXTRACT(input_json, '$.execution')) as anchor_execution")
+            ->selectRaw("JSON_UNQUOTE(JSON_EXTRACT(input_json, '$.phase_id')) as anchor_phase_id")
+            ->selectRaw("JSON_UNQUOTE(JSON_EXTRACT(input_json, '$.bundle_hash')) as anchor_bundle_hash")
+            ->selectRaw("JSON_UNQUOTE(JSON_EXTRACT(input_json, '$.inspiration_stage_id')) as anchor_inspiration_stage_id")
+            ->selectRaw("JSON_UNQUOTE(JSON_EXTRACT(input_json, '$.source.script_ideas_stage_id')) as anchor_script_ideas_stage_id")
+            ->selectRaw("JSON_UNQUOTE(JSON_EXTRACT(output_json, '$.check.verdict')) as anchor_check_verdict")
+            ->selectRaw('CASE WHEN '.$isNull('output_json', '$.check.requirements')." OR JSON_LENGTH(output_json, '$.check.requirements') = 0 THEN 0 ELSE 1 END as anchor_requirements_open")
+            ->selectRaw("JSON_EXTRACT(output_json, '$.check.verdict') as listed_verdict")
+            ->selectRaw("JSON_EXTRACT(output_json, '$.check.status') as listed_model_status")
+            ->selectRaw("JSON_EXTRACT(input_json, '$.\"{$meta}\".revision.of.revision') as listed_revision_of")
+            ->selectRaw("JSON_EXTRACT(input_json, '$.effort') as listed_effort")
+            ->get()
+            ->keyBy(static fn (VideoPlanningStage $stage): string => (string) $stage->id);
+    }
+
+    public function findAnchorStageDetails(string $projectId, array $stageIds, array $snapshotIds = []): Collection
+    {
+        if ($stageIds === []) {
+            return collect();
+        }
+
+        $snapshotIds = array_values($snapshotIds);
+
+        return $this->model->newQuery()->withoutSnapshot()
+            ->when($snapshotIds !== [], static fn (Builder $query): Builder => $query->selectRaw('CASE WHEN id IN ('.implode(', ', array_fill(0, count($snapshotIds), '?')).') THEN request_snapshot END as request_snapshot', $snapshotIds))
+            ->where('project_id', $projectId)
+            ->whereIn('id', array_values($stageIds))
+            ->get()
+            ->keyBy(static fn (VideoPlanningStage $stage): string => (string) $stage->id);
+    }
+
+    public function findAnchorHistoryStages(array $stageIds): Collection
+    {
+        if ($stageIds === []) {
+            return collect();
+        }
+
+        return $this->model->newQuery()
+            ->whereIn('id', array_values($stageIds))
+            ->get(['id', 'project_id', 'output_json'])
+            ->keyBy(static fn (VideoPlanningStage $stage): string => (string) $stage->id);
+    }
+
     public function findStageOutputOrFail(string $stageId): VideoPlanningStage
     {
         return $this->model->newQuery()->select(['id', 'output_json'])->findOrFail($stageId);
+    }
+
+    public function changeSignatureOfStages(string $projectId, array $stages, array $stageIds): string
+    {
+        $rows = $this->model->newQuery()
+            ->where('project_id', $projectId)
+            ->where('status', VideoPlanningStageStatus::SUCCEEDED->value)
+            ->where(static fn (Builder $query) => $query
+                ->whereIn('stage', array_map(static fn (PlanningStageName $stage): string => $stage->value, $stages))
+                ->when($stageIds !== [], static fn (Builder $more) => $more->orWhereIn('id', array_values($stageIds))))
+            ->orderBy('id')
+            ->selectRaw('id, stage, planning_revision, input_hash, md5(input_json) as input, md5(raw_response) as answer, md5(output_json) as output, md5(request_snapshot) as snapshot')
+            ->toBase()
+            ->get();
+
+        return $rows->count().'@'.md5((string) json_encode($rows->map(static fn (object $row): array => (array) $row)->all()));
     }
 
     public function findFirstPassedDnaRunFor(string $projectId, string $execution, string $phaseId, string $bundleHash, string $inspirationStageId): ?VideoPlanningStage

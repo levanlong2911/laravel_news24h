@@ -57,7 +57,7 @@ final class MotoPipelineRelease
     public const HISTORY_KEY = 'moto_pipeline_release_history';
 
     /** @var list<string> the releases of three-second takes made from references: every one runs the same eventful pipeline, each with its own catalogue of revisions and its own check policy */
-    public const CINEMATIC_RELEASES = [self::CINEMATIC, self::CINEMATIC_V2, self::CINEMATIC_V3, self::CINEMATIC_V4, self::CINEMATIC_V5, self::CINEMATIC_V7, self::CINEMATIC_V8, self::CINEMATIC_V9, self::CINEMATIC_V10, self::CINEMATIC_V11, self::CINEMATIC_V12, self::CINEMATIC_V13, self::CINEMATIC_V14, self::CINEMATIC_V15, self::CINEMATIC_V16, self::CINEMATIC_V17, self::CINEMATIC_V18, self::CINEMATIC_V19, self::CINEMATIC_V20, self::CINEMATIC_V21, self::CINEMATIC_V22, self::CINEMATIC_V24, self::CURRENT_DB, self::CURRENT_DB_CRUISER, self::CURRENT_DB_STORY_WORLD, self::CURRENT_DB_STORY_WORLD_V2, self::CURRENT_DB_STORY_WORLD_V3];
+    public const CINEMATIC_RELEASES = [self::CINEMATIC, self::CINEMATIC_V2, self::CINEMATIC_V3, self::CINEMATIC_V4, self::CINEMATIC_V5, self::CINEMATIC_V7, self::CINEMATIC_V8, self::CINEMATIC_V9, self::CINEMATIC_V10, self::CINEMATIC_V11, self::CINEMATIC_V12, self::CINEMATIC_V13, self::CINEMATIC_V14, self::CINEMATIC_V15, self::CINEMATIC_V16, self::CINEMATIC_V17, self::CINEMATIC_V18, self::CINEMATIC_V19, self::CINEMATIC_V20, self::CINEMATIC_V21, self::CINEMATIC_V22, self::CINEMATIC_V24, self::CURRENT_DB, self::CURRENT_DB_CRUISER, self::CURRENT_DB_STORY_WORLD, self::CURRENT_DB_STORY_WORLD_V2, self::CURRENT_DB_STORY_WORLD_V3, self::CURRENT_DB_ENVIRONMENT];
 
     /** @var string the release that extends the two-step release with a film of at most 20 seconds whose design and assembly take half of its actual length (script.film duration_mode maximum), Claude Haiku ideas revision 2 (MotoScriptIdeas 1.0.1) and Claude Sonnet script revision 23 (MotoScript 4.2.0); the answer formats and every other revision are those of the release it extends */
     public const CINEMATIC_V15 = 'moto-cinematic-3s-v15';
@@ -105,6 +105,9 @@ final class MotoPipelineRelease
 
     /** @var string the third edition of the story world: CURRENT_DB_STORY_WORLD_V2 as it is, its schemas, actions, policy and Phase 5 included, with Phase 4 ideas revision 5 and Phase 4 revision 26 pinned anew — each replaces the sentence that stated the creative freedom too narrowly. It extends CURRENT_DB_STORY_WORLD_V2 directly, so a project moves to it by the ordinary change of release (moveProblems()) */
     public const CURRENT_DB_STORY_WORLD_V3 = 'moto-current-db-20261210-story-world-v3';
+
+    /** @var string the release of places with floor plans: CURRENT_DB_STORY_WORLD_V3 as it is, with Phase 5 revision 14 (MotoLocations 7.1.0) pinned anew, its action and the locations policy that send the frame of a background and read the answer as floor plans built in 3D and approved with the text. It extends CURRENT_DB_STORY_WORLD_V3 directly, so a project moves to it by the ordinary change of release (moveProblems()) — one that has chosen no location set yet */
+    public const CURRENT_DB_ENVIRONMENT = 'moto-current-db-20261216-environment-v1';
 
     /** @var array<string, array{to: string, phases: list<string>, actions: list<string>, policy: list<string>}> the only moves the controlled story restart (video:moto-release --restart-story) allows: from the release a project pinned, to the one release it may move to, the phases whose pinned revision, the actions whose schema and the policy steps that move may change. Every other move keeps the policy of moveProblems() */
     public const RESTART_STORY = [
@@ -359,7 +362,7 @@ final class MotoPipelineRelease
      */
     public static function filmLocations(VideoProject $project): bool
     {
-        return in_array(self::policy($project, 'locations')['format'] ?? null, [MotoContract::LOCATIONS_FORMAT_V5, MotoContract::LOCATIONS_FORMAT_V6], true);
+        return MotoContract::isFilmLocations(self::policy($project, 'locations')['format'] ?? null);
     }
 
     /**

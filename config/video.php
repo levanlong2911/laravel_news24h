@@ -1153,6 +1153,16 @@ return [
                         'target' => 'TARGET BACKGROUND:',
                     ],
                 ],
+                // Trial, off: a variant of a floor plan set sent with two images, the standard one and a still of its camera (MotoLocationGuide). A model is listed in
+                // proven_models (id of the registry, provider:model) only after a paid test showed that it takes both images in their order.
+                'guide' => [
+                    'enabled' => filter_var(env('MOTO_LOCATIONS_GUIDE_ENABLED', false), FILTER_VALIDATE_BOOL),
+                    'proven_models' => [],
+                    'mime_type' => 'image/png',
+                    'max_bytes' => 10 * 1024 * 1024,
+                    'long_side' => 1536,
+                    'instruction' => "Input images, in order:\nImage 1 is a photograph of this physical place. It decides what the place is: architecture, materials, colours, finishes and objects.\nImage 2 is a plain 3D view of the same place from the target camera. It decides the viewpoint only: camera position, height, direction, horizon, perspective and where each fixed thing sits in the frame.\nTake no material, colour, light or finish from Image 2 and do not imitate its plain rendering.",
+                ],
             ],
             'reference' => [
                 'task' => 'location_reference',
@@ -1278,12 +1288,36 @@ return [
                     ],
                     \App\Video\Moto\MotoLocationPlanner::COMPACT_VERSION => $motoFilmLocationReference,
                     // Story world release: the same look and labels, composed by phase5-background-prompt-v4 (each part ended once, no empty label). The empty-environment requirement is stated once, in the suffix; the composition label names only the composition.
-                    \App\Video\Moto\MotoLocationPlanner::STORY_WORLD_VERSION => array_replace($motoFilmLocationReference, [
+                    \App\Video\Moto\MotoLocationPlanner::STORY_WORLD_VERSION => $motoStoryWorldLocationReference = array_replace($motoFilmLocationReference, [
                         'composer' => \App\Video\Locations\LocationReferencePrompt::VERSION_V4,
                         'labels' => array_replace($motoFilmLocationReference['labels'], [
                             'composition' => 'Composition:',
                         ]),
                     ]),
+                    // Environment release: the words of one camera in the floor plan (MotoLocationPlanner::layoutParts()), composed by
+                    // phase5-background-prompt-v5. Surfaces, openings and objects are the ones this camera meets, so no label asks the model to hold the rest back.
+                    \App\Video\Moto\MotoLocationPlanner::LAYOUT_VERSION => array_replace($motoFilmLocationReference, [
+                        'composer' => \App\Video\Locations\LocationReferencePrompt::VERSION_V5,
+                        'labels' => [
+                            'composition' => 'Frame:',
+                            'camera' => 'Viewpoint:',
+                            'empty' => 'Space left empty for the action:',
+                            'surfaces' => 'Surfaces in the frame:',
+                            'architecture' => 'Openings and structure in the frame:',
+                            'equipment' => 'Objects in the frame, each where it stands:',
+                            'light' => 'Light:',
+                            'time' => 'Time of day:',
+                            'weather' => 'Weather:',
+                            'atmosphere' => 'Atmosphere:',
+                            'ground' => 'Ground:',
+                            'identity' => 'The place, recognisable where it shows:',
+                            'absent' => 'Not in this view:',
+                            'avoid' => 'Avoid:',
+                        ],
+                    ]),
+                    // Environment release without measured cameras (moto-locations-v8): the viewpoint is words again, so the parts of the film plan
+                    // (MotoLocationPlanner::filmParts()) and the labels of the story world release serve it as they are.
+                    \App\Video\Moto\MotoLocationPlanner::SOURCE_VERSION => $motoStoryWorldLocationReference,
                 ],
             ],
         ],
@@ -3627,7 +3661,7 @@ return [
                         // pinned anew. Each revision replaces the one sentence that stated the creative freedom too narrowly ("an origin, event or
                         // design property") by the sentence of the review; nothing else of the prompts changes in meaning. A project on
                         // story-world-v2 moves to it by the ordinary video:moto-release --to.
-                        \App\Video\Moto\MotoPipelineRelease::CURRENT_DB_STORY_WORLD_V3 => array_replace($motoStoryWorldV2Release, [
+                        \App\Video\Moto\MotoPipelineRelease::CURRENT_DB_STORY_WORLD_V3 => $motoStoryWorldV3Release = array_replace($motoStoryWorldV2Release, [
                             'extends' => \App\Video\Moto\MotoPipelineRelease::CURRENT_DB_STORY_WORLD_V2,
                             'phases' => array_replace($motoStoryWorldV2Release['phases'], [
                                 'phase-4-ideas' => [
@@ -3647,6 +3681,44 @@ return [
                                             'sha256' => 'a1bb3880e233ccc1128a409bb3b52316110e324a2b9dd1fbc7813f97c4527353',
                                         ],
                                     ],
+                                ],
+                            ]),
+                        ]),
+
+                        // Release of places with floor plans (2026-12-16): story-world-v3 above reused as it is, with phase-5 (revision 15,
+                        // MotoLocations 7.2.0: the source of every place, no measured camera) pinned anew, the action naming that schema, and
+                        // the locations policy of the new answer, its input and its planner. The sets of revision 14 (moto-locations-v7) are read
+                        // and used as before. The set is built in 3D by code and approved together with its text before an image is rendered. Every
+                        // other phase, action and policy stays that of story-world-v3; a project that has chosen no location set yet moves to it
+                        // by the ordinary video:moto-release --to.
+                        \App\Video\Moto\MotoPipelineRelease::CURRENT_DB_ENVIRONMENT => array_replace($motoStoryWorldV3Release, [
+                            'extends' => \App\Video\Moto\MotoPipelineRelease::CURRENT_DB_STORY_WORLD_V3,
+                            'phases' => array_replace($motoStoryWorldV3Release['phases'], [
+                                'phase-5' => [
+                                    'input_format' => 'moto-locations-input-v8',
+                                    'revisions' => [
+                                        [
+                                            'id' => '0722ac8d-e60e-46e8-b83d-64c4cad93b0f',
+                                            'sha256' => 'cf5a58528f6ccee616ef62df37e3103653d3217f3dd0e9f4a8fa5eac74e21cd6',
+                                        ],
+                                    ],
+                                ],
+                            ]),
+                            'actions' => array_replace($motoStoryWorldV3Release['actions'], [
+                                'spec.locations' => array_replace_recursive($motoStoryWorldV3Release['actions']['spec.locations'], [
+                                    'outputs' => [
+                                        'locations' => [
+                                            'version' => '7.2.0',
+                                            'source' => 'Moto Phase 5 floor plans (moto-locations-v8, MotoLocations 7.2.0): the source of every place in metres — size, zones, materials, openings, terrain, objects and lighting states, each stated once — and every background as a state of its place with the space its action needs, a composition, one sentence for its viewpoint and the few objects it must show, no measured camera; made from the story, its world and the beats of the approved script, the location history the script pinned, the frame of a background and the size of the finished motorcycle (moto-locations-input-v8). One schema for the API and PHP, the answer stored as it is. PHP reads it once into the prompts of the images and the 3D environment of each place, which are approved together',
+                                        ],
+                                    ],
+                                ]),
+                            ]),
+                            'policy' => array_replace($motoStoryWorldV3Release['policy'], [
+                                'locations' => [
+                                    'format' => 'moto-locations-v8',
+                                    'input_format' => 'moto-locations-input-v8',
+                                    'planner' => 'moto-locations-plan-v8',
                                 ],
                             ]),
                         ]),

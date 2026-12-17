@@ -1005,7 +1005,7 @@ final class MotoKeyframeSourceService
         return ['masters' => $masters, 'part_masters' => $partMasters, 'problem' => null];
     }
 
-    /** @return array<string, array{image_id: string, artifact_id: string, sha256: string, code: string, name: string, location: string, light: string}> the background images chosen at Phase 5 that the location step hands on (LocationSourceService::handedImages), by background, with the name, place and light of the set in use; a choice needs no approved status on its image. A set whose plates render on their own is read as before; in a set rendered under the shared reference an image that no longer belongs to the image plan — a variant whose standard image changed or cannot be used — is left out */
+    /** @return array<string, array{image_id: string, artifact_id: string, sha256: string, code: string, name: string, location: string, light: string}> the background images chosen at Phase 5 that the location step hands on (LocationSourceService::handedImages), by background, with the name, place and light of the set in use; a choice needs no approved status on its image. A set whose plates render on their own hands every choice whose image is still the one that was chosen; in a set rendered under the shared reference an image that no longer belongs to the image plan — a variant whose standard image changed or cannot be used — is left out */
     private function plates(string $projectId): array
     {
         $selection = $this->locations->selection($projectId);

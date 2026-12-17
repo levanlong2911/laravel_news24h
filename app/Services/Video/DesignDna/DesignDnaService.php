@@ -11,6 +11,7 @@ use App\Models\VideoPlanningStage;
 use App\Models\VideoProject;
 use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
 use App\Repositories\Interfaces\VideoProjectRepositoryInterface;
+use App\Services\Video\Anchor\AnchorReadContext;
 use App\Services\Video\DesignApprovalLock;
 use App\Services\Video\PlanningStageStore;
 use App\Services\Video\QueuedStageService;
@@ -222,6 +223,15 @@ final class DesignDnaService implements QueuedStageService
      * @param  ?array<string, mixed>  $inspiration  the Phase 1 panel this page already built, so it is not built again
      * @return array<string, mixed> the DNA of the project as the screen and Phase 3 read it: its newest run, except for a project that pinned its Phase 2 contract, which goes on from the passed DNA of that contract — a later run written to another contract stays in the history and never takes its place once it is no longer waiting or running
      */
+    /**
+     * @param  array<string, mixed>  $inspiration
+     * @return array<string, mixed>
+     */
+    public function panelFromContext(AnchorReadContext $context, array $inspiration): array
+    {
+        return $this->panel($context->projectId(), $inspiration);
+    }
+
     public function panel(string $projectId, ?array $inspiration = null): array
     {
         $project = $this->projects->getById($projectId);
