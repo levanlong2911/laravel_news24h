@@ -206,14 +206,14 @@ final class LocationHistoryBuilder
 
     /**
      * @param  array<string, mixed>  $data  the data block of a stored location set
-     * @return ?array<string, mixed> the data read in the shape of its format family: compact records (moto-locations-v6) as their columns name them, a set design dossier (moto-locations-v4) with the light of each plate read from its lighting plan, every other format as it is; null when the compact rows do not read
+     * @return ?array<string, mixed> the data read in the shape of its format family: compact records (moto-locations-v6) and floor plans (moto-locations-v7) as their columns name them, a set design dossier (moto-locations-v4) with the light of each plate read from its lighting plan, every other format as it is; null when the compact rows do not read
      */
     private static function readable(string $format, array $data): ?array
     {
         try {
-            return match ($format) {
-                MotoContract::LOCATIONS_FORMAT_V6 => MotoLocationPlanner::compactData($data),
-                MotoContract::LOCATIONS_FORMAT_V4 => MotoSetDesign::normalize($data),
+            return match (MotoContract::locationFamily($format)) {
+                'compact', 'layout' => MotoLocationPlanner::read(['format' => $format, 'data' => $data]),
+                'set_design' => MotoSetDesign::normalize($data),
                 default => $data,
             };
         } catch (\InvalidArgumentException|\TypeError) {

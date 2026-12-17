@@ -10,6 +10,7 @@ use App\Models\AiPhase;
 use App\Models\VideoPlanningStage;
 use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
 use App\Repositories\Interfaces\VideoProjectRepositoryInterface;
+use App\Services\Video\Anchor\AnchorReadContext;
 use App\Services\Video\DesignApprovalLock;
 use App\Services\Video\DesignDna\DesignDnaService;
 use App\Services\Video\DesignRevisionRuns;
@@ -196,6 +197,15 @@ final class DesignService implements DesignRevisionRuns, QueuedStageService
      * @param  ?array<string, mixed>  $dnaPanel  the DNA panel this page already built, so it is not built again
      * @return array<string, mixed>
      */
+    /**
+     * @param  ?array<string, mixed>  $dnaPanel
+     * @return array<string, mixed>
+     */
+    public function panelFromContext(AnchorReadContext $context, ?array $dnaPanel): array
+    {
+        return $this->panel($context->projectId(), $dnaPanel);
+    }
+
     public function panel(string $projectId, ?array $dnaPanel = null): array
     {
         $project = $this->projects->getById($projectId);

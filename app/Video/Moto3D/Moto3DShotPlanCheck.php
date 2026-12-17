@@ -242,7 +242,7 @@ final class Moto3DShotPlanCheck
         ];
 
         foreach ((array) $document['composition']['required'] as $index => $required) {
-            $problems = in_array($document['schema_version'] ?? null, Moto3DShotDraft::REQUIREMENT_VERSIONS, true)
+            $problems = Moto3DShotDraft::hasRequirements($document)
                 ? [...$problems, ...self::requirement($document, (array) $required, $index, $ids)]
                 : [...$problems, ...array_filter([self::unknown((string) $required['target'], "/composition/required/{$index}/target", $ids)])];
         }

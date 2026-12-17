@@ -1796,6 +1796,7 @@ final class Moto3DShotLayoutSolver
             'shot' => is_array($context['shot'] ?? null) ? $context['shot'] : (is_array($context['source']['shot'] ?? null) ? $context['source']['shot'] : null),
             'location' => $location,
             'axes' => $axes,
+            'stands' => array_values((array) ($context['source']['layout']['stands'] ?? [])),
             'zone' => Moto3DCameraCheck::zone($plan),
             'instance_zones' => (array) ($plan['environment']['instance']['zones'] ?? []),
             'timeline' => array_values(array_filter((array) ($context['source']['execution_inputs']['timeline_index'] ?? []), 'is_array')),
@@ -1983,6 +1984,10 @@ final class Moto3DShotLayoutSolver
             $positions[] = [self::vec($fixed), true];
         } elseif ($lifted !== null) {
             $positions[] = [$lifted, true];
+        } elseif ($s['stands'] !== []) {
+            foreach ($s['stands'] as $stand) {
+                $positions[] = [self::vec($stand['position']), false, null, false, null, false, $stand];
+            }
         } else {
             $handoff = self::handoff($s, $group['values'] ?? null);
 
@@ -2027,6 +2032,7 @@ final class Moto3DShotLayoutSolver
         }
 
         $out = [];
+        $view = isset($positions[0][6]) ? null : $view;
         $warned = false;
 
         foreach ($positions as $entry) {
@@ -2037,8 +2043,9 @@ final class Moto3DShotLayoutSolver
             [$position, $positionFixed] = $entry;
             $given = $entry[2] ?? null;
             $handed = ($entry[3] ?? false) === true;
+            $stand = $entry[6] ?? null;
             $zone = self::zoneAt($subjects, $position);
-            $axis = $zone === null ? null : ($s['axes'][$zone['id']] ?? null);
+            $axis = $stand['axis'] ?? ($zone === null ? null : ($s['axes'][$zone['id']] ?? null));
             [$headings, $basis] = match (true) {
                 ($entry[4] ?? null) === 'support' => [[(float) $given], 'support'],
                 Moto3DCoordinates::finite($continuity['heading_deg'] ?? null) => [[(float) $continuity['heading_deg']], 'continuity'],
@@ -2049,6 +2056,13 @@ final class Moto3DShotLayoutSolver
                 $axis === 'y' => [[0.0, 180.0], 'subject_axis'],
                 default => [array_map('floatval', self::FREE_HEADINGS), 'free'],
             };
+            $azimuth = self::cameraSource($s)['azimuth_deg'];
+
+            if (count($headings) > 1 && $azimuth !== null && isset($stand['bearing_deg'])) {
+                $apart = static fn (float $heading): float => abs(Moto3DCoordinates::normalizeDeg($heading + $azimuth - $stand['bearing_deg']) - 180.0);
+                $least = min(array_map($apart, $headings));
+                $headings = array_values(array_filter($headings, static fn (float $heading): bool => $apart($heading) <= $least + 1e-6));
+            }
 
             if ($view !== null && in_array($basis, ['support', 'continuity', 'handoff', 'group'], true) && ! $warned) {
                 $off = min(array_map(static fn (float $deg): float => abs(fmod(fmod((float) $headings[0] - $deg, 360.0) + 540.0, 360.0) - 180.0), $view['headings']));
@@ -6458,7 +6472,7 @@ final class Moto3DShotLayoutSolver
             $plan['assumptions'][] = ['path' => 'vehicle.position', 'value' => $plan['vehicle']['position'], 'basis' => $vehicle['nudge']['basis'].': dời '.$vehicle['nudge']['shift_m'].' m từ '.json_encode($vehicle['nudge']['from']).' giữ hướng xe, không dời vật, không cắt xe.'];
         }
 
-        if (in_array($plan['schema_version'] ?? null, Moto3DShotDraft::FILM_VERSIONS, true) && ($vehicle['distance_m'] ?? null) !== null) {
+        if (Moto3DShotDraft::isFilm($plan) && ($vehicle['distance_m'] ?? null) !== null) {
             $plan['vehicle']['distance_m'] = round((float) $vehicle['distance_m'], 6);
         }
 

@@ -49,6 +49,12 @@ final class Moto3DFilmSet
         return ['version' => (string) self::rules()['version'], 'sha256' => self::sha256(), 'layout' => self::VERSION];
     }
 
+    /** @param array<string, mixed> $shot a shot of the film handoff @return bool whether the set of the shot is built here, from its location; a shot that pins a floor plan (environment.uses, MotoLocationLayout) stands in that floor plan, and nothing of this class is laid out for it */
+    public static function builds(array $shot): bool
+    {
+        return ! is_array($shot['environment']['uses'] ?? null);
+    }
+
     /**
      * @param  array<string, mixed>  $shot  a shot of the film handoff (environment.place, appearance, states)
      * @return list<array{ref: string, kind: string, problem: ?string}> every prop, object, zone and feature the shot shows or aims at, with why no profile reads it (null when one does); no model is needed to know that

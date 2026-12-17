@@ -18,10 +18,13 @@ final class Moto3DModelCheck
 
     /** @var array<string, array<string, array{0: 'above'|'from'|'whole_from', 1: int}>> by generator type, the least value of each number the builder needs: above it, from it, or a whole number from it */
     public const SIZE_RULES = [
-        'tube' => ['radius_m' => ['above', 0], 'radial_segments' => ['whole_from', 3]],
+        'tube' => ['radius_m' => ['above', 0], 'radial_segments' => ['whole_from', 3], 'bend_m' => ['from', 0]],
         'lathe' => ['segments' => ['whole_from', 3]],
-        'extrude' => ['depth_m' => ['above', 0], 'bevel_m' => ['from', 0]],
+        'extrude' => ['depth_m' => ['above', 0], 'bevel_m' => ['from', 0], 'bevel_segments' => ['whole_from', 1]],
         'wheel' => ['rim_radius_m' => ['above', 0], 'tyre_section_m' => ['from', 0], 'width_m' => ['above', 0], 'spokes' => ['whole_from', 0], 'hub_radius_m' => ['above', 0]],
+        'rotor' => ['radius_m' => ['above', 0], 'inner_m' => ['from', 0], 'thickness_m' => ['above', 0], 'holes' => ['whole_from', 0], 'rows' => ['whole_from', 0], 'hole_m' => ['from', 0]],
+        'coil' => ['radius_m' => ['above', 0], 'wire_m' => ['above', 0], 'turns' => ['above', 0], 'length_m' => ['above', 0]],
+        'repeat' => ['count' => ['whole_from', 1]],
     ];
 
     /** @var array<string, array{0: 'above'|'from'|'whole_from', 1: int}> the numbers of the disc of a wheel */
@@ -45,6 +48,12 @@ final class Moto3DModelCheck
     /** @var int how many bodies of solid() are kept */
     private const BODIES_KEPT = 512;
 
+    /** @var int the points of a section of a skin (skinSections()) */
+    private const SKIN_POINTS = 24;
+
+    /** @var int the sections an end of a skin that closes like a dome is read in */
+    private const DOME_SECTIONS = 4;
+
     /** @var array<string, array<string, mixed>> the bodies of the last generators asked, by the hash of the generator (solid()) */
     private static array $bodies = [];
 
@@ -65,7 +74,7 @@ final class Moto3DModelCheck
 
     private static function checkWithProvenance(array $document, array $context, string $provenanceKind): array
     {
-        $schema = Moto3DStructure::schemaProblems($document, Moto3DModelDraft::SCHEMA_FILE, Moto3DModelDraft::SCHEMA_ID);
+        $schema = Moto3DStructure::schemaProblems($document, Moto3DModelDraft::schemaFile($document), Moto3DModelDraft::SCHEMA_ID);
 
         if ($schema !== []) {
             return self::result(array_slice([...$schema, ...self::sizesOf($document)], 0, Moto3DStructure::MAX_ERRORS * 2), []);
@@ -107,7 +116,7 @@ final class Moto3DModelCheck
      */
     public static function problems(array $manifest): array
     {
-        $schema = Moto3DStructure::schemaProblems($manifest, Moto3DModelDraft::SCHEMA_FILE, Moto3DModelDraft::SCHEMA_ID);
+        $schema = Moto3DStructure::schemaProblems($manifest, Moto3DModelDraft::schemaFile($manifest), Moto3DModelDraft::SCHEMA_ID);
 
         if ($schema !== []) {
             return array_slice([...$schema, ...self::sizesOf($manifest)], 0, Moto3DStructure::MAX_ERRORS * 2);
@@ -348,6 +357,10 @@ final class Moto3DModelCheck
             }
         }
 
+        if ($generator['type'] === 'repeat') {
+            $problems = [...$problems, ...self::generatorProblems((array) $params['generator'], "{$at}/repeat"), ...self::scaleProblems($params['transform'] ?? null, "{$at}/repeat/transform")];
+        }
+
         if ($generator['type'] === 'assembly') {
             foreach ((array) $params['children'] as $index => $child) {
                 $problems = [...$problems, ...self::generatorProblems((array) $child['generator'], "{$at}/children/{$index}"), ...self::scaleProblems($child['transform'] ?? null, "{$at}/children/{$index}/transform")];
@@ -390,6 +403,32 @@ final class Moto3DModelCheck
             $problems = [...$problems, ...self::sized($params['disc'][$name] ?? null, $rule, "{$base}/disc/{$name}", "disc.{$name} của wheel")];
         }
 
+        foreach ($type === 'skin' && is_array($params['rows'] ?? null) ? $params['rows'] : [] as $index => $row) {
+            if (is_array($row)) {
+                $problems = [...$problems, ...self::sized($row['half'] ?? null, ['above', 0], "{$base}/rows/{$index}/half", "half của mặt cắt {$index}"), ...self::sized(self::less($row['top'] ?? null, $row['bottom'] ?? null), ['above', 0], "{$base}/rows/{$index}/top", "chiều cao của mặt cắt {$index}")];
+            }
+        }
+
+        if ($type === 'tube' && is_array($params['path'] ?? null) && count($params['path']) > 1 && count(array_unique(array_map(static fn (mixed $point): string => json_encode($point), $params['path']))) === 1) {
+            $problems[] = Moto3DStructure::problem(self::GENERATOR_SIZE, "{$base}/path", 'các điểm của ống trùng nhau, ống không có chiều dài — không dựng được hình.');
+        }
+
+        if ($type === 'skin' && is_array($params['band'] ?? null)) {
+            $problems = [...$problems, ...self::sized(self::less($params['band'][1] ?? null, $params['band'][0] ?? null), ['above', 0], "{$base}/band", 'bề rộng dải của vỏ')];
+        }
+
+        if ($type === 'rotor') {
+            $problems = [...$problems, ...self::sized(self::less($params['radius_m'] ?? null, $params['inner_m'] ?? null), ['above', 0], "{$base}/inner_m", 'bề rộng vành đĩa (radius_m trừ inner_m)')];
+        }
+
+        if ($type === 'coil') {
+            $problems = [...$problems, ...self::sized(self::less($params['length_m'] ?? null, $params['wire_m'] ?? null, 2), ['above', 0], "{$base}/length_m", 'chiều dài lò xo trừ hai lần bán kính dây')];
+        }
+
+        if ($deep && $type === 'repeat') {
+            $problems = [...$problems, ...self::sizeProblems($params['generator'] ?? null, "{$at}/repeat"), ...self::scaleProblems($params['transform'] ?? null, "{$at}/repeat/transform")];
+        }
+
         foreach ($deep && $type === 'assembly' && is_array($params['children'] ?? null) ? $params['children'] : [] as $index => $child) {
             if (is_array($child)) {
                 $problems = [...$problems, ...self::sizeProblems($child['generator'] ?? null, "{$at}/children/{$index}"), ...self::scaleProblems($child['transform'] ?? null, "{$at}/children/{$index}/transform")];
@@ -414,6 +453,12 @@ final class Moto3DModelCheck
         }
 
         return $problems;
+    }
+
+    /** @return ?float $from minus $times times $what; null when one of them is no finite number (left to the schema) */
+    private static function less(mixed $from, mixed $what, int $times = 1): ?float
+    {
+        return Moto3DCoordinates::finite($from) && Moto3DCoordinates::finite($what) ? (float) $from - $times * (float) $what : null;
     }
 
     /**
@@ -530,12 +575,16 @@ final class Moto3DModelCheck
 
         return match ($generator['type']) {
             'box' => self::box(array_map(static fn (float|int $v): float => -(float) $v / 2, $p['size']), array_map(static fn (float|int $v): float => (float) $v / 2, $p['size'])),
-            'tube' => self::grown(self::points((array) $p['path']), (float) $p['radius_m']),
-            'lathe' => self::lathe((array) $p['profile'], (string) $p['axis']),
+            'tube' => self::points(self::tube($p, false)),
+            'lathe' => isset($p['arc_deg']) ? self::points(self::corners($generator)) : self::lathe((array) $p['profile'], (string) $p['axis']),
             'extrude' => self::extrude($p),
             'loft' => self::loft($p),
             'wheel' => self::wheel($p),
             'assembly' => self::assembly((array) $p['children']),
+            'skin' => self::skin((array) $p['rows']),
+            'rotor' => self::lathe([[$p['radius_m'], -(float) $p['thickness_m'] / 2], [$p['radius_m'], (float) $p['thickness_m'] / 2]], (string) $p['axis']),
+            'coil' => self::lathe([[(float) $p['radius_m'] + (float) $p['wire_m'], -(float) $p['length_m'] / 2], [(float) $p['radius_m'] + (float) $p['wire_m'], (float) $p['length_m'] / 2]], (string) $p['axis']),
+            'repeat' => self::points(self::corners($generator)),
             default => null,
         };
     }
@@ -543,10 +592,11 @@ final class Moto3DModelCheck
     /**
      * @param  array<string, mixed>  $generator  a generator of a part, in the frame of its part
      * @param  list<float>  $point  a point in that frame
-     * @return ?bool whether the point lies inside the solid the generator builds: exact for a box and a loft (its ring at the station of the point interpolated between the two sections around it, as generators.js loftGeometry() builds its sides) and for an assembly of them through the transform of each child; null for any other generator, whose surface is not known here
+     * @return ?bool whether the point lies inside the solid the generator builds: exact for a box and a loft (its ring at the station of the point interpolated between the two sections around it, as generators.js loftGeometry() builds its sides), close for a skin (skinSections()), and for an assembly or a repeat of them through the transform of each child; null for any other generator, whose surface is not known here
      */
     public static function inside(array $generator, array $point): ?bool
     {
+        $generator = self::basic($generator);
         $p = (array) ($generator['params'] ?? []);
 
         return match ($generator['type'] ?? null) {
@@ -625,19 +675,113 @@ final class Moto3DModelCheck
      */
     private static function body(array $generator): array
     {
+        $generator = self::basic($generator);
         $p = (array) ($generator['params'] ?? []);
         $type = $generator['type'] ?? null;
 
         return ['type' => $type] + match ($type) {
             'box' => ['half' => [(float) $p['size'][0] / 2, (float) $p['size'][1] / 2, (float) $p['size'][2] / 2]],
             'tube' => ['path' => array_values((array) $p['path']), 'radius' => (float) $p['radius_m'], 'closed' => (bool) ($p['closed'] ?? false)],
-            'lathe' => ['ring' => self::ring((array) $p['profile']), 'axes' => self::axes((string) ($p['axis'] ?? 'y'), 1)],
+            'lathe' => ['ring' => self::ring((array) $p['profile']), 'axes' => self::axes((string) ($p['axis'] ?? 'y'), 1), 'arc' => $p['arc_deg'] ?? null, 'arc_axes' => ['x' => [1, 2], 'z' => [1, 0]][$p['axis'] ?? 'y'] ?? [2, 0]],
             'wheel' => ['params' => $p],
             'extrude' => ['ring' => self::ring((array) $p['shape']), 'half' => (float) $p['depth_m'] / 2, 'axes' => self::axes(['yz' => 'x', 'xz' => 'y'][(string) ($p['plane'] ?? 'xy')] ?? 'z', 2)],
             'loft' => ['spans' => self::loftSpans($p), 'axes' => self::axes((string) ($p['axis'] ?? 'z'), 2)],
             'assembly' => ['children' => self::childBodies((array) ($p['children'] ?? []))],
             default => [],
         };
+    }
+
+    /**
+     * @param  array<string, mixed>  $generator
+     * @return array<string, mixed> the same solid by the generators body() reads: the rows of a skin as the sections of a loft, a rotor and a coil as the ring they turn in, the copies of a repeat as the children of an assembly; any other generator as it is
+     */
+    private static function basic(array $generator): array
+    {
+        $p = (array) ($generator['params'] ?? []);
+
+        return match ($generator['type'] ?? null) {
+            'skin' => ['type' => 'loft', 'params' => ['axis' => 'z', 'sections' => self::skinSections($p)]],
+            'rotor' => self::turnedRing((string) $p['axis'], (float) $p['inner_m'], (float) $p['radius_m'], (float) $p['thickness_m']),
+            'coil' => self::turnedRing((string) $p['axis'], max(0.0, (float) $p['radius_m'] - (float) $p['wire_m']), (float) $p['radius_m'] + (float) $p['wire_m'], (float) $p['length_m']),
+            'repeat' => ['type' => 'assembly', 'params' => ['children' => self::copies($p)]],
+            default => $generator,
+        };
+    }
+
+    /** @return array<string, mixed> the lathe of a ring centred on the origin between two radii */
+    private static function turnedRing(string $axis, float $inner, float $outer, float $length): array
+    {
+        $half = $length / 2;
+
+        return ['type' => 'lathe', 'params' => ['axis' => $axis, 'profile' => [[$inner, -$half], [$outer, -$half], [$outer, $half], [$inner, $half]]]];
+    }
+
+    /**
+     * @param  array<string, mixed>  $p  the params of a repeat
+     * @return list<array{generator: array<string, mixed>, transform: array<string, mixed>}> its copies as the children of an assembly: the first in its pose, copy k turned k times the step about the axis, then moved k times the step
+     */
+    private static function copies(array $p): array
+    {
+        $still = ['position' => [0, 0, 0], 'rotation_deg' => [0, 0, 0], 'scale' => [1, 1, 1]];
+        $first = ['type' => 'assembly', 'params' => ['children' => [['generator' => (array) $p['generator'], 'transform' => (array) ($p['transform'] ?? $still)]]]];
+        $axis = ['x' => 0, 'y' => 1, 'z' => 2][(string) $p['axis']];
+        $copies = [];
+
+        for ($k = 0; $k < (int) $p['count']; $k++) {
+            $turn = [0, 0, 0];
+            $turn[$axis] = $k * (float) $p['step_deg'];
+            $copies[] = ['generator' => $first, 'transform' => ['position' => array_map(static fn (float|int $step): float => $k * (float) $step, (array) $p['step_m']), 'rotation_deg' => $turn] + $still];
+        }
+
+        return $copies;
+    }
+
+    /**
+     * @param  array<string, mixed>  $p  the params of a skin
+     * @return list<array{at: float, points: list<array{0: float, 1: float}>}> its sections as those of a loft along Z: the superellipse of every row (shapes.js skinGeometry()), and where round_m closes an end like a dome the sections that narrow to it, the values between two rows taken straight
+     */
+    private static function skinSections(array $p): array
+    {
+        $rows = array_map(static fn (array $row): array => array_map('floatval', $row + ['centre' => 0, 'belt' => 0.5, 'upper' => 2.4, 'lower' => 2.4, 'tuck' => 1]), array_values((array) $p['rows']));
+        usort($rows, static fn (array $a, array $b): int => $a['at'] <=> $b['at']);
+        [$first, $last] = [$rows[0]['at'], $rows[count($rows) - 1]['at']];
+        [$rear, $front] = array_map('floatval', (array) ($p['round_m'] ?? [0, 0]));
+        $stations = array_column($rows, 'at');
+
+        foreach ([[$rear, $first, 1], [$front, $last, -1]] as [$length, $end, $way]) {
+            for ($i = 1; $length > 0 && $i <= self::DOME_SECTIONS; $i++) {
+                $stations[] = min($last, max($first, $end + $way * $length * (1 - cos($i * M_PI / 2 / self::DOME_SECTIONS))));
+            }
+        }
+
+        sort($stations);
+        $narrow = static fn (float $length, float $left): float => $length > 0 && $left < $length ? sqrt(max(0.0025, 1 - (1 - $left / $length) ** 2)) : 1.0;
+
+        return array_map(static function (float $at) use ($rows, $first, $last, $rear, $front, $narrow): array {
+            for ($i = 1; $i < count($rows) - 1 && $at > $rows[$i]['at']; $i++);
+            [$a, $b] = [$rows[$i - 1], $rows[$i]];
+            $share = ($at - $a['at']) / ($b['at'] - $a['at']);
+            $q = [];
+
+            foreach ($a as $field => $value) {
+                $q[$field] = $value + $share * ($b[$field] - $value);
+            }
+
+            $size = min($narrow($rear, $at - $first), $narrow($front, $last - $at));
+            $belt = $q['bottom'] + ($q['top'] - $q['bottom']) * $q['belt'];
+            $points = [];
+
+            for ($k = 0; $k < self::SKIN_POINTS; $k++) {
+                [$sin, $cos] = [sin(2 * M_PI * $k / self::SKIN_POINTS), cos(2 * M_PI * $k / self::SKIN_POINTS)];
+                $power = 2 / ($cos >= 0 ? $q['upper'] : $q['lower']);
+                $wide = ($sin <=> 0) * abs($sin) ** $power;
+                $high = ($cos <=> 0) * abs($cos) ** $power;
+                $half = $q['half'] * ($cos >= 0 ? 1 : 1 - (1 - $q['tuck']) * abs($high));
+                $points[] = [$q['centre'] + $wide * $half * $size, $belt + $high * ($cos >= 0 ? $q['top'] - $belt : $belt - $q['bottom']) * $size];
+            }
+
+            return ['at' => $at, 'points' => $points];
+        }, array_values(array_unique($stations)));
     }
 
     /**
@@ -694,7 +838,7 @@ final class Moto3DModelCheck
             }
 
             $transform = (array) ($child['transform'] ?? []);
-            $box = self::grown(self::points(array_map(static fn (array $corner): array => self::placed($corner, $transform), self::corners($reach))), self::BODY_SPARE_M);
+            $box = self::grown(self::points(self::placed(self::cornersOf($reach), $transform)), self::BODY_SPARE_M);
             $bodies[] = [
                 'body' => $body,
                 'min' => $box['min'],
@@ -825,6 +969,14 @@ final class Moto3DModelCheck
             case 'lathe':
                 $point = [$x, $y, $z];
 
+                if ($body['arc'] !== null) {
+                    $past = fmod(rad2deg(atan2($point[$body['arc_axes'][1]], $point[$body['arc_axes'][0]])) - (float) $body['arc'][0], 360.0);
+
+                    if ($past + ($past < 0 ? 360.0 : 0.0) > (float) $body['arc'][1] - (float) $body['arc'][0]) {
+                        return false;
+                    }
+                }
+
                 return self::inPolygon($body['ring'], hypot($point[$body['axes'][1]], $point[$body['axes'][2]]), $point[$body['axes'][0]]);
 
             case 'extrude':
@@ -845,6 +997,7 @@ final class Moto3DModelCheck
      */
     public static function barAt(array $generator, array $point, array $scale = [1.0, 1.0, 1.0]): ?array
     {
+        $generator = self::basic($generator);
         $p = (array) ($generator['params'] ?? []);
         $at = array_map(static fn (float|int $value, float|int $by): float => abs((float) $by) < 1e-12 ? INF : (float) $value / (float) $by, $point, $scale);
 
@@ -995,6 +1148,44 @@ final class Moto3DModelCheck
     }
 
     /**
+     * @param  array<string, mixed>  $p  of a tube
+     * @param  bool  $outline  true: points round each flat end, for a tube that is turned afterwards; false: the corners of the exact box of each end
+     * @return list<list<float>> points whose hull holds the tube: a flat end square to its run at each end of the path, a ball at every point between them
+     */
+    private static function tube(array $p, bool $outline): array
+    {
+        $path = array_map(static fn (array $q): array => array_map('floatval', array_values($q)), array_values((array) $p['path']));
+        $r = (float) $p['radius_m'];
+        $last = count($path) - 1;
+        $points = [];
+
+        foreach ($path as $i => $q) {
+            $next = ($p['closed'] ?? false) || $last < 1 ? null : ($i === 0 ? $path[1] : ($i === $last ? $path[$last - 1] : null));
+            $run = $next === null ? [0.0, 0.0, 0.0] : [$next[0] - $q[0], $next[1] - $q[1], $next[2] - $q[2]];
+            $length = self::length($run);
+
+            if ($length < 1e-9 || ! $outline) {
+                $half = array_map(static fn (float $v): float => $length < 1e-9 ? $r : $r * sqrt(max(0.0, 1 - ($v / $length) ** 2)), $run);
+                $points = [...$points, ...self::cornersOf(['min' => [$q[0] - $half[0], $q[1] - $half[1], $q[2] - $half[2]], 'max' => [$q[0] + $half[0], $q[1] + $half[1], $q[2] + $half[2]]])];
+
+                continue;
+            }
+
+            [$x, $y, $z] = [$run[0] / $length, $run[1] / $length, $run[2] / $length];
+            $flat = hypot($x, $z);
+            $side = $flat > 1e-6 ? [$z / $flat, 0.0, -$x / $flat] : [1.0, 0.0, 0.0];
+            $over = [$y * $side[2] - $z * $side[1], $z * $side[0] - $x * $side[2], $x * $side[1] - $y * $side[0]];
+
+            for ($k = 0; $k < 16; $k++) {
+                [$a, $b] = [$r / cos(M_PI / 16) * cos(M_PI * $k / 8), $r / cos(M_PI / 16) * sin(M_PI * $k / 8)];
+                $points[] = [$q[0] + $a * $side[0] + $b * $over[0], $q[1] + $a * $side[1] + $b * $over[1], $q[2] + $a * $side[2] + $b * $over[2]];
+            }
+        }
+
+        return $points;
+    }
+
+    /**
      * @param  list<list<float|int>>  $profile
      * @return array{min: list<float>, max: list<float>}
      */
@@ -1012,10 +1203,10 @@ final class Moto3DModelCheck
         $u = array_map(static fn (array $point): float => (float) $point[0], (array) $p['shape']);
         $v = array_map(static fn (array $point): float => (float) $point[1], (array) $p['shape']);
         $half = (float) $p['depth_m'] / 2;
-        $bevel = (float) $p['bevel_m'];
         $axis = ['xy' => 'z', 'yz' => 'x', 'xz' => 'y'][(string) $p['plane']];
 
-        return self::grown(self::along($axis, -$half, $half, [min($u), min($v)], [max($u), max($v)]), $bevel);
+        // The bevel stays inside the outline and the depth (generators.js extrudeGeometry).
+        return self::along($axis, -$half, $half, [min($u), min($v)], [max($u), max($v)]);
     }
 
     /** @param  array<string, mixed>  $p */
@@ -1047,32 +1238,60 @@ final class Moto3DModelCheck
         $corners = [];
 
         foreach ($children as $child) {
-            $box = self::bounds((array) $child['generator']);
-
-            if ($box === null) {
-                continue;
-            }
-
-            foreach (self::corners($box) as $corner) {
-                $corners[] = self::placed($corner, (array) $child['transform']);
-            }
+            $corners = [...$corners, ...self::placed(self::cloud((array) $child['generator'], (array) $child['transform']), (array) $child['transform'])];
         }
 
         return self::points($corners);
     }
 
     /**
-     * @param  array{min: list<float>, max: list<float>}  $box
+     * Points whose hull holds the geometry of a generator under a transform: the corners of its box while the transform does not turn it, else the points of its own outline, so a turned long piece is not measured by the corners of a box it does not fill.
+     *
+     * @param  array<string, mixed>  $generator
+     * @param  array<string, mixed>  $transform
+     * @return list<list<float>> in the frame of the generator
+     */
+    private static function cloud(array $generator, array $transform): array
+    {
+        if (array_filter((array) ($transform['rotation_deg'] ?? []), static fn (float|int $degrees): bool => (float) $degrees !== 0.0) !== []) {
+            return self::corners($generator);
+        }
+
+        return self::cornersOf(self::bounds($generator));
+    }
+
+    /**
+     * @param  list<list<float>>  $points
+     * @param  array<string, mixed>  $transform
+     * @return list<list<float>> the points under the transform: scaled, turned, moved
+     */
+    private static function placed(array $points, array $transform): array
+    {
+        $scale = $transform['scale'] ?? [1, 1, 1];
+        $turn = $transform['rotation_deg'] ?? [0, 0, 0];
+        $at = $transform['position'] ?? [0, 0, 0];
+        $turned = (float) $turn[0] !== 0.0 || (float) $turn[1] !== 0.0 || (float) $turn[2] !== 0.0;
+
+        return array_map(static function (array $p) use ($scale, $turn, $at, $turned): array {
+            $p = [$p[0] * $scale[0], $p[1] * $scale[1], $p[2] * $scale[2]];
+            $p = $turned ? self::rotateXyz($p, $turn) : $p;
+
+            return [$p[0] + $at[0], $p[1] + $at[1], $p[2] + $at[2]];
+        }, $points);
+    }
+
+    /**
+     * @param  ?array{min: list<float>, max: list<float>}  $box
      * @return list<list<float>>
      */
-    private static function corners(array $box): array
+    private static function cornersOf(?array $box): array
     {
         $corners = [];
 
-        foreach (['min', 'max'] as $x) {
-            foreach (['min', 'max'] as $y) {
-                foreach (['min', 'max'] as $z) {
-                    $corners[] = [$box[$x][0], $box[$y][1], $box[$z][2]];
+        foreach ($box === null ? [] : [$box['min'][0], $box['max'][0]] as $x) {
+            foreach ([$box['min'][1], $box['max'][1]] as $y) {
+                foreach ([$box['min'][2], $box['max'][2]] as $z) {
+                    $corners[] = [$x, $y, $z];
                 }
             }
         }
@@ -1081,16 +1300,95 @@ final class Moto3DModelCheck
     }
 
     /**
+     * @param  array<string, mixed>  $generator
+     * @return list<list<float>> points whose hull holds the geometry, close to its outline (a round shape by a polygon of 24 sides around it)
+     */
+    private static function corners(array $generator): array
+    {
+        $p = (array) $generator['params'];
+        $points = [];
+
+        switch ($generator['type']) {
+            case 'tube':
+                return self::tube($p, true);
+            case 'extrude':
+                $half = (float) $p['depth_m'] / 2;
+                foreach ((array) $p['shape'] as [$u, $v]) {
+                    foreach ([-$half, $half] as $w) {
+                        $points[] = ['xy' => [$u, $v, $w], 'yz' => [$w, $u, $v], 'xz' => [$u, $w, $v]][(string) $p['plane']];
+                    }
+                }
+
+                return array_map(static fn (array $q): array => array_map('floatval', $q), $points);
+            case 'lathe':
+                if (isset($p['arc_deg'])) {
+                    [$from, $to] = [(float) $p['arc_deg'][0], (float) $p['arc_deg'][1]];
+                    $steps = max(2, (int) ceil(($to - $from) / 5));
+                    foreach ((array) $p['profile'] as [$r, $h]) {
+                        for ($i = 0; $i <= $steps; $i++) {
+                            $points[] = self::onTurn((string) $p['axis'], (float) $r, (float) $h, $from + ($to - $from) * $i / $steps);
+                        }
+                    }
+
+                    return $points;
+                }
+
+                return self::cylinder((string) $p['axis'], self::bounds($generator));
+            case 'rotor':
+            case 'coil':
+                return self::cylinder((string) $p['axis'], self::bounds($generator));
+            case 'wheel':
+                return self::cylinder('x', self::bounds($generator));
+            case 'repeat':
+                $base = self::placed(self::cloud((array) $p['generator'], (array) ($p['transform'] ?? [])), (array) ($p['transform'] ?? []));
+                $turned = fmod((float) $p['step_deg'], 360.0) !== 0.0;
+                if ($turned && ! isset($p['transform'])) {
+                    $base = self::corners((array) $p['generator']);
+                }
+                for ($k = 0; $k < (int) $p['count']; $k++) {
+                    $turn = ['x' => [$k * $p['step_deg'], 0, 0], 'y' => [0, $k * $p['step_deg'], 0], 'z' => [0, 0, $k * $p['step_deg']]][(string) $p['axis']];
+                    $points = [...$points, ...self::placed($base, ['rotation_deg' => $turn, 'position' => array_map(static fn (float|int $v): float => $k * (float) $v, $p['step_m'])])];
+                }
+
+                return $points;
+            case 'assembly':
+                foreach ((array) $p['children'] as $child) {
+                    $points = [...$points, ...self::placed(self::corners((array) $child['generator']), (array) $child['transform'])];
+                }
+
+                return $points;
+            default:
+                return self::cornersOf(self::bounds($generator));
+        }
+    }
+
+    /**
+     * @param  ?array{min: list<float>, max: list<float>}  $box  of a shape round about the axis
+     * @return list<list<float>>
+     */
+    private static function cylinder(string $axis, ?array $box): array
+    {
+        $index = ['x' => 0, 'y' => 1, 'z' => 2][$axis];
+        $radius = $box['max'][($index + 1) % 3] / cos(M_PI / 24);
+        $points = [];
+
+        for ($i = 0; $i < 24; $i++) {
+            foreach ([$box['min'][$index], $box['max'][$index]] as $height) {
+                $points[] = self::onTurn($axis, $radius, $height, $i * 15.0);
+            }
+        }
+
+        return $points;
+    }
+
+    /**
      * @param  list<float|int>  $point  a point in the frame a transform places
      * @param  array<string, mixed>  $transform  position, rotation_deg and scale
      * @return list<float> the point in the frame the transform is given in
      */
-    public static function placed(array $point, array $transform): array
+    public static function placedPoint(array $point, array $transform): array
     {
-        $scaled = array_map(static fn (float|int $value, float|int $scale): float => (float) $value * (float) $scale, $point, $transform['scale'] ?? [1, 1, 1]);
-        $turned = self::rotateXyz($scaled, $transform['rotation_deg'] ?? [0, 0, 0]);
-
-        return array_map(static fn (float $value, float|int $offset): float => $value + (float) $offset, $turned, $transform['position'] ?? [0, 0, 0]);
+        return self::placed([array_map('floatval', array_values($point))], $transform)[0];
     }
 
     /**
@@ -1099,6 +1397,7 @@ final class Moto3DModelCheck
      */
     public static function marks(array $generator): array
     {
+        $generator = self::basic($generator);
         $p = (array) ($generator['params'] ?? []);
 
         if (($generator['type'] ?? null) === 'tube') {
@@ -1106,20 +1405,51 @@ final class Moto3DModelCheck
         }
 
         if (($generator['type'] ?? null) !== 'assembly') {
-            $box = self::bounds($generator);
-
-            return $box === null ? [] : self::corners($box);
+            return self::cornersOf(self::bounds($generator));
         }
 
         $marks = [];
 
         foreach ((array) ($p['children'] ?? []) as $child) {
-            foreach (self::marks((array) $child['generator']) as $point) {
-                $marks[] = self::placed($point, (array) $child['transform']);
-            }
+            $marks = [...$marks, ...self::placed(self::marks((array) $child['generator']), (array) $child['transform'])];
         }
 
         return $marks;
+    }
+
+    /** @return list<float> the point at a radius, a height and an angle of a turn about an axis: 0 is +Y (+Z for the axis y), positive towards +Z for the axis x and +X for the others (shapes.js arcGeometry) */
+    private static function onTurn(string $axis, float $radius, float $height, float $degrees): array
+    {
+        $turn = Moto3DCoordinates::sinCosDeg($degrees);
+        [$a, $b] = [$radius * $turn['cos'], $radius * $turn['sin']];
+
+        return match ($axis) {
+            'x' => [$height, $a, $b],
+            'y' => [$b, $height, $a],
+            default => [$b, $a, $height],
+        };
+    }
+
+    /**
+     * Between two rows every value of a skin stays between theirs (shapes.js rowsCurve), so the two rows bound the stretch.
+     *
+     * @param  list<array<string, float|int>>  $rows
+     * @return ?array{min: list<float>, max: list<float>}
+     */
+    private static function skin(array $rows): ?array
+    {
+        usort($rows, static fn (array $a, array $b): int => $a['at'] <=> $b['at']);
+        $points = [];
+
+        for ($i = 1; $i < count($rows); $i++) {
+            [$a, $b] = [$rows[$i - 1], $rows[$i]];
+            $half = max((float) $a['half'], (float) $b['half']);
+            $centres = [(float) ($a['centre'] ?? 0), (float) ($b['centre'] ?? 0)];
+            $points[] = [min($centres) - $half, min((float) $a['bottom'], (float) $b['bottom']), (float) $a['at']];
+            $points[] = [max($centres) + $half, max((float) $a['top'], (float) $b['top']), (float) $b['at']];
+        }
+
+        return self::points($points);
     }
 
     /**

@@ -3,7 +3,7 @@ import { clamp, interpolateSorted, smoothstep, sortKeys } from './interpolation.
 import { deformAll, deformTarget } from './deformation.js';
 import { buildSurfaceMark, pathLengths, revealProgress, revealShare, surfaceHead } from './surface-marks.js';
 import { extentToThreeBox } from './coordinates.js';
-import { COUNTED_VERSIONS, lastFrameMs, planFps } from './contract.js';
+import { COUNTED_VERSIONS, lastFrameMs, planFps, planHolds } from './contract.js';
 import { executionProblem, sourceWindows } from './execution-contract.js';
 import { applyGrip, skinMatrix, NEUTRAL_GRIP_PROFILE_ID, NEUTRAL_SURFACE_GRIP_PROFILE_ID, handGripProfile } from './hand-rig.js';
 import { setGloves } from './character-rig.js';
@@ -520,7 +520,7 @@ function buildExecution(model, plan, execution, props, tolerances) {
         hands.get(key).push(turn === 0 ? row : { ...row, hold: { ...row.hold, turn_deg: turn } });
     }
     for (const rows of hands.values()) rows.sort((a, b) => (a.start_ms - b.start_ms) || (a.order - b.order));
-    if (COUNTED_VERSIONS.includes(plan?.schema_version)) for (const [key, rows] of hands) rows.forEach((row, i) => { row.until_ms = heldUntil(plan, execution, key, row, rows[i + 1] || null); });
+    if (plan && planHolds(plan, COUNTED_VERSIONS)) for (const [key, rows] of hands) rows.forEach((row, i) => { row.until_ms = heldUntil(plan, execution, key, row, rows[i + 1] || null); });
     const mechanisms = new Map();
     for (const row of index('mechanisms')) {
         const key = `${row.target}.${row.property}`;

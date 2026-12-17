@@ -735,10 +735,11 @@ function toolRefs(state, execution) {
  * @param {object} state
  * @param {object|null} props
  * @param {object|null} catalog the environment catalogue
+ * @param {object} layout environmentLayout() the component is of
  * @return {{parts:Array<{min:number[], max:number[]}>, bounds:{min:number[], max:number[]}|null}}
  */
-function componentAt(component, state, props, catalog) {
-    return componentGeometry(component, { props, catalog, joints: jointsOf(state, `object:${component.id}`) });
+function componentAt(component, state, props, catalog, layout) {
+    return componentGeometry(component, { props, catalog, layout, joints: jointsOf(state, `object:${component.id}`) });
 }
 
 /**
@@ -892,7 +893,7 @@ export function frameSolids(compiled, state, execution = null, props = null, cat
         const matrix = moving ? new THREE.Matrix4().fromArray(state.objects[component.id].world) : placement(component.position, component.heading_deg);
         const [sx, sy, sz] = component.size;
         const ref = component.type === 'wall' ? component.id : `object:${component.id}`;
-        solids.push(box(ref, ref, matrix, [-sx / 2, 0, -sz / 2], [sx / 2, sy, sz / 2], componentAt(component, state, props, catalog).parts));
+        solids.push(box(ref, ref, matrix, [-sx / 2, 0, -sz / 2], [sx / 2, sy, sz / 2], componentAt(component, state, props, catalog, compiled.layout).parts));
     }
     if (state.vehicle.visible !== false) {
         for (const part of compiled.parts.values()) {
@@ -1664,7 +1665,7 @@ export function subjectPoints(compiled, state, ref, execution = null, props = nu
     const object = /^object:(.+)$/.exec(ref);
     if (object) {
         const component = compiled.layout.components.find((item) => item.id === object[1]);
-        const geometry = component && state.objects && state.objects[object[1]] ? componentAt(component, state, props, catalog) : null;
+        const geometry = component && state.objects && state.objects[object[1]] ? componentAt(component, state, props, catalog, compiled.layout) : null;
         return geometry && geometry.parts.length ? geometryPoints(geometry.parts, new THREE.Matrix4().fromArray(state.objects[object[1]].world)) : targetSamplePoints(compiled, state, ref);
     }
     const part = /^part:(P\d+)$/.exec(ref);

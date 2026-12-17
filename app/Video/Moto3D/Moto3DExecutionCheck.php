@@ -278,7 +278,7 @@ final class Moto3DExecutionCheck
         return [
             'component_types' => $types,
             'part_holds' => $holds,
-            'source_windows' => in_array($plan['schema_version'] ?? null, Moto3DShotDraft::REQUIREMENT_VERSIONS, true),
+            'source_windows' => Moto3DShotDraft::hasRequirements($plan),
             'result_requirements' => self::resultRequirements($plan),
             'shot_id' => is_string($execution['shot_id'] ?? null) ? $execution['shot_id'] : null,
             'fps' => $fps,

@@ -11,7 +11,7 @@ import { applyAssetBindings, loadPinnedAssets, DIAGNOSTIC_LABEL } from './asset-
 import { applySkinState, attachSkin, characterAsset, createCharacterSkin, disposeSkin, pinnedPeoplePlan, skinReport, skinTemplate } from './character-skin.js';
 import { buildWorkSeats } from './work-posture.js';
 import { buildLampSpill } from './lamp-spill.js';
-import { buildOutdoorBackdrop } from './outdoor.js';
+import { buildOutdoorBackdrop, isNightRoom, NIGHT_COLOR } from './outdoor.js';
 import { characterAnimations } from './character-animation.js';
 import { raycastScene } from './raycast.js';
 import { applyStudioLook } from './studio-look.js';
@@ -92,7 +92,7 @@ export function createStage(options) {
     }
     const scene = new THREE.Scene();
     if (options.studio?.postprocess) scene.userData.studio_effects = studioEffects(options.studio.postprocess);
-    scene.background = new THREE.Color(plan ? '#b9b6ae' : '#d9d7d2');
+    scene.background = new THREE.Color(plan ? (isNightRoom(plan.environment) ? NIGHT_COLOR : '#b9b6ae') : '#d9d7d2');
     scene.add(model.root);
     const environment = buildEnvironment(plan ? plan.environment : null, { model: manifest, catalog: options.catalog || null, ...(propCatalog ? { props: propCatalog } : {}) });
     scene.add(environment.root);

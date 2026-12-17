@@ -5,7 +5,7 @@ import { blendPoseTargets, characterDimensions, contactWeight, crouchDepth, knee
 import { compileCamera, evaluateCamera, boxSamplePoints, openingDrivers, verticalFovDeg, visibleFraction } from './camera-rig.js';
 import { cameraPlanStateAt } from './camera-plan.js';
 import { directionToAzimuth, extentToThreeBox, rotateByHeading } from './coordinates.js';
-import { COUNTED_VERSIONS, STATE_PROPERTIES, environmentLayout, lastFrameMs, planFps, problem, unriggedWheels } from './contract.js';
+import { COUNTED_VERSIONS, STATE_PROPERTIES, environmentLayout, lastFrameMs, planFps, planHolds, problem, unriggedWheels } from './contract.js';
 import { inputProblems } from './model-builder.js';
 import { applyExecutionVisuals, carrierOf, compileExecution, executionProblemsAt, executionStateAt, footLocksAt, heldOf, holdTurnsAt, gripAt, mechanismValue, pointLocalAt, restPoint, resultFrames, resultShown, rideMatrix, runtimeProblem, toleranceOf, twoHandAt, twoHandOffsets, wornSlotOf } from './execution-runtime.js';
 import { NEUTRAL_GRIP_PROFILE_ID, NEUTRAL_SURFACE_GRIP_PROFILE_ID, palmMatrix } from './hand-rig.js';
@@ -209,6 +209,15 @@ export function compileShot(model, plan, execution = null, props = null) {
 }
 
 /**
+ * @param {object|null} generator
+ * @return {boolean} whether a piece of it is marked `still`: a caliper, which does not turn with the wheel its part follows
+ */
+function hasStill(generator) {
+    const children = generator && generator.type === 'assembly' && generator.params ? generator.params.children : null;
+    return Array.isArray(children) && children.some((child) => child.still === true || hasStill(child.generator));
+}
+
+/**
  * @param {object} model
  * @param {object|null} plan
  * @param {object|null} exec compileExecution() of the shot, null for a legacy shot
@@ -242,7 +251,7 @@ function buildCompiled(model, plan, exec = null) {
         } else {
             boxVehicle = { min: position(rest).map((v) => v - 0.05), max: position(rest).map((v) => v + 0.05) };
         }
-        parts.set(part.part_id, { id: part.part_id, def: part, rest, restInv, anchors, centreLocal, bottomLocal, boxVehicle, joints: part.joints || [] });
+        parts.set(part.part_id, { id: part.part_id, def: part, rest, restInv, anchors, centreLocal, bottomLocal, boxVehicle, joints: part.joints || [], still: hasStill(part.generator) });
     }
     const vehicleDef = model.vehicle || {};
     const wheels = (vehicleDef.wheels || []).filter((wheel) => parts.has(wheel.part_id)).map((wheel) => ({
@@ -1247,7 +1256,11 @@ class EvalContext {
         const jointless = onVehicle ? this.compiled.wheels.find((w) => w.part_id === partId && !w.resolved) : null;
         if (jointless) delta = delta.clone().multiply(wheelSpinDelta(jointless.axle, [1, 0, 0], this.wheelAngle(jointless)).matrix);
         const followed = onVehicle && !part.joints.some((j) => j.role === 'wheel_spin') ? this.compiled.followers.get(partId) : null;
-        if (followed) delta = delta.clone().multiply(wheelSpinDelta(followed.axle, [1, 0, 0], this.wheelAngle(followed)).matrix);
+        if (followed) {
+            const spin = wheelSpinDelta(followed.axle, [1, 0, 0], this.wheelAngle(followed)).matrix;
+            delta = delta.clone().multiply(spin);
+            if (part.still) this.memo.set(`still:${partId}`, part.restInv.clone().multiply(spin.clone().invert()).multiply(part.rest));
+        }
         const local = part.restInv.clone().multiply(delta).multiply(part.rest);
         this.memo.set(memoKey, local);
         return local;
@@ -1818,7 +1831,8 @@ function partState(ctx, part) {
     const lit = stateValueAt(compiled, `${key}|light`, ctx.t, compiled.initialLights.get(part.id) === true) === true;
     const entry = ctx.table.get(key);
     const world = ctx.nodeWorld(key);
-    return { parent: entry ? entry.parent : 'vehicle', visible, variant: variant ?? null, lit, world: world.toArray() };
+    const still = part.still ? ctx.memo.get(`still:${part.id}`) : null;
+    return { parent: entry ? entry.parent : 'vehicle', visible, variant: variant ?? null, lit, world: world.toArray(), ...(still ? { still: still.toArray() } : {}) };
 }
 
 /**
@@ -2164,7 +2178,7 @@ function restsHand(compiled, id, t) {
  * @return {string[]}
  */
 function freeHands(compiled, id, t) {
-    if (!COUNTED_VERSIONS.includes(compiled.plan?.schema_version) || !compiled.exec) return [];
+    if (!compiled.plan || !planHolds(compiled.plan, COUNTED_VERSIONS) || !compiled.exec) return [];
     const busy = (key) => compiled.tracks.has(`effector:${id}.${key}|position`) || (compiled.exec.hands.get(`${id}.${key}`) || []).length > 0;
     const working = ['hand_l', 'hand_r'].filter((key) => (compiled.exec.hands.get(`${id}.${key}`) || []).some((row) => row.start_ms <= t && t <= row.end_ms));
     return working.length === 1 ? ['hand_l', 'hand_r'].filter((key) => !busy(key)) : [];
@@ -2180,7 +2194,7 @@ function freeHands(compiled, id, t) {
  * @return {number} milliseconds
  */
 function releaseRoom(compiled, character, end) {
-    if (!COUNTED_VERSIONS.includes(compiled.plan?.schema_version) || end >= compiled.duration_ms) return 0;
+    if (!compiled.plan || !planHolds(compiled.plan, COUNTED_VERSIONS) || end >= compiled.duration_ms) return 0;
     const room = Math.min(compiled.duration_ms, ...character.actions.filter((action) => action.start_ms >= end).map((action) => action.start_ms)) - end;
     return room >= POSE_BLEND_MS ? Math.min(RELEASE_MS, room) : 0;
 }
@@ -2760,6 +2774,7 @@ export function applyState(scene, state) {
             group.matrix.fromArray(partState.world);
             group.matrixWorldNeedsUpdate = true;
             group.visible = partState.visible;
+            if (model.holdStill) model.holdStill(id, partState.still || null);
             if (model.setVariant) model.setVariant(id, partState.variant);
             if (model.setLit) model.setLit(id, partState.lit === true);
         }

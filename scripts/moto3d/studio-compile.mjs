@@ -4,7 +4,8 @@
  * taken from the browser.
  *
  * Usage: node scripts/moto3d/studio-compile.mjs <job.json> <result.json>
- * job: {draft, model, model_id, model_sha256, project_id, catalogs: {environment, environment_sha256, camera, studio, studio_sha256}}
+ * job: {draft, model, model_id, model_sha256, project_id, catalogs: {environment, environment_sha256, camera, studio, studio_sha256, project}}
+ * project: {environments, catalogs} — the approved environments of the project the scenes play in and the libraries they pin, by hash.
  * result: compileStudio() plus materials (resolveMaterials() for the look "design_materials") and compiler versions.
  * Exit 0 when the result is written (ok or not), 2 when the job cannot be read.
  */
@@ -23,7 +24,7 @@ try {
 const c = job.catalogs;
 const result = compileStudio(job.draft, {
     model: job.model, modelId: job.model_id, modelSha256: job.model_sha256, projectId: job.project_id,
-    envCatalog: c.environment, envCatalogSha256: c.environment_sha256, cameraCatalog: c.camera, studio: c.studio, studioSha256: c.studio_sha256, tolerances: c.tolerances || null,
+    envCatalog: c.environment, envCatalogSha256: c.environment_sha256, cameraCatalog: c.camera, studio: c.studio, studioSha256: c.studio_sha256, tolerances: c.tolerances || null, project: c.project || null,
 });
 const subject = subjectFromModel(job.model, c.camera.subject_profiles.motorcycle, {});
 const materials = job.draft && job.draft.look === 'design_materials' ? resolveMaterials(job.model, job.draft, c.studio, subject, "motorcycle", job.design_parts || null) : null;

@@ -47,24 +47,33 @@ final class Moto3DShotDraft
 
     public const SCHEMA_FILE_ACTIVE = 'resources/ai/moto/3d/Moto3DShotPlan-1.5.0.schema.json';
 
-    /** @var string the schema version of the plan of a typed-camera shot written now: the plan of 1.5.0 whose requirements on a part of the vehicle may measure the region of the part regions contract (region.kind span, lens or exposed, Moto3DFilmShotSource::visibility()) and whose every requirement is met on min_frames frames really measured */
-    public const SCHEMA_VERSION_FILM = '1.7.0';
-
-    public const CONTRACT_FILM = 'moto/Moto3DShotPlan@1.7.0';
-
-    public const SCHEMA_FILE_FILM = 'resources/ai/moto/3d/Moto3DShotPlan-1.7.0.schema.json';
-
+    /** @var string the schema version of the plans of before of a typed-camera shot: the plan of 1.5.0 whose requirements on a part of the vehicle may measure the region of the part regions contract (region.kind span, lens or exposed, Moto3DFilmShotSource::visibility()) and whose every requirement is met on min_frames frames really measured; read, never written */
     public const SCHEMA_VERSION_COUNTED = '1.6.0';
 
     public const SCHEMA_FILE_COUNTED = 'resources/ai/moto/3d/Moto3DShotPlan-1.6.0.schema.json';
 
-    /** @var list<string> the schema versions of a plan of the film contract (output.fps of the film, vehicle.distance_m, environment.film_set) */
+    /** @var string the schema version of the plan of a shot played in a floor plan of moto-locations-v7 whose camera is not typed: the plan of 1.6.0 whose environment is the view of the environment the shot plan pinned (MotoEnvironmentBuilder::view()), named by environment.pin, with no film set; a plan of before of a typed camera carries camera.plan and initial_state.carried (typedCamera()) */
+    public const SCHEMA_VERSION_LAYOUT = '1.7.0';
+
+    public const SCHEMA_FILE_LAYOUT = 'resources/ai/moto/3d/Moto3DShotPlan-1.7.0.schema.json';
+
+    /** @var string the schema file of the plans of before that state 1.7.0 and keep environment.film_set: the plan of 1.6.0 with the requirements of posture and of hands; read, never written */
+    public const SCHEMA_FILE_POSTURE = 'resources/ai/moto/3d/Moto3DShotPlan-1.7.0-film-set.schema.json';
+
+    /** @var string the schema version of the plan of a typed-camera shot written now: the plan of 1.6.0 in the set code builds (environment.film_set) or in the floor plan the shot plan pinned (environment.pin of 1.7.0), whose requirements may also hold the posture of a person and the hands a composition names (region.kind pose and effector) */
+    public const SCHEMA_VERSION_FILM = '1.8.0';
+
+    public const CONTRACT_FILM = 'moto/Moto3DShotPlan@1.8.0';
+
+    public const SCHEMA_FILE_FILM = 'resources/ai/moto/3d/Moto3DShotPlan-1.8.0.schema.json';
+
+    /** @var list<string> the schema versions of a plan of the film contract (output.fps of the film, vehicle.distance_m, environment.film_set or environment.pin); a plan of 1.7.0 is asked by isFilm() */
     public const FILM_VERSIONS = [self::SCHEMA_VERSION_FILM_SET, self::SCHEMA_VERSION_CARRIED, self::SCHEMA_VERSION_REQUIRED, self::SCHEMA_VERSION_ACTIVE, self::SCHEMA_VERSION_COUNTED, self::SCHEMA_VERSION_FILM];
 
-    /** @var list<string> the schema versions of a plan whose composition.required holds the requirements of visibility of the source (requirements()) */
+    /** @var list<string> the schema versions of a plan whose composition.required holds the requirements of visibility of the source (requirements()); a plan of 1.7.0 is asked by hasRequirements() */
     public const REQUIREMENT_VERSIONS = [self::SCHEMA_VERSION_REQUIRED, self::SCHEMA_VERSION_ACTIVE, self::SCHEMA_VERSION_COUNTED, self::SCHEMA_VERSION_FILM];
 
-    /** @var list<string> the schema versions of a plan that carries the compiled camera of its shot (camera.plan) */
+    /** @var list<string> the schema versions of a plan that carries the compiled camera of its shot (camera.plan); a plan of a floor plan is asked by typedCamera() */
     public const CAMERA_PLAN_VERSIONS = [self::SCHEMA_VERSION_CAMERA, ...self::FILM_VERSIONS];
 
     public const DRAFT_VERSION = 'moto-3d-shot-draft-v1';
@@ -108,9 +117,10 @@ final class Moto3DShotDraft
      * @param  array{id: string, sha256: string, manifest: array<string, mixed>}  $model  the 3D model in use
      * @param  array<string, mixed>  $sources  the sources block of the plan
      * @param  list<array<string, mixed>>  $cast  Moto3DCharacterBody::cast() of the persons of the shot: each person's body and height read from the approved script; a body or a height the description does not state is an assumption of the plan, and context.bodies gives all of them. Empty: nothing is read and the plan assumes nothing of the persons (the draft of before)
+     * @param  ?array{pin: array<string, mixed>, background: ?string, manifest: array<string, mixed>, assumptions: list<string>}  $layout  the floor plan the shot pinned (MotoLocationLayout::ofShot()); null builds the set from the place, as a shot planned before the floor plans does
      * @return array{document: array<string, mixed>, fixed: array{values: array<string, mixed>, items: list<array{list: string, key: string, value: array<string, mixed>, fields: ?list<string>}>}, fill: list<string>, gaps: list<string>, context: array<string, mixed>}
      */
-    public static function build(string $projectId, array $shot, ?array $location, array $model, array $sources, array $cast = []): array
+    public static function build(string $projectId, array $shot, ?array $location, array $model, array $sources, array $cast = [], ?array $layout = null): array
     {
         $shot = Moto3DFilmShotAdapter::shot($shot, $model);
 
@@ -134,7 +144,7 @@ final class Moto3DShotDraft
             $duration = 1;
         }
 
-        $set = Moto3DEnvironmentCatalog::instance($location, is_string($shot['environment']['background'] ?? null) && preg_match('/^BG[0-9]{2,3}$/', $shot['environment']['background']) === 1 ? $shot['environment']['background'] : null);
+        $set = $layout !== null ? Moto3DEnvironmentCatalog::layoutInstance($layout) : Moto3DEnvironmentCatalog::instance($location, is_string($shot['environment']['background'] ?? null) && preg_match('/^BG[0-9]{2,3}$/', $shot['environment']['background']) === 1 ? $shot['environment']['background'] : null);
         $environment = $set['environment'];
         $envFixed = $set['fixed'];
         $gaps = [...$gaps, ...$set['gaps']];
@@ -174,7 +184,11 @@ final class Moto3DShotDraft
 
         $document = [
             'format' => self::FORMAT,
-            'schema_version' => $typedCamera ? self::SCHEMA_VERSION_FILM : self::SCHEMA_VERSION,
+            'schema_version' => match (true) {
+                $typedCamera => self::SCHEMA_VERSION_FILM,
+                $layout !== null => self::SCHEMA_VERSION_LAYOUT,
+                default => self::SCHEMA_VERSION,
+            },
             'project_id' => $projectId,
             'shot_id' => $shotId,
             'revision' => 1,
@@ -182,7 +196,7 @@ final class Moto3DShotDraft
             'model_sha256' => 'sha256:'.$model['sha256'],
             'sources' => $sources,
             'output' => ['duration_ms' => $duration, 'fps' => $fps, 'width' => self::WIDTH, 'height' => self::HEIGHT, 'seed' => self::seed($projectId, $shotId)],
-            'environment' => ! $typedCamera ? $environment : $environment + ['film_set' => $filmSet === null ? null : ['pin' => $filmSet['pin'], 'registry' => array_values((array) $filmSet['registry'])]],
+            'environment' => ! $typedCamera || $layout !== null ? $environment : $environment + ['film_set' => $filmSet === null ? null : ['pin' => $filmSet['pin'], 'registry' => array_values((array) $filmSet['registry'])]],
             'vehicle' => ['presentation' => $presentation, 'position' => $vehiclePosition ?? [0, 0, 0], 'heading_deg' => 0],
             'initial_state' => [
                 'parts' => array_values(array_map(static fn (array $row): array => $row['state'], $parts)),
@@ -317,13 +331,15 @@ final class Moto3DShotDraft
 
     /**
      * @param  mixed  $document  a plan, as arrays or as the objects of its JSON
-     * @return string the released schema file the plan is held to: the one of the schema_version it states
+     * @return string the released schema file the plan is held to: the one of the schema_version it states, and for 1.7.0 the one of the set it keeps
      */
     public static function schemaFile(mixed $document): string
     {
         $version = is_object($document) ? ($document->schema_version ?? null) : (is_array($document) ? ($document['schema_version'] ?? null) : null);
+        $environment = (array) (is_object($document) ? ($document->environment ?? []) : (is_array($document) ? ($document['environment'] ?? []) : []));
 
         return match ($version) {
+            self::SCHEMA_VERSION_LAYOUT => array_key_exists('film_set', $environment) ? self::SCHEMA_FILE_POSTURE : self::SCHEMA_FILE_LAYOUT,
             self::SCHEMA_VERSION_FILM => self::SCHEMA_FILE_FILM,
             self::SCHEMA_VERSION_COUNTED => self::SCHEMA_FILE_COUNTED,
             self::SCHEMA_VERSION_ACTIVE => self::SCHEMA_FILE_ACTIVE,
@@ -333,6 +349,38 @@ final class Moto3DShotDraft
             self::SCHEMA_VERSION_CAMERA => self::SCHEMA_FILE_CAMERA,
             default => self::SCHEMA_FILE,
         };
+    }
+
+    /**
+     * @param  array<string, mixed>  $plan
+     * @return bool whether the plan is of a shot whose camera is typed, so that it carries camera.plan: by its schema version, and for a plan of a floor plan, which serves typed cameras, shots of before and the studio alike, by the key itself
+     */
+    public static function typedCamera(array $plan): bool
+    {
+        return self::holds($plan, self::CAMERA_PLAN_VERSIONS);
+    }
+
+    /** @param array<string, mixed> $plan @return bool whether the plan is of the film contract (FILM_VERSIONS, or a floor plan with a typed camera) */
+    public static function isFilm(array $plan): bool
+    {
+        return self::holds($plan, self::FILM_VERSIONS);
+    }
+
+    /** @param array<string, mixed> $plan @return bool whether composition.required holds the requirements of visibility of the source (REQUIREMENT_VERSIONS, or a floor plan with a typed camera) */
+    public static function hasRequirements(array $plan): bool
+    {
+        return self::holds($plan, self::REQUIREMENT_VERSIONS);
+    }
+
+    /**
+     * @param  array<string, mixed>  $plan
+     * @param  list<string>  $versions
+     */
+    private static function holds(array $plan, array $versions): bool
+    {
+        $version = $plan['schema_version'] ?? null;
+
+        return in_array($version, $versions, true) || ($version === self::SCHEMA_VERSION_LAYOUT && array_key_exists('plan', (array) ($plan['camera'] ?? [])));
     }
 
     /** @return string the hash of a plan, without what the server writes into it */

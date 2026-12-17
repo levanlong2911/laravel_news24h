@@ -122,6 +122,30 @@ final class Moto3DCoordinates
         ];
     }
 
+    /**
+     * @param  list<?array<string, mixed>>  $extents  design extents in millimetres
+     * @return ?array{length: float, width: float, height: float} the size in metres of the box around every extent that gives all six numbers (length along x, width along y, height along z), null when none does
+     */
+    public static function overallSizeM(array $extents): ?array
+    {
+        $keys = ['x_from', 'x_to', 'y_min', 'y_max', 'z_min', 'z_max'];
+        $min = ['x' => INF, 'y' => INF, 'z' => INF];
+        $max = ['x' => -INF, 'y' => -INF, 'z' => -INF];
+        $found = false;
+
+        foreach ($extents as $extent) {
+            if (! is_array($extent) || array_filter($keys, static fn (string $key): bool => ! self::finite($extent[$key] ?? null)) !== []) {
+                continue;
+            }
+
+            $found = true;
+            $min = ['x' => min($min['x'], (float) $extent['x_from'], (float) $extent['x_to']), 'y' => min($min['y'], (float) $extent['y_min']), 'z' => min($min['z'], (float) $extent['z_min'])];
+            $max = ['x' => max($max['x'], (float) $extent['x_from'], (float) $extent['x_to']), 'y' => max($max['y'], (float) $extent['y_max']), 'z' => max($max['z'], (float) $extent['z_max'])];
+        }
+
+        return $found ? ['length' => ($max['x'] - $min['x']) / 1000, 'width' => ($max['y'] - $min['y']) / 1000, 'height' => ($max['z'] - $min['z']) / 1000] : null;
+    }
+
     /** @return bool true: the design-to-Three map reverses triangle winding (determinant -1) */
     public static function flipsWinding(): bool
     {

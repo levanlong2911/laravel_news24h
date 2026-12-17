@@ -47,7 +47,7 @@ final class GeminiImageClient
      * @param  list<array{bytes: string, filename: string}>  $images  the reference images, sent unchanged after the prompt in their order
      * @return array{ok: bool, error: ?string, renders: list<array<string, mixed>>}
      */
-    public function generate(array $spec, int $budgetSeconds, array $images = []): array
+    public function generate(array $spec, int $budgetSeconds, \Closure $guard, array $images = []): array
     {
         if (trim($this->apiKey) === '') {
             return $this->fail('GEMINI_API_KEY chua cau hinh — khong gui request.');
@@ -79,6 +79,7 @@ final class GeminiImageClient
             ($spec['api_version'] ?? null) !== $entry['api_version'] => 'api_version khong khop registry',
             ! in_array($spec['aspect_ratio'] ?? null, $entry['controls']['aspect_ratios'], true) => 'aspect_ratio ngoai registry',
             ! in_array($spec['image_size'] ?? null, $entry['controls']['image_sizes'], true) => 'image_size ngoai registry',
+            ($spec['size'] ?? null) !== $spec['aspect_ratio'].'@'.$spec['image_size'] => 'size khong khop aspect_ratio@image_size',
             (int) ($spec['variations'] ?? 1) !== 1 => 'Gemini chi sinh 1 anh moi luot',
             count($images) > self::MAX_SOURCE_IMAGES => 'qua '.self::MAX_SOURCE_IMAGES.' anh tham chieu',
             default => null,
@@ -116,9 +117,9 @@ final class GeminiImageClient
         $startedAt = microtime(true);
 
         try {
-            $response = ProviderRateLimit::imageRetry($this->http
+            $response = ProviderRateLimit::imageRetry($guard($this->http
                 ->withHeaders(['x-goog-api-key' => $this->apiKey])
-                ->timeout($this->timeoutSeconds))
+                ->timeout($this->timeoutSeconds)))
                 ->post(sprintf(
                     '%s/%s/models/%s:generateContent',
                     rtrim($this->baseUrl, '/'),

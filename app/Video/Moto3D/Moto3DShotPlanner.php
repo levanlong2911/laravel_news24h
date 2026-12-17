@@ -465,6 +465,10 @@ final class Moto3DShotPlanner
         }
 
         foreach ((array) ($shot['native_unresolved_refs'] ?? []) as $ref) {
+            if (Moto3DEnvironmentCatalog::builtObject((string) $ref, $w['draft']['document']['environment']) !== null) {
+                continue;
+            }
+
             $problems[] = self::problem('planner.role_missing', "{$ref} chưa có profile hoặc converter hình học — không thay bằng part thiết kế hoặc báo dựng đầy đủ.", ['shot_id' => $shotId, 'semantic_ref' => (string) $ref, 'path' => '/in_frame']);
         }
 
@@ -809,7 +813,7 @@ final class Moto3DShotPlanner
                 'behaviors' => Moto3DBehaviorCatalog::sha256($filmSet === null ? null : Moto3DBehaviorCatalog::filmSha256()),
                 'props' => Moto3DPropCatalog::sha256($filmSet === null ? null : Moto3DPropCatalog::filmSha256()),
                 'tolerances' => Moto3DTolerances::sha256($filmSet === null ? null : Moto3DTolerances::filmSha256()),
-                'environment' => Moto3DEnvironmentCatalog::releaseFor(is_array($source['location'] ?? null) ? $source['location'] : null)['sha256'],
+                'environment' => $source['layout']['manifest']['catalog_sha256'] ?? Moto3DEnvironmentCatalog::releaseFor(is_array($source['location'] ?? null) ? $source['location'] : null)['sha256'],
                 ...(is_array($source['execution_inputs']['pins']['camera_catalog'] ?? null) ? ['camera' => $source['execution_inputs']['pins']['camera_catalog']] : []),
             ],
             ...($filmSet === null ? [] : ['film_set' => $filmSet['pin'] ?? null]),
@@ -915,7 +919,7 @@ final class Moto3DShotPlanner
         $timeline = array_values(array_filter((array) ($inputs['timeline'] ?? $inputs['timeline_index'] ?? []), 'is_array'));
         $at = array_search((string) $shot['id'], array_map(static fn (array $row): string => (string) ($row['id'] ?? ''), $timeline), true);
         $location = is_array($source['location'] ?? null) ? $source['location'] : null;
-        $draft = Moto3DShotDraft::build($projectId, $shot, $location, $model, (array) ($source['sources'] ?? []), Moto3DCharacterBody::castForShot($source, Video3DRenderService::ASSET_SET));
+        $draft = Moto3DShotDraft::build($projectId, $shot, $location, $model, (array) ($source['sources'] ?? []), Moto3DCharacterBody::castForShot($source, Video3DRenderService::ASSET_SET), $source['layout'] ?? null);
         $executionDraft = Moto3DExecutionDraft::build($shot, $draft, $model, $inputs);
         $objects = [];
 

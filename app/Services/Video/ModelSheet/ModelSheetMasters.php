@@ -51,7 +51,7 @@ final class ModelSheetMasters
      * Lỗi chặn duyệt: thiếu ô, ô sai kích thước hoặc sai liên kết master, xử lý lỗi, file master/ô mất. `$deep` đọc lại
      * file và so sha256 (duyệt, xử lý lại, kiểm tra nguồn); panel chỉ kiểm file còn tồn tại.
      */
-    public function blockingProblem(VideoDesignImage $image, VideoArtifact $artifact, bool $deep = false): ?string
+    public function blockingProblem(VideoDesignImage $image, VideoArtifact $artifact, bool $deep = false, ?array $crops = null): ?string
     {
         if (! in_array($image->status, [DesignImageStatus::RENDERED->value, DesignImageStatus::APPROVED->value], true)) {
             return 'Master ở trạng thái '.$image->status.' — không duyệt được.';
@@ -69,7 +69,7 @@ final class ModelSheetMasters
 
         $master = self::master(self::workflowOfExecution((string) (($image->prompt_spec_json ?? [])['execution'] ?? '')));
 
-        return $this->cropProblem($this->images->modelSheetCrops((string) $image->project_id, $artifact), $artifact, $deep, $master);
+        return $this->cropProblem($crops ?? $this->images->modelSheetCrops((string) $image->project_id, $artifact), $artifact, $deep, $master);
     }
 
     /**
@@ -123,17 +123,20 @@ final class ModelSheetMasters
     }
 
     /**
-     * @param  array<string, mixed>  $cell
+     * @param  array<string, mixed>  $cell  a cell of DesignImageStore::modelSheetMastersFor(), its crops by artifact included
+     * @param  ?VideoDesignImage  $image  the master the cell was built from, with its artifacts
      * @return array<string, ?string> artifact_id => lỗi chặn (null nếu duyệt được)
      */
-    public function cellProblems(array $cell): array
+    public function cellProblems(array $cell, ?VideoDesignImage $image): array
     {
         $problems = [];
-        $image = $this->designImages->findImage($cell['id']);
+        $artifacts = $image?->artifacts->keyBy(static fn (VideoArtifact $artifact): string => (string) $artifact->id);
 
         foreach ($cell['candidates'] as $candidate) {
-            $artifact = $this->artifacts->findArtifact($candidate['id']);
-            $problems[(string) $candidate['id']] = $image === null || $artifact === null ? 'Không đọc được master.' : $this->blockingProblem($image, $artifact);
+            $artifact = $artifacts?->get((string) $candidate['id']);
+            $problems[(string) $candidate['id']] = $image === null || $artifact === null
+                ? 'Không đọc được master.'
+                : $this->blockingProblem($image, $artifact, false, $cell['crops'][(string) $candidate['id']] ?? []);
         }
 
         return $problems;

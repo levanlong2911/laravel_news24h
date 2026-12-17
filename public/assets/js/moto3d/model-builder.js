@@ -1,5 +1,7 @@
 import * as THREE from '../../vendor/three/three.module.js';
-import { buildGeneratorObject, applyTransform, meshFault } from './generators.js';
+import { buildGeneratorObject, applyTransform, meshFault, mergeGeometries } from './generators.js';
+import { finishMaterial } from './finishes.js';
+import { moveGeometry, wholeNormals } from './shapes.js';
 import { extentToThreeBox } from './coordinates.js';
 import { problem, validateInput } from './contract.js';
 
@@ -12,6 +14,8 @@ import { problem, validateInput } from './contract.js';
  * (contract.js), then every mesh of the model — a model with one such part is not built, drawn or exported at all.
  * A part whose light is on (`setLit`, from the "light" state of stateAt) is drawn with an emissive twin of its materials;
  * of a lamp (LAMP_KINDS) only the lens glows (splitLampLens), its housing keeps its own material.
+ * A 1.1.0 model gives its pieces materials of their own (finishes.js): the pieces of a part that share one become one mesh
+ * (mergePieces), so a detailed part costs as many draws as it has materials. A 1.0.0 model is built as it always was.
  */
 
 /** @var {number} */
@@ -28,7 +32,7 @@ export const LAMP_KINDS = ['headlight', 'taillight', 'turn_signal'];
  * falls back to separating the existing front-cap triangles and their beveled rim from the housing, without adding
  * geometry or changing its extent: headlights face +Z, taillights -Z, paired signals expose their two end caps; a
  * sloping front face in the terminal quarter of the depth belongs to the lens, the axial barrel and rear cap remain
- * housing. A generator with no such face keeps no lens, so a required lit-lens measurement fails instead of counting
+ * housing. A piece a 1.1.0 model marks `lens` is the lens as it stands. A generator with no such face keeps no lens, so a required lit-lens measurement fails instead of counting
  * its shell.
  * @param {THREE.Object3D} object generated in part-local coordinates
  * @param {object} part model part
@@ -37,6 +41,9 @@ export const LAMP_KINDS = ['headlight', 'taillight', 'turn_signal'];
 export function splitLampLens(object, part) {
     if (!LAMP_KINDS.includes(part.kind)) return object;
     const faces = [];
+    let marked = false;
+    object.traverse((node) => { if (node.isMesh && node.userData.lamp_lens === true) marked = true; });
+    if (marked) return object;
     object.traverse((node) => { if (node.isMesh && node.userData.flat_face === true) faces.push(node); });
     if (faces.length > 0) {
         for (const face of faces) face.userData.lamp_lens = true;
@@ -89,6 +96,44 @@ export function splitLampLens(object, part) {
         geometry.dispose();
     }
     return object;
+}
+
+/**
+ * @param {object} manifest
+ * @return {boolean} whether the model gives its pieces materials and finishes of their own (schema 1.1.0 and later)
+ */
+export function hasPieceMaterials(manifest) {
+    return typeof manifest.schema_version === 'string' && manifest.schema_version !== '1.0.0';
+}
+
+/**
+ * Joins the meshes of one shape that share a material and the same marks (lens, still) into one mesh each, in the order
+ * their first piece stands in the generator.
+ * @param {THREE.Object3D} object what buildGeneratorObject() returned; its geometries are freed
+ * @return {THREE.Group} in the frame of the part, under the name of the object
+ */
+export function mergePieces(object) {
+    const holder = new THREE.Group();
+    holder.add(object);
+    holder.updateMatrixWorld(true);
+    const groups = new Map();
+    object.traverse((node) => {
+        if (!node.isMesh) return;
+        const marks = ['own_material', 'lamp_lens', 'still'].filter((mark) => node.userData[mark] === true);
+        const key = `${node.material.uuid}|${marks.join('|')}`;
+        if (!groups.has(key)) groups.set(key, { material: node.material, marks, geometries: [] });
+        groups.get(key).geometries.push(wholeNormals(moveGeometry(node.geometry, node.matrixWorld)));
+    });
+    const merged = new THREE.Group();
+    merged.name = object.name;
+    for (const { material, marks, geometries } of groups.values()) {
+        const mesh = new THREE.Mesh(mergeGeometries(geometries, { uv: true }), material);
+        mesh.name = `${object.name}.${merged.children.length + 1}`;
+        for (const mark of marks) mesh.userData[mark] = true;
+        merged.add(mesh);
+        for (const geometry of geometries) geometry.dispose();
+    }
+    return merged;
 }
 
 /** @var {string} the code of a part whose mesh cannot be built from its generator */
@@ -206,7 +251,7 @@ function tagMeshes(object, partId) {
 /**
  * @param {object} manifest Moto3DModel
  * @param {{stateId?:string|null}} options
- * @return {{root:THREE.Group, parts:Map<string, THREE.Group>, joints:Map<string, object>, anchors:Map<string, object>, wheels:Array<object>, steering:object|null, errors:Array<{code:string, path:string, message:string, part_id:string, document:string}>, xAnchorMm:number, setVariant:function(string, string|null):void, setPartVisible:function(string, boolean):void, setLit:function(string, boolean):void, isLit:function(string):boolean, partInfo:function(string):object|null, highlight:function(string|null):void, dispose:function():void}} errors = the parts whose mesh could not be built (`model.mesh_unbuildable`); a caller that draws or exports the model refuses it while the list is not empty
+ * @return {{root:THREE.Group, parts:Map<string, THREE.Group>, joints:Map<string, object>, anchors:Map<string, object>, wheels:Array<object>, steering:object|null, errors:Array<{code:string, path:string, message:string, part_id:string, document:string}>, xAnchorMm:number, setVariant:function(string, string|null):void, holdStill:function(string, number[]|null):void, setPartVisible:function(string, boolean):void, setLit:function(string, boolean):void, isLit:function(string):boolean, partInfo:function(string):object|null, highlight:function(string|null):void, dispose:function():void}} errors = the parts whose mesh could not be built (`model.mesh_unbuildable`); a caller that draws or exports the model refuses it while the list is not empty
  */
 export function buildModel(manifest, options = {}) {
     const root = new THREE.Group();
@@ -220,6 +265,20 @@ export function buildModel(manifest, options = {}) {
     const userHidden = new Set();
     const anchorMm = manifest.coordinate ? manifest.coordinate.x_anchor_mm : 0;
     const definitions = new Map();
+    const rich = hasPieceMaterials(manifest);
+    const shared = new Map();
+    /**
+     * The material a 1.1.0 model names, one for every piece that names the same.
+     * @param {object} spec
+     * @param {string} name
+     * @return {THREE.Material}
+     */
+    const finished = (spec, name) => {
+        const key = JSON.stringify(spec);
+        if (!shared.has(key)) shared.set(key, finishMaterial(spec, name));
+        return shared.get(key);
+    };
+    const materialFor = (spec, name) => (rich && spec ? finished(spec, name) : clayMaterial(spec, name));
     /**
      * @param {object} generator
      * @param {THREE.Material} material
@@ -227,10 +286,10 @@ export function buildModel(manifest, options = {}) {
      * @return {THREE.Object3D}
      */
     const built = (generator, material, name) => {
-        const object = buildGeneratorObject(generator, material, { name });
+        const object = buildGeneratorObject(generator, material, rich ? { name, textured: true, materialOf: (spec) => finished(spec, name) } : { name });
         const fault = meshFault(object);
         if (fault) throw new Error(fault);
-        return object;
+        return rich ? mergePieces(object) : object;
     };
     for (const [index, part] of (manifest.parts || []).entries()) {
         if (part.present === false || !part.generator) continue;
@@ -239,7 +298,7 @@ export function buildModel(manifest, options = {}) {
         group.name = part.part_id;
         group.userData = { part_id: part.part_id, kind: part.kind, name: part.name, design_parent: part.design_parent ?? null };
         applyTransform(group, part.transform);
-        const material = clayMaterial(part.material, part.part_id);
+        const material = materialFor(part.material, part.part_id);
         const objects = new Map();
         try {
             const object = splitLampLens(built(part.generator, material, `${part.part_id}.default`), part);
@@ -250,7 +309,7 @@ export function buildModel(manifest, options = {}) {
             errors.push(unbuildable(part, index, null, error.message));
         }
         for (const variant of part.variants || []) {
-            const variantMaterial = variant.material ? clayMaterial(variant.material, `${part.part_id}.${variant.state_id}`) : material;
+            const variantMaterial = variant.material ? materialFor(variant.material, `${part.part_id}.${variant.state_id}`) : material;
             let object = null;
             try {
                 if (variant.generator) {
@@ -289,6 +348,25 @@ export function buildModel(manifest, options = {}) {
         for (const [id, object] of objects) object.visible = id === key && (id === '' || object.userData.variant_visible !== false);
     };
     if (options.stateId) for (const id of parts.keys()) setVariant(id, options.stateId);
+    const stillMeshes = new Map();
+    for (const [id, group] of parts) {
+        const meshes = [];
+        group.traverse((node) => { if (node.isMesh && node.userData.still === true) meshes.push(node); });
+        if (meshes.length > 0) stillMeshes.set(id, meshes);
+    }
+    /**
+     * Keeps the pieces marked `still` where they are while their part turns with a wheel.
+     * @param {string} partId
+     * @param {number[]|null} matrix what undoes the turn in the frame of the part, null when it does not turn
+     * @return {void}
+     */
+    const holdStill = (partId, matrix) => {
+        for (const mesh of stillMeshes.get(partId) || []) {
+            mesh.matrixAutoUpdate = false;
+            if (matrix) mesh.matrix.fromArray(matrix); else mesh.matrix.identity();
+            mesh.matrixWorldNeedsUpdate = true;
+        }
+    };
     /**
      * @param {string} partId
      * @param {boolean} on
@@ -424,6 +502,7 @@ export function buildModel(manifest, options = {}) {
         errors,
         xAnchorMm: anchorMm,
         setVariant,
+        holdStill,
         setPartVisible,
         setLit,
         isLit: (partId) => litParts.has(partId),

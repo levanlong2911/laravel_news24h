@@ -15,6 +15,7 @@ use App\Video\Media\OpenAiImagePricing;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -244,12 +245,7 @@ class DesignImageStore
             $summary[$id]['has_estimate'] = (int) $row->estimates > 0;
             $summary[$id]['unclassified'] = (float) $row->unclassified;
             $summary[$id]['has_unclassified'] = (int) $row->unclassifieds > 0;
-        }
-
-        $unpriced = $this->costs->pluckUnpricedDesignImageIds($projectId, array_keys($summary));
-
-        foreach ($unpriced as $id) {
-            $summary[(string) $id]['has_unpriced'] = true;
+            $summary[$id]['has_unpriced'] = (int) $row->unpriceds > 0;
         }
 
         return $summary;
@@ -347,31 +343,27 @@ class DesignImageStore
     /**
      * Cac lan render master cua mot bo, kem tam o da cat cua tung artifact master.
      *
+     * @param  Collection<int, VideoDesignImage>  $images  the masters of the set with their artifacts (VideoDesignImageRepositoryInterface::findModelSheetMastersOfSet())
      * @return list<array<string, mixed>>
      */
-    public function modelSheetMastersFor(string $projectId, string $setId): array
+    public function modelSheetMastersFor(string $projectId, Collection $images): array
     {
-        $images = $this->whereModelSheetSet(VideoDesignImage::query(), $setId)
-            ->where('project_id', $projectId)
-            ->where('image_type', self::MODEL_SHEET_MASTER_TYPE)
-            ->with(['artifacts' => fn ($query) => $query->orderBy('created_at')->orderBy('id')])
-            ->orderByDesc('created_at')
-            ->get();
-
         $cost = $this->costSummaryByImage($projectId, $images->pluck('id')->map('strval')->all());
+        $masterIds = $images->flatMap(static fn (VideoDesignImage $image): array => $image->artifacts->pluck('id')->map('strval')->all())->values()->all();
+        $crops = self::groupCropsByMasterId($this->artifacts->findSheetCropsByMasterIds($projectId, $masterIds, self::MODEL_SHEET_CROP_ROLE));
 
-        return $images->map(function (VideoDesignImage $image) use ($projectId, $cost): array {
+        return $images->map(function (VideoDesignImage $image) use ($cost, $crops): array {
             $view = $this->cellView($image, $cost[(string) $image->id]);
             $view['crops'] = [];
             $view['processing'] = [];
 
             foreach ($image->artifacts as $artifact) {
-                $view['crops'][(string) $artifact->id] = $this->modelSheetCrops($projectId, $artifact);
+                $view['crops'][(string) $artifact->id] = $this->cropRows($crops->get((string) $artifact->id, collect()));
                 $view['processing'][(string) $artifact->id] = (array) (($artifact->metadata_json ?? [])['model_sheet'] ?? []);
             }
 
             return $view;
-        })->all();
+        })->values()->all();
     }
 
     /**
@@ -387,7 +379,21 @@ class DesignImageStore
 
     public function sheetCrops(string $projectId, VideoArtifact $master, string $role): array
     {
-        return $this->artifacts->findSheetCrops($projectId, (string) $master->id, $role)
+        return $this->cropRows($this->artifacts->findSheetCrops($projectId, (string) $master->id, $role));
+    }
+
+    public static function groupCropsByMasterId(Collection $crops): Collection
+    {
+        return $crops->groupBy(static fn (VideoArtifact $crop): string => (string) ($crop->metadata_json['master_artifact_id'] ?? ''));
+    }
+
+    /**
+     * @param  Collection<int, VideoArtifact>  $crops
+     * @return list<array<string, mixed>>
+     */
+    private function cropRows(Collection $crops): array
+    {
+        return $crops
             ->map(fn (VideoArtifact $crop): array => [
                 'id' => (string) $crop->id,
                 'view_id' => (string) ($crop->metadata_json['view_id'] ?? ''),
@@ -573,10 +579,30 @@ class DesignImageStore
      */
     public function createLocationReference(string $projectId, string $creator, array $spec): array
     {
-        return $this->createKeyed($projectId, $creator, $spec, self::LOCATION_REFERENCE_TYPE, '_location_v', [
+        return $this->createKeyed($projectId, $creator, $spec, self::LOCATION_REFERENCE_TYPE, '_location_v', $this->locationIdentityKeys($spec));
+    }
+
+    /**
+     * @param  array<string, mixed>  $spec
+     * @return list<string> the fields that tell one Phase 5 request from another beside IDENTITY_KEYS
+     */
+    private function locationIdentityKeys(array $spec): array
+    {
+        return [
             'operation', 'spec_version', 'environment_key', 'locations_stage_id', 'locations_content_hash', 'prompt_sha256', 'attempt',
             ...(isset($spec['reference']) ? ['reference', 'sources'] : []),
-        ]);
+            ...(isset($spec['environment']) ? ['environment'] : []),
+            ...self::providerKey($spec),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $spec
+     * @return list<string> the provider tells a cell apart only when it is not OpenAI: the cells made before there was another keep their identity
+     */
+    private static function providerKey(array $spec): array
+    {
+        return ($spec['provider'] ?? 'openai') !== 'openai' ? ['provider'] : [];
     }
 
     /**
@@ -666,12 +692,7 @@ class DesignImageStore
     private function createKeyed(string $projectId, string $creator, array $spec, string $type, string $suffix, array $extra): array
     {
         $spec = $this->withPriceSnapshot($spec);
-
-        if (($spec['provider'] ?? 'openai') !== 'openai') {
-            $extra[] = 'provider';
-        }
-
-        $sha = $this->identityHash($spec, $extra);
+        $sha = $this->identityHash($spec, [...$extra, ...self::providerKey($spec)]);
 
         try {
             return DB::transaction(function () use ($projectId, $creator, $spec, $sha, $type, $suffix) {
@@ -726,26 +747,37 @@ class DesignImageStore
     }
 
     /**
-     * @return list<array<string, mixed>> the Phase 5 reference cells of a description stage, each with its request id in `environment_key`
+     * @return list<array<string, mixed>> the Phase 5 reference cells of a description stage, each with its request id in `environment_key` and the render that waits for it or runs now in `task` (ImageRenderQueue::taskOf())
      */
     public function locationCellsFor(string $projectId, string $stageId): array
     {
-        return array_values(array_filter(
-            $this->keyedCellsFor($projectId, self::LOCATION_REFERENCE_TYPE),
-            static fn (array $cell): bool => ($cell['locations_stage_id'] ?? null) === $stageId,
-        ));
+        $images = $this->images->findLocationImagesForStages($projectId, [$stageId]);
+        $artifacts = $this->artifacts->findArtifactsByImageIds($projectId, $images->pluck('id')->map('strval')->all())
+            ->groupBy(static fn (VideoArtifact $artifact): string => (string) $artifact->design_image_id);
+
+        $cells = $this->keyedCells($projectId, $images->each(static fn (VideoDesignImage $image): VideoDesignImage => $image->setRelation('artifacts', $artifacts->get((string) $image->id, new Collection))));
+        $tasks = $images->keyBy('id')->map(static fn (VideoDesignImage $image): ?array => ImageRenderQueue::taskOf($image));
+
+        return array_map(static fn (array $cell): array => $cell + ['task' => $tasks[(string) $cell['id']]], $cells);
     }
 
     /** @return list<array<string, mixed>> */
     private function keyedCellsFor(string $projectId, string $type): array
     {
-        $images = VideoDesignImage::query()
+        return $this->keyedCells($projectId, VideoDesignImage::query()
             ->where('project_id', $projectId)
             ->where('image_type', $type)
             ->with(['artifacts' => fn ($query) => $query->orderBy('created_at')->orderBy('id')])
             ->orderBy('created_at')
-            ->get();
+            ->get());
+    }
 
+    /**
+     * @param  Collection<int, VideoDesignImage>  $images  read with their artifacts
+     * @return list<array<string, mixed>>
+     */
+    private function keyedCells(string $projectId, Collection $images): array
+    {
         $cost = $this->costSummaryByImage($projectId, $images->pluck('id')->map('strval')->all());
 
         return $images
@@ -1248,6 +1280,39 @@ class DesignImageStore
         return hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }
 
+    public function modelSheetIdentityMatches(VideoDesignImage $image): bool
+    {
+        $spec = $image->prompt_spec_json;
+
+        if (! is_array($spec)) {
+            return false;
+        }
+
+        try {
+            $identity = $this->identityHash($spec, self::MODEL_SHEET_MASTER_IDENTITY_KEYS);
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
+
+        return hash_equals((string) $image->prompt_sha256, $identity);
+    }
+
+    /** @return bool whether the stored spec of a Phase 5 image is still the one its identity was taken from */
+    public function locationIdentityMatches(VideoDesignImage $image): bool
+    {
+        $spec = $image->prompt_spec_json;
+
+        if (! is_array($spec)) {
+            return false;
+        }
+
+        try {
+            return hash_equals((string) $image->prompt_sha256, $this->identityHash($spec, $this->locationIdentityKeys($spec)));
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
+    }
+
     private function findByHash(string $projectId, string $sha): ?VideoDesignImage
     {
         return VideoDesignImage::query()
@@ -1273,10 +1338,7 @@ class DesignImageStore
         $max = 0;
         $dayMark = '%_'.$now->format('dmY').'_%'.$suffix.'%';
 
-        foreach (VideoDesignImage::query()
-            ->where('project_id', $projectId)
-            ->where('image_code', 'like', $dayMark)
-            ->pluck('image_code') as $code) {
+        foreach ($this->images->pluckImageCodesLike($projectId, $dayMark) as $code) {
             if (preg_match('/'.preg_quote($suffix, '/').'(\d+)$/', $code, $found)) {
                 $max = max($max, (int) $found[1]);
             }

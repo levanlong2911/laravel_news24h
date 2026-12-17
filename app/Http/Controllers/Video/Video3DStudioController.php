@@ -40,6 +40,7 @@ class Video3DStudioController extends Video3DController
         return $this->json([
             'catalogs' => $studio->catalogs(),
             'model_points' => $points, 'model_points_problem' => $pointProblem,
+            'project_environments' => $studio->projectEnvironments($id),
             'studios' => array_map(static fn (Video3DStudio $s): array => self::studioView($s), $studio->studios($id)),
             'presets' => array_map(static fn ($p): array => ['id' => $p->id, 'label' => $p->label, 'base' => $p->base, 'settings' => $p->settings_json, 'catalog_version' => $p->catalog_version], $studio->presets((string) $this->actorId())),
         ]);
@@ -96,11 +97,10 @@ class Video3DStudioController extends Video3DController
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
-        $catalogs = $studio->catalogs();
 
         return $this->previewResponse([
             'result' => ['ok' => $result['ok'], 'problems' => $result['problems'], 'notes' => $result['notes'], 'output' => $result['output']],
-            'shots' => array_map(static fn (array $shot): array => ['shot_id' => $shot['scene_id'], 'label' => $shot['label'], 'model' => $model, 'plan' => $shot['plan'], 'studio' => $shot['studio'], 'assets' => $shot['assets'] ?? null, 'execution' => $shot['execution'] ?? null, 'catalog' => true, 'catalog_sha256' => $catalogs['pins']['environment_catalog']] + ($result['libraries'] ?? []), $result['shots']),
+            'shots' => array_map(static fn (array $shot): array => ['shot_id' => $shot['scene_id'], 'label' => $shot['label'], 'model' => $model, 'plan' => $shot['plan'], 'studio' => $shot['studio'], 'assets' => $shot['assets'] ?? null, 'execution' => $shot['execution'] ?? null, 'catalog' => true, 'catalog_sha256' => $shot['plan']['environment']['catalog_sha256']] + ($result['libraries'] ?? []), $result['shots']),
         ]);
     }
 

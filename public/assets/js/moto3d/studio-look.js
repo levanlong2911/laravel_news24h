@@ -14,7 +14,8 @@ import { cityLayout } from './studio-city.js';
  * Backdrops (StudioSceneCatalog kits): cyclorama (a floor that curves up into a round wall, white or any colour),
  * showroom (dark gloss floor, podium, light walls), mountains (road strip with its lines, grass, a ring of peaks), city
  * (dark road, sidewalks, blocks with lit windows, neon signs, street lamps), dunes (sand and a ring of low dunes).
- * Skies: none (background colour), day, sunset (the Sky addon, MIT, vendored), night (dark colour and stars).
+ * Skies: none (background colour), day, sunset (the Sky addon, MIT, vendored), night (dark colour and stars), set (the sky
+ * the stage already drew for the floor plan of the project: outdoor.js).
  */
 
 /** @var {string} */
@@ -304,6 +305,7 @@ function windowTexture() {
 
 /** none: plain colour; day and sunset: the Sky addon with a sun high or low; night: dark colour and stars. */
 function sky(scene, root, spec, keep) {
+    if (spec.sky === 'set') return;
     if (spec.sky === 'none') {
         scene.background = new THREE.Color(spec.color || spec.wall_color || '#d9d7d2');
         return;
@@ -347,7 +349,8 @@ function sky(scene, root, spec, keep) {
 /**
  * Every part with a resolved material gets it on the meshes of its finished shape ("<part>.default"); a region of it
  * ("<part>#<n>", the n-th child of that shape) may have its own. The shape of a variant keeps the material the model gives
- * it (an unfinished state stays unfinished): only a variant without a material of its own shows the finished part.
+ * it (an unfinished state stays unfinished): only a variant without a material of its own shows the finished part. A piece
+ * with a material of its own (a 1.1.0 model: tyre, bolts, glass) keeps it when the whole part is given another.
  */
 function designMaterials(model, materials, keep) {
     if (!model || !model.root) return;
@@ -369,7 +372,7 @@ function designMaterials(model, materials, keep) {
         if (shape && !shape.name.endsWith('.default') && node.material !== bases.get(id)) return;
         const key = region !== null && materials[`${id}#${region}`] ? `${id}#${region}` : id;
         const spec = materials[key];
-        if (!spec) return;
+        if (!spec || (key === id && node.userData.own_material === true)) return;
         if (!made.has(key)) {
             const material = new THREE.MeshPhysicalMaterial({
                 color: new THREE.Color(spec.color), roughness: spec.roughness, metalness: spec.metalness, clearcoat: spec.clearcoat || 0, clearcoatRoughness: 0.08,

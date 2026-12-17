@@ -35,6 +35,7 @@ use App\Http\Controllers\Video\SceneController;
 use App\Http\Controllers\Video\ScriptController;
 use App\Http\Controllers\Video\ShotController;
 use App\Http\Controllers\Video\MotionReferenceController;
+use App\Http\Controllers\Video\Video3DEnvironmentController;
 use App\Http\Controllers\Video\Video3DModelController;
 use App\Http\Controllers\Video\Video3DShotController;
 use App\Http\Controllers\Video\Video3DTimelineController;
@@ -218,6 +219,7 @@ Route::group(
                 Route::post('/render', [LocationController::class, 'render'])->name('video-projects.locations-render');
                 Route::post('/choose', [LocationController::class, 'choose'])->name('video-projects.locations-choose');
                 Route::post('/standard', [LocationController::class, 'standard'])->name('video-projects.locations-standard');
+                Route::post('/approve-layout', [LocationController::class, 'approveLayout'])->name('video-projects.locations-approve-layout');
             });
             // phase 6: scene và continuity
             Route::group(['prefix' => '{id}'], function () {
@@ -260,6 +262,11 @@ Route::group(
                 Route::get('/{model}/glb', [Video3DModelController::class, 'glb'])->whereUuid('model')->name('video-projects.3d-model-glb');
                 Route::get('/{model}/views/{view}', [Video3DModelController::class, 'view'])->whereUuid('model')->where('view', '[a-z_]+')->name('video-projects.3d-model-view');
             });
+            /** Mô-đun 3D — màn riêng "Tạo Tài Sản 3D": thông tin, dựng, vật liệu, duyệt và xuất mô hình xe; chỉ đọc, mọi thao tác đi qua các route 3d-model ở trên. */
+            Route::get('{id}/3d-assets', [Video3DModelController::class, 'screen'])->name('video-projects.3d-assets');
+            /** Mô-đun 3D — tab "Bối cảnh" của màn trên: dựng mặt bằng của một bộ Phase 5 bằng code (không gọi AI) và đọc một bản dựng để xem; duyệt nằm ở locations/approve-layout. */
+            Route::post('{id}/3d-assets/environments/build', [Video3DEnvironmentController::class, 'build'])->name('video-projects.3d-environment-build');
+            Route::get('{id}/3d-assets/environments/{environment}', [Video3DEnvironmentController::class, 'show'])->whereUuid('environment')->name('video-projects.3d-environment');
             /** Mô-đun 3D — màn "Tham chiếu 3D": Mô hình Moto 3D, timeline, danh sách shot và khối của từng shot; chỉ đọc, mọi thao tác đi qua các route khối. */
             Route::get('{id}/motion-reference', [MotionReferenceController::class, 'screen'])->name('video-projects.motion-reference');
             /** Mô-đun 3D — khối "Tham chiếu chuyển động 3D" của từng shot trên màn Tham chiếu 3D; video xuất ra chỉ là tham chiếu, không có route duyệt nó làm clip. */
@@ -412,6 +419,7 @@ Route::group(
 Route::get('/video-projects/{id}/3d-capture/model/{model}', [\App\Http\Controllers\Video\Video3DCaptureController::class, 'model'])->whereUuid('id')->whereUuid('model')->middleware('signed:relative')->name('video-projects.3d-capture-model');
 Route::get('/video-projects/{id}/3d-capture/studio/{render}', [\App\Http\Controllers\Video\Video3DCaptureController::class, 'studio'])->whereUuid('id')->whereUuid('render')->middleware('signed:relative')->name('video-projects.3d-studio-capture');
 Route::get('/video-projects/{id}/3d-capture/sequence/{key}', [\App\Http\Controllers\Video\Video3DCaptureController::class, 'sequence'])->whereUuid('id')->where('key', '[a-f0-9]{64}')->middleware('signed:relative')->name('video-projects.3d-capture-sequence');
+Route::get('/video-projects/{id}/3d-capture/environment/{environment}/{background}', [\App\Http\Controllers\Video\Video3DCaptureController::class, 'environment'])->whereUuid('id')->whereUuid('environment')->where('background', '(P|BG)[0-9]{2}')->middleware('signed:relative')->name('video-projects.3d-capture-environment');
 Route::get('/video-projects/{id}/3d-capture/{render}', [\App\Http\Controllers\Video\Video3DCaptureController::class, 'shot'])->whereUuid('id')->whereUuid('render')->middleware('signed:relative')->name('video-projects.3d-capture');
 
 Route::middleware('auth:sanctum')->get('/posts', function () {

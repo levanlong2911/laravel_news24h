@@ -410,6 +410,11 @@ class VideoRenderRepository extends BaseRepository implements VideoRenderReposit
         return $this->motionReferences()->whereKey($renderId)->lockForUpdate()->first();
     }
 
+    public function findSucceededModelsOfKind(string $renderKind): Collection
+    {
+        return $this->model->newQuery()->where('render_kind', $renderKind)->where('status', 'succeeded')->distinct()->get(['provider', 'model']);
+    }
+
     public function findStaleMotionReferenceIds(DateTimeImmutable $now, DateTimeImmutable $queuedBefore, int $limit): Collection
     {
         return $this->motionReferences()

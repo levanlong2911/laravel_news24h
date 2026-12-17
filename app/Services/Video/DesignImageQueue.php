@@ -33,6 +33,12 @@ class DesignImageQueue
 
     private const DIRECT_WORKER = 'laravel:direct';
 
+    public const QUEUE_TOKEN_LOST = 'queue_token_lost';
+
+    public const QUEUED_ELSEWHERE = 'queued_render_pending';
+
+    public const SEND_NOT_AUTHORIZED = 'Lượt render không còn quyền gửi provider, hoặc lần gửi trước chưa có kết quả — không gửi request.';
+
     private const ENTITY_TYPE = 'design_image';
 
     private const REQUIRED_EVENT_KEYS = ['provider', 'model', 'render_kind', 'sent_prompt'];
@@ -57,6 +63,62 @@ class DesignImageQueue
             ]);
     }
 
+    /**
+     * @param  ?\Closure(VideoDesignImage, VideoProject): ?string  $check  why the cell may no longer be sent, asked with the project and the cell locked, in that order, and given both as they stand; null locks the cell alone
+     * @return bool whether this claim, and the job of this token, may send the cell now
+     *
+     * @throws RuntimeException with the reason when the check refuses: nothing is stamped and nothing is sent
+     */
+    public function authorizeProviderSend(string $imageId, string $claimToken, ?string $queueToken, ?\Closure $check = null): bool
+    {
+        $projectId = $check === null ? null : VideoDesignImage::query()->whereKey($imageId)->value('project_id');
+
+        return DB::transaction(function () use ($imageId, $claimToken, $queueToken, $check, $projectId): bool {
+            $project = $projectId === null ? null : VideoProject::query()->whereKey($projectId)->lockForUpdate()->firstOrFail();
+            $image = VideoDesignImage::query()->whereKey($imageId)->lockForUpdate()->first();
+
+            if ($image === null || $image->status !== DesignImageStatus::RENDERING->value || ! $this->ownsTheClaim($image, self::DIRECT_WORKER, $claimToken)
+                || ($queueToken !== null && ! ImageRenderQueue::ownsActiveJob($image, $queueToken))) {
+                return false;
+            }
+
+            if ($check !== null && ($problem = $check($image, $project)) !== null) {
+                throw new RuntimeException($problem);
+            }
+
+            $queue = (array) ($image->render_queue ?? []);
+
+            if ($queueToken === null) {
+                return true;
+            }
+
+            if (is_int($queue['sent_at'] ?? null)) {
+                return ($queue['sent_by'] ?? null) === $claimToken;
+            }
+
+            $image->forceFill(['render_queue' => ['sent_at' => time(), 'sent_by' => $claimToken] + $queue])->save();
+
+            return true;
+        });
+    }
+
+    public function markUnanswered(string $imageId, string $queueToken): void
+    {
+        $this->stampQueue($imageId, $queueToken, 'unanswered_at');
+    }
+
+    private function stampQueue(string $imageId, string $queueToken, string $key): void
+    {
+        DB::transaction(function () use ($imageId, $queueToken, $key): void {
+            $image = VideoDesignImage::query()->whereKey($imageId)->lockForUpdate()->first();
+            $queue = (array) ($image?->render_queue ?? []);
+
+            if ($image !== null && ($queue['token'] ?? null) === $queueToken && ! is_int($queue[$key] ?? null)) {
+                $image->forceFill(['render_queue' => [$key => time()] + $queue])->save();
+            }
+        });
+    }
+
     /** @return bool whether a cell no worker holds was marked failed with the reason a queued render was not sent */
     public function refuse(string $imageId, string $reason): bool
     {
@@ -64,6 +126,22 @@ class DesignImageQueue
             ->whereKey($imageId)
             ->whereIn('status', DesignImageStatus::enqueueableValues())
             ->update(['status' => DesignImageStatus::FAILED->value, 'render_error' => $reason]) === 1;
+    }
+
+    public function refuseQueued(string $imageId, string $queueToken, string $reason): bool
+    {
+        return DB::transaction(function () use ($imageId, $queueToken, $reason): bool {
+            $image = VideoDesignImage::query()->whereKey($imageId)->lockForUpdate()->first();
+
+            if ($image === null || ! ImageRenderQueue::ownsActiveJob($image, $queueToken)
+                || ! in_array($image->status, DesignImageStatus::enqueueableValues(), true)) {
+                return false;
+            }
+
+            $image->forceFill(['status' => DesignImageStatus::FAILED->value, 'render_error' => $reason])->save();
+
+            return true;
+        });
     }
 
     /**
@@ -85,6 +163,8 @@ class DesignImageQueue
         string $imageId,
         int $leaseSeconds = 90,
         ?array $acceptStatuses = null,
+        ?\Closure $refuse = null,
+        ?string $queueToken = null,
     ): array {
         $enqueueable = DesignImageStatus::enqueueableValues();
         $accept = $acceptStatuses === null
@@ -96,22 +176,39 @@ class DesignImageQueue
         }
 
         $claimToken = (string) Str::uuid();
+        $projectId = VideoDesignImage::query()->whereKey($imageId)->value('project_id');
+
+        if ($projectId === null) {
+            return [null, null, 'image_not_found'];
+        }
 
         try {
-            [$image, $token, $reason] = DB::transaction(function () use ($imageId, $leaseSeconds, $claimToken, $accept, $enqueueable) {
-                $projectId = VideoDesignImage::query()->whereKey($imageId)->value('project_id');
+            [$image, $token, $reason] = DB::transaction(function () use ($imageId, $projectId, $leaseSeconds, $claimToken, $accept, $enqueueable, $refuse, $queueToken) {
+                $project = VideoProject::query()->whereKey($projectId)->lockForUpdate()->firstOrFail();
+                $image = VideoDesignImage::query()->whereKey($imageId)->lockForUpdate()->firstOrFail();
 
-                if ($projectId === null) {
-                    return [null, null, 'image_not_found'];
+                if ($queueToken !== null && ! ImageRenderQueue::ownsActiveJob($image, $queueToken)) {
+                    return [$image, null, self::QUEUE_TOKEN_LOST];
                 }
 
-                VideoProject::query()->whereKey($projectId)->lockForUpdate()->firstOrFail();
-                $image = VideoDesignImage::query()->whereKey($imageId)->firstOrFail();
+                if ($queueToken === null && ImageRenderQueue::busy($image)) {
+                    return [$image, null, self::QUEUED_ELSEWHERE];
+                }
 
                 if (! in_array($image->status, $accept, true)) {
                     return [$image, null, in_array($image->status, $enqueueable, true)
                         ? 'retry_not_confirmed'
                         : 'not_enqueueable'];
+                }
+
+                if ($refuse !== null && ($problem = $refuse($image, $project)) !== null) {
+                    $this->refuse($imageId, $problem);
+
+                    return [$image->refresh(), null, $problem];
+                }
+
+                if ($queueToken === null && ($revoked = ImageRenderQueue::takenOver($image)) !== null) {
+                    $image->forceFill(['render_queue' => $revoked]);
                 }
 
                 $now = now();

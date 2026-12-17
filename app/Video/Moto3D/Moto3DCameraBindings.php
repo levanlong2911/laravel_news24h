@@ -78,9 +78,15 @@ final class Moto3DCameraBindings
      */
     public function read(array $shot, array $plan, ?array $execution, array $manifest, array $context = []): array
     {
+        $names = [];
+
+        foreach ((array) ($shot['camera']['bindings'] ?? []) as $binding) {
+            $names[(string) $binding['ref']] = Moto3DEnvironmentCatalog::builtObject((string) $binding['ref'], (array) $plan['environment']) ?? (string) $binding['ref'];
+        }
+
         $registry = array_values(array_filter((array) ($shot['film_set']['registry'] ?? []), 'is_array'));
         $refs = array_values(array_map(static fn (array $binding): array => [
-            'ref' => (string) $binding['ref'],
+            'ref' => $names[(string) $binding['ref']],
             'node' => ($binding['kind'] ?? null) === 'character' && in_array('rig_transform', (array) $binding['needs'], true) ? 'head' : null,
             'runtime' => Moto3DFilmSet::runtimeTarget($registry, (string) $binding['ref']),
         ], (array) ($shot['camera']['bindings'] ?? [])));
@@ -103,7 +109,7 @@ final class Moto3DCameraBindings
             $key = hash('sha256', Moto3DRuntimeCheck::stamp(self::SCRIPT).'|'.$node.'|'.$written);
 
             if (isset(self::$answers[$key])) {
-                return ['bindings' => self::$answers[$key], 'error' => null];
+                return ['bindings' => self::named($names, self::$answers[$key]), 'error' => null];
             }
 
             file_put_contents($file, $written);
@@ -121,9 +127,19 @@ final class Moto3DCameraBindings
             @unlink($file);
         }
 
-        self::$answers = array_slice(self::$answers, 1 - self::KEPT_ANSWERS, null, true) + [$key => array_filter($answer['bindings'], 'is_array')];
+        self::$answers = array_slice(self::$answers, 1 - self::KEPT_ANSWERS, null, true) + [$key => $answer['bindings']];
 
-        return ['bindings' => self::$answers[$key], 'error' => null];
+        return ['bindings' => self::named($names, $answer['bindings']), 'error' => null];
+    }
+
+    /**
+     * @param  array<string, string>  $names  the name the runtime knows each reference of the shot by
+     * @param  array<string, mixed>  $bindings  what the runtime answered, by its own names
+     * @return array<string, array<string, mixed>> the bindings by the reference the shot gave
+     */
+    private static function named(array $names, array $bindings): array
+    {
+        return array_filter(array_map(static fn (string $name): mixed => $bindings[$name] ?? null, $names), 'is_array');
     }
 
     /**

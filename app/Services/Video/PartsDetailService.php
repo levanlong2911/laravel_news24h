@@ -480,7 +480,7 @@ class PartsDetailService implements QueuedImageService
 
     public function sendQueued(VideoDesignImage $image): array
     {
-        return $this->send((string) $image->id);
+        return $this->send((string) $image->id, $image);
     }
 
     /**
@@ -513,9 +513,10 @@ class PartsDetailService implements QueuedImageService
     }
 
     /** @return array{0: ?VideoDesignImage, 1: string, 2: ?array<string, mixed>} the master rendered and cut, with what the provider answered when it refused the call */
-    private function send(string $imageId): array
+    private function send(string $imageId, ?VideoDesignImage $queued = null): array
     {
-        [$image, $reason, $refusal] = app(DesignImageDirectRenderer::class)->renderNow($imageId);
+        $renderer = app(DesignImageDirectRenderer::class);
+        [$image, $reason, $refusal] = $queued === null ? $renderer->renderNow($imageId) : $renderer->renderQueued($queued);
 
         if ($reason !== 'rendered' || $image === null) {
             return [$image, $reason, $refusal];

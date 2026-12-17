@@ -479,6 +479,32 @@ interface VideoPlanningStageRepositoryInterface extends RepositoryInterface
     public function findStageOutputOrFail(string $stageId): VideoPlanningStage;
 
     /**
+     * @param  list<PlanningStageName>  $stages
+     * @return Collection<string, VideoPlanningStage>
+     */
+    public function findAnchorStageSummaries(string $projectId, array $stages): Collection;
+
+    /**
+     * @param  list<string>  $stageIds
+     * @param  list<string>  $snapshotIds
+     * @return Collection<string, VideoPlanningStage>
+     */
+    public function findAnchorStageDetails(string $projectId, array $stageIds, array $snapshotIds = []): Collection;
+
+    /**
+     * @param  list<string>  $stageIds
+     * @return Collection<string, VideoPlanningStage>
+     */
+    public function findAnchorHistoryStages(array $stageIds): Collection;
+
+    /**
+     * @param  list<PlanningStageName>  $stages
+     * @param  list<string>  $stageIds  runs of other kinds to follow too
+     * @return string how many succeeded runs of these kinds and ids the project has, with a hash of the id, kind, revision, input hash and stored bodies of each, read in one query without the model: it changes whenever one of them is added, taken away or written
+     */
+    public function changeSignatureOfStages(string $projectId, array $stages, array $stageIds): string;
+
+    /**
      * @param  string  $projectId
      * @param  string  $execution  the execution the DNA runs pinned
      * @param  string  $phaseId

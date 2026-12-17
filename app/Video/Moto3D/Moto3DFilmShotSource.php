@@ -264,11 +264,13 @@ final class Moto3DFilmShotSource
     /**
      * @param  array<string, mixed>  $shot  a shot of the handoff with a typed camera
      * @param  list<array<string, mixed>>  $assets  the real resources PHP resolved for the shot
+     * @param  list<array{code: string, ref: string, state: string, message: string}>  $requirements  the requirements of the shot: an object of the set whose geometry is ready stands in the floor plan the shot pinned
      * @return list<array{ref: string, kind: ?string, roles: list<string>, needs: list<string>, by: list<string>, source: string, node: ?string, state: string, sha256: ?string, message: string}>
      */
-    public static function cameraBindings(array $shot, array $assets): array
+    public static function cameraBindings(array $shot, array $assets, array $requirements = []): array
     {
         $bySemantic = [];
+        $built = Moto3DFilmSet::builds($shot) ? [] : array_column(array_filter($requirements, static fn (array $row): bool => $row['code'] === 'geometry_profile' && $row['state'] === 'ready'), 'message', 'ref');
 
         foreach ($assets as $asset) {
             $bySemantic[(string) $asset['kind']][(string) $asset['semantic_ref']] = $asset;
@@ -292,6 +294,7 @@ final class Moto3DFilmShotSource
                 $kind === 'part' => ['source' => 'model_part', 'node' => $node['node'] ?? null, 'state' => $node === null ? 'missing' : 'ready', 'sha256' => $node['sha256'] ?? null, 'message' => $node === null ? "Camera gắn vào {$ref} ({$needs}) nhưng part này không có node trong Mô hình Moto 3D đang dùng." : "{$ref} đọc từ node {$node['node']} của Mô hình Moto 3D."],
                 $kind === 'character' => ['source' => 'character_rig', 'node' => in_array('rig_transform', (array) $binding['needs'], true) ? 'head' : 'chest', 'state' => 'ready', 'sha256' => null, 'message' => in_array('rig_transform', (array) $binding['needs'], true) ? "{$ref}: điểm nhìn lấy từ khung đầu của người nộm, không lấy gốc dưới chân." : "{$ref} đọc từ người nộm của shot."],
                 $kind === 'location' => ['source' => 'environment', 'node' => substr($ref, 9), 'state' => is_array($place) ? 'ready' : 'missing', 'sha256' => is_array($place) ? CanonicalJson::hash($place) : null, 'message' => is_array($place) ? "{$ref} là hệ trục của bối cảnh dựng từ địa điểm của shot." : "Camera đo trong {$ref} nhưng shot không có dữ liệu địa điểm để dựng hệ trục."],
+                isset($built[$ref]) => ['source' => 'environment', 'node' => substr($ref, (int) strpos($ref, '/') + 1), 'state' => 'ready', 'sha256' => $shot['environment']['uses'][0]['environment']['manifest_sha256'] ?? null, 'message' => $built[$ref]],
                 in_array($kind, ['prop', 'object'], true) => ['source' => 'none', 'node' => null, 'state' => 'missing', 'sha256' => null, 'message' => "Camera gắn vào {$ref} ({$needs}) nhưng {$ref} chưa có profile hoặc converter hình học — không thay bằng part, tâm xe hay tâm địa điểm."],
                 default => ['source' => 'none', 'node' => null, 'state' => 'missing', 'sha256' => null, 'message' => "Camera gắn vào {$ref} ({$needs}) nhưng chưa có điểm, vùng hình học hoặc binding tọa độ — không thay bằng tâm xe hay tâm địa điểm."],
             };
@@ -338,7 +341,7 @@ final class Moto3DFilmShotSource
 
         $design = (array) ($plan['content']['design'] ?? []);
         $typed = \App\Video\Moto\MotoShotFilmSource::typedCamera($shot);
-        $cameraBindings = $typed ? self::cameraBindings($shot, $assets) : [];
+        $cameraBindings = $typed ? self::cameraBindings($shot, $assets, $requirements) : [];
         $requirements = self::withCameraBindings($requirements, $cameraBindings);
 
         return [
@@ -383,10 +386,11 @@ final class Moto3DFilmShotSource
             ? array_values(array_map('strval', array_column((array) ($shot['camera']['bindings'] ?? []), 'ref')))
             : array_values(array_unique(array_filter([(string) ($shot['camera']['target_ref'] ?? ''), ...array_column((array) ($shot['camera']['path'] ?? []), 'look_at_ref')])));
 
-        $resolved = array_column(Moto3DFilmSet::resolvable($shot), null, 'ref');
+        $builds = Moto3DFilmSet::builds($shot);
+        $resolved = $builds ? array_column(Moto3DFilmSet::resolvable($shot), null, 'ref') : [];
 
         foreach (array_values(array_unique([...(array) $shot['in_frame'], ...$aims])) as $ref) {
-            $problem = array_key_exists($ref, $resolved) ? $resolved[$ref]['problem'] : "{$ref} không có trong dữ liệu của shot để giải hình học.";
+            $problem = array_key_exists($ref, $resolved) ? $resolved[$ref]['problem'] : ($builds ? "{$ref} không có trong dữ liệu của shot để giải hình học." : "{$ref} không có hình học trong mặt bằng mà shot ghim.");
 
             if (str_starts_with($ref, 'prop:') || str_starts_with($ref, 'object:')) {
                 $rows[] = $problem === null
@@ -399,14 +403,15 @@ final class Moto3DFilmShotSource
             }
         }
 
-        $behaviors = Moto3DBehaviorCatalog::ids(Moto3DBehaviorCatalog::filmSha256());
+        $library = $builds ? Moto3DBehaviorCatalog::filmSha256() : null;
+        $behaviors = Moto3DBehaviorCatalog::ids($library);
 
         foreach ((array) $shot['actions'] as $action) {
             $ref = 'action:'.$action['action_id'];
             $behavior = $action['execution']['behavior_id'] ?? null;
-            $recipe = Moto3DFilmSet::recipe((array) $action, static fn (string $object): ?string => Moto3DFilmSet::componentTypeOf($shot, $object), $shot);
+            $recipe = $builds ? Moto3DFilmSet::recipe((array) $action, static fn (string $object): ?string => Moto3DFilmSet::componentTypeOf($shot, $object), $shot) : null;
             $unfilled = $recipe === null ? (array) ($action['execution']['missing'] ?? []) : Moto3DFilmSet::recipeUnfilled($recipe, (array) $action);
-            $conflict = $recipe === null ? Moto3DFilmSet::recipeConflict((array) $action, static fn (string $object): ?string => Moto3DFilmSet::componentTypeOf($shot, $object), $shot) : null;
+            $conflict = $builds && $recipe === null ? Moto3DFilmSet::recipeConflict((array) $action, static fn (string $object): ?string => Moto3DFilmSet::componentTypeOf($shot, $object), $shot) : null;
             $clock = $action['phase'] === 'whole' ? null : self::clockFault($plan, (string) $shot['id'], (array) $action);
 
             if ($clock !== null) {
@@ -419,11 +424,11 @@ final class Moto3DFilmShotSource
                     .implode('; ', array_map(static fn (array $row): string => "{$row['field']} nói có: \"{$row['text']}\"", $conflict['for'])).' — '
                     .implode('; ', array_map(static fn (array $row): string => "{$row['field']} nói không: \"{$row['text']}\"", $conflict['against'])).'. Sửa nguồn cho một nghĩa.');
             } elseif ($recipe !== null && ! in_array($recipe['behavior_id'] ?? null, $behaviors, true)) {
-                $rows[] = self::requirement('behavior', $ref, 'full', 'missing', "{$action['action_id']} {$action['operation']}: recipe {$recipe['id']} trỏ tới behavior ".json_encode($recipe['behavior_id'] ?? null).' mà thư viện động tác '.Moto3DBehaviorCatalog::version(Moto3DBehaviorCatalog::filmSha256()).' của execution không có.');
+                $rows[] = self::requirement('behavior', $ref, 'full', 'missing', "{$action['action_id']} {$action['operation']}: recipe {$recipe['id']} trỏ tới behavior ".json_encode($recipe['behavior_id'] ?? null).' mà thư viện động tác '.Moto3DBehaviorCatalog::version($library).' của execution không có.');
             } elseif (! Moto3DBehaviorCompiler::compiles($recipe === null ? $behavior : $recipe['behavior_id']) && ($recipe !== null || in_array($behavior, $behaviors, true))) {
-                $rows[] = self::requirement('behavior', $ref, 'full', 'unsupported', "{$action['action_id']} {$action['operation']}: behavior ".($recipe === null ? $behavior : $recipe['behavior_id']).' có trong thư viện động tác '.Moto3DBehaviorCatalog::version(Moto3DBehaviorCatalog::filmSha256()).' nhưng bộ biên dịch 3D chưa dựng được — không thay bằng behavior khác.');
+                $rows[] = self::requirement('behavior', $ref, 'full', 'unsupported', "{$action['action_id']} {$action['operation']}: behavior ".($recipe === null ? $behavior : $recipe['behavior_id']).' có trong thư viện động tác '.Moto3DBehaviorCatalog::version($library).' nhưng bộ biên dịch 3D chưa dựng được — không thay bằng behavior khác.');
             } elseif ($recipe !== null && $unfilled === [] && ($action['phase'] === 'whole' || ($recipe['continuation'] ?? false) === true)) {
-                $rows[] = self::requirement($action['phase'] === 'whole' ? 'behavior' : 'action_continuation', $ref, 'full', 'ready', "{$action['action_id']} {$action['operation']} được diễn bằng recipe {$recipe['id']} → {$recipe['behavior_id']} (thư viện động tác ".Moto3DBehaviorCatalog::version(Moto3DBehaviorCatalog::filmSha256()).', '.Moto3DFilmSet::VERSION.')'.($action['phase'] === 'whole' ? '' : ", một đồng hồ action qua cut ({$action['phase']}, tiến độ {$action['progress_start_ms']}–{$action['progress_end_ms']}/{$action['duration_ms']} ms)").'; operation và các trường đánh giá của nguồn giữ nguyên.');
+                $rows[] = self::requirement($action['phase'] === 'whole' ? 'behavior' : 'action_continuation', $ref, 'full', 'ready', "{$action['action_id']} {$action['operation']} được diễn bằng recipe {$recipe['id']} → {$recipe['behavior_id']} (thư viện động tác ".Moto3DBehaviorCatalog::version($library).', '.Moto3DFilmSet::VERSION.')'.($action['phase'] === 'whole' ? '' : ", một đồng hồ action qua cut ({$action['phase']}, tiến độ {$action['progress_start_ms']}–{$action['progress_end_ms']}/{$action['duration_ms']} ms)").'; operation và các trường đánh giá của nguồn giữ nguyên.');
             } elseif ($action['phase'] !== 'whole' && ($recipe !== null || ! Moto3DFilmSet::carriesAcrossCut($behavior))) {
                 $rows[] = self::requirement('action_continuation', $ref, 'full', 'unsupported', "{$action['action_id']} {$action['operation']} đi qua cut ({$action['phase']}, tiến độ {$action['progress_start_ms']}–{$action['progress_end_ms']}/{$action['duration_ms']} ms): runtime chưa giữ hình học trung gian qua cut, không chạy lại từ đầu.");
             } elseif (! is_string($behavior) || ! in_array($behavior, $behaviors, true)) {
@@ -485,7 +490,7 @@ final class Moto3DFilmShotSource
     }
 
     /**
-     * @param  array<string, mixed>  $shot  a shot of the handoff with its film set (film_set.registry) and the results policy of the handoff (results_policy)
+     * @param  array<string, mixed>  $shot  a shot of the handoff with its film set (film_set.registry) or the objects of the floor plan it pinned (floor_plan), and the results policy of the handoff (results_policy)
      * @param  array<string, string>  $steps  the step id of every source action of the shot (Moto3DFilmShotAdapter::actionMap())
      * @param  int  $minFrames  result.min_frames of the tolerances
      * @param  array<string, mixed>|null  $manifest  the manifest of the model in use (parts with kind and anchors, validation.build.geometry_bindings); null reads no part region
@@ -570,7 +575,7 @@ final class Moto3DFilmShotSource
         };
 
         $regionRules = array_column(array_values(array_filter([$rules['part_regions']['binding'] ?? null, $rules['part_regions']['lamp'] ?? null, $rules['part_regions']['carrier'] ?? null], 'is_array')), null, 'region');
-        $add = static function (string $id, string $ref, string $ruleId, array $at, array $sourceRefs, ?int $read = null, array $region = [], ?string $runtimeRef = null) use ($rules, $registry, $problem, $policy, $regionRules, &$required, &$problems): void {
+        $add = static function (string $id, string $ref, string $ruleId, array $at, array $sourceRefs, ?int $read = null, array $region = [], ?string $runtimeRef = null) use ($rules, $registry, $shot, $problem, $policy, $regionRules, &$required, &$problems): void {
             $rule = (array) $rules['rules'][$ruleId];
             $byRegion = isset($region['contract']) ? (array) ($regionRules[$region['kind']] ?? []) : [];
             $rule['checks'] = array_values(array_unique([...(array) $rule['checks'], ...(array) ($byRegion['checks'] ?? [])]));
@@ -580,7 +585,7 @@ final class Moto3DFilmShotSource
                 $rule['checks'][] = 'occluded_by';
             }
 
-            $runtime = $runtimeRef ?? ($ref === 'vehicle' || preg_match('/^(part:P[0-9]{2,3}|character:CH[0-9]{2})$/', $ref) === 1 ? $ref : ($registry[$ref]['runtime_ref'] ?? null));
+            $runtime = $runtimeRef ?? ($ref === 'vehicle' || preg_match('/^(part:P[0-9]{2,3}|character:CH[0-9]{2})$/', $ref) === 1 ? $ref : ($registry[$ref]['runtime_ref'] ?? $shot['floor_plan'][$ref] ?? null));
             $members = str_starts_with($ref, 'feature:') ? array_values(array_filter((array) ($registry[$ref]['members'] ?? []), static fn (mixed $member): bool => is_string($member) && preg_match('/^part:P[0-9]{2,3}$/', $member) === 1)) : [];
             $unbound = str_starts_with($ref, 'feature:') ? $members === [] : ! is_string($runtime);
 
@@ -1241,7 +1246,7 @@ final class Moto3DFilmShotSource
             return [[], $found === [] ? 'không khớp tên vật nào của shot' : 'khớp nhiều vật ('.implode(', ', $found).')'];
         }
 
-        $runtime = $found[0] === 'vehicle' || preg_match('/^(part:P[0-9]{2,3}|character:CH[0-9]{2})$/', $found[0]) === 1 ? $found[0] : ($registry[$found[0]]['runtime_ref'] ?? null);
+        $runtime = $found[0] === 'vehicle' || preg_match('/^(part:P[0-9]{2,3}|character:CH[0-9]{2})$/', $found[0]) === 1 ? $found[0] : ($registry[$found[0]]['runtime_ref'] ?? $shot['floor_plan'][$found[0]] ?? null);
 
         return is_string($runtime) ? [[$runtime], ''] : [[], "là {$found[0]} mà bối cảnh phim không dựng"];
     }
@@ -1295,9 +1300,10 @@ final class Moto3DFilmShotSource
             return [$side, 'derived'];
         }
 
-        $recipe = Moto3DFilmSet::recipe($found[0], static fn (string $object): ?string => Moto3DFilmSet::componentTypeOf($shot, $object), $shot);
+        $builds = Moto3DFilmSet::builds($shot);
+        $recipe = $builds ? Moto3DFilmSet::recipe($found[0], static fn (string $object): ?string => Moto3DFilmSet::componentTypeOf($shot, $object), $shot) : null;
         $behavior = is_string($recipe['behavior_id'] ?? null) ? $recipe['behavior_id'] : ($found[0]['execution']['behavior_id'] ?? null);
-        $definition = is_string($behavior) ? Moto3DBehaviorCatalog::behavior($behavior, Moto3DBehaviorCatalog::filmSha256()) : null;
+        $definition = is_string($behavior) ? Moto3DBehaviorCatalog::behavior($behavior, $builds ? Moto3DBehaviorCatalog::filmSha256() : null) : null;
         $default = $definition === null ? null : (Moto3DBehaviorCatalog::parameters($definition, [])['hand'] ?? null);
 
         return in_array($default, ['hand_l', 'hand_r'], true) ? [[$default], 'assumed'] : [[], 'unsupported'];

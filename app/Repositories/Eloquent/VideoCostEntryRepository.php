@@ -38,18 +38,11 @@ class VideoCostEntryRepository extends BaseRepository implements VideoCostEntryR
                 ."SUM(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.pricing')) = 'estimated' "
                 ."THEN 1 ELSE 0 END) as estimates,"
                 ."SUM(CASE WHEN JSON_EXTRACT(metadata_json, '$.pricing') IS NULL THEN cost_usd ELSE 0 END) as unclassified,"
-                ."SUM(CASE WHEN JSON_EXTRACT(metadata_json, '$.pricing') IS NULL THEN 1 ELSE 0 END) as unclassifieds",
+                ."SUM(CASE WHEN JSON_EXTRACT(metadata_json, '$.pricing') IS NULL THEN 1 ELSE 0 END) as unclassifieds,"
+                ."SUM(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.\"pricing\"')) = 'unpriced' THEN 1 ELSE 0 END) as unpriceds",
             )
             ->groupBy('entity_id')
             ->get();
-    }
-
-    public function pluckUnpricedDesignImageIds(string $projectId, array $imageIds): Collection
-    {
-        return $this->designImageEntries($projectId, $imageIds)
-            ->where('metadata_json->pricing', 'unpriced')
-            ->distinct()
-            ->pluck('entity_id');
     }
 
     /**

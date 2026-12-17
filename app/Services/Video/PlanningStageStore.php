@@ -160,10 +160,7 @@ class PlanningStageStore
                 }
 
                 $open = $this->stages->findOpenStages($projectId, $stage);
-                $live = $open->first(fn ($r) => $r->claim_token !== null && (
-                    ($r->status === VideoPlanningStageStatus::RUNNING->value && $r->lease_expires_at?->isFuture())
-                    || $r->status === VideoPlanningStageStatus::PENDING->value
-                ));
+                $live = $open->first(static fn (VideoPlanningStage $r): bool => self::isLive($r));
 
                 if ($live !== null) {
                     return [$live, null, 'claimed_by_other'];
@@ -545,6 +542,14 @@ class PlanningStageStore
             ->where('status', VideoPlanningStageStatus::SUCCEEDED->value)
             ->where('input_hash', $this->hash($input))
             ->exists();
+    }
+
+    public static function isLive(VideoPlanningStage $stage): bool
+    {
+        return $stage->claim_token !== null && (
+            ($stage->status === VideoPlanningStageStatus::RUNNING->value && $stage->lease_expires_at?->isFuture())
+            || $stage->status === VideoPlanningStageStatus::PENDING->value
+        );
     }
 
     /** @param array<string, mixed> $input */

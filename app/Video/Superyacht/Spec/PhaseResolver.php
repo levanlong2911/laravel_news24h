@@ -70,6 +70,22 @@ final class PhaseResolver
         return $this->resolve($this->categories->findCategory($categoryId) ?? throw new RuntimeException("Category {$categoryId} does not exist."), $action, $context?->projectId, $context, $release);
     }
 
+    /** @return ?array{workflow: string, release: ?string} */
+    public function scopeOf(VideoProject $project, Category $category): ?array
+    {
+        $workflow = $category->slug === null ? null : ($this->contracts()['categories'][$category->slug] ?? null);
+
+        return is_string($workflow) ? ['workflow' => $workflow, 'release' => $this->releaseOf($project, $category)] : null;
+    }
+
+    /** @return ?array<string, mixed> */
+    public function declaredAction(string $workflow, ?string $release, string $action): ?array
+    {
+        $declared = $this->release($workflow, $release)['actions'][$action] ?? $this->contracts()['workflows'][$workflow]['actions'][$action] ?? null;
+
+        return is_array($declared) ? ActionContract::normalise($action, $declared) : null;
+    }
+
     /** @return ?string the release the project pinned for a workflow that declares releases, null when it pinned none or the workflow declares none */
     private function releaseOf(VideoProject $project, Category $category): ?string
     {

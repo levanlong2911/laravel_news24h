@@ -14,7 +14,7 @@
  * floor(d * fps / 1000) frames.
  */
 
-import { COUNTED_VERSIONS, REQUIREMENT_VERSIONS } from './contract.js';
+import { COUNTED_VERSIONS, REQUIREMENT_VERSIONS, planHolds } from './contract.js';
 import { EXECUTION_SCHEMA_1_1 } from './execution-schema-1.1.js';
 import { EXECUTION_SCHEMA_1_5 } from './execution-schema-1.5.js';
 import { EXECUTION_SCHEMA_1_6 } from './execution-schema-1.6.js';
@@ -575,7 +575,7 @@ function library(name, options) {
  * @return {boolean} whether the expected results of the plan are read over the windows of the source (a plan of REQUIREMENT_VERSIONS): a result a requirement links over its window (visible_from_ms to visible_until_ms, never cut at the end of its step), any other result as a state reached on a frame before its step ends
  */
 export function sourceWindows(plan) {
-    return isObject(plan) && REQUIREMENT_VERSIONS.includes(plan.schema_version);
+    return isObject(plan) && planHolds(plan, REQUIREMENT_VERSIONS);
 }
 
 /**
@@ -583,7 +583,7 @@ export function sourceWindows(plan) {
  * @return {boolean} whether every requirement of the plan is met on its min_frames frames really measured (a plan of COUNTED_VERSIONS, visibility rules v3): the camera check and the ID pass measure every frame of its window, and fewer frames measured fail it; a plan of before lowers min_frames to the frames measured, as it was checked
  */
 export function countedFrames(plan) {
-    return isObject(plan) && COUNTED_VERSIONS.includes(plan.schema_version);
+    return isObject(plan) && planHolds(plan, COUNTED_VERSIONS);
 }
 
 /**

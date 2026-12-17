@@ -38,7 +38,7 @@ final class Moto3DFilmShotAdapter
             : array_values(array_unique([$target, ...array_column($camera['path'], 'look_at_ref')]));
         $registry = array_column(array_values(array_filter((array) ($source['film_set']['registry'] ?? []), 'is_array')), null, 'semantic_ref');
         $setProblems = array_column(array_values(array_filter((array) ($source['film_set']['problems'] ?? []), 'is_array')), null, 'semantic_ref');
-        $resolved = static fn (string $ref): bool => isset($registry[$ref]) && ! isset($setProblems[$ref]);
+        $resolved = static fn (string $ref): bool => isset($source['floor_plan'][$ref]) || (isset($registry[$ref]) && ! isset($setProblems[$ref]));
         $unboundCamera = array_values(array_filter($cameraRefs, static fn (string $ref): bool => (str_starts_with($ref, 'feature:') || str_starts_with($ref, 'zone:')) && ! $resolved($ref)));
         $camera['target'] = match (true) {
             $target === 'vehicle' => 'motorcycle', str_starts_with($target, 'part:') => 'part', str_starts_with($target, 'character:') => 'person', default => 'place'

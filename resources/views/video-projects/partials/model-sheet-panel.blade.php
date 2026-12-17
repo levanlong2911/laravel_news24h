@@ -27,7 +27,7 @@
                     <div class="line"><span class="k">Model sheet đã duyệt</span><span class="v">master {{ substr($sheet['sheet']['master_image_id'], 0, 8) }} · bộ {{ substr($sheet['sheet']['set_id'], 0, 8) }} (bộ trước) — vẫn là model sheet hợp lệ.</span></div>
                 @endif
                 @if($sheet['set'] !== null)
-                    <div class="line"><span class="k">Bộ model sheet</span><span class="v">{{ substr($sheet['set']['id'], 0, 8) }} · {{ $sheet['set']['prompt_source'] === 'design' ? 'prompt thiết kế' : 'prompt QA' }} revision {{ $sheet['set']['phase_revision'] }}</span></div>
+                    <div class="line"><span class="k">Bộ model sheet</span><span class="v">{{ $sheet['set']['id'] === null ? 'chưa lưu — mở khi bấm Render' : substr($sheet['set']['id'], 0, 8) }} · {{ $sheet['set']['prompt_source'] === 'design' ? 'prompt thiết kế' : 'prompt QA' }} revision {{ $sheet['set']['phase_revision'] }}</span></div>
                     @if(! $sheet['set']['current_design'])
                         <div class="line"><span class="v" style="color:var(--vp-amber-fg)">Bộ này gắn với một bản thiết kế khác bản hiện hành.</span></div>
                     @endif

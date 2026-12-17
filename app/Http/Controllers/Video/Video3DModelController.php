@@ -3,20 +3,23 @@
 namespace App\Http\Controllers\Video;
 
 use App\Services\Video\MotionReferenceModelBlockService;
+use App\Services\Video\Video3DAssetScreenService;
 use App\Services\Video\Video3DModelService;
 use App\Services\Video\Video3DRenderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 /**
- * The block "Mô hình Moto 3D" of the screen "Tham chiếu 3D" (routes video-projects.3d-model*):
- * - panel(): its state; manifest(): the documents its 3D viewer loads;
+ * The 3D model of the motorcycle: the block "Mô hình Moto 3D" of the screen "Tham chiếu 3D" (routes video-projects.3d-model*) and the
+ * screen "Tạo Tài Sản 3D" (route video-projects.3d-assets), which shows the same model and sends the same actions:
+ * - screen(): that screen, or its state alone, or its tab of the floor plans of Phase 5; panel(): the state of the block; manifest(): the documents its 3D viewer loads;
  * - buildFromDesign(): the local template build from the approved design;
  * - approve(): a revision brought into use under the version its page showed;
  * - export(), glb(), view(): the background export of its GLB and check views, and those files.
@@ -27,6 +30,35 @@ final class Video3DModelController extends Video3DController
 {
     /** @var string where the screen goes back to after an action of the block */
     private const ANCHOR = '#moto3dModel';
+
+    /**
+     * @param  Video3DAssetScreenService  $video3DAssetScreenService  reads what the screen shows
+     * @return Response the screen "Tạo Tài Sản 3D"; for its script, which draws the state again after an action and while an export runs,
+     * that state alone; with ?tab=environment the tab of the floor plans, opened on the set (stage) and the background (bg) the
+     * link names. Reading writes nothing and calls no model
+     */
+    public function screen(Request $request, Video3DAssetScreenService $video3DAssetScreenService, string $id): Response
+    {
+        $this->open($id);
+
+        if ($request->query('tab') === 'environment') {
+            $stage = $request->query('stage');
+            $background = $request->query('bg');
+
+            return response()->view('video-projects.moto-3d-assets', $this->chrome() + [
+                'id' => $id,
+                'tab' => 'environment',
+                'asset' => $video3DAssetScreenService->environment($id, Str::isUuid($stage) ? $stage : null, is_string($background) ? $background : null),
+                'flashId' => self::FLASH,
+            ]);
+        }
+
+        $data = ['id' => $id, 'tab' => 'model', 'asset' => $video3DAssetScreenService->screen($id)];
+
+        return $request->ajax()
+            ? $this->blockResponse('video-projects.partials.moto-3d-assets-state', $data)
+            : response()->view('video-projects.moto-3d-assets', $this->chrome() + $data + ['flashId' => self::FLASH]);
+    }
 
     /**
      * @param  MotionReferenceModelBlockService  $motionReferenceModelBlockService  reads the state of the block
@@ -62,7 +94,12 @@ final class Video3DModelController extends Video3DController
             return $this->answer($request, $id, self::ANCHOR, false, $e->getMessage(), self::failureStatus($e));
         }
 
-        return $this->answer($request, $id, self::ANCHOR, true, 'Đã dựng mô hình từ thiết kế bằng code — bản '.$record->revision.'. Không gọi AI; xem hình, các giả định rồi duyệt. Mô hình đang dùng không đổi.');
+        // A build of the same sources with the same templates is the revision already stored, not a new one.
+        $message = $record->wasRecentlyCreated
+            ? 'Đã dựng mô hình từ thiết kế bằng code — bản '.$record->revision.'. Không gọi AI; xem hình, các giả định rồi duyệt. Mô hình đang dùng không đổi.'
+            : 'Thiết kế không đổi — dùng lại bản v'.$record->revision.', không tạo bản mới.';
+
+        return $this->answer($request, $id, self::ANCHOR, true, $message);
     }
 
     /**

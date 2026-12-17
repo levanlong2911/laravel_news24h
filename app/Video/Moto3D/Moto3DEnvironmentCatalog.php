@@ -17,6 +17,15 @@ final class Moto3DEnvironmentCatalog
     /** @var string the release of the sets Moto3DFilmSet lays out from a location of the film handoff: 1.1.0 with the cradle and mill types */
     public const FILM_FILE = 'resources/ai/moto/3d/Moto3DEnvironmentCatalog-1.2.0.json';
 
+    /** @var string the release the floor plans of moto-locations-v7 and later are built with (MotoEnvironmentBuilder); instance() never takes it, so a plan of an earlier format keeps the release it has */
+    public const LAYOUT_FILE = 'resources/ai/moto/3d/Moto3DEnvironmentCatalog-1.3.0.json';
+
+    /** @var string the release of the floor plans before sheets were laid on sloped tops, numbered 1.2.0 beside FILM_FILE: what was built with it names it by hash and is still read with it */
+    public const FLAT_LAYOUT_FILE = 'resources/ai/moto/3d/Moto3DEnvironmentCatalog-1.2.0-floor-plan.json';
+
+    /** @var list<string> every release, the default first */
+    private const FILES = [self::FILE, self::EXTENDED_FILE, self::FILM_FILE, self::LAYOUT_FILE, self::FLAT_LAYOUT_FILE];
+
     public const FLOOR = 'FLOOR';
 
     /** @var array<string, array{0: float, 1: float, 2: float, 3: bool}> by wall id: the share of the length its centre stands at along X, the share of the width against Z, its heading, whether it runs along the length */
@@ -59,21 +68,27 @@ final class Moto3DEnvironmentCatalog
      */
     public static function released(?string $hash = null): array
     {
-        $legacy = self::load();
-        if ($hash === null || $hash === $legacy['sha256']) return $legacy;
-        $extended = self::load(self::EXTENDED_FILE);
-        if ($hash === $extended['sha256']) return $extended;
-        $film = self::load(self::FILM_FILE);
-        if ($hash !== $film['sha256']) {
-            throw new RuntimeException('Thư viện bối cảnh 3D đã đổi hoặc bản đã ghim không còn được hỗ trợ ('.$hash.') — lập lại kế hoạch từ nguồn hiện hành.');
+        foreach (self::FILES as $file) {
+            $release = self::load($file);
+
+            if ($hash === null || $hash === $release['sha256']) {
+                return $release;
+            }
         }
-        return $film;
+
+        throw new RuntimeException('Thư viện bối cảnh 3D đã đổi hoặc bản đã ghim không còn được hỗ trợ ('.$hash.') — lập lại kế hoạch từ nguồn hiện hành.');
+    }
+
+    /** @return array{json: string, document: array<string, mixed>, sha256: string} the release of LAYOUT_FILE */
+    public static function layoutRelease(): array
+    {
+        return self::load(self::LAYOUT_FILE);
     }
 
     /** @return list<string> every component type some release builds */
     public static function componentTypes(): array
     {
-        return array_values(array_unique([...array_keys((array) self::load()['document']['components']), ...array_keys((array) self::load(self::EXTENDED_FILE)['document']['components']), ...array_keys((array) self::load(self::FILM_FILE)['document']['components'])]));
+        return array_values(array_unique(array_merge(...array_map(static fn (string $file): array => array_keys((array) self::load($file)['document']['components']), self::FILES))));
     }
 
     /**
@@ -156,11 +171,12 @@ final class Moto3DEnvironmentCatalog
 
     /**
      * @param  ?array<string, mixed>  $location  the approved location, null for a shot that names no place
+     * @param  ?array<string, mixed>  $document  the document of the release to choose in, null for 1.0.0
      * @return array<string, mixed> the first template bound to the kind and the setting of the location, else the default template
      */
-    public static function choose(?array $location): array
+    public static function choose(?array $location, ?array $document = null): array
     {
-        $document = self::document();
+        $document ??= self::document();
 
         foreach ($location === null ? [] : (array) $document['templates'] as $template) {
             $binding = (array) $template['binding'];
@@ -170,7 +186,7 @@ final class Moto3DEnvironmentCatalog
             }
         }
 
-        return self::template((string) $document['default_template']) ?? throw new RuntimeException('Thư viện bối cảnh 3D không có template mặc định '.$document['default_template'].'.');
+        return array_column((array) $document['templates'], null, 'template_id')[$document['default_template']] ?? throw new RuntimeException('Thư viện bối cảnh 3D không có template mặc định '.$document['default_template'].'.');
     }
 
     /**
@@ -184,7 +200,11 @@ final class Moto3DEnvironmentCatalog
 
         foreach ((array) ($template['supports'] ?? []) as $type) {
             foreach ((array) ($document['components'][$type]['params'] ?? []) as $name => $rule) {
-                $params[] = "{$type}.{$name} ".($rule['type'] === 'number' ? "{$rule['min']}–{$rule['max']}" : implode('|', array_map(static fn (mixed $value): string => (string) json_encode($value), (array) $rule['values'])));
+                $params[] = "{$type}.{$name} ".match ($rule['type']) {
+                    'number' => "{$rule['min']}–{$rule['max']}",
+                    'color' => '#rrggbb|null',
+                    default => implode('|', array_map(static fn (mixed $value): string => (string) json_encode($value), (array) $rule['values'])),
+                };
             }
         }
 
@@ -235,8 +255,7 @@ final class Moto3DEnvironmentCatalog
         $components[] = $floor;
 
         if ($sized && $height !== null && $location !== null && in_array($location['setting'] ?? null, (array) $template['walls']['when_setting'], true)) {
-            foreach (self::WALLS as $wallId => [$alongX, $alongZ, $heading, $lengthwise]) {
-                $wall = self::component($wallId, 'wall', [$length * $alongX, 0, -$width * $alongZ + 0], [$lengthwise ? $length : $width, $height, $parameters['wall_thickness_m']], $heading, 'dimensions', "locations/{$id}/dimensions");
+            foreach (self::walls((string) $id, $length, $width, $height, $parameters['wall_thickness_m']) as $wall) {
                 $components[] = $wall;
                 $items[] = ['list' => '/environment/instance/components', 'key' => 'id', 'value' => $wall, 'fields' => ['id', 'type', 'position', 'size', 'heading_deg', 'source']];
             }
@@ -337,24 +356,7 @@ final class Moto3DEnvironmentCatalog
             }
         }
 
-        $zones = ['subject' => [], 'camera' => [], 'routes' => [], 'obstacles' => []];
-
-        foreach ($location === null ? [] : (array) ($location['zones'] ?? []) as $zone) {
-            $footprint = is_array($zone) ? ($zone['footprint'] ?? null) : null;
-
-            if (! is_array($footprint) || ! is_string($zone['id'] ?? null) || array_filter(['x_m', 'y_m', 'size_x_m', 'size_y_m'], static fn (string $key): bool => ! Moto3DCoordinates::finite($footprint[$key] ?? null)) !== []) {
-                continue;
-            }
-
-            $world = Moto3DCoordinates::footprintToWorld($footprint);
-
-            foreach ((array) $template['zones'] as $group => $zoneKinds) {
-                if (in_array($zone['kind'] ?? null, (array) $zoneKinds, true)) {
-                    $zones[$group][] = ['id' => $zone['id'], 'kind' => (string) $zone['kind'], 'center' => [$world['center'][0], $world['center'][2]], 'size' => [$world['size_x'], $world['size_z']]];
-                }
-            }
-        }
-
+        $zones = self::zones($location === null ? [] : (array) ($location['zones'] ?? []), $template);
         $environment = [
             'template_id' => (string) $template['template_id'],
             'template_version' => (string) $template['version'],
@@ -379,6 +381,113 @@ final class Moto3DEnvironmentCatalog
         }
 
         return ['environment' => $environment, 'fixed' => ['values' => $values, 'items' => $items], 'gaps' => $gaps, 'assumptions' => $assumptions, 'supports' => $supports, 'source' => $source];
+    }
+
+    /**
+     * The set of a shot that pinned a floor plan: the view of that environment in the state of the background the shot
+     * plays on, every value of it given by the approved numbers — nothing is filled in from a template.
+     *
+     * @param  array{pin: array<string, mixed>, background: ?string, manifest: array<string, mixed>, assumptions: list<string>}  $layout  MotoLocationLayout::ofShot()
+     * @return array{environment: array<string, mixed>, fixed: array{values: array<string, mixed>, items: list<array<string, mixed>>}, gaps: list<string>, assumptions: list<array{path: string, value: mixed, basis: string}>, supports: array<string, list<array<string, mixed>>>, source: array{objects: list<string>, architecture: list<string>}} instance()
+     */
+    public static function layoutInstance(array $layout): array
+    {
+        $environment = MotoEnvironmentBuilder::view($layout['manifest'], $layout['background'], $layout['pin']);
+        $components = $environment['instance']['components'];
+        $values = [];
+
+        foreach (['template_id', 'template_version', 'catalog_sha256', 'pin'] as $key) {
+            $values['/environment/'.$key] = $environment[$key];
+        }
+
+        foreach (array_diff(array_keys($environment['instance']), ['components']) as $key) {
+            $values['/environment/instance/'.$key] = $environment['instance'][$key];
+        }
+
+        $from = static fn (string $kind): array => array_values(array_column(array_filter($components, static fn (array $component): bool => $component['source']['kind'] === $kind), 'id'));
+
+        return [
+            'environment' => $environment,
+            'fixed' => ['values' => $values, 'items' => array_map(static fn (array $component): array => ['list' => '/environment/instance/components', 'key' => 'id', 'value' => $component, 'fields' => ['id', 'type', 'position', 'size', 'heading_deg', 'params', 'source']], $components)],
+            'gaps' => [],
+            'assumptions' => array_map(static fn (string $basis): array => ['path' => 'environment.instance', 'value' => null, 'basis' => $basis], $layout['assumptions']),
+            'supports' => [],
+            'source' => ['objects' => $from('object'), 'architecture' => $from('architecture')],
+        ];
+    }
+
+    /**
+     * @param  string  $ref  an object of the set as a shot names it, object:LOC02/OB01
+     * @param  array<string, mixed>  $environment  the environment block of a plan
+     * @return ?string that object as the runtime names it, object:OB01; null when the block is not a floor plan of that place or the object does not stand in it
+     */
+    public static function builtObject(string $ref, array $environment): ?string
+    {
+        return preg_match('#^object:(LOC[0-9]{2,3})/([A-Z]{2}[0-9]{2,3})$#', $ref, $found) === 1 && ($environment['pin']['location'] ?? null) === $found[1]
+            && in_array($found[2], array_column($environment['instance']['components'], 'id'), true) ? 'object:'.$found[2] : null;
+    }
+
+    /**
+     * @param  array{pin: array<string, mixed>, background: ?string, manifest: array<string, mixed>}  $layout  the floor plan a shot pinned (MotoLocationLayout::ofShot())
+     * @return array<string, string> every object that stands in it, as a shot names it (object:LOC02/OB01) and as the runtime does (object:OB01)
+     */
+    public static function floorPlanObjects(array $layout): array
+    {
+        $environment = MotoEnvironmentBuilder::view($layout['manifest'], $layout['background'], $layout['pin']);
+        $objects = [];
+
+        foreach ((array) $environment['instance']['components'] as $component) {
+            $ref = 'object:'.$environment['pin']['location'].'/'.$component['id'];
+            $built = self::builtObject($ref, $environment);
+
+            if ($built !== null) {
+                $objects[$ref] = $built;
+            }
+        }
+
+        return $objects;
+    }
+
+    /**
+     * @return list<array<string, mixed>> the four walls of a room of that size, each a component standing on the edge of its floor
+     */
+    public static function walls(string $location, float|int $length, float|int $width, float|int $height, float|int $thickness): array
+    {
+        $walls = [];
+
+        foreach (self::WALLS as $wallId => [$alongX, $alongZ, $heading, $lengthwise]) {
+            $walls[] = self::component($wallId, 'wall', [$length * $alongX, 0, -$width * $alongZ + 0], [$lengthwise ? $length : $width, $height, $thickness], $heading, 'dimensions', "locations/{$location}/dimensions");
+        }
+
+        return $walls;
+    }
+
+    /**
+     * @param  list<mixed>  $zones  the zones of a location
+     * @param  array<string, mixed>  $template
+     * @return array{subject: list<array<string, mixed>>, camera: list<array<string, mixed>>, routes: list<array<string, mixed>>, obstacles: list<array<string, mixed>>} the zones with a footprint, by what the template takes their kind for, on the world floor
+     */
+    public static function zones(array $zones, array $template): array
+    {
+        $placed = ['subject' => [], 'camera' => [], 'routes' => [], 'obstacles' => []];
+
+        foreach ($zones as $zone) {
+            $footprint = is_array($zone) ? ($zone['footprint'] ?? null) : null;
+
+            if (! is_array($footprint) || ! is_string($zone['id'] ?? null) || array_filter(['x_m', 'y_m', 'size_x_m', 'size_y_m'], static fn (string $key): bool => ! Moto3DCoordinates::finite($footprint[$key] ?? null)) !== []) {
+                continue;
+            }
+
+            $world = Moto3DCoordinates::footprintToWorld($footprint);
+
+            foreach ((array) $template['zones'] as $group => $zoneKinds) {
+                if (in_array($zone['kind'] ?? null, (array) $zoneKinds, true)) {
+                    $placed[$group][] = ['id' => $zone['id'], 'kind' => (string) $zone['kind'], 'center' => [$world['center'][0], $world['center'][2]], 'size' => [$world['size_x'], $world['size_z']]];
+                }
+            }
+        }
+
+        return $placed;
     }
 
     /**
@@ -440,6 +549,7 @@ final class Moto3DEnvironmentCatalog
                 $fits = match ($rule['type'] ?? null) {
                     'number' => Moto3DCoordinates::finite($value) && $value >= $rule['min'] && $value <= $rule['max'],
                     'enum' => in_array($value, (array) $rule['values'], true),
+                    'color' => $value === null || (is_string($value) && preg_match('/^#[0-9a-f]{6}$/', $value) === 1),
                     default => false,
                 };
 
@@ -507,7 +617,7 @@ final class Moto3DEnvironmentCatalog
      * @param  list<float|int>  $size
      * @return array<string, mixed>
      */
-    private static function component(string $id, string $type, array $position, array $size, float|int $heading, string $sourceKind, string $sourcePath): array
+    public static function component(string $id, string $type, array $position, array $size, float|int $heading, string $sourceKind, string $sourcePath): array
     {
         return ['id' => $id, 'type' => $type, 'position' => array_values($position), 'size' => array_values($size), 'heading_deg' => $heading, 'params' => (object) [], 'source' => ['kind' => $sourceKind, 'path' => $sourcePath]];
     }

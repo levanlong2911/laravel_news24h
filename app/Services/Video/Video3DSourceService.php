@@ -6,13 +6,17 @@ namespace App\Services\Video;
 
 use App\Models\Video3DModel;
 use App\Models\VideoPlanningStage;
+use App\Repositories\Interfaces\Video3DEnvironmentRepositoryInterface;
 use App\Repositories\Interfaces\Video3DModelRepositoryInterface;
 use App\Repositories\Interfaces\VideoDesignImageRepositoryInterface;
 use App\Services\Video\ModelSheet\ModelSheetService;
 use App\Services\Video\Script\ScriptSourceService;
 use App\Video\Moto\MotoCharacterPlanner;
 use App\Video\Moto\MotoDesign;
+use App\Video\Moto\MotoLocationLayout;
 use App\Video\Moto3D\Moto3DCoordinates;
+use App\Video\Moto3D\Moto3DEnvironmentCatalog;
+use App\Video\Moto3D\MotoEnvironmentBuilder;
 use App\Video\Superyacht\Support\CanonicalJson;
 use RuntimeException;
 
@@ -53,6 +57,9 @@ class Video3DSourceService
     /** @var string the mark of a run of reads made for a page: every chain is read as it is stored (storedChain()); its value is whether the requirements of a film shot are left out (forDisplay()) */
     private const STORED = 'stored';
 
+    /** @var string the chain of the floor plans the approved shot plan pins: every environment it names by id, read once and kept only while whole, and the group approved now (read only for a shot that pins one) */
+    public const CHAIN_LAYOUT = 'layout';
+
     /** @var string the version of what forExecution() adds to the sources of a shot for the execution draft */
     public const EXECUTION_INPUTS = 'moto-3d-execution-inputs-v1';
 
@@ -66,10 +73,11 @@ class Video3DSourceService
         private readonly VideoDesignImageRepositoryInterface $images,
         private readonly Video3DModelRepositoryInterface $models,
         private readonly ScriptSourceService $scripts,
+        private readonly Video3DEnvironmentRepositoryInterface $environments,
     ) {}
 
     /**
-     * @return array{ready: bool, missing: list<string>, gaps: list<string>, design: ?array{stage_id: string, canonical_hash: string, data: array<string, mixed>}, model_sheet: ?array{set_id: string, review_stage_id: string, image_id: string, artifact_id: string, sha256: string, code: string}, parts_detail: list<array{image_id: string, artifact_id: string, sha256: string, code: string, parts: list<string>}>, sources: list<array{kind: string, id: string, sha256: string}>, images: list<array{position: int, kind: string, artifact_id: string, sha256: string, image_code: string, parts: list<string>}>, source_fingerprint: ?string} the sources a 3D model is built from; ready only when every one of them is approved and whole
+     * @return array{ready: bool, missing: list<string>, gaps: list<string>, design: ?array{stage_id: string, canonical_hash: string, data: array<string, mixed>}, model_sheet: ?array{set_id: string, review_stage_id: string, image_id: string, artifact_id: string, sha256: string, code: string}, parts_detail: list<array{image_id: string, artifact_id: string, sha256: string, code: string, parts: list<string>}>, sources: list<array{kind: string, id: string, sha256: string}>, images: list<array{position: int, kind: string, artifact_id: string, sha256: string, image_code: string, parts: list<string>}>, source_fingerprint: ?string} the sources a 3D model is built from; ready when the design and its model sheet are approved and whole. Approved Parts Detail images are pinned with them when there are any; having none is a gap and does not hold the build
      */
     public function forModel(string $projectId): array
     {
@@ -126,8 +134,9 @@ class Video3DSourceService
 
             [$details, $detailProblem] = $this->partsDetailMasters($projectId);
 
+            // The geometry comes from the approved design alone: without approved Parts Detail the model is built all the same.
             if ($detailProblem !== null) {
-                $missing[] = $detailProblem;
+                $gaps[] = $detailProblem.' Mô hình vẫn dựng được từ thiết kế đã duyệt.';
             }
 
             $sources = [];
@@ -400,7 +409,7 @@ class Video3DSourceService
 
     /**
      * @param  array<string, mixed>  $shot  a shot of the film handoff
-     * @return array<string, mixed> the sources of a film shot; its environment_fingerprint names the set the 3D stage builds (the location and its place, Moto3DFilmSet::forShot()), so two shots that look at one place through different backgrounds stand in the same set, while the semantic fingerprint keeps every field of the shot
+     * @return array<string, mixed> the sources of a film shot; its environment_fingerprint names the set the 3D stage builds (the location and its place, Moto3DFilmSet::forShot(); a shot that pins a floor plan stands in that floor plan instead), so two shots that look at one place through different backgrounds stand in the same set, while the semantic fingerprint keeps every field of the shot
      */
     private function filmShotSources(string $projectId, array $shot, array $approved, array &$read): array
     {
@@ -452,10 +461,11 @@ class Video3DSourceService
         [$plates, $plateRequirements] = $this->filmPlates($projectId, $shot, $read);
         [$people, $peopleRequirements] = $this->filmPeople($projectId, $shot, $read);
         $assets = [...$assets, ...$plates, ...$people];
-        $requirements = [...$requirements, ...$plateRequirements, ...$peopleRequirements];
+        [$layout, $layoutRequirements] = $this->filmLayout($projectId, $shot, $read);
+        $requirements = [...self::builtObjects($requirements, $layout), ...$plateRequirements, ...$peopleRequirements, ...$layoutRequirements];
         $open = array_values(array_filter($requirements, static fn (array $row): bool => $row['state'] !== 'ready'));
-        $missing = array_values(array_column(array_filter($open, static fn (array $row): bool => in_array($row['code'], ['film_profile', 'model', 'source_shape'], true)), 'message'));
-        $gaps = array_values(array_column(array_filter($open, static fn (array $row): bool => ! in_array($row['code'], ['film_profile', 'model', 'source_shape'], true)), 'message'));
+        $missing = array_values(array_column(array_filter($open, static fn (array $row): bool => self::stopsFilm($row)), 'message'));
+        $gaps = array_values(array_column(array_filter($open, static fn (array $row): bool => ! self::stopsFilm($row)), 'message'));
         $scene = collect($plan['content']['scene_plan']['scenes'])->firstWhere('id', $shot['scene']);
         $environment = CanonicalJson::hash(['location' => $shot['location'], 'place' => $shot['environment']['place'] ?? null]);
         $characters = array_values(array_map(static fn (array $asset): array => ['id' => substr($asset['semantic_ref'], 10), 'artifact_id' => $asset['artifact_id'], 'sha256' => $asset['sha256'], 'code' => $asset['image_code']], $people));
@@ -468,7 +478,9 @@ class Video3DSourceService
         $shot['results_policy'] = $source::resultsPolicy($plan);
         $location = $shot['environment']['place'];
 
-        if (is_array($model) && ! $stale && ! isset($read[self::STORED])) {
+        if ($layout !== null) {
+            $shot['floor_plan'] = Moto3DEnvironmentCatalog::floorPlanObjects($layout);
+        } elseif (is_array($model) && ! $stale && ! isset($read[self::STORED]) && \App\Video\Moto3D\Moto3DFilmSet::builds($shot)) {
             $filmSet = \App\Video\Moto3D\Moto3DFilmSet::forShot($shot, $model, (array) ($plan['shots'] ?? []));
             $location = $filmSet['location'];
             $shot['film_set'] = array_diff_key($filmSet, ['location' => true]);
@@ -480,11 +492,82 @@ class Video3DSourceService
             'environment_fingerprint' => $environment,
             'plate' => is_array($plate) ? ['background' => (string) $plate['semantic_ref'], 'image_id' => (string) $plate['image_id'], 'artifact_id' => (string) $plate['artifact_id'], 'sha256' => (string) $plate['sha256'], 'code' => (string) $plate['image_code']] : null,
             'characters' => $characters, 'script' => $plan['content']['beats'], 'script_characters' => $plan['content']['characters'],
-            'model' => $model, 'sources' => $sources,
+            'model' => $model, 'sources' => $sources, 'layout' => $layout,
             'images' => array_values(array_map(static fn (array $asset, int $position): array => ['position' => $position + 1, 'kind' => 'plate', 'artifact_id' => (string) $asset['artifact_id'], 'sha256' => (string) $asset['sha256'], 'image_code' => (string) $asset['image_code'], 'parts' => []], $plates, array_keys($plates))),
             'assets' => $assets, 'requirements' => $requirements, 'capability' => $source::level($requirements),
             'semantic_fingerprint' => $prints['semantic_fingerprint'], 'asset_fingerprint' => $prints['asset_fingerprint'],
             'source_fingerprint' => $missing === [] ? CanonicalJson::hash($prints) : null,
+        ];
+    }
+
+    /**
+     * @param  list<array{code: string, ref: string, required_for: string, state: string, message: string}>  $requirements
+     * @param  ?array<string, mixed>  $layout  the floor plan the shot pinned
+     * @return list<array{code: string, ref: string, required_for: string, state: string, message: string}> the same requirements, the geometry of every object that stands in that floor plan ready
+     */
+    private static function builtObjects(array $requirements, ?array $layout): array
+    {
+        if ($layout === null) {
+            return $requirements;
+        }
+
+        $environment = MotoEnvironmentBuilder::view($layout['manifest'], $layout['background'], $layout['pin']);
+
+        return array_map(static fn (array $row): array => $row['code'] === 'geometry_profile' && Moto3DEnvironmentCatalog::builtObject($row['ref'], $environment) !== null
+            ? ['state' => 'ready', 'message' => "{$row['ref']} có hình học trong mặt bằng rev {$layout['pin']['revision']} mà shot ghim."] + $row
+            : $row, $requirements);
+    }
+
+    /** @param array{code: string, required_for: string} $row @return bool whether an open requirement keeps the 3D plan of a film shot from being made at all: its profile, its model, or the floor plan its place must be built from */
+    private static function stopsFilm(array $row): bool
+    {
+        return in_array($row['code'], ['film_profile', 'model', 'source_shape'], true) || ($row['code'] === self::CHAIN_LAYOUT && $row['required_for'] === 'layout');
+    }
+
+    /**
+     * @param  array<string, mixed>  $shot  a shot of the film handoff
+     * @param  array<string, array{value?: mixed, error?: RuntimeException}>  $read  shotSources()
+     * @return array{0: ?array<string, mixed>, 1: list<array{code: string, ref: string, required_for: string, state: string, message: string}>} the floor plan the shot pinned (MotoLocationLayout::ofShot()), and why it cannot be built in it; both empty for a shot planned before the floor plans, whose set comes from its place as it always did
+     */
+    private function filmLayout(string $projectId, array $shot, array &$read): array
+    {
+        $uses = $shot['environment']['uses'] ?? null;
+
+        if (! is_array($uses)) {
+            return [null, []];
+        }
+
+        $pinned = ($read[self::CHAIN_LAYOUT] ??= ['value' => $this->pinnedLayouts($projectId, $this->chain($projectId, self::CHAIN_SHOTS, $read)['plan'])])['value'];
+        $found = MotoLocationLayout::ofShot((string) $shot['id'], $uses, $pinned['environments'], $pinned['in_use']);
+        $source = \App\Video\Moto3D\Moto3DFilmShotSource::class;
+
+        return [$found['layout'], array_map(static fn (array $problem): array => $source::requirement(self::CHAIN_LAYOUT, $problem['ref'], $problem['blocking'] ? 'layout' : 'full', $problem['state'], $problem['message']), $found['problems'])];
+    }
+
+    /**
+     * @param  array<string, mixed>  $plan  the approved film handoff
+     * @return array{environments: array<string, \App\Models\Video3DEnvironment>, in_use: ?array<string, mixed>} every environment a shot of the plan pins, read in one query and kept by id only while its stored hashes hold, and the group approved now
+     */
+    private function pinnedLayouts(string $projectId, array $plan): array
+    {
+        $ids = [];
+
+        foreach ((array) $plan['shots'] as $shot) {
+            foreach ((array) ($shot['environment']['uses'] ?? []) as $use) {
+                $ids[] = $use['environment']['environment_id'] ?? null;
+            }
+        }
+
+        try {
+            $inUse = $this->locations->approvedText($projectId)['selection']['text'][MotoLocationLayout::KEY] ?? null;
+        } catch (RuntimeException) {
+            // With no set in use every pin is out of date, and each shot says so by its own uses.
+            $inUse = null;
+        }
+
+        return [
+            'environments' => $this->environments->findByIds($projectId, array_values(array_unique(array_filter($ids))))->filter->intact()->keyBy('id')->all(),
+            'in_use' => $inUse,
         ];
     }
 
@@ -657,7 +740,7 @@ class Video3DSourceService
         usort($masters, static fn (array $a, array $b): int => strcmp($a['image_id'], $b['image_id']));
 
         return $masters === []
-            ? [[], 'Chưa có ảnh Parts Detail nào đã duyệt — duyệt ảnh Parts Detail ở màn Reference trước.']
+            ? [[], 'Chưa có ảnh Parts Detail nào đã duyệt.']
             : [$masters, null];
     }
 

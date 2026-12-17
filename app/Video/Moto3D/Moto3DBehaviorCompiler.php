@@ -255,7 +255,7 @@ final class Moto3DBehaviorCompiler
      */
     private static function linked(array $plan, array $links): array
     {
-        if (! in_array($plan['schema_version'] ?? null, Moto3DShotDraft::REQUIREMENT_VERSIONS, true)) {
+        if (! Moto3DShotDraft::hasRequirements($plan)) {
             return $plan;
         }
 
@@ -358,7 +358,7 @@ final class Moto3DBehaviorCompiler
             'execution' => $execution,
             'model' => $model,
             'off_frame' => (array) ($context['source_off_frame'] ?? []),
-            'requirements' => in_array($plan['schema_version'] ?? null, Moto3DShotDraft::REQUIREMENT_VERSIONS, true)
+            'requirements' => Moto3DShotDraft::hasRequirements($plan)
                 ? array_values(array_filter((array) ($plan['composition']['required'] ?? []), static fn (mixed $row): bool => is_array($row) && ($row['scope'] ?? null) === 'result'))
                 : null,
             'links' => [],
@@ -1200,7 +1200,7 @@ final class Moto3DBehaviorCompiler
             }
         }
 
-        foreach (in_array($plan['schema_version'] ?? null, Moto3DShotDraft::REQUIREMENT_VERSIONS, true) ? (array) ($plan['composition']['required'] ?? []) : [] as $required) {
+        foreach (Moto3DShotDraft::hasRequirements($plan) ? (array) ($plan['composition']['required'] ?? []) : [] as $required) {
             if (is_array($required) && ($required['scope'] ?? null) === 'pose' && ($required['mandatory'] ?? null) === true && ($required['region']['pose'] ?? null) === 'stand'
                 && ($required['runtime_ref'] ?? null) === "character:{$actor}" && (int) ($required['from_ms'] ?? 0) < (int) ($binding['end_ms'] ?? 0) && (int) ($required['to_ms'] ?? 0) > (int) ($binding['start_ms'] ?? 0)) {
                 $out[] = $required['id'].' ('.implode(', ', array_map('strval', (array) ($required['source_refs'] ?? []))).')';

@@ -9,7 +9,7 @@ use RuntimeException;
 
 final class Moto3DProceduralModelBuilder
 {
-    public const VERSION = 'moto-procedural-builder-v4';
+    public const VERSION = 'moto-procedural-builder-v5';
 
     /**
      * @param  ?array<string, mixed>  $bindingCatalog  the catalog Moto3DPartGeometryBindings read: its format, version, file hash and resolver hash enter the identity; null for a build without geometry bindings
@@ -55,7 +55,7 @@ final class Moto3DProceduralModelBuilder
                 $bindings[] = $binding;
             }
             $part['generator'] = $recipe['generator'];
-            $part['material'] = self::material($source, $design);
+            $part['material'] = $recipe['material'];
             foreach ($part['variants'] as &$variant) {
                 $variant['material'] = ['color' => '#888888', 'roughness' => 0.88, 'metalness' => 0.25, 'label' => 'unfinished reference silhouette'];
                 $assumptions[] = ['part_id' => $part['part_id'], 'path' => 'variants.'.$variant['state_id'], 'basis' => 'Same reference silhouette, raw neutral material; fabrication topology is unspecified.'];
@@ -81,7 +81,7 @@ final class Moto3DProceduralModelBuilder
             foreach ($recipe['assumptions'] as $basis) {
                 $assumptions[] = ['part_id' => $part['part_id'], 'path' => 'generator', 'basis' => $basis];
             }
-            $assumptions[] = ['part_id' => $part['part_id'], 'path' => 'material', 'basis' => 'First mapped surface color, or neutral #92969B; roughness .55 and metalness .35 are reference presets; one material per part.'];
+            $assumptions[] = ['part_id' => $part['part_id'], 'path' => 'material', 'basis' => 'Materials are read from the words of the design surfaces: the material names a family with its own colour, roughness and metalness, the finish how it is worked, a palette colour replaces the colour of the family. Screws, seals and other hardware the design does not name take presets labelled hardware.'];
         }
         unset($part);
         $document = Moto3DModelDraft::rigged($document, $draft['fixed']);
@@ -128,7 +128,7 @@ final class Moto3DProceduralModelBuilder
         $length = 0.0;
 
         foreach (Moto3DModelCheck::marks((array) $part['generator']) as $mark) {
-            $arm = array_map(static fn (float $value, float|int $pivot): float => $value - (float) $pivot, Moto3DModelCheck::placed($mark, (array) $part['transform']), $joint['pivot']);
+            $arm = array_map(static fn (float $value, float|int $pivot): float => $value - (float) $pivot, Moto3DModelCheck::placedPoint($mark, (array) $part['transform']), $joint['pivot']);
             $reach = sqrt($arm[0] ** 2 + $arm[1] ** 2 + $arm[2] ** 2);
 
             if ($reach > $length + 1e-12) {
@@ -191,18 +191,5 @@ final class Moto3DProceduralModelBuilder
     public static function context(array $draft): array
     {
         return ['fixed' => $draft['fixed'], 'fill' => $draft['fill'], 'part_ids' => array_column($draft['document']['parts'], 'part_id')];
-    }
-
-    private static function material(array $source, array $design): array
-    {
-        $palette = array_column((array) ($design['motorcycle']['palette'] ?? []), null, 'id');
-        foreach ((array) ($source['surfaces'] ?? []) as $surface) {
-            $color = $palette[$surface['color_id'] ?? '']['hex'] ?? null;
-            if (is_string($color) && preg_match('/^#[0-9a-f]{6}$/i', $color)) {
-                return ['color' => $color, 'roughness' => 0.55, 'metalness' => 0.35, 'label' => 'reference preset / '.$surface['color_id']];
-            }
-        }
-
-        return ['color' => '#92969B', 'roughness' => 0.55, 'metalness' => 0.35, 'label' => 'neutral reference preset'];
     }
 }

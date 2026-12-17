@@ -4,6 +4,7 @@ namespace App\Repositories\Eloquent;
 
 use App\Models\VideoReviewDecision;
 use App\Repositories\Interfaces\VideoReviewDecisionRepositoryInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 class VideoReviewDecisionRepository extends BaseRepository implements VideoReviewDecisionRepositoryInterface
@@ -114,5 +115,19 @@ class VideoReviewDecisionRepository extends BaseRepository implements VideoRevie
             ->where('metadata_json->selected_render_id', $renderId)
             ->orderByDesc('revision')
             ->first();
+    }
+
+    public function findAnchorReviewDecisions(string $projectId, ?string $entityType, array $entityIds): Collection
+    {
+        if ($entityIds === []) {
+            return collect();
+        }
+
+        return $this->model->newQuery()
+            ->where('project_id', $projectId)
+            ->when($entityType !== null, static fn (Builder $query): Builder => $query->where('entity_type', $entityType))
+            ->whereIn('entity_id', array_values($entityIds))
+            ->orderByDesc('revision')
+            ->get(['id', 'project_id', 'entity_type', 'entity_id', 'decision', 'revision', 'metadata_json', 'created_at']);
     }
 }

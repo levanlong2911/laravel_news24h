@@ -352,7 +352,7 @@ final class MotoKeyframeService implements QueuedImageService
             return [null, $problem];
         }
 
-        return array_slice($this->sendQueued($image), 0, 2);
+        return array_slice(app(DesignImageDirectRenderer::class)->renderNow((string) $image->id), 0, 2);
     }
 
     public function checkQueued(VideoDesignImage $image): ?string
@@ -368,7 +368,7 @@ final class MotoKeyframeService implements QueuedImageService
 
     public function sendQueued(VideoDesignImage $image): array
     {
-        return app(DesignImageDirectRenderer::class)->renderNow((string) $image->id);
+        return app(DesignImageDirectRenderer::class)->renderQueued($image);
     }
 
     /**

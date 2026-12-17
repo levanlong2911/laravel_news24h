@@ -5,7 +5,7 @@ restates them for developers and is held to them by `tests/Unit/Moto3DShotPlanCh
 
 | What | File |
 |---|---|
-| Model | `resources/ai/moto/3d/Moto3DModel-1.0.0.schema.json` (`moto-3d-model-v1`) |
+| Model | `resources/ai/moto/3d/Moto3DModel-1.1.0.schema.json` (`moto-3d-model-v1`); a document that states `schema_version` 1.0.0 is held to `Moto3DModel-1.0.0.schema.json` and drawn as before |
 | Shot plan | `resources/ai/moto/3d/Moto3DShotPlan-1.0.0.schema.json` (`moto-3d-shot-plan-v1`) |
 | Environment library | `resources/ai/moto/3d/Moto3DEnvironmentCatalog-1.0.0.json` (`moto-3d-environment-catalog-v1`) |
 | PHP checks | `App\Video\Moto3D\Moto3DModelCheck`, `Moto3DShotPlanCheck`, `Moto3DEnvironmentCatalog`, `Moto3DCurve` |
@@ -20,7 +20,8 @@ Nothing outside the lists below is ignored: it is refused.
 `POST /{id}/3d-model/build` accepts a UUID `operation_id` under the same ownership/module guards as the model panel.
 It uses `Video3DModelService::buildFromDesign`, `Moto3DProceduralModelBuilder` and `Moto3DProceduralTemplates`.
 It never starts a planning stage, calls an image/LLM provider or replaces the selected model. `stage_id` is null.
-The source requirements and fingerprint are unchanged: approved design, Model Sheet and Parts Detail.
+A build requires the approved design and Model Sheet. Approved Parts Detail images are pinned and fingerprinted when there
+are any; having none is a gap, not a block. Approving them later changes the fingerprint, so the model is rebuilt.
 The panel has independent `can_build_from_design` / `build_problems` fields; missing AI prompt/estimate does not block it.
 The existing AJAX handler reloads only the model block and preserves the page position.
 
@@ -29,9 +30,14 @@ transforms, presence, parents and source dimensions remain fixed. Missing techni
 ambiguous element groups and conflicting wheel dimensions are reported, never silently filled with zero or a box.
 Wheel radius/width come from the extent, rim size from structured inch/tyre specifications, spokes from numeric elements.
 Unspecified rims use .78 of outer radius; unspecified spoke counts use 16. Other recipe constants live in the versioned
-catalogue code. Tubes with multiple corners use straight segments to avoid curve overshoot beyond the design extent.
-Each part has one base material (first mapped palette surface or neutral grey with reference presets); no per-surface
-finish reconstruction is promised. In-work variants retain a reference silhouette with an unfinished neutral material.
+template classes (`App\Video\Moto3D\Templates`). Tubes run straight between their points with the corners rounded inside
+their angle (`bend_m`), so they stay inside the design extent; a piece that still stands out of it is moved or pressed back
+inside and the distance is written in the assumptions. The tank, side panels and tail follow `motorcycle.profile_curve`;
+beside a seat the design places below that line the side panels fall to just under the top of the seat.
+The pieces of a part take their materials from the surfaces of the approved design: the colour from the mapped palette
+colour, the finish from the words of the material and the finish. Words code does not know use the default of the part
+kind, and the assumptions say so. Shapes the design gives only in words (a swirl wheel) become the ordinary shape of the
+kind. In-work variants retain a reference silhouette with an unfinished neutral material.
 Kickstand axis/range and a missing steering range are explicit template assumptions requiring visual review.
 
 `Moto3DModelCheck::procedural` requires derived provenance for filled fields. The AI entry point still requires AI
@@ -280,6 +286,22 @@ PHP names it beside `schema.invalid` when the schema refuses the document.
 | wheel | `tyre_section_m` | from 0 |
 | wheel | `spokes` | whole number from 0 |
 | wheel | `disc.radius_m`, `disc.thickness_m` (when `disc` is not null) | above 0 |
+| tube (1.1.0) | `bend_m` (optional) | from 0 |
+| extrude (1.1.0) | `bevel_segments` (optional) | whole number from 1 |
+| skin (1.1.0) | `band` (optional) | from before to |
+| rotor (1.1.0) | `radius_m`, `thickness_m` | above 0 |
+| rotor (1.1.0) | `inner_m`, `hole_m` | from 0 |
+| rotor (1.1.0) | `holes`, `rows` | whole number from 0 |
+| coil (1.1.0) | `radius_m`, `wire_m`, `turns`, `length_m` | above 0 |
+| repeat (1.1.0) | `count` | whole number from 1 |
+
+**What schema 1.1.0 adds** — the generators `skin` (one smooth surface through rounded sections), `rotor` (a drilled disc),
+`coil` (a spring) and `repeat` (one generator drawn several times); on a piece of an assembly its own `material`, `lens`
+(only this piece glows when the lamp is on) and `still` (a caliper: it does not turn with the wheel its part follows); on a
+material `finish` and `color_id` (the palette colour it was copied from). `finish` picks the clear coat, the glass or the
+texture `finishes.js` draws by code (tyre tread, leather grain, brushed and machined metal); no image file is loaded. Pieces
+that share a material and marks are joined into one mesh. In a Studio draft such a model keeps its own materials: only what
+the draft assigns by name replaces them.
 
 No component of a `scale` is 0, on a part and on a child of an assembly: `model.transform_scale` at `…/transform/scale/<k>`.
 

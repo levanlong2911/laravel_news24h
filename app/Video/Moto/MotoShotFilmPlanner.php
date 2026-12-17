@@ -309,7 +309,7 @@ final class MotoShotFilmPlanner
                     'place' => $originalPlaces[$shotUses[0]['location'] ?? ''] ?? $index['location'][$shotUses[0]['location'] ?? ''] ?? null,
                     'backgrounds' => array_values(array_map(static fn (string $id): array => ['id' => $id, 'objects' => array_values((array) ($plates[$id] ?? [])), 'source_record' => $originalBackgrounds[$id] ?? null] + ($index['background'][$id] ?? []), $backgrounds)),
                     'continuity' => $input['location_continuity'] ?? null,
-                ],
+                ] + (isset($context[MotoLocationLayout::KEY]) ? ['uses' => MotoLocationLayout::usesOf($context[MotoLocationLayout::KEY], $shotUses)] : []),
                 'sound' => self::beatContent($shotUses, $beats, 'sound_intent'),
                 'overlay' => self::beatContent($shotUses, $beats, 'overlay_text'),
                 'evidence' => $evidence,

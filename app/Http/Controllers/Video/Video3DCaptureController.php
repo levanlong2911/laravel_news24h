@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Video;
 
 use App\Http\Controllers\Controller;
+use App\Services\Video\Location\LocationCameraGuideService;
 use App\Services\Video\Video3DRenderService;
 use App\Services\Video\Video3DStudioService;
 use App\Services\Video\Video3DTimelineService;
@@ -14,7 +15,8 @@ use RuntimeException;
 /**
  * The capture page the headless Chrome of a 3D export opens. No login: only a temporary signed URL (relative signature, made by
  * Video3DRenderService::captureUrl() for one project and one render, modelCaptureUrl() for one 3D model revision, or
- * Video3DTimelineService::sequenceCaptureUrl() for one whole-timeline composition) reaches it, and the page holds only the
+ * Video3DTimelineService::sequenceCaptureUrl() for one whole-timeline composition, LocationCameraGuideService for the still of one
+ * background) reaches it, and the page holds only the
  * input the request PINNED — never the latest records.
  */
 final class Video3DCaptureController extends Controller
@@ -65,6 +67,20 @@ final class Video3DCaptureController extends Controller
 
         try {
             $input = $exports->modelCaptureInput($id, $model);
+        } catch (RuntimeException) {
+            abort(404);
+        }
+
+        return $this->page($input);
+    }
+
+    /** The capture page of one still: an approved environment from the camera of one of its backgrounds. */
+    public function environment(Request $request, LocationCameraGuideService $guides, string $id, string $environment, string $background)
+    {
+        abort_unless($request->hasValidRelativeSignature() && Str::isUuid($id) && Str::isUuid($environment), 403);
+
+        try {
+            $input = $guides->captureInput($id, $environment, $background);
         } catch (RuntimeException) {
             abort(404);
         }

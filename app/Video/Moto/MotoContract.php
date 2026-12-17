@@ -159,6 +159,45 @@ final class MotoContract
 
     public const LOCATIONS_FORMAT_V6 = 'moto-locations-v6';
 
+    /** @var string the input of the locations of an environment release: the seventh input whose variables also carry the frame of a background — the shape of the plate and the centred crop that is delivered — and, when the pinned design states it, the size of the finished motorcycle */
+    public const LOCATIONS_INPUT_V8 = 'moto-locations-input-v8';
+
+    /** @var string the answer of such locations: each place as a floor plan in metres — its size, zones, openings, terrain, objects and lighting states — and each background as one camera in it with the space its action needs (MotoLocationPlanner::layoutData()) */
+    public const LOCATIONS_FORMAT_V7 = 'moto-locations-v7';
+
+    /** @var string the answer of such locations without a measured camera: each place as a floor plan whose objects are one row each and whose materials are stated once and shared, and each background with one sentence for its viewpoint, the objects its image shows and the space its action needs (MotoLocationPlanner::environmentData()) */
+    public const LOCATIONS_FORMAT_V8 = 'moto-locations-v8';
+
+    /** @var array<string, string> what kind of document each moto-locations format is, from which every reader chooses its branch: `layout` a floor plan, `compact` the same places in words as rows, `film` in words as records, then the formats of the retired flow */
+    private const LOCATION_FAMILIES = [
+        self::LOCATIONS_FORMAT => 'plain',
+        self::LOCATIONS_FORMAT_V2 => 'plain',
+        self::LOCATIONS_FORMAT_V3 => 'dossier',
+        self::LOCATIONS_FORMAT_V4 => 'set_design',
+        self::LOCATIONS_FORMAT_V5 => 'film',
+        self::LOCATIONS_FORMAT_V6 => 'compact',
+        self::LOCATIONS_FORMAT_V7 => 'layout',
+        self::LOCATIONS_FORMAT_V8 => 'layout',
+    ];
+
+    /** @return ?string the family of a moto-locations format (LOCATION_FAMILIES), null for a format this code does not know */
+    public static function locationFamily(mixed $format): ?string
+    {
+        return is_string($format) ? (self::LOCATION_FAMILIES[$format] ?? null) : null;
+    }
+
+    /** @return bool whether a locations format comes after every one this code knows: a set of it was written by a later release, so it is refused by name and never shown as an older one */
+    public static function isLaterLocations(string $format): bool
+    {
+        return strnatcmp($format, (string) array_key_last(self::LOCATION_FAMILIES)) > 0;
+    }
+
+    /** @return bool whether the locations were made from a script of moto-script-v4: moto-locations-v5 and every later format */
+    public static function isFilmLocations(mixed $format): bool
+    {
+        return in_array(self::locationFamily($format), ['film', 'compact', 'layout'], true);
+    }
+
     public const SCENES_INPUT = 'moto-scenes-input-v2';
 
     public const SCENES_FORMAT = 'moto-scenes-v1';

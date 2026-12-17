@@ -116,4 +116,11 @@ interface VideoReviewDecisionRepositoryInterface extends RepositoryInterface
      * @return ?VideoReviewDecision the approval of the highest revision on the shot that selected the render (metadata selected_render_id)
      */
     public function findLatestShotApprovalSelectingRender(string $shotId, string $renderId): ?VideoReviewDecision;
+
+    /**
+     * @param  ?string  $entityType  null: decisions of every type on these entities
+     * @param  list<string>  $entityIds
+     * @return Collection<int, VideoReviewDecision> every decision of the project on these entities of the type, highest revision first
+     */
+    public function findAnchorReviewDecisions(string $projectId, ?string $entityType, array $entityIds): Collection;
 }

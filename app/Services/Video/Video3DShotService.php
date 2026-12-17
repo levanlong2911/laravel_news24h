@@ -350,7 +350,7 @@ final class Video3DShotService
     public static function codePlan(string $projectId, string $shotId, array $read, ?array $continuityIn, ?\Closure $planner = null, ?Moto3DCameraBindings $cameraBindings = null, ?array $group = null): array
     {
         $model = (array) $read['model'];
-        $draft = Moto3DShotDraft::build($projectId, (array) $read['shot'], $read['location'], $model, (array) $read['sources'], Moto3DCharacterBody::castForShot($read, Video3DRenderService::ASSET_SET));
+        $draft = Moto3DShotDraft::build($projectId, (array) $read['shot'], $read['location'], $model, (array) $read['sources'], Moto3DCharacterBody::castForShot($read, Video3DRenderService::ASSET_SET), $read['layout'] ?? null);
         $executionDraft = Moto3DExecutionDraft::build((array) $read['shot'], $draft, $model, (array) $read['execution_inputs']);
         $planContext = ['fixed' => $draft['fixed'], 'context' => $draft['context'], 'model' => ['parts' => self::modelIndex((array) $model['manifest'])]];
         $budget = (array) config('video.moto3d.planner.budget', []);
@@ -1515,7 +1515,7 @@ final class Video3DShotService
         $vehicle = [
             'position' => self::trackAt($tracks['vehicle|position'] ?? null, $t) ?? ($document['vehicle']['position'] ?? null),
             'heading_deg' => self::trackAt($tracks['vehicle|heading_deg'] ?? null, $t) ?? ($document['vehicle']['heading_deg'] ?? null),
-        ] + (in_array($document['schema_version'] ?? null, Moto3DShotDraft::FILM_VERSIONS, true) ? ['distance_m' => self::rolledAt($document, $tracks, $t), 'speed_mps' => self::speedAt($document, $tracks, $t)] : []);
+        ] + (Moto3DShotDraft::isFilm($document) ? ['distance_m' => self::rolledAt($document, $tracks, $t), 'speed_mps' => self::speedAt($document, $tracks, $t)] : []);
         $characters = array_values(array_filter((array) ($document['final_state']['characters'] ?? []), 'is_array'));
         $parts = array_values(array_filter((array) ($document['final_state']['parts'] ?? []), 'is_array'));
 

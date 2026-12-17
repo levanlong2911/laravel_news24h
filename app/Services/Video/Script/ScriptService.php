@@ -8,6 +8,7 @@ use App\Enums\PlanningStageName;
 use App\Enums\VideoPlanningStageStatus;
 use App\Models\VideoPlanningStage;
 use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
+use App\Services\Video\Anchor\AnchorReadContext;
 use App\Services\Video\ModelSheet\ModelSheetService;
 use App\Services\Video\PlanningStageStore;
 use App\Services\Video\QueuedStageService;
@@ -198,6 +199,12 @@ final class ScriptService implements QueuedStageService
     }
 
     /** @return array<string, mixed> */
+    /** @return array<string, mixed> */
+    public function panelFromContext(AnchorReadContext $context, ?string $viewStageId): array
+    {
+        return $this->panel($context->projectId(), $viewStageId);
+    }
+
     public function panel(string $projectId, ?string $viewStageId = null): array
     {
         // The page only reads: its source checks share one chain, so the approved design and sheet are read once for the whole panel.

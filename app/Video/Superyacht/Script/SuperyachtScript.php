@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Video\Superyacht\Script;
 
 use App\Enums\PlanningStageName;
-use App\Enums\VideoPlanningStageStatus;
 use App\Models\VideoPlanningStage;
 use App\Models\VideoProject;
+use App\Repositories\Interfaces\VideoPlanningStageRepositoryInterface;
 use App\Services\Video\ModelSheet\ModelSheetService;
 use App\Video\Llm\JsonAnswer;
 use App\Video\Moto\RetiredWorkflow;
@@ -22,7 +22,10 @@ use RuntimeException;
  */
 final class SuperyachtScript implements ScriptWorkflow
 {
-    public function __construct(private readonly ModelSheetService $sheets) {}
+    public function __construct(
+        private readonly ModelSheetService $sheets,
+        private readonly VideoPlanningStageRepositoryInterface $stages,
+    ) {}
 
     public function format(): string
     {
@@ -147,8 +150,7 @@ final class SuperyachtScript implements ScriptWorkflow
     private function stage(string $projectId, mixed $stageId, PlanningStageName $name, string $label): VideoPlanningStage
     {
         // The answer, input and output of the run are read; the request it was queued with is not.
-        $stage = is_string($stageId) && $stageId !== '' ? VideoPlanningStage::query()->withoutSnapshot()->whereKey($stageId)->where('project_id', $projectId)
-            ->where('stage', $name->value)->where('status', VideoPlanningStageStatus::SUCCEEDED->value)->first() : null;
+        $stage = is_string($stageId) && $stageId !== '' ? $this->stages->findSucceededStageOfKind($projectId, $stageId, $name) : null;
 
         return $stage ?? throw new RuntimeException("Không tìm thấy {$label} đã chạy thành công cho dự án này.");
     }

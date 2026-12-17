@@ -10,12 +10,18 @@ final class Moto3DModelDraft
 {
     public const FORMAT = 'moto-3d-model-v1';
 
-    public const SCHEMA_VERSION = '1.0.0';
+    /** @var string the schema a new model is written in */
+    public const SCHEMA_VERSION = '1.1.0';
 
     /** @var string the contract of the output slot (ScriptEvaluation::contract() starts with it) */
-    public const CONTRACT = 'moto/Moto3DModel@1.0.0';
+    public const CONTRACT = 'moto/Moto3DModel@1.1.0';
 
-    public const SCHEMA_FILE = 'resources/ai/moto/3d/Moto3DModel-1.0.0.schema.json';
+    public const SCHEMA_FILE = 'resources/ai/moto/3d/Moto3DModel-1.1.0.schema.json';
+
+    /** @var string the schema of the models built before 1.1.0; they stay valid in it */
+    public const SCHEMA_VERSION_FIRST = '1.0.0';
+
+    public const SCHEMA_FILE_FIRST = 'resources/ai/moto/3d/Moto3DModel-1.0.0.schema.json';
 
     public const SCHEMA_ID = 'https://superyacht.local/schemas/Moto3DModel';
 
@@ -50,11 +56,12 @@ final class Moto3DModelDraft
     /**
      * @param  array<string, mixed>  $design  the data of the approved design (output_json.design.data)
      * @param  list<array{kind: string, id: string, sha256: string}>  $sources  the pinned sources
+     * @param  string  $schemaVersion  the schema of the document; that of the revision when one already stored is checked again
      * @return array{document: array<string, mixed>, fixed: array{values: array<string, mixed>, items: list<array{list: string, key: string, value: array<string, mixed>, fields: ?list<string>}>}, fill: list<array{part_id: string, fields: list<string>, bounds_m: ?array{min: list<float>, max: list<float>}, points?: list<array{anchor: string, design_mm: array<string, float|int>, missing_axes: list<string>, position: list<?float>, missing_index: list<int>}>}>, gaps: list<string>, required_variants: array<string, list<string>>}
      *
      * @throws \InvalidArgumentException when no part present in the default configuration has an extent
      */
-    public static function build(string $projectId, int $revision, array $design, array $sources, string $fingerprint): array
+    public static function build(string $projectId, int $revision, array $design, array $sources, string $fingerprint, string $schemaVersion = self::SCHEMA_VERSION): array
     {
         $parts = array_values(array_filter((array) ($design['parts'] ?? []), 'is_array'));
         $anchor = Moto3DCoordinates::xAnchorFromParts($parts);
@@ -122,7 +129,7 @@ final class Moto3DModelDraft
 
         $document = [
             'format' => self::FORMAT,
-            'schema_version' => self::SCHEMA_VERSION,
+            'schema_version' => $schemaVersion,
             'project_id' => $projectId,
             'revision' => $revision,
             'sources' => array_values($sources),
@@ -138,6 +145,17 @@ final class Moto3DModelDraft
         }
 
         return ['document' => $document, 'fixed' => $fixed, 'fill' => $fill, 'gaps' => $gaps, 'required_variants' => $required];
+    }
+
+    /**
+     * @param  mixed  $document  a model, as arrays or as the objects of its JSON
+     * @return string the released schema file the model is held to: the one of the schema_version it states
+     */
+    public static function schemaFile(mixed $document): string
+    {
+        $version = is_object($document) ? ($document->schema_version ?? null) : (is_array($document) ? ($document['schema_version'] ?? null) : null);
+
+        return $version === self::SCHEMA_VERSION_FIRST ? self::SCHEMA_FILE_FIRST : self::SCHEMA_FILE;
     }
 
     /** @return string the hash of a manifest, without what the server writes into it */
@@ -600,11 +618,18 @@ final class Moto3DModelDraft
     /**
      * @param  array<string, array<string, mixed>>  $byId
      * @param  \Closure(string): bool  $present
-     * @return list<string> the steered part and every present part mounted below it by design parent, in design order
+     * @return list<string> the steered part and every present part mounted below it by design parent, in design order. A front wheel the design gives no parent turns with it too: the fork holds its axle
      */
     private static function steered(array $byId, string $fork, \Closure $present): array
     {
         $group = [$fork => true];
+
+        foreach ($byId as $id => $part) {
+            if (($part['kind'] ?? null) === 'front_wheel' && ($part['parent'] ?? null) === null && $present((string) $id)) {
+                $group[(string) $id] = true;
+            }
+        }
+
         $grew = true;
 
         while ($grew) {

@@ -2,8 +2,9 @@
  * Outdoor backdrop of a set: the three.js r160 Sky addon (official file, vendored at
  * /assets/vendor/three/addons/objects/Sky.js, MIT) behind a set built from a template of an exterior ground.
  *
- * The backdrop is built only for the templates OUTDOOR_TEMPLATES lists (the environment catalogue describes yard and
- * road as open ground outside a building); every other set is left exactly as before. Nothing in it depends on time:
+ * The backdrop is built for the templates OUTDOOR_TEMPLATES lists (the environment catalogue describes yard and road as
+ * open ground outside a building) and, in the environment of a floor plan, for a place without a ceiling and for a room
+ * whose light comes in through an opening; every other set is left exactly as before. Nothing in it depends on time:
  * the sun stands where the directional light of the approved set stands, or, when the set gives no directional light,
  * at the fixed DEFAULT_SUN, which the result reports as an assumption. The same plan therefore gives the same sky on
  * every frame, in any order of rendering.
@@ -35,10 +36,25 @@ const SKY_COLOR_LINE = 'gl_FragColor = vec4( retColor, 1.0 );';
 
 /**
  * @param {?object} environment the environment of a plan (template_id, instance.lights)
- * @return {boolean} whether the set is an exterior ground that gets the sky backdrop
+ * @return {boolean} whether the set is an exterior ground, or a room daylight enters, that gets the sky backdrop
  */
 export function isOutdoor(environment) {
-    return Boolean(environment) && OUTDOOR_TEMPLATES.includes(environment.template_id);
+    const instance = environment && environment.instance;
+    const planned = Boolean(instance) && Array.isArray(instance.structure);
+    const daylight = planned && (instance.lights || []).some((light) => light.kind === 'directional');
+    return Boolean(environment) && (planned ? instance.structure.length === 0 || (instance.openings.length > 0 && daylight) : OUTDOOR_TEMPLATES.includes(environment.template_id));
+}
+
+/** @var {string} what an opening of a room without daylight looks out on */
+export const NIGHT_COLOR = '#141a22';
+
+/**
+ * @param {?object} environment the environment of a plan
+ * @return {boolean} whether the set is a room with openings and no daylight: the sky outside is dark
+ */
+export function isNightRoom(environment) {
+    const instance = environment && environment.instance;
+    return Boolean(instance) && Array.isArray(instance.structure) && instance.structure.length > 0 && instance.openings.length > 0 && !isOutdoor(environment);
 }
 
 /**
@@ -49,7 +65,8 @@ export function sunDirection(environment) {
     const lights = environment && environment.instance && Array.isArray(environment.instance.lights) ? environment.instance.lights : [];
     const sun = lights.find((light) => light && light.kind === 'directional' && Array.isArray(light.position));
     if (sun) {
-        const vector = new THREE.Vector3(sun.position[0], sun.position[1], sun.position[2]);
+        const vector = new THREE.Vector3(...sun.position);
+        if (Array.isArray(sun.target)) vector.sub(new THREE.Vector3(...sun.target));
         if (vector.lengthSq() > 0) {
             vector.normalize();
             return { direction: [vector.x, vector.y, vector.z], basis: 'set.directional_light' };
@@ -78,6 +95,12 @@ export function buildOutdoorBackdrop(environment) {
     sky.name = 'sky';
     sky.scale.setScalar(SKY_SIZE_M);
     sky.userData = { backdrop: true };
+    const size = environment.instance && Array.isArray(environment.instance.structure) ? environment.instance.parameters : null;
+    if (size) {
+        // The world origin of a floor plan is its south-west corner: the sky is centred on the place and reaches past it.
+        sky.position.set(size.length_m / 2, 0, -size.width_m / 2);
+        sky.scale.setScalar(Math.max(SKY_SIZE_M, 3 * Math.max(size.length_m, size.width_m)));
+    }
     const uniforms = sky.material.uniforms;
     uniforms.turbidity.value = SKY_PARAMETERS.turbidity;
     uniforms.rayleigh.value = SKY_PARAMETERS.rayleigh;

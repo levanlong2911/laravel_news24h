@@ -7,6 +7,7 @@ namespace App\Services\Video;
 use App\Models\Video3DModel;
 use App\Repositories\Interfaces\Video3DModelRepositoryInterface;
 use App\Repositories\Interfaces\Video3DShotPlanRepositoryInterface;
+use App\Video\Moto3D\Moto3DCoordinates;
 use App\Video\Moto3D\Moto3DModelCheck;
 use App\Video\Moto3D\Moto3DModelDraft;
 use App\Video\Moto3D\Moto3DPartGeometryBindings;
@@ -16,13 +17,16 @@ use Illuminate\Support\Str;
 use RuntimeException;
 
 /**
- * The 3D model of the approved motorcycle (Moto3DModel@1.0.0). A local procedural builder fills a source-constrained
+ * The 3D model of the approved motorcycle (Moto3DModel@1.1.0, 1.0.0 for a revision built before). A local procedural builder fills a source-constrained
  * draft with versioned templates; no model is called and nothing is paid. A person approves a revision, which comes into
  * use by an exact id under a version check. A revision whose sources changed is marked "cần cập nhật" and its approved
  * history stays.
  */
 final class Video3DModelService
 {
+    /** @var list<string> the finishes of Moto3DModel@1.1.0 the engine draws with a texture (public/assets/js/moto3d/finishes.js) */
+    private const TEXTURED = ['powder', 'cast', 'brushed', 'leather', 'rubber', 'tread'];
+
     public function __construct(
         private readonly Video3DModelRepositoryInterface $models,
         private readonly Video3DShotPlanRepositoryInterface $plans,
@@ -33,7 +37,8 @@ final class Video3DModelService
 
     /**
      * @return array<string, mixed> what the block "Mô hình Moto 3D" shows; reading it writes nothing and calls no model:
-     *                              supported, error, sources {ready, missing, gaps, model_sheet, parts_detail, sources, source_fingerprint},
+     *                              supported, error, sources {ready, missing, gaps, model_sheet, parts_detail, sources, images, source_fingerprint},
+     *                              design ?{name ?string, concept ?string} (motorcycle of the approved design),
      *                              in_use ?record (with manifest), latest ?record (with manifest), revisions list<record>,
      *                              can_build_from_design bool, build_problems list<string>, operation_id string
      */
@@ -48,7 +53,7 @@ final class Video3DModelService
 
             $this->support->workflow($projectId);
         } catch (RuntimeException $e) {
-            return ['supported' => false, 'error' => $e->getMessage(), 'sources' => null, 'in_use' => null, 'latest' => null, 'revisions' => [], 'can_build_from_design' => false, 'build_problems' => [], 'operation_id' => (string) Str::uuid()];
+            return ['supported' => false, 'error' => $e->getMessage(), 'sources' => null, 'design' => null, 'in_use' => null, 'latest' => null, 'revisions' => [], 'can_build_from_design' => false, 'build_problems' => [], 'operation_id' => (string) Str::uuid()];
         }
 
         $sources = $this->sources->forModel($projectId);
@@ -67,11 +72,13 @@ final class Video3DModelService
         $view = fn (Video3DModel $record, bool $manifest): array => self::view($record, $fingerprint, $manifest);
         $revisions = $this->models->revisionsOfProject($projectId);
         $inUse = $revisions->firstWhere('is_selected', true);
+        $motorcycle = (array) ($sources['design']['data']['motorcycle'] ?? []);
 
         return [
             'supported' => true,
             'error' => null,
-            'sources' => array_intersect_key($sources, array_flip(['ready', 'missing', 'gaps', 'model_sheet', 'parts_detail', 'sources', 'source_fingerprint'])),
+            'sources' => array_intersect_key($sources, array_flip(['ready', 'missing', 'gaps', 'model_sheet', 'parts_detail', 'sources', 'images', 'source_fingerprint'])),
+            'design' => ['name' => is_string($motorcycle['name'] ?? null) ? $motorcycle['name'] : null, 'concept' => is_string($motorcycle['concept'] ?? null) ? $motorcycle['concept'] : null],
             'in_use' => $shown = $inUse === null ? null : $view($inUse, true),
             'latest' => match (true) {
                 $revisions->first() === null => null,
@@ -142,7 +149,7 @@ final class Video3DModelService
             $document['validation'] = $validation;
             return $this->models->createRevision([
                 'project_id' => $projectId, 'status' => Video3DModel::STATUS_PROPOSED,
-                'schema_version' => Moto3DModelDraft::SCHEMA_VERSION, 'manifest_json' => $document,
+                'schema_version' => $document['schema_version'], 'manifest_json' => $document,
                 'model_sha256' => substr($hash, 7), 'source_fingerprint' => $sources['source_fingerprint'],
                 'sources_json' => $sources['sources'], 'stage_id' => null, 'validation_json' => $validation,
                 'created_by' => $actorId !== null && Str::isUuid($actorId) ? $actorId : null,
@@ -154,7 +161,7 @@ final class Video3DModelService
     private function assertProceduralRevision(Video3DModel $record, array $sources): void
     {
         $document = (array) $record->manifest_json;
-        $draft = Moto3DModelDraft::build((string) $record->project_id, (int) $record->revision, $sources['design']['data'], $sources['sources'], $sources['source_fingerprint']);
+        $draft = Moto3DModelDraft::build((string) $record->project_id, (int) $record->revision, $sources['design']['data'], $sources['sources'], $sources['source_fingerprint'], (string) $record->schema_version);
         $check = Moto3DModelCheck::procedural($document, Moto3DProceduralModelBuilder::context($draft));
         if (($record->validation_json['check']['ok'] ?? false) !== true || ! $check['ok'] || ! hash_equals('sha256:'.$record->model_sha256, Moto3DModelDraft::hash($document))) {
             throw new RuntimeException('Bản procedural không còn khớp nguồn, hash hoặc hợp đồng kiểm: '.implode(' | ', $check['errors']));
@@ -240,7 +247,7 @@ final class Video3DModelService
 
     /**
      * @param  ?string  $fingerprint  the fingerprint of the sources now, null when they are not all approved
-     * @return array<string, mixed> a revision as the screen shows it: id, revision, status, stale, selected, lock_version, model_sha256, source_fingerprint, based_on_id, feedback, stage_id, validation, glb_path, glb_sha256, previews, approved_by, approved_at, created_at, and, when the manifest is asked, manifest with problems: what the gate before a preview or an export finds in it (Video3DTaskSupport::modelProblems()), empty when it passes. manifest is the document as PHP arrays, for PHP and the Blade part to read; a JSON answer writes it out through Moto3DStructure::runtime(), never as it is
+     * @return array<string, mixed> a revision as the screen shows it: id, revision, status, stale, selected, lock_version, model_sha256, source_fingerprint, based_on_id, feedback, stage_id, validation, glb_path, glb_sha256, previews, approved_by, approved_at, created_at, summary (summary() of its manifest), and, when the manifest is asked, manifest with problems: what the gate before a preview or an export finds in it (Video3DTaskSupport::modelProblems()), empty when it passes. manifest is the document as PHP arrays, for PHP and the Blade part to read; a JSON answer writes it out through Moto3DStructure::runtime(), never as it is
      */
     public static function view(Video3DModel $record, ?string $fingerprint, bool $manifest): array
     {
@@ -263,6 +270,58 @@ final class Video3DModelService
             'approved_by' => $record->approved_by,
             'approved_at' => $record->approved_at?->toDateTimeString(),
             'created_at' => $record->created_at?->toDateTimeString(),
+            'summary' => self::summary($record->manifest_json),
         ] + ($manifest ? ['manifest' => $record->manifest_json, 'problems' => Video3DTaskSupport::modelProblems($record->manifest_json)] : []);
+    }
+
+    /**
+     * Over the parts present in the default configuration: their count, their materials and those of their pieces grouped by
+     * colour, roughness, metalness, label and finish with the part ids of each, how many finishes among them carry a texture
+     * drawn by code (TEXTURED), and the overall size (Moto3DCoordinates::overallSizeM()).
+     *
+     * @param  mixed  $manifest  manifest_json of a revision
+     * @return array{parts: int, materials: list<array{color: ?string, roughness: mixed, metalness: mixed, label: ?string, finish: ?string, parts: list<string>}>, textures: int, size_m: ?array{length: float, width: float, height: float}}
+     */
+    private static function summary(mixed $manifest): array
+    {
+        $parts = array_values(array_filter((array) (is_array($manifest) ? ($manifest['parts'] ?? []) : []), static fn (mixed $part): bool => is_array($part) && ($part['present'] ?? true) !== false));
+        $materials = [];
+
+        foreach ($parts as $part) {
+            $id = (string) ($part['part_id'] ?? '');
+
+            foreach ([$part['material'] ?? null, ...self::pieceMaterials($part['generator'] ?? null)] as $material) {
+                $material = is_array($material) ? $material : [];
+                $text = static fn (string $name): ?string => is_string($material[$name] ?? null) ? $material[$name] : null;
+                $entry = ['color' => $text('color'), 'roughness' => $material['roughness'] ?? null, 'metalness' => $material['metalness'] ?? null, 'label' => $text('label'), 'finish' => $text('finish')];
+                $key = json_encode($entry);
+                $materials[$key] ??= $entry + ['parts' => []];
+
+                if (! in_array($id, $materials[$key]['parts'], true)) {
+                    $materials[$key]['parts'][] = $id;
+                }
+            }
+        }
+
+        return [
+            'parts' => count($parts),
+            'materials' => array_values($materials),
+            'textures' => count(array_intersect(self::TEXTURED, array_column($materials, 'finish'))),
+            'size_m' => Moto3DCoordinates::overallSizeM(array_map(static fn (array $part): mixed => $part['extent_mm'] ?? null, $parts)),
+        ];
+    }
+
+    /** @return list<array<string, mixed>> the materials the pieces of a generator carry, at any depth */
+    private static function pieceMaterials(mixed $generator): array
+    {
+        $found = [];
+
+        foreach (is_array($generator) ? (array) ($generator['params']['children'] ?? []) : [] as $child) {
+            if (is_array($child)) {
+                $found = [...$found, ...(is_array($child['material'] ?? null) ? [$child['material']] : []), ...self::pieceMaterials($child['generator'] ?? null)];
+            }
+        }
+
+        return $found;
     }
 }

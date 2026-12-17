@@ -1,0 +1,287 @@
+{
+    "note": "Request mô phỏng trên DB kiểm thử: HTTP bị chặn bằng Http::fake(), không gửi ra ngoài. Câu trả lời Phase 5 là dữ liệu mẫu do dev viết (ai-output-full.json), không phải của model. Ảnh trả về là ảnh 48×32 giả.",
+    "requests": {
+        "BG01": {
+            "method": "POST",
+            "url": "https://api.openai.com/v1/images/generations",
+            "headers": {
+                "Authorization": "(đã bỏ)"
+            },
+            "fields": [
+                {
+                    "name": "model",
+                    "value": "gpt-image-2.6-flare"
+                },
+                {
+                    "name": "prompt",
+                    "value": "Photorealistic location photograph of an interior space: true perspective, real architecture, equipment and materials at full scale, one still frame.\n\nFrame:\nThe sloped table top fills most of the frame and is empty from edge to edge.\n\nViewpoint:\nCamera 2.3 m above the floor, 1.6 m from the middle of the frame, looking steeply down at 58 degrees, with the angle of view of a 33 mm lens on a full-frame camera.\n\nSpace left empty for the action:\nA clear space of about 0.62 m by 0.5 m, from 1.05 to 1.2 m high, at the centre of the frame, in the middle ground; nothing stands in it.\n\nSurfaces in the frame:\nfloor: wide pale timber boards, filling most of the frame.\n\nObjects in the frame, each where it stands:\nDrafting table: pale ash top on a steel frame, empty top, lightly worn edges, at the centre of the frame, in the middle ground.\n\nLight:\nSoft diffuse daylight that fades across the table; the whole top reads evenly; the window is the key light, coming from the left of the frame.\n\nTime of day:\ndaytime.\n\nAtmosphere:\nquiet and still.\n\nThe place, recognisable where it shows:\nDrawing room; a tall steel-framed window with a deep sill; pale sage plaster and wide timber boards.\n\nAvoid:\nlit desk lamp, cluttered desk.\n\nEmpty environment: no people, no motorcycle, no motorcycle parts or components, no physical studies or models, no design shown on drawings or screens, no readable text, signage, logos or watermarks."
+                },
+                {
+                    "name": "n",
+                    "value": 1
+                },
+                {
+                    "name": "size",
+                    "value": "2048x1152"
+                },
+                {
+                    "name": "quality",
+                    "value": "medium"
+                },
+                {
+                    "name": "output_format",
+                    "value": "png"
+                }
+            ],
+            "trace": {
+                "role": "standard",
+                "mechanism": "loc-shared-reference-v1",
+                "environment": {
+                    "location": "LOC01",
+                    "environment_id": "a3790d00-d7be-46d1-a3e5-be5d69559455",
+                    "revision": 1,
+                    "manifest_sha256": "sha256:83a8eb10328cf11e993c069372ebd783a4bb92f194471f1d223b99fba36fe79b",
+                    "camera_sha256": "sha256:26d7829ea439e0a0742fd15f63fc61759885d27aed2de129c1fedb5e8f72dd82",
+                    "group_sha256": "sha256:d63bd5f35706be7e14b9f34470ab3d8fd83ac62b4f7fa2028d4c143faa1985b5"
+                },
+                "result_sha256": "1947d0e4b765e057c8465c3a4653fb0ff842703381e89ea7fccac5449f98a9c6"
+            }
+        },
+        "BG02": {
+            "method": "POST",
+            "url": "https://api.openai.com/v1/images/generations",
+            "headers": {
+                "Authorization": "(đã bỏ)"
+            },
+            "fields": [
+                {
+                    "name": "model",
+                    "value": "gpt-image-2.6-flare"
+                },
+                {
+                    "name": "prompt",
+                    "value": "Photorealistic location photograph of an interior space: true perspective, real architecture, equipment and materials at full scale, one still frame.\n\nFrame:\nThe platform fills the lower half; the floor in front of it stays open for the wheel to come in.\n\nViewpoint:\nCamera 1.5 m above the floor, 5.54 m from the middle of the frame, looking down at 7 degrees, with the angle of view of a 30 mm lens on a full-frame camera.\n\nSpace left empty for the action:\nA clear space of about 2.5 m by 1.2 m, from 0.3 to 1.5 m high, at the centre of the frame, in the middle ground; nothing stands in it.\n\nSurfaces in the frame:\nfloor: sealed light-grey concrete with a painted margin line; wall: pale grey concrete block, at the left of the frame; wall: pale grey concrete block, at the right of the frame.\n\nOpenings and structure in the frame:\nsectional door: closed grey sectional door with horizontal panels, at the left of the frame, in the background.\n\nObjects in the frame, each where it stands:\nAssembly platform: matte graphite steel deck with wheel chocks, clean and level, at the centre of the frame, in the middle ground; Wheel cart: low steel cart with a padded cradle, empty cradle, at the centre of the frame, in the middle ground; Parts shelf: open steel shelving, neatly arranged plain boxes, at the right of the frame, in the background.\n\nLight:\nDiffuse neutral daylight with soft shadows; the platform reads clearly; the window is the key light, coming from the camera side on the left; the Overhead light batten adds light, coming from above.\n\nTime of day:\ndaytime.\n\nAtmosphere:\nclean and calm.\n\nThe place, recognisable where it shows:\nDune Crest assembly bay; a band of clerestory windows under the roof; exposed steel portal frames; a low graphite platform in the middle of the floor.\n\nAvoid:\ndark corners, oil on the floor.\n\nEmpty environment: no people, no motorcycle, no motorcycle parts or components, no physical studies or models, no design shown on drawings or screens, no readable text, signage, logos or watermarks."
+                },
+                {
+                    "name": "n",
+                    "value": 1
+                },
+                {
+                    "name": "size",
+                    "value": "2048x1152"
+                },
+                {
+                    "name": "quality",
+                    "value": "medium"
+                },
+                {
+                    "name": "output_format",
+                    "value": "png"
+                }
+            ],
+            "trace": {
+                "role": "standard",
+                "mechanism": "loc-shared-reference-v1",
+                "environment": {
+                    "location": "LOC02",
+                    "environment_id": "a3790d00-d80d-493d-9906-fd59ea6bd6b5",
+                    "revision": 1,
+                    "manifest_sha256": "sha256:efbe1b2a42659089c336ee84f3683c1d62f3e59bd094a8ce5d401c5dc4760f50",
+                    "camera_sha256": "sha256:d8b946ca639b418c5d061862aa65893b5084880d2e24d8bced12f0fa119b4770",
+                    "group_sha256": "sha256:d63bd5f35706be7e14b9f34470ab3d8fd83ac62b4f7fa2028d4c143faa1985b5"
+                },
+                "result_sha256": "cf5cb70b1166563cc68cbeb33c9f53a55b34bac49522678a3fed6213cf422893"
+            }
+        },
+        "BG03": {
+            "method": "POST",
+            "url": "https://api.openai.com/v1/images/edits",
+            "headers": {
+                "Authorization": "(đã bỏ)"
+            },
+            "fields": [
+                {
+                    "name": "model",
+                    "value": "gpt-image-2.6-flare"
+                },
+                {
+                    "name": "prompt",
+                    "value": "TARGET CAMERA\nCamera 1.1 m above the floor, 5.71 m from the middle of the frame, looking level, with the angle of view of a 28 mm lens on a full-frame camera\n\nTARGET COMPOSITION\nThe platform lies across the frame at its full length with clear floor before it\n\nVIEWPOINT PRIORITY\nConstruct the photograph from the target camera and composition above.\n\nUse Image 1 to identify the physical place. Its original viewpoint, framing and screen positions do not define the target photograph.\n\nConstruct perspective, visible depth and occlusion from the target viewpoint. Preserve the physical place while allowing its appearance in the frame to change with the permitted camera change.\n\nGeneral place descriptions establish the location. Their relative descriptions must be interpreted from the target viewpoint.\n\nDo not relocate objects or reshape the terrain to imitate a camera change.\n\nReference:\nImage 1 shows this physical place. Use it to preserve the identity of the place.\n\nPreserve:\nPreserve the physical layout, terrain, architecture, materials, colours and object states, except for the changes explicitly allowed below.\n\nAllowed changes:\nthe camera (position, height, lens, direction and framing) and the objects the description below states differently.\n\nLighting:\nPreserve the physical light sources, their direction, the time and the colour temperature of the reference scene.\nThe appearance of light and shadows in the image must follow the target viewpoint.\n\nFraming and object states:\nThe target description defines the requested frame, not a requirement to show the entire place.\n\nObjects outside the frame remain in the place and are simply not visible.\n\nApply only the object changes explicitly allowed above.\nObjects listed as absent from the target view must not appear.\n\nContinuity:\nThe same bay, light and equipment; only the cart moves.\n\nTARGET BACKGROUND:\n\nPhotorealistic location photograph of an interior space: true perspective, real architecture, equipment and materials at full scale, one still frame.\n\nFrame:\nThe platform lies across the frame at its full length with clear floor before it.\n\nViewpoint:\nCamera 1.1 m above the floor, 5.71 m from the middle of the frame, looking level, with the angle of view of a 28 mm lens on a full-frame camera.\n\nSpace left empty for the action:\nA clear space of about 2.4 m by 1.2 m, from 0.3 to 1.4 m high, at the centre of the frame, in the middle ground; nothing stands in it.\n\nSurfaces in the frame:\nfloor: sealed light-grey concrete with a painted margin line; wall: pale grey concrete block, at the centre of the frame.\n\nOpenings and structure in the frame:\nsectional door: closed grey sectional door with horizontal panels, at the centre of the frame, in the background.\n\nObjects in the frame, each where it stands:\nAssembly platform: matte graphite steel deck with wheel chocks, clean and level, at the centre of the frame, in the middle ground; Wheel cart: low steel cart with a padded cradle, cradle holds nothing, at the right of the frame, in the middle ground; Parts shelf: open steel shelving, neatly arranged plain boxes, at the right of the frame, in the middle ground.\n\nLight:\nDiffuse neutral daylight with soft shadows; the platform reads clearly; the window is the key light, coming from the left of the frame; the Overhead light batten adds light, coming from above.\n\nTime of day:\ndaytime.\n\nAtmosphere:\nclean and calm.\n\nThe place, recognisable where it shows:\nDune Crest assembly bay; a band of clerestory windows under the roof; exposed steel portal frames; a low graphite platform in the middle of the floor.\n\nAvoid:\ndramatic spotlights.\n\nEmpty environment: no people, no motorcycle, no motorcycle parts or components, no physical studies or models, no design shown on drawings or screens, no readable text, signage, logos or watermarks."
+                },
+                {
+                    "name": "n",
+                    "value": "1"
+                },
+                {
+                    "name": "size",
+                    "value": "2048x1152"
+                },
+                {
+                    "name": "quality",
+                    "value": "medium"
+                },
+                {
+                    "name": "image",
+                    "file": "ảnh nguồn",
+                    "bytes": 139,
+                    "sha256": "cf5cb70b1166563cc68cbeb33c9f53a55b34bac49522678a3fed6213cf422893"
+                }
+            ],
+            "trace": {
+                "role": "variant",
+                "mechanism": "loc-shared-reference-v1",
+                "environment": {
+                    "location": "LOC02",
+                    "environment_id": "a3790d00-d80d-493d-9906-fd59ea6bd6b5",
+                    "revision": 1,
+                    "manifest_sha256": "sha256:efbe1b2a42659089c336ee84f3683c1d62f3e59bd094a8ce5d401c5dc4760f50",
+                    "camera_sha256": "sha256:42b8eacd4df30cfb8386259c213cefe0151b34879104af1d90068bb5044f2005",
+                    "group_sha256": "sha256:d63bd5f35706be7e14b9f34470ab3d8fd83ac62b4f7fa2028d4c143faa1985b5"
+                },
+                "result_sha256": "8bbe6f823dfc3c31eb49c603af4b681cee4e356800d7a85438c2969ea07add81"
+            }
+        },
+        "BG04": {
+            "method": "POST",
+            "url": "https://api.openai.com/v1/images/generations",
+            "headers": {
+                "Authorization": "(đã bỏ)"
+            },
+            "fields": [
+                {
+                    "name": "model",
+                    "value": "gpt-image-2.6-flare"
+                },
+                {
+                    "name": "prompt",
+                    "value": "Photorealistic location photograph of an outdoor place: true horizon and natural perspective, real ground, light and terrain at full scale, one still frame.\n\nFrame:\nThe empty shoulder lies across the middle with the crest of the ridge in the upper third.\n\nViewpoint:\nCamera 1 m above the ground, 7.58 m from the middle of the frame, looking level, with the angle of view of a 35 mm lens on a full-frame camera.\n\nSpace left empty for the action:\nA clear space of about 2.6 m by 1.2 m, from 0 to 1.3 m high, at the centre of the frame, in the middle ground; nothing stands in it.\n\nSurfaces in the frame:\nroad: hard-packed pale sand and fine gravel with faint polished lanes, running diagonally across the frame; roadside shoulder: firm compacted pale sand, running diagonally across the frame; dune ridge: wind-swept dunes with sharp crests and fine ripples, in the background.\n\nLight:\nLow warm sun that rakes across the sand; the shaded faces stay readable; sunlight coming from the camera side on the left, the sun 14 degrees above the horizon.\n\nTime of day:\ngolden hour.\n\nWeather:\nclear sky, light breeze.\n\nAtmosphere:\nclear air with a faint warm haze.\n\nGround:\ndry.\n\nThe place, recognisable where it shows:\nDune road; a dune ridge along one side of the road only; a hard-packed pale road without markings.\n\nAvoid:\ntyre tracks, footprints.\n\nEmpty environment: no people, no motorcycle, no motorcycle parts or components, no physical studies or models, no design shown on drawings or screens, no readable text, signage, logos or watermarks."
+                },
+                {
+                    "name": "n",
+                    "value": 1
+                },
+                {
+                    "name": "size",
+                    "value": "2048x1152"
+                },
+                {
+                    "name": "quality",
+                    "value": "medium"
+                },
+                {
+                    "name": "output_format",
+                    "value": "png"
+                }
+            ],
+            "trace": {
+                "role": "standard",
+                "mechanism": "loc-shared-reference-v1",
+                "environment": {
+                    "location": "LOC03",
+                    "environment_id": "a3790d00-d83d-47f4-aef7-3a3369498c8f",
+                    "revision": 1,
+                    "manifest_sha256": "sha256:b67ff37858f77b8a752412f2998313523997f8830d5678e0975bd431157414d9",
+                    "camera_sha256": "sha256:6db811a030d2f5ca2efa4d8465028f76852767a8531fa2dbaae30e9826f73ac5",
+                    "group_sha256": "sha256:d63bd5f35706be7e14b9f34470ab3d8fd83ac62b4f7fa2028d4c143faa1985b5"
+                },
+                "result_sha256": "cc5b5672ef8041353dcb989ef49e4e52f9c95e299ab3a2d84beed2291cb91794"
+            }
+        },
+        "BG05": {
+            "method": "POST",
+            "url": "https://api.openai.com/v1/images/edits",
+            "headers": {
+                "Authorization": "(đã bỏ)"
+            },
+            "fields": [
+                {
+                    "name": "model",
+                    "value": "gpt-image-2.6-flare"
+                },
+                {
+                    "name": "prompt",
+                    "value": "TARGET CAMERA\nCamera 1.3 m above the ground, 9.42 m from the middle of the frame, looking level, with the angle of view of a 33 mm lens on a full-frame camera\n\nTARGET COMPOSITION\nThe road crosses the frame from near left to far right with open road ahead of the empty strip\n\nVIEWPOINT PRIORITY\nConstruct the photograph from the target camera and composition above.\n\nUse Image 1 to identify the physical place. Its original viewpoint, framing and screen positions do not define the target photograph.\n\nConstruct perspective, visible depth and occlusion from the target viewpoint. Preserve the physical place while allowing its appearance in the frame to change with the permitted camera change.\n\nGeneral place descriptions establish the location. Their relative descriptions must be interpreted from the target viewpoint.\n\nDo not relocate objects or reshape the terrain to imitate a camera change.\n\nReference:\nImage 1 shows this physical place. Use it to preserve the identity of the place.\n\nPreserve:\nPreserve the physical layout, terrain, architecture, materials, colours and object states, except for the changes explicitly allowed below.\n\nAllowed changes:\nthe camera (position, height, lens, direction and framing).\n\nLighting:\nPreserve the physical light sources, their direction, the time and the colour temperature of the reference scene.\nThe appearance of light and shadows in the image must follow the target viewpoint.\n\nFraming and object states:\nThe target description defines the requested frame, not a requirement to show the entire place.\n\nObjects outside the frame remain in the place and are simply not visible.\n\nApply only the object changes explicitly allowed above.\nObjects listed as absent from the target view must not appear.\n\nContinuity:\nThe same road and ridge at the same moment; the sun keeps its direction.\n\nTARGET BACKGROUND:\n\nPhotorealistic location photograph of an outdoor place: true horizon and natural perspective, real ground, light and terrain at full scale, one still frame.\n\nFrame:\nThe road crosses the frame from near left to far right with open road ahead of the empty strip.\n\nViewpoint:\nCamera 1.3 m above the ground, 9.42 m from the middle of the frame, looking level, with the angle of view of a 33 mm lens on a full-frame camera.\n\nSpace left empty for the action:\nA clear space of about 2.6 m by 1 m, from 0 to 1.3 m high, at the centre of the frame, in the middle ground; nothing stands in it.\n\nSurfaces in the frame:\nroad: hard-packed pale sand and fine gravel with faint polished lanes, running diagonally across the frame; roadside shoulder: firm compacted pale sand, running diagonally across the frame; dune ridge: wind-swept dunes with sharp crests and fine ripples, in the background; open ground: flat pale open ground; sky.\n\nLight:\nLow warm sun that rakes across the sand; the shaded faces stay readable; sunlight coming from behind the camera, the sun 14 degrees above the horizon.\n\nTime of day:\ngolden hour.\n\nWeather:\nclear sky, light breeze.\n\nAtmosphere:\nclear air with a faint warm haze.\n\nGround:\ndry.\n\nThe place, recognisable where it shows:\nDune road; a dune ridge along one side of the road only; a hard-packed pale road without markings.\n\nAvoid:\ncentral vanishing point.\n\nEmpty environment: no people, no motorcycle, no motorcycle parts or components, no physical studies or models, no design shown on drawings or screens, no readable text, signage, logos or watermarks."
+                },
+                {
+                    "name": "n",
+                    "value": "1"
+                },
+                {
+                    "name": "size",
+                    "value": "2048x1152"
+                },
+                {
+                    "name": "quality",
+                    "value": "medium"
+                },
+                {
+                    "name": "image",
+                    "file": "ảnh nguồn",
+                    "bytes": 140,
+                    "sha256": "cc5b5672ef8041353dcb989ef49e4e52f9c95e299ab3a2d84beed2291cb91794"
+                }
+            ],
+            "trace": {
+                "role": "variant",
+                "mechanism": "loc-shared-reference-v1",
+                "environment": {
+                    "location": "LOC03",
+                    "environment_id": "a3790d00-d83d-47f4-aef7-3a3369498c8f",
+                    "revision": 1,
+                    "manifest_sha256": "sha256:b67ff37858f77b8a752412f2998313523997f8830d5678e0975bd431157414d9",
+                    "camera_sha256": "sha256:0b76e75d5f71c1273252ec09e7d514d2bd860c2db49fe342568df902dfac9e8e",
+                    "group_sha256": "sha256:d63bd5f35706be7e14b9f34470ab3d8fd83ac62b4f7fa2028d4c143faa1985b5"
+                },
+                "result_sha256": "bd3e50bee7e29635d8c55f0f079d31d19b4965067e0044458b51737ee76ac2cf"
+            }
+        },
+        "BG06": {
+            "method": "POST",
+            "url": "https://api.openai.com/v1/images/edits",
+            "headers": {
+                "Authorization": "(đã bỏ)"
+            },
+            "fields": [
+                {
+                    "name": "model",
+                    "value": "gpt-image-2.6-flare"
+                },
+                {
+                    "name": "prompt",
+                    "value": "TARGET CAMERA\nCamera 1.2 m above the ground, 2.46 m from the middle of the frame, looking down at 29 degrees, with the angle of view of a 30 mm lens on a full-frame camera\n\nTARGET COMPOSITION\nPlain road fills the frame, its middle left free for the light\n\nVIEWPOINT PRIORITY\nConstruct the photograph from the target camera and composition above.\n\nUse Image 1 to identify the physical place. Its original viewpoint, framing and screen positions do not define the target photograph.\n\nConstruct perspective, visible depth and occlusion from the target viewpoint. Preserve the physical place while allowing its appearance in the frame to change with the permitted camera change.\n\nGeneral place descriptions establish the location. Their relative descriptions must be interpreted from the target viewpoint.\n\nDo not relocate objects or reshape the terrain to imitate a camera change.\n\nReference:\nImage 1 shows this physical place. Use it to preserve the identity of the place.\n\nPreserve:\nPreserve the physical layout, terrain, architecture, materials, colours and object states, except for the changes explicitly allowed below.\n\nAllowed changes:\nthe camera (position, height, lens, direction and framing).\n\nLighting:\nPreserve the physical light sources, their direction, the time and the colour temperature of the reference scene.\nThe appearance of light and shadows in the image must follow the target viewpoint.\n\nFraming and object states:\nThe target description defines the requested frame, not a requirement to show the entire place.\n\nObjects outside the frame remain in the place and are simply not visible.\n\nApply only the object changes explicitly allowed above.\nObjects listed as absent from the target view must not appear.\n\nContinuity:\nThe same road and ridge at the same moment; the sun keeps its direction.\n\nTARGET BACKGROUND:\n\nPhotorealistic location photograph of an outdoor place: true horizon and natural perspective, real ground, light and terrain at full scale, one still frame.\n\nFrame:\nPlain road fills the frame, its middle left free for the light.\n\nViewpoint:\nCamera 1.2 m above the ground, 2.46 m from the middle of the frame, looking down at 29 degrees, with the angle of view of a 30 mm lens on a full-frame camera.\n\nSpace left empty for the action:\nA clear space of about 1 m by 0.8 m, from 0 to 0.1 m high, at the centre of the frame, in the middle ground; nothing stands in it.\n\nSurfaces in the frame:\nroad: hard-packed pale sand and fine gravel with faint polished lanes, running diagonally across the frame, filling most of the frame.\n\nLight:\nLow warm sun that rakes across the sand; the shaded faces stay readable; sunlight coming from the camera side on the left, the sun 14 degrees above the horizon.\n\nTime of day:\ngolden hour.\n\nWeather:\nclear sky, light breeze.\n\nAtmosphere:\nclear air with a faint warm haze.\n\nGround:\ndry.\n\nThe place, recognisable where it shows:\nDune road; a dune ridge along one side of the road only; a hard-packed pale road without markings.\n\nAvoid:\na light pattern already on the road.\n\nEmpty environment: no people, no motorcycle, no motorcycle parts or components, no physical studies or models, no design shown on drawings or screens, no readable text, signage, logos or watermarks."
+                },
+                {
+                    "name": "n",
+                    "value": "1"
+                },
+                {
+                    "name": "size",
+                    "value": "2048x1152"
+                },
+                {
+                    "name": "quality",
+                    "value": "medium"
+                },
+                {
+                    "name": "image",
+                    "file": "ảnh nguồn",
+                    "bytes": 140,
+                    "sha256": "cc5b5672ef8041353dcb989ef49e4e52f9c95e299ab3a2d84beed2291cb91794"
+                }
+            ],
+            "trace": {
+                "role": "variant",
+                "mechanism": "loc-shared-reference-v1",
+                "environment": {
+                    "location": "LOC03",
+                    "environment_id": "a3790d00-d83d-47f4-aef7-3a3369498c8f",
+                    "revision": 1,
+                    "manifest_sha256": "sha256:b67ff37858f77b8a752412f2998313523997f8830d5678e0975bd431157414d9",
+                    "camera_sha256": "sha256:fb18030dc3ef042755ca1d894170104b95aeb1e7518eceffd732d9e1fb91212e",
+                    "group_sha256": "sha256:d63bd5f35706be7e14b9f34470ab3d8fd83ac62b4f7fa2028d4c143faa1985b5"
+                },
+                "result_sha256": "9a78230547b4a5510533d6e4ee17bcaed4133c4a7329e342b14f5a661e58f982"
+            }
+        }
+    }
+}

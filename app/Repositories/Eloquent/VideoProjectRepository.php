@@ -4,6 +4,8 @@ namespace App\Repositories\Eloquent;
 
 use App\Models\Admin;
 use App\Models\Article;
+use App\Models\Category;
+use App\Models\Role;
 use App\Models\VideoCostEntry;
 use App\Models\VideoProject;
 use App\Models\VideoRenderScene;
@@ -13,6 +15,7 @@ use App\Video\Moto\MotoContract;
 use App\Video\Moto\MotoPipelineRelease;
 use App\Video\Moto\RetiredWorkflow;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Facades\Gate;
 use RuntimeException;
 
@@ -129,6 +132,61 @@ class VideoProjectRepository extends BaseRepository implements VideoProjectRepos
             'article:id,title,content,source_url,source_name,created_at,category_id',
             'article.category:id,slug',
         ])->find($id);
+    }
+
+    public function findForAnchor(string $projectId, ?Admin $viewer = null): ?VideoProject
+    {
+        $projectColumns = ['id', 'article_id', 'admin_id', 'title', 'project_type', 'active_session_id', 'selected_screenplay_stage_id', 'selected_scene_plan_stage_id', 'production_selection_version', 'subject_id', 'design_ref', 'design_id', 'created_at', 'updated_at', 'metadata_json', 'deleted_at'];
+        $articleColumns = ['id', 'title', 'content', 'source_url', 'source_name', 'created_at', 'category_id'];
+        $loadRole = $viewer !== null && ! $viewer->relationLoaded('role') && $viewer->role_id !== null;
+        $query = $this->model->newQuery()
+            ->leftJoin('articles as anchor_article', 'anchor_article.id', '=', 'video_projects.article_id')
+            ->leftJoin('categories as anchor_category', 'anchor_category.id', '=', 'anchor_article.category_id')
+            ->select(array_map(static fn (string $column): string => "video_projects.{$column}", $projectColumns))
+            ->addSelect(array_map(static fn (string $column): string => "anchor_article.{$column} as article__{$column}", $articleColumns))
+            ->addSelect(['anchor_category.id as category__id', 'anchor_category.slug as category__slug', 'anchor_category.name as category__name'])
+            ->where('video_projects.id', $projectId);
+
+        if ($loadRole) {
+            $query->leftJoin('roles as anchor_role', static fn (JoinClause $join) => $join->where('anchor_role.id', '=', $viewer->role_id))
+                ->addSelect(['anchor_role.id as role__id', 'anchor_role.name as role__name']);
+        }
+
+        $row = $query->first();
+
+        if ($row === null) {
+            return null;
+        }
+
+        $attributes = $row->getAttributes();
+        $prefixed = static function (string $prefix) use ($attributes): array {
+            $values = [];
+
+            foreach ($attributes as $key => $value) {
+                if (str_starts_with($key, $prefix)) {
+                    $values[substr($key, strlen($prefix))] = $value;
+                }
+            }
+
+            return $values;
+        };
+        $project = (new VideoProject)->newFromBuilder(array_intersect_key($attributes, array_flip($projectColumns)));
+        $articleValues = $prefixed('article__');
+        $article = ($articleValues['id'] ?? null) === null ? null : (new Article)->newFromBuilder($articleValues);
+        $categoryValues = $prefixed('category__');
+
+        if ($article !== null) {
+            $article->setRelation('category', ($categoryValues['id'] ?? null) === null ? null : (new Category)->newFromBuilder($categoryValues));
+        }
+
+        $project->setRelation('article', $article);
+
+        if ($loadRole) {
+            $roleValues = $prefixed('role__');
+            $viewer->setRelation('role', ($roleValues['id'] ?? null) === null ? null : (new Role)->newFromBuilder($roleValues));
+        }
+
+        return $project;
     }
 
     public function findOwnership(string $projectId): ?VideoProject

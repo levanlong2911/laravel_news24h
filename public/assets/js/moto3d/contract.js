@@ -1,5 +1,5 @@
 /**
- * The runtime contract of the 3D module (Moto3DModel@1.0.0, Moto3DShotPlan@1.0.0, moto-3d-environment-catalog-v1), as the
+ * The runtime contract of the 3D module (Moto3DModel@1.0.0 and @1.1.0, Moto3DShotPlan@1.0.0, moto-3d-environment-catalog-v1), as the
  * engine enforces it before it plays or renders anything: the closed list of track (target kind, property) pairs with the
  * value type of each, the interpolations and easings, typed references resolved against the model, the people and the set
  * of the plan, attachment rules, the states at the first and the last instant, every change of state (a key of a state
@@ -75,8 +75,8 @@ export const COMPONENT_PARAMS = Object.freeze({
     screen: { shows: { type: 'enum', values: ['vehicle_model', 'vehicle_fit_model', 'drawing', null], default: null } },
 });
 
-/** @var {string[]} the generator types of Moto3DModel@1.0.0; generators.js builds one mesh for each */
-export const GENERATOR_TYPES = ['tube', 'lathe', 'extrude', 'loft', 'wheel', 'assembly', 'box'];
+/** @var {string[]} the generator types of Moto3DModel@1.0.0, then those 1.1.0 adds; generators.js builds one mesh for each */
+export const GENERATOR_TYPES = ['tube', 'lathe', 'extrude', 'loft', 'wheel', 'assembly', 'box', 'skin', 'rotor', 'coil', 'repeat'];
 
 /**
  * The least value of each number the builder needs, by generator type: ['above', n] = greater than n, ['from', n] = at
@@ -85,10 +85,13 @@ export const GENERATOR_TYPES = ['tube', 'lathe', 'extrude', 'loft', 'wheel', 'as
  * @var {Object<string, Object<string, Array>>}
  */
 export const GENERATOR_SIZE_RULES = Object.freeze({
-    tube: { radius_m: ['above', 0], 'radial_segments?': ['whole_from', 3] },
+    tube: { radius_m: ['above', 0], 'radial_segments?': ['whole_from', 3], 'bend_m?': ['from', 0] },
     lathe: { segments: ['whole_from', 3] },
-    extrude: { depth_m: ['above', 0], bevel_m: ['from', 0] },
+    extrude: { depth_m: ['above', 0], bevel_m: ['from', 0], 'bevel_segments?': ['whole_from', 1] },
     wheel: { rim_radius_m: ['above', 0], tyre_section_m: ['from', 0], width_m: ['above', 0], spokes: ['whole_from', 0], hub_radius_m: ['above', 0] },
+    rotor: { radius_m: ['above', 0], inner_m: ['from', 0], thickness_m: ['above', 0], 'holes?': ['whole_from', 0], 'rows?': ['whole_from', 0], 'hole_m?': ['from', 0] },
+    coil: { radius_m: ['above', 0], wire_m: ['above', 0], turns: ['above', 0], length_m: ['above', 0] },
+    repeat: { count: ['whole_from', 1] },
 });
 
 /** @var {Object<string, Array>} the numbers of the disc of a wheel */
@@ -116,6 +119,9 @@ export const EFFECTORS = ['hand_l', 'hand_r', 'foot_l', 'foot_r', 'head'];
 
 /** @var {RegExp} */
 const OBJECT_ID = /^[A-Z]{2}\d{2,3}$/;
+
+/** @var {RegExp} */
+const HEX_COLOR = /^#[0-9a-f]{6}$/;
 
 /** @var {RegExp} */
 const PART_ID = /^P\d{2,3}$/;
@@ -278,10 +284,22 @@ const CARRIED = {
 };
 
 /** @var {string[]} the plan versions whose composition.required holds the requirements of visibility of the source (Moto3DShotDraft::REQUIREMENT_VERSIONS): the target is the semantic reference of the source, runtime_ref what the runtime builds for it, the window is from_frame–to_frame_exclusive */
-export const REQUIREMENT_VERSIONS = ['1.4.0', '1.5.0', '1.6.0', '1.7.0'];
+export const REQUIREMENT_VERSIONS = ['1.4.0', '1.5.0', '1.6.0', '1.8.0'];
 
 /** @var {string[]} the plan versions whose every requirement is met on min_frames frames really measured, by the camera check and the ID pass alike, never on fewer (visibility rules v3, Moto3DShotDraft::SCHEMA_VERSION_FILM) */
-export const COUNTED_VERSIONS = ['1.6.0', '1.7.0'];
+export const COUNTED_VERSIONS = ['1.6.0', '1.8.0'];
+
+/** @var {string} the plan version of a shot played in a floor plan (Moto3DShotDraft::SCHEMA_VERSION_LAYOUT): it serves typed cameras, shots of before and the studio alike, and is of the newest film contract only when it carries camera.plan */
+const FLOOR_PLAN_VERSION = '1.7.0';
+
+/**
+ * @param {object} plan
+ * @param {string[]} versions REQUIREMENT_VERSIONS or COUNTED_VERSIONS
+ * @return {boolean} whether the plan is of one of them, or of a floor plan with a typed camera
+ */
+export function planHolds(plan, versions) {
+    return versions.includes(plan.schema_version) || (plan.schema_version === FLOOR_PLAN_VERSION && isObject(plan.camera) && 'plan' in plan.camera);
+}
 
 /** @var {string} the part regions contract of the visibility rules v3: the region of a part requirement (span, lens, exposed) */
 export const PART_REGION_CONTRACT = 'moto-3d-part-regions-v1';
@@ -379,9 +397,10 @@ export function parseRef(ref) {
 
 /**
  * The set of a plan read from the instance of its environment: the one floor, the walls, every other component (what
- * `object:<id>` and a contact anchor `<id>` name) and the lights. The instance is the only representation of the set.
+ * `object:<id>` and a contact anchor `<id>` name), the lights and, for the environment of a floor plan, what is only
+ * drawn: the openings cut in its walls, its ceiling and frames, its terrain. The instance is the only representation of the set.
  * @param {object|null|undefined} environment plan.environment
- * @return {{template_id:string|null, template_version:string|null, catalog_sha256:string|null, floor:object|null, walls:Array<object>, objects:Array<object>, components:Array<object>, lights:Array<object>, zones:object, parameters:object}}
+ * @return {{template_id:string|null, template_version:string|null, catalog_sha256:string|null, floor:object|null, walls:Array<object>, objects:Array<object>, components:Array<object>, lights:Array<object>, zones:object, parameters:object, planned:boolean, openings:Array<object>, structure:Array<object>, terrain:Array<object>}} planned: built from a floor plan in metres (moto-environment-v1)
  */
 export function environmentLayout(environment) {
     const instance = isObject(environment) && isObject(environment.instance) ? environment.instance : {};
@@ -397,6 +416,10 @@ export function environmentLayout(environment) {
         lights: Array.isArray(instance.lights) ? instance.lights : [],
         zones: isObject(instance.zones) ? instance.zones : {},
         parameters: isObject(instance.parameters) ? instance.parameters : {},
+        planned: Array.isArray(instance.structure),
+        openings: Array.isArray(instance.openings) ? instance.openings : [],
+        structure: Array.isArray(instance.structure) ? instance.structure : [],
+        terrain: Array.isArray(instance.terrain) ? instance.terrain : [],
     };
 }
 
@@ -581,7 +604,7 @@ function scaleProblems(transform, at, out) {
 /**
  * What the builder cannot build a mesh from, in a generator or in a child of an assembly: a type it does not have, a
  * list of points too short for its type, a size below its least value (GENERATOR_SIZE_RULES, each side of a box above
- * 0, each radius of a lathe profile from 0), loft sections of different sizes, a child scaled by 0.
+ * 0, each radius of a lathe profile from 0, each row of a skin above 0 in width and height), loft sections of different sizes, a child scaled by 0.
  * @param {object} generator
  * @param {string} at
  * @param {Array<object>} out
@@ -644,6 +667,29 @@ function generatorProblems(generator, at, out) {
             points(section.points, 2, 3, `${base}/sections/${index}/points`);
         });
     }
+    if (type === 'skin') {
+        const rows = Array.isArray(params.rows) ? params.rows : [];
+        if (rows.length < 2) out.push(problem('schema.invalid', `${base}/rows`, 'skin cần ít nhất hai mặt cắt'));
+        rows.forEach((row, index) => {
+            const inner = [];
+            shape(row, { at: 'number', half: 'number', top: 'number', bottom: 'number' }, `${base}/rows/${index}`, inner);
+            out.push(...inner);
+            if (inner.length > 0) return;
+            sized(row.half, ['above', 0], `${base}/rows/${index}/half`, `half của mặt cắt ${index}`, out);
+            sized(row.top - row.bottom, ['above', 0], `${base}/rows/${index}/top`, `chiều cao của mặt cắt ${index}`, out);
+        });
+    }
+    if (type === 'rotor' && finite(params.radius_m) && finite(params.inner_m)) {
+        sized(params.radius_m - params.inner_m, ['above', 0], `${base}/inner_m`, 'bề rộng vành đĩa (radius_m trừ inner_m)', out);
+    }
+    if (type === 'coil' && finite(params.length_m) && finite(params.wire_m)) {
+        sized(params.length_m - 2 * params.wire_m, ['above', 0], `${base}/length_m`, 'chiều dài lò xo trừ hai lần bán kính dây', out);
+    }
+    if (type === 'repeat') {
+        if (!isObject(params.generator)) out.push(problem('schema.invalid', `${base}/generator`, 'repeat cần generator'));
+        else generatorProblems(params.generator, `${at}/repeat`, out);
+        transformProblems(params.transform, `${at}/repeat/transform`, out);
+    }
     if (type === 'assembly') {
         const children = Array.isArray(params.children) ? params.children : [];
         if (children.length === 0) out.push(problem('schema.invalid', `${base}/children`, 'assembly cần ít nhất một phần tử'));
@@ -653,13 +699,23 @@ function generatorProblems(generator, at, out) {
                 return;
             }
             generatorProblems(child.generator, `${at}/children/${index}`, out);
-            if (child.transform === undefined || child.transform === null) return;
-            const inner = [];
-            shape(child.transform, { position: 'vec3', rotation_deg: 'vec3', scale: 'vec3' }, `${at}/children/${index}/transform`, inner);
-            out.push(...inner);
-            if (inner.length === 0) scaleProblems(child.transform, `${at}/children/${index}/transform`, out);
+            transformProblems(child.transform, `${at}/children/${index}/transform`, out);
         });
     }
+}
+
+/**
+ * @param {object|null|undefined} transform of a child or of the copies of a repeat; left out means the origin
+ * @param {string} at
+ * @param {Array<object>} out
+ * @return {void}
+ */
+function transformProblems(transform, at, out) {
+    if (transform === undefined || transform === null) return;
+    const inner = [];
+    shape(transform, { position: 'vec3', rotation_deg: 'vec3', scale: 'vec3' }, at, inner);
+    out.push(...inner);
+    if (inner.length === 0) scaleProblems(transform, at, out);
 }
 
 /**
@@ -719,7 +775,7 @@ export function environmentProblems(environment, options = {}) {
             const rule = rules[name];
             const fits = rule && (rule.type === 'number'
                 ? finite(value) && (rule.min === undefined || value >= rule.min) && (rule.max === undefined || value <= rule.max)
-                : Array.isArray(rule.values) && rule.values.includes(value));
+                : (rule.type === 'color' ? value === null || HEX_COLOR.test(String(value)) : Array.isArray(rule.values) && rule.values.includes(value)));
             if (!fits) out.push(problem('environment.param_invalid', `${at}/params/${name}`, `thành phần loại ${component.type} không nhận ${name} = ${show(value)}`));
         }
     });
@@ -1072,7 +1128,7 @@ export function validatePlan(model, plan, options = {}) {
         inside(item.from_ms, `${at}/from_ms`);
         inside(item.to_ms, `${at}/to_ms`);
         if (item.from_ms > item.to_ms) out.push(problem('time.order', at, 'khoảng bố cục kết thúc trước khi bắt đầu'));
-        if (!REQUIREMENT_VERSIONS.includes(plan.schema_version)) {
+        if (!planHolds(plan, REQUIREMENT_VERSIONS)) {
             resolve(item.target, ['vehicle', 'part', 'character', 'object'], `${at}/target`);
             return;
         }

@@ -184,12 +184,12 @@ final class MotoScenes implements ReleaseBound, SceneWorkflow, StructureChecked
         $text = $this->locations->approvedText($projectId);
         $document = (array) $text['evaluation']['document'];
 
-        if (($document['format'] ?? null) !== MotoContract::LOCATIONS_FORMAT_V6) {
-            throw new RuntimeException('Bộ địa điểm đang dùng không theo định dạng '.MotoContract::LOCATIONS_FORMAT_V6.' — không dàn dựng phim từ nó.');
+        if (! in_array(MotoContract::locationFamily($document['format'] ?? null), ['compact', 'layout'], true)) {
+            throw new RuntimeException('Bộ địa điểm đang dùng không theo định dạng '.MotoContract::LOCATIONS_FORMAT_V6.', '.MotoContract::LOCATIONS_FORMAT_V7.' hoặc '.MotoContract::LOCATIONS_FORMAT_V8.' — không dàn dựng phim từ nó.');
         }
 
         try {
-            $locations = MotoLocationPlanner::compactData((array) $document['data']);
+            $locations = MotoLocationPlanner::read($document, $text['evaluation']['derived']['frame'] ?? null);
         } catch (\InvalidArgumentException $e) {
             throw new RuntimeException('Không đọc được chữ của bộ địa điểm đang dùng: '.$e->getMessage().' — không gọi model.');
         }

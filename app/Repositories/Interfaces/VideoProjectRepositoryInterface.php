@@ -15,6 +15,8 @@ interface VideoProjectRepositoryInterface extends RepositoryInterface
 
     public function getById(string $id): ?VideoProject;
 
+    public function findForAnchor(string $projectId, ?Admin $viewer = null): ?VideoProject;
+
     /**
      * @param  string  $projectId
      * @return ?VideoProject the project with only id and admin_id selected, null when it does not exist

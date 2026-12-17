@@ -54,7 +54,7 @@ final class ModelSheetSource
      *
      * @return array{0: VideoPlanningStage, 1: array<string, mixed>, 2: string, 3: string, 4: string}
      */
-    public function context(string $projectId): array
+    public function context(string $projectId, bool $fresh = false): array
     {
         $project = $this->projects->findProjectWithCategory($projectId) ?? throw new RuntimeException('Không tìm thấy dự án.');
         $category = $project->article?->category ?? throw new RuntimeException('Dự án không gắn bài viết có chủ đề — model sheet không áp dụng.');
@@ -64,7 +64,7 @@ final class ModelSheetSource
             throw new RuntimeException('Model sheet chỉ áp dụng cho chủ đề ánh xạ tới workflow '.config('video.superyacht.workflow_code').' hoặc '.MotoContract::WORKFLOW."; chủ đề {$category->slug} không thuộc workflow này.");
         }
 
-        $panel = $this->designPanel($projectId);
+        $panel = $this->designPanel($projectId, $fresh);
 
         // Bản thiết kế đã chạy (theo prompt của chính nó) vẫn là nguồn khi prompt Phase 3 lên revision mới; chỉ DNA
         // nguồn đổi mới làm bản cũ hết hiệu lực.
@@ -133,8 +133,12 @@ final class ModelSheetSource
     }
 
     /** @return array<string, mixed> the design panel of the project: once per chain of reads, otherwise once per instance */
-    public function designPanel(string $projectId): array
+    public function designPanel(string $projectId, bool $fresh = false): array
     {
+        if ($fresh) {
+            return $this->designPanels[$projectId] = $this->design->panel($projectId);
+        }
+
         if (ModelSheetReads::running()) {
             return ModelSheetReads::remember('panel', $projectId, fn (): array => $this->design->panel($projectId));
         }
@@ -148,9 +152,9 @@ final class ModelSheetSource
      *
      * @return array{0: VideoPlanningStage, 1: array<string, mixed>, 2: array<string, mixed>}
      */
-    public function source(string $projectId): array
+    public function source(string $projectId, bool $fresh = false): array
     {
-        [$stage, $design, $canonicalHash, $categoryId, $workflow] = $this->context($projectId);
+        [$stage, $design, $canonicalHash, $categoryId, $workflow] = $this->context($projectId, $fresh);
         $designPhase = $this->phases->findPhase($stage->input_json['phase_id'] ?? null) ?? throw new RuntimeException('Không tìm thấy prompt phase-3 mà bản thiết kế đã dùng.');
 
         if (MotoContract::is($workflow)) {

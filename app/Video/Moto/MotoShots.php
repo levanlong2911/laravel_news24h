@@ -237,12 +237,12 @@ final class MotoShots implements ReleaseBound, ShotWorkflow, StructureChecked
         $text = $this->locations->approvedText($projectId);
         $document = (array) $text['evaluation']['document'];
 
-        if ((string) $text['stage']->id !== (string) ($sceneSource['locations']['stage_id'] ?? '') || (string) $text['evaluation']['content_hash'] !== (string) ($sceneSource['locations']['content_hash'] ?? '') || ($document['format'] ?? null) !== MotoContract::LOCATIONS_FORMAT_V6) {
-            throw new RuntimeException('Chữ của bộ địa điểm đang dùng không phải bản '.MotoContract::LOCATIONS_FORMAT_V6.' mà bản dàn dựng đã duyệt ghim — không lập shot, không gọi model.');
+        if ((string) $text['stage']->id !== (string) ($sceneSource['locations']['stage_id'] ?? '') || (string) $text['evaluation']['content_hash'] !== (string) ($sceneSource['locations']['content_hash'] ?? '') || ! in_array(MotoContract::locationFamily($document['format'] ?? null), ['compact', 'layout'], true)) {
+            throw new RuntimeException('Chữ của bộ địa điểm đang dùng không phải bản '.MotoContract::LOCATIONS_FORMAT_V6.', '.MotoContract::LOCATIONS_FORMAT_V7.' hoặc '.MotoContract::LOCATIONS_FORMAT_V8.' mà bản dàn dựng đã duyệt ghim — không lập shot, không gọi model.');
         }
 
         try {
-            $locations = MotoLocationPlanner::compactData((array) $document['data']);
+            $locations = MotoLocationPlanner::read($document, $text['evaluation']['derived']['frame'] ?? null);
         } catch (\InvalidArgumentException $e) {
             throw new RuntimeException('Không đọc được chữ của bộ địa điểm đang dùng: '.$e->getMessage().' — không gọi model.');
         }
@@ -272,7 +272,8 @@ final class MotoShots implements ReleaseBound, ShotWorkflow, StructureChecked
         return [
             'payload' => $built['payload'],
             'source' => ['scenes' => $scenes['token']] + $pins,
-            'context' => $built['context'] + [
+            // Only a set with floor plans has the group; a run of any other set keeps the context it always had.
+            'context' => $built['context'] + (isset($text['selection']['text'][MotoLocationLayout::KEY]) ? [MotoLocationLayout::KEY => $text['selection']['text'][MotoLocationLayout::KEY]] : []) + [
                 'format' => $this->format(),
                 'release' => $this->release,
                 'input_format' => $this->inputsVersion(),
@@ -339,6 +340,10 @@ final class MotoShots implements ReleaseBound, ShotWorkflow, StructureChecked
     public function contextProblem(array $context, string $contract): ?string
     {
         $name = explode('#', $contract)[0];
+
+        if (isset($context[MotoLocationLayout::KEY]) && ! MotoLocationLayout::whole($context[MotoLocationLayout::KEY])) {
+            return 'nhóm mặt bằng 3D ghim trong ngữ cảnh của lượt này không còn nguyên vẹn';
+        }
 
         if (preg_match('/^moto\/MotoShots@4\.0\.\d+$/', $name) === 1) {
             return ($context['format'] ?? null) === MotoContract::SHOTS_FORMAT_V4 && ! array_key_exists('timing', $context) ? null : "ngữ cảnh kiểm không phải ngữ cảnh {$name} của kế hoạch shot ".MotoContract::SHOTS_FORMAT_V4;
@@ -832,7 +837,7 @@ final class MotoShots implements ReleaseBound, ShotWorkflow, StructureChecked
     }
 
     /**
-     * @return array<string, string> the artifact of every chosen background image a shot may take, by background: the images the location step hands on (LocationSourceService::handedImages) whose artifact still belongs to the project — found with one query over all the chosen artifact ids, whatever the number of plates. A set whose plates render on their own hands every choice as before; in a set rendered under the shared reference a plate whose image no longer belongs to the image plan — a variant whose standard image changed or cannot be used — is not among them, so a shot that needs it waits for its background
+     * @return array<string, string> the artifact of every chosen background image a shot may take, by background: the images the location step hands on (LocationSourceService::handedImages) whose artifact still belongs to the project — found with one query over all the chosen artifact ids, whatever the number of plates. A set whose plates render on their own hands every choice whose image is still the one that was chosen; in a set rendered under the shared reference a plate whose image no longer belongs to the image plan — a variant whose standard image changed or cannot be used — is not among them, so a shot that needs it waits for its background
      */
     public function chosenPlates(string $projectId): array
     {

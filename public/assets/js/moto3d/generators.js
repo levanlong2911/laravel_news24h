@@ -1,8 +1,10 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { GENERATOR_TYPES } from './contract.js';
+import { TREAD_TILE_M } from './finishes.js';
+import { arcGeometry, bentPath, coilGeometry, creasedNormals, projectUv, repeatGeometry, rotorGeometry, runs, scaleUv, seam, skinGeometry } from './shapes.js';
 
 /**
- * Parametric mesh generators of `Moto3DModel@1.0.0` (all params in metres, part-local frame). Deterministic, no DOM.
+ * Parametric mesh generators of `Moto3DModel@1.0.0` and `@1.1.0` (all params in metres, part-local frame). Deterministic, no DOM.
  * A generator that cannot be built throws with the reason in Vietnamese: the model builder reports it as the problem
  * `model.mesh_unbuildable` a person reads, and nothing is drawn in its place.
  * Conventions:
@@ -15,6 +17,8 @@ import { GENERATOR_TYPES } from './contract.js';
  * Every surface is oriented outward whatever the winding of the source polygon (the design map is a reflection).
  * - a lathe whose profile stays at one height, or a loft whose sections all stand at one station, is a face, not a solid
  *   (a lamp lens): its mesh carries `userData.flat_face`.
+ * What 1.1.0 adds (shapes.js, extrude.bevel_segments, the material and the marks of a child of an assembly) is named by no
+ * 1.0.0 document, so the meshes of one are the ones of before. Texture coordinates come only with `options.textured`.
  */
 
 export { GENERATOR_TYPES };
@@ -32,7 +36,7 @@ function v3(p) {
  * @param {string} label
  * @return {number}
  */
-function positive(value, label) {
+export function positive(value, label) {
     if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
         throw new Error(`${label} phải là số lớn hơn 0, nhận ${JSON.stringify(value)}`);
     }
@@ -43,7 +47,7 @@ function positive(value, label) {
  * @param {Array<number[]>} points
  * @return {Array<number[]>}
  */
-function withoutClosingDuplicate(points) {
+export function withoutClosingDuplicate(points) {
     if (points.length > 2) {
         const a = points[0];
         const b = points[points.length - 1];
@@ -134,11 +138,12 @@ export function outwardScore(geometry, centreOf) {
 }
 
 /**
- * Merges geometries into one indexed geometry with position + normal.
+ * Merges geometries into one indexed geometry with position + normal, and the texture coordinates when asked.
  * @param {THREE.BufferGeometry[]} geometries
+ * @param {{uv?:boolean}} options uv: keep the texture coordinates (0 where a geometry has none)
  * @return {THREE.BufferGeometry}
  */
-export function mergeGeometries(geometries) {
+export function mergeGeometries(geometries, options = {}) {
     let vertexCount = 0;
     let indexCount = 0;
     for (const geometry of geometries) {
@@ -147,6 +152,7 @@ export function mergeGeometries(geometries) {
     }
     const positions = new Float32Array(vertexCount * 3);
     const normals = new Float32Array(vertexCount * 3);
+    const uvs = options.uv ? new Float32Array(vertexCount * 2) : null;
     const indices = vertexCount > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
     let vertexOffset = 0;
     let indexOffset = 0;
@@ -162,6 +168,11 @@ export function mergeGeometries(geometries) {
             normals[(vertexOffset + i) * 3 + 1] = normal.getY(i);
             normals[(vertexOffset + i) * 3 + 2] = normal.getZ(i);
         }
+        const uv = uvs ? geometry.getAttribute('uv') : null;
+        for (let i = 0; uv && i < uv.count; i++) {
+            uvs[(vertexOffset + i) * 2] = uv.getX(i);
+            uvs[(vertexOffset + i) * 2 + 1] = uv.getY(i);
+        }
         if (geometry.index) {
             for (let i = 0; i < geometry.index.count; i++) indices[indexOffset + i] = geometry.index.getX(i) + vertexOffset;
             indexOffset += geometry.index.count;
@@ -174,6 +185,7 @@ export function mergeGeometries(geometries) {
     const merged = new THREE.BufferGeometry();
     merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    if (uvs) merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     merged.setIndex(new THREE.BufferAttribute(indices, 1));
     merged.computeBoundingBox();
     merged.computeBoundingSphere();
@@ -187,7 +199,7 @@ export function mergeGeometries(geometries) {
  * @param {THREE.Vector3} normal
  * @return {THREE.BufferGeometry}
  */
-function fanCap(centre, ring, normal) {
+export function fanCap(centre, ring, normal) {
     const positions = [centre.x, centre.y, centre.z];
     const normals = [normal.x, normal.y, normal.z];
     for (const p of ring) {
@@ -212,23 +224,29 @@ function fanCap(centre, ring, normal) {
 }
 
 /**
- * @param {{path:Array<number[]>, radius_m:number, radial_segments?:number, closed?:boolean}} params
+ * @param {{path:Array<number[]>, radius_m:number, radial_segments?:number, closed?:boolean, bend_m?:number}} params bend_m: straight runs with rounded corners
+ * @param {{textured?:boolean}} options
  * @return {THREE.BufferGeometry}
  */
-export function tubeGeometry(params) {
+export function tubeGeometry(params, options = {}) {
     const path = params.path || [];
     if (path.length < 2) throw new Error('tube.path cần ít nhất 2 điểm');
     const radius = positive(params.radius_m, 'tube.radius_m');
     const closed = params.closed === true;
-    const points = path.map(v3);
+    const bent = params.bend_m !== undefined && !closed;
+    const points = path.map(v3).filter((point, i, all) => !bent || i === 0 || point.distanceTo(all[i - 1]) > 1e-6);
+    if (points.length < 2) throw new Error('tube.path cần ít nhất 2 điểm khác nhau');
     const curve = points.length === 2 && !closed
         ? new THREE.LineCurve3(points[0], points[1])
-        : new THREE.CatmullRomCurve3(points, closed, 'centripetal');
+        : (bent ? bentPath(points, Math.max(1e-4, params.bend_m)) : new THREE.CatmullRomCurve3(points, closed, 'centripetal'));
     const length = curve.getLength();
     const radial = Math.max(3, Math.min(64, Math.round(params.radial_segments ?? 12)));
-    const tubular = Math.max(points.length === 2 ? 1 : 8, Math.min(400, Math.max(points.length * 12, Math.ceil(length / 0.02))));
+    const straight = points.length === 2 && !closed && options.textured === true; // one run is enough; a 1.0.0 model keeps the mesh it had
+    const tubular = straight ? 1 : Math.max(points.length === 2 ? 1 : 8, Math.min(400, Math.max(points.length * 12, Math.ceil(length / 0.02))));
     const tube = new THREE.TubeGeometry(curve, tubular, radius, radial, closed);
-    if (closed) return mergeGeometries([tube]);
+    const keep = { uv: options.textured === true };
+    if (keep.uv) scaleUv(tube, length, seam(2 * Math.PI * radius));
+    if (closed) return mergeGeometries([tube], keep);
     const position = tube.getAttribute('position');
     const ring = (row) => {
         const list = [];
@@ -237,7 +255,7 @@ export function tubeGeometry(params) {
     };
     const startCap = fanCap(curve.getPointAt(0), ring(0), curve.getTangentAt(0).clone().negate());
     const endCap = fanCap(curve.getPointAt(1), ring(tubular), curve.getTangentAt(1).clone());
-    return mergeGeometries([tube, startCap, endCap]);
+    return mergeGeometries([tube, startCap, endCap], keep);
 }
 
 /**
@@ -245,7 +263,7 @@ export function tubeGeometry(params) {
  * @param {'x'|'y'|'z'} axis
  * @return {THREE.Matrix4}
  */
-function yToAxis(axis) {
+export function yToAxis(axis) {
     if (axis === 'x') return new THREE.Matrix4().makeRotationZ(-Math.PI / 2);
     if (axis === 'z') return new THREE.Matrix4().makeRotationX(Math.PI / 2);
     return new THREE.Matrix4();
@@ -262,18 +280,27 @@ export function isFlatProfile(profile) {
 }
 
 /**
- * @param {{profile:Array<number[]>, axis?:'x'|'y'|'z', segments?:number}} params
+ * @param {{profile:Array<number[]>, axis?:'x'|'y'|'z', segments?:number, arc_deg?:number[], tip?:{length_m:number, width:number}}} params
+ * @param {{textured?:boolean, fit?:boolean}} options fit: the picture covers the profile once across and goes whole times around (the tread)
  * @return {THREE.BufferGeometry}
  */
-export function latheGeometry(params) {
+export function latheGeometry(params, options = {}) {
     const profile = params.profile || [];
     if (profile.length < 2) throw new Error('lathe.profile cần ít nhất 2 điểm');
     for (const point of profile) {
         if (!(point[0] >= 0)) throw new Error('bán kính của lathe.profile không được nhỏ hơn 0');
     }
+    if (params.arc_deg) return arcGeometry(profile, params);
     const segments = Math.max(3, Math.min(128, Math.round(params.segments ?? 32)));
     const lathe = new THREE.LatheGeometry(profile.map((p) => new THREE.Vector2(p[0], p[1])), segments);
-    const geometry = mergeGeometries([lathe]);
+    if (options.textured === true) {
+        const run = runs(profile);
+        const around = 2 * Math.PI * Math.max(...profile.map((point) => point[0]));
+        const u = options.fit ? Math.max(1, Math.round(around / TREAD_TILE_M)) : seam(around);
+        const uv = lathe.getAttribute('uv');
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * u, run[i % profile.length] / (options.fit ? run[run.length - 1] : 1));
+    }
+    const geometry = mergeGeometries([lathe], { uv: options.textured === true });
     if (outwardScore(geometry, (c) => new THREE.Vector3(0, c.y, 0)) < 0) flipGeometry(geometry);
     geometry.applyMatrix4(yToAxis(params.axis || 'y'));
     geometry.computeBoundingBox();
@@ -285,17 +312,21 @@ export function latheGeometry(params) {
  * @param {'xy'|'yz'|'xz'} plane
  * @return {THREE.Matrix4}
  */
-function planeBasis(plane) {
+export function planeBasis(plane) {
     if (plane === 'yz') return new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0));
     if (plane === 'xz') return new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, -1, 0));
     return new THREE.Matrix4();
 }
 
+/** @var {number} radians: faces that meet at less than this shade as one surface when an extrude names bevel_segments */
+const CREASE = 0.62;
+
 /**
- * @param {{shape:Array<number[]>, holes?:Array<Array<number[]>>, depth_m:number, plane?:'xy'|'yz'|'xz', bevel_m?:number}} params
+ * @param {{shape:Array<number[]>, holes?:Array<Array<number[]>>, depth_m:number, plane?:'xy'|'yz'|'xz', bevel_m?:number, bevel_segments?:number}} params
+ * @param {{textured?:boolean}} options
  * @return {THREE.BufferGeometry}
  */
-export function extrudeGeometry(params) {
+export function extrudeGeometry(params, options = {}) {
     const outline = withoutClosingDuplicate(params.shape || []);
     if (outline.length < 3) throw new Error('extrude.shape cần ít nhất 3 điểm khác nhau (điểm cuối trùng điểm đầu không tính)');
     const depth = positive(params.depth_m, 'extrude.depth_m');
@@ -314,10 +345,11 @@ export function extrudeGeometry(params) {
         bevelThickness: bevel,
         bevelSize: bevel,
         bevelOffset: -bevel,
-        bevelSegments: 2,
+        bevelSegments: params.bevel_segments ?? 2,
     });
     extruded.translate(0, 0, -core / 2);
-    const geometry = mergeGeometries([extruded]);
+    const smooth = params.bevel_segments === undefined ? extruded : creasedNormals(extruded, CREASE);
+    const geometry = mergeGeometries([smooth], { uv: options.textured === true });
     geometry.applyMatrix4(planeBasis(params.plane || 'xy'));
     geometry.computeBoundingBox();
     return geometry;
@@ -337,7 +369,7 @@ function loftMapping(axis) {
  * @param {'x'|'y'|'z'} axis
  * @return {THREE.Vector3}
  */
-function axisVector(axis) {
+export function axisVector(axis) {
     if (axis === 'x') return new THREE.Vector3(1, 0, 0);
     if (axis === 'y') return new THREE.Vector3(0, 1, 0);
     return new THREE.Vector3(0, 0, 1);
@@ -592,31 +624,44 @@ export function transformMatrix(transform) {
  * Builds the object of one generator.
  * @param {{type:string, params:object}} generator
  * @param {THREE.Material} material
- * @param {{name?:string}} options
+ * @param {{name?:string, textured?:boolean, materialOf?:function(object): THREE.Material}} options textured: texture coordinates in metres on every mesh; materialOf: the material of a child of an assembly that carries its own (left out: the child takes `material`)
  * @return {THREE.Object3D}
  */
 export function buildGeneratorObject(generator, material, options = {}) {
     if (!generator || typeof generator.type !== 'string') throw new Error('generator thiếu type');
     const params = generator.params || {};
     const name = options.name || generator.type;
+    const textured = options.textured === true;
     let object;
     switch (generator.type) {
         case 'tube':
-            object = new THREE.Mesh(tubeGeometry(params), material);
+            object = new THREE.Mesh(tubeGeometry(params, { textured }), material);
             break;
         case 'lathe':
-            object = new THREE.Mesh(latheGeometry(params), material);
+            object = new THREE.Mesh(latheGeometry(params, { textured, fit: material.userData.finish === 'tread' }), material);
             if (isFlatProfile(params.profile)) object.userData.flat_face = true;
             break;
         case 'extrude':
-            object = new THREE.Mesh(extrudeGeometry(params), material);
+            object = new THREE.Mesh(extrudeGeometry(params, { textured }), material);
             break;
         case 'loft':
-            object = new THREE.Mesh(loftGeometry(params), material);
+            object = new THREE.Mesh(textured ? projectUv(loftGeometry(params)) : loftGeometry(params), material);
             if (isFlatLoft(params)) object.userData.flat_face = true;
             break;
+        case 'skin':
+            object = new THREE.Mesh(skinGeometry(params), material);
+            break;
+        case 'rotor':
+            object = new THREE.Mesh(rotorGeometry(params, { textured }), material);
+            break;
+        case 'coil':
+            object = new THREE.Mesh(coilGeometry(params, { textured }), material);
+            break;
+        case 'repeat':
+            object = new THREE.Mesh(repeatGeometry(params, { textured }), material);
+            break;
         case 'box':
-            object = new THREE.Mesh(boxGeometry(params), material);
+            object = new THREE.Mesh(textured ? projectUv(boxGeometry(params)) : boxGeometry(params), material);
             break;
         case 'wheel': {
             const set = wheelGeometries(params);
@@ -636,7 +681,14 @@ export function buildGeneratorObject(generator, material, options = {}) {
         case 'assembly': {
             object = new THREE.Group();
             (params.children || []).forEach((child, index) => {
-                const childObject = buildGeneratorObject(child.generator, material, { name: `${name}.${index + 1}` });
+                const own = child.material && options.materialOf ? options.materialOf(child.material) : null;
+                const childObject = buildGeneratorObject(child.generator, own || material, { ...options, name: `${name}.${index + 1}` });
+                childObject.traverse((node) => {
+                    if (!node.isMesh) return;
+                    if (own) node.userData.own_material = true;
+                    if (child.lens === true) node.userData.lamp_lens = true;
+                    if (child.still === true) node.userData.still = true;
+                });
                 applyTransform(childObject, child.transform || null);
                 object.add(childObject);
             });
