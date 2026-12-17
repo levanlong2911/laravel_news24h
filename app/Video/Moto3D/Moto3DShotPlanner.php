@@ -363,8 +363,10 @@ final class Moto3DShotPlanner
             return ['ready' => false, 'problems' => [self::problem('planner.sources_not_ready', 'Chưa có binding camera 3D cho '.implode(', ', $w['shot']['native_unbound_camera']).'; giữ target/look-at nguồn, không thay bằng tâm địa điểm.', ['shot_id' => $shotId, 'path' => '/camera'])], 'shot_id' => $shotId, 'project_id' => $projectId, 'rows' => [], 'unplaced' => [], 'seated_at_start' => []];
         }
 
-        if (($w['shot']['native_unresolved_refs'] ?? []) !== []) {
-            return ['ready' => false, 'problems' => [self::problem('planner.role_missing', 'Chưa có profile/converter hình học cho '.implode(', ', $w['shot']['native_unresolved_refs']).'; không thay đạo cụ bằng part thiết kế hoặc báo dựng đầy đủ.', ['shot_id' => $shotId, 'path' => '/appearance'])], 'shot_id' => $shotId, 'project_id' => $projectId, 'rows' => [], 'unplaced' => [], 'seated_at_start' => []];
+        $unresolved = array_filter((array) ($w['shot']['native_unresolved_refs'] ?? []), static fn (string $ref): bool => Moto3DEnvironmentCatalog::builtObject($ref, $w['draft']['document']['environment']) === null);
+
+        if ($unresolved !== []) {
+            return ['ready' => false, 'problems' => [self::problem('planner.role_missing', 'Chưa có profile/converter hình học cho '.implode(', ', $unresolved).'; không thay đạo cụ bằng part thiết kế hoặc báo dựng đầy đủ.', ['shot_id' => $shotId, 'path' => '/appearance'])], 'shot_id' => $shotId, 'project_id' => $projectId, 'rows' => [], 'unplaced' => [], 'seated_at_start' => []];
         }
 
         if (($w['shot']['native_unplaced'] ?? []) !== []) {
@@ -525,7 +527,7 @@ final class Moto3DShotPlanner
                 'behaviors' => Moto3DBehaviorCatalog::sha256(),
                 'props' => Moto3DPropCatalog::sha256(),
                 'tolerances' => Moto3DTolerances::sha256(),
-                'environment' => Moto3DEnvironmentCatalog::releaseFor(is_array($source['location'] ?? null) ? $source['location'] : null)['sha256'],
+                'environment' => $source['layout']['manifest']['catalog_sha256'] ?? Moto3DEnvironmentCatalog::releaseFor(is_array($source['location'] ?? null) ? $source['location'] : null)['sha256'],
             ],
             'rules' => Moto3DPlanningRules::sha256(),
             'policy' => Moto3DRenderPolicy::pin(Moto3DRenderPolicy::mode($context['policy'] ?? null)),
@@ -608,7 +610,7 @@ final class Moto3DShotPlanner
         $timeline = array_values(array_filter((array) ($inputs['timeline'] ?? $inputs['timeline_index'] ?? []), 'is_array'));
         $at = array_search((string) $shot['id'], array_map(static fn (array $row): string => (string) ($row['id'] ?? ''), $timeline), true);
         $location = is_array($source['location'] ?? null) ? $source['location'] : null;
-        $draft = Moto3DShotDraft::build($projectId, $shot, $location, $model, (array) ($source['sources'] ?? []), Moto3DCharacterBody::castForShot($source, Video3DRenderService::ASSET_SET));
+        $draft = Moto3DShotDraft::build($projectId, $shot, $location, $model, (array) ($source['sources'] ?? []), Moto3DCharacterBody::castForShot($source, Video3DRenderService::ASSET_SET), $source['layout'] ?? null);
         $executionDraft = Moto3DExecutionDraft::build($shot, $draft, $model, $inputs);
         $objects = [];
 

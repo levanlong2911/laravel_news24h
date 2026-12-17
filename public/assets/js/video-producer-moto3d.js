@@ -1,7 +1,12 @@
 /**
- * Page glue of the 3D blocks of the screen Tham chiếu 3D: "Mô hình Moto 3D", the whole timeline and "Tham chiếu chuyển động 3D" (one per shot).
+ * Page glue of the 3D blocks of the screen Tham chiếu 3D ("Mô hình Moto 3D", the whole timeline and "Tham chiếu chuyển động 3D", one per
+ * shot) and of the screen Tạo Tài Sản 3D, which is one block.
  * The state of a shot block is drawn in tabs ([data-m3d-tab] panes, [data-m3d-tab-go] buttons): the block keeps the tab shown in its
- * data-tab, so a redraw of its state stays on it.
+ * data-tab, so a redraw of its state stays on it. The viewer tabs of the screen Tạo Tài Sản 3D (data-m3d-tab-attr="data-vtab") set
+ * data-vtab instead, whose "wireframe" draws the open model as its wireframe.
+ * That screen opens its viewer by itself on the revision marked [data-m3d-default], in a bare holder ([data-m3d-bare]: the picture
+ * alone, no head and no controls), and drives it from its own parts: the tools [data-m3da-tool], the revision pick [data-m3da-pick],
+ * the part rows [data-m3da-part]; what belongs to one revision is in groups [data-m3da-rev] that follow the revision open (sync()).
  * A block is an element [data-m3d-block] with the address of its state (data-m3d-url), a holder for that state ([data-m3d-state]) and a
  * holder for its viewer ([data-m3d-stage]). This script loads the state as an HTML part, follows a running export, and mounts the
  * preview of the JS engine. The engine and Three.js are imported only when a viewer is opened, never on page load.
@@ -24,15 +29,17 @@
     /**
      * The record of a block. A block whose state came with the page (data-m3d-loaded before this script read it) counts as read to the
      * end and not yet followed: scan() makes it follow what runs in it once it is shown, without reading it again.
+     * triangles: the triangle count the engine gave for a model hash once it was mounted; opened: the default revision the block
+     * last opened its viewer on by itself.
      * @param {HTMLElement} block
-     * @return {{load: number, bind: number, exporting: Object<string, {at: number, logAt: string}>, stage: ?object, problems: Object<string, Array<object>>, drawn: boolean, away: boolean}}
+     * @return {{load: number, bind: number, exporting: Object<string, {at: number, logAt: string}>, stage: ?object, problems: Object<string, Array<object>>, triangles: Object<string, number>, opened: string, drawn: boolean, away: boolean}}
      */
     function own(block) {
         var given;
 
         if (!owned.has(block)) {
             given = block.hasAttribute('data-m3d-loaded');
-            owned.set(block, { load: 0, bind: 0, exporting: {}, stage: null, problems: {}, drawn: given, away: given });
+            owned.set(block, { load: 0, bind: 0, exporting: {}, stage: null, problems: {}, triangles: {}, opened: '', drawn: given, away: given });
         }
 
         return owned.get(block);
@@ -232,6 +239,8 @@
 
     /**
      * Follows what the state of a block shows as running: the exports of a shot, the export of a GLB, the run of the whole film.
+     * Then it shows what belongs to the model in view (sync()), and opens the viewer once on each revision the state marks as the
+     * default ([data-m3d-show][data-m3d-default]), without scrolling the page to it.
      * @param {HTMLElement} block
      * @return {void}
      */
@@ -239,6 +248,7 @@
         var state = block.querySelector('[data-m3d-state]');
         var mine = own(block);
         var seq = ++mine.bind;
+        var first;
 
         function alive() {
             return seq === mine.bind && block.isConnected;
@@ -314,6 +324,123 @@
         });
 
         gate(block);
+        sync(block);
+
+        first = state.querySelector('[data-m3d-show][data-m3d-default]');
+
+        if (first !== null && targetOf(first).key !== mine.opened) {
+            mine.opened = targetOf(first).key;
+            openStage(block, [targetOf(first)], true);
+        }
+    }
+
+    /**
+     * Shows in the state of a block what belongs to the model its viewer has open, else to its default revision: the groups
+     * [data-m3da-rev] of that model hash, its row [data-m3da-ver], that revision in the pick, the triangle count the engine gave for
+     * it ([data-m3d-stat="polygons"]), and which parts are shown and selected. A block without those parts is left as it is.
+     * @param {HTMLElement} block
+     * @return {void}
+     */
+    function sync(block) {
+        var state = block.querySelector('[data-m3d-state]');
+        var mine = own(block);
+        var stage = mine.stage;
+        var first = state === null ? null : state.querySelector('[data-m3d-show][data-m3d-default]');
+        var key = stage !== null && stage.targets.length === 1 ? stage.targets[0].key : (first === null ? '' : targetOf(first).key);
+        var hidden = {};
+
+        if (state === null) { return; }
+
+        if (stage !== null && stage.bare && stage.players.length > 0) {
+            stage.players[0].listParts().forEach(function (part) { hidden[part.part_id] = part.hidden === true; });
+        }
+
+        state.querySelectorAll('[data-m3da-rev]').forEach(function (group) { group.hidden = group.getAttribute('data-m3da-rev') !== key; });
+        state.querySelectorAll('[data-m3da-ver]').forEach(function (row) { row.classList.toggle('on', row.getAttribute('data-m3da-ver') === key); });
+        state.querySelectorAll('select[data-m3da-pick] option').forEach(function (option) { if (option.getAttribute('data-m3d-key') === key) { option.selected = true; } });
+        state.querySelectorAll('[data-m3d-stat="polygons"]').forEach(function (cell) {
+            cell.textContent = mine.triangles[key] === undefined ? '—' : Number(mine.triangles[key]).toLocaleString('vi-VN');
+        });
+        state.querySelectorAll('[data-m3da-part]').forEach(function (row) {
+            var id = row.getAttribute('data-m3da-part');
+
+            row.querySelector('input').checked = hidden[id] !== true;
+            row.classList.toggle('on', stage !== null && stage.part === id);
+        });
+    }
+
+    /**
+     * Puts the open viewer of a block in the mode its own controls show: the wireframe while the viewer tab "wireframe" is chosen
+     * (data-vtab of the block), and the drag tool that is on ([data-m3da-tool].on). A block without them is left as it is.
+     * @param {HTMLElement} block
+     * @return {void}
+     */
+    function dress(block) {
+        var stage = own(block).stage;
+        var drag = block.querySelector('[data-m3da-tool].on');
+
+        if (stage === null || stage.timeline) { return; }
+
+        stage.players.forEach(function (player) {
+            if (block.hasAttribute('data-vtab')) { player.setWireframe(block.getAttribute('data-vtab') === 'wireframe'); }
+            if (drag !== null) { player.setDrag(drag.getAttribute('data-m3da-tool')); }
+        });
+    }
+
+    /**
+     * A tool of the bare viewer: home and fit place the camera, zoom brings it closer, rotate and pan choose what dragging does and
+     * stay on, full shows the viewport [data-m3da-viewport] on the whole screen or leaves it.
+     * @param {HTMLElement} block
+     * @param {HTMLElement} button
+     * @return {void}
+     */
+    function useTool(block, button) {
+        var name = button.getAttribute('data-m3da-tool');
+        var stage = own(block).stage;
+        var screen = button.closest('[data-m3da-viewport]');
+
+        if (name === 'full') {
+            if (document.fullscreenElement) {
+                document.exitFullscreen().catch(function () { });
+            } else if (screen !== null && typeof screen.requestFullscreen === 'function') {
+                screen.requestFullscreen().catch(function () { notify('Trình duyệt không cho xem toàn màn hình.', false); });
+            }
+
+            return;
+        }
+
+        if (name === 'rotate' || name === 'pan') {
+            block.querySelectorAll('[data-m3da-tool]').forEach(function (other) { other.classList.toggle('on', other === button); });
+            dress(block);
+
+            return;
+        }
+
+        if (stage === null) { return; }
+
+        stage.players.forEach(function (player) {
+            if (name === 'home') { player.home(); }
+            if (name === 'fit') { player.fit(); }
+            if (name === 'zoom') { player.zoom(1.25); }
+        });
+    }
+
+    /**
+     * Selects a part in every picture of the bare viewer and marks its row; a part clicked on the model brings its row into view.
+     * @param {object} stage
+     * @param {?string} id
+     * @param {boolean} reveal
+     * @return {void}
+     */
+    function choosePart(stage, id, reveal) {
+        var row;
+
+        stage.part = id;
+        stage.players.forEach(function (player) { player.selectPart(id); });
+        sync(stage.block);
+
+        row = reveal && id ? stage.block.querySelector('[data-m3da-rev]:not([hidden]) [data-m3da-part="' + CSS.escape(id) + '"]') : null;
+        if (row !== null && row.offsetParent !== null) { row.scrollIntoView({ block: 'nearest' }); }
     }
 
     /**
@@ -367,7 +494,10 @@
         }
 
         own(stage.block).stage = null;
-        if (stage.block.isConnected) { stage.block.dispatchEvent(new CustomEvent('m3d:stage', { bubbles: true, detail: { open: false } })); }
+        if (stage.block.isConnected) {
+            sync(stage.block);
+            stage.block.dispatchEvent(new CustomEvent('m3d:stage', { bubbles: true, detail: { open: false } }));
+        }
     }
 
     /**
@@ -579,15 +709,18 @@
     }
 
     /**
-     * Opens the viewer of a block on one target, or on two side by side, importing the engine on first use.
+     * Opens the viewer of a block on one target, or on two side by side, importing the engine on first use. A bare holder
+     * ([data-m3d-bare]) shows the picture alone: no head, no controls of its own, its status laid over the picture.
      * @param {HTMLElement} block
      * @param {Array<{url: string, key: string, label: string, mode: string}>} targets
+     * @param {boolean} [quiet] true: the page is not scrolled to the viewer (a viewer the block opens by itself)
      * @return {void}
      */
-    function openStage(block, targets) {
+    function openStage(block, targets, quiet) {
         var host = block.querySelector('[data-m3d-stage]');
         var mine = own(block);
         var shot = targets[0].mode === 'shot';
+        var bare = host !== null && host.hasAttribute('data-m3d-bare');
         var stage;
         var head;
         var main;
@@ -601,7 +734,7 @@
             closeStage(stages[0]);
         }
 
-        stage = { block: block, host: host, targets: targets, players: [], observer: !shot, viewButtons: [], cameraButtons: [], scrub: null, readout: null, info: null, side: null };
+        stage = { block: block, host: host, targets: targets, players: [], observer: !shot, viewButtons: [], cameraButtons: [], scrub: null, readout: null, info: null, side: null, bare: bare, part: null };
         mine.stage = stage;
         stages.push(stage);
         block.dispatchEvent(new CustomEvent('m3d:stage', { bubbles: true, detail: { open: true } }));
@@ -621,7 +754,7 @@
 
             return close;
         })());
-        host.appendChild(head);
+        host.appendChild(bare ? stage.status : head);
         main = make('div', 'm3d-stage-main');
         canvases = make('div', 'm3d-canvases' + (shot ? ' shot' : '') + (targets.length > 1 ? ' pair' : ''));
         stage.views = targets.map(function (target) {
@@ -636,10 +769,10 @@
         });
         main.appendChild(canvases);
         stage.side = make('div', 'm3d-side');
-        main.appendChild(stage.side);
+        if (!bare) { main.appendChild(stage.side); }
         host.appendChild(main);
 
-        if (typeof host.scrollIntoView === 'function') { host.scrollIntoView({ block: 'nearest' }); }
+        if (!quiet && typeof host.scrollIntoView === 'function') { host.scrollIntoView({ block: 'nearest' }); }
 
         Promise.all([loadEngine()].concat(targets.map(function (target) { return json(target.url); })))
             .then(function (loaded) {
@@ -663,6 +796,7 @@
                         tolerances: data.tolerances || null,
                         assets: data.assets || null,
                         diagnostic: true,
+                        workbench: bare,
                         onState: index === 0 && shot ? function (event) {
                             if (stage.scrub === null) { return; }
 
@@ -671,6 +805,12 @@
                             stage.readout.textContent = (Math.round(event.t_ms * 10) / 10) + ' ms / ' + event.duration_ms + ' ms · khung ' + (event.frame + 1) + '/' + event.frame_count + (event.playing ? ' · đang phát' : '');
                         } : null,
                         onSelect: function (info) {
+                            if (bare) {
+                                choosePart(stage, info ? info.part_id : null, true);
+
+                                return;
+                            }
+
                             stage.players.forEach(function (player, other) { if (other !== index) { player.selectPart(info ? info.part_id : null); } });
                             showInfo(stage, info);
                         }
@@ -684,8 +824,17 @@
                     return;
                 }
                 stage.players = players;
-                buildControls(stage, shot);
+                if (!bare) { buildControls(stage, shot); }
                 stage.status.textContent = shot ? 'Xem trước dựng từ đúng hàm trạng thái mà bản xuất video dùng.' : '';
+                if (!shot) {
+                    targets.forEach(function (target, index) {
+                        var player = stage.players[index];
+
+                        if (target.key && player && typeof player.meshStats === 'function' && player.valid !== false) { mine.triangles[target.key] = player.meshStats().triangles; }
+                    });
+                    dress(block);
+                }
+                sync(block);
                 targets.forEach(function (target, index) {
                     var player = stage.players[index];
                     var server = loaded[index + 1].problems || [];
@@ -885,7 +1034,7 @@
     }
 
     /**
-     * @param {HTMLElement} button a [data-m3d-show] button of a state
+     * @param {HTMLElement} button a [data-m3d-show] button of a state, or an option of a revision pick with the same attributes
      * @return {{url: string, key: string, label: string, mode: string}}
      */
     function targetOf(button) {
@@ -1002,15 +1151,25 @@
         var pair = target === null ? null : target.closest('[data-m3d-pair-play]');
         var seek = target === null ? null : target.closest('[data-m3d-seek]');
         var tab = target === null ? null : target.closest('[data-m3d-tab-go]');
+        var tool = target === null ? null : target.closest('[data-m3da-tool]');
+        var part = target === null ? null : target.closest('[data-m3da-part] button');
         var block = target === null ? null : target.closest('[data-m3d-block]');
         var left;
         var right;
         var open;
+        var attr;
 
         if (block === null) { return; }
 
         if (tab !== null) {
-            block.setAttribute('data-tab', tab.getAttribute('data-m3d-tab-go'));
+            attr = tab.getAttribute('data-m3d-tab-attr') === 'data-vtab' ? 'data-vtab' : 'data-tab';
+            block.setAttribute(attr, tab.getAttribute('data-m3d-tab-go'));
+            if (attr === 'data-vtab') { dress(block); }
+        } else if (tool !== null) {
+            useTool(block, tool);
+        } else if (part !== null) {
+            open = own(block).stage;
+            if (open !== null && open.bare) { choosePart(open, part.parentNode.getAttribute('data-m3da-part'), false); }
         } else if (show !== null && show.getAttribute('data-m3d-mode') === 'timeline') {
             openTimeline(block, targetOf(show));
         } else if (seek !== null) {
@@ -1039,6 +1198,22 @@
                 played = video.play();
                 if (played && typeof played.catch === 'function') { played.catch(function () { }); }
             });
+        }
+    });
+
+    // The pick of a revision opens the option chosen, which carries the target of its viewer as a [data-m3d-show] button does; the box of
+    // a part row shows or hides that part in the open viewer.
+    document.addEventListener('change', function (event) {
+        var input = event.target instanceof HTMLElement ? event.target : null;
+        var block = input === null ? null : input.closest('[data-m3d-block]');
+        var row = block === null ? null : input.closest('[data-m3da-part]');
+        var option = block !== null && input.matches('select[data-m3da-pick]') ? input.options[input.selectedIndex] : null;
+        var stage = block === null ? null : own(block).stage;
+
+        if (row !== null && stage !== null && stage.bare) {
+            stage.players.forEach(function (player) { player.setPartVisible(row.getAttribute('data-m3da-part'), input.checked); });
+        } else if (option) {
+            openStage(block, [targetOf(option)], true);
         }
     });
 

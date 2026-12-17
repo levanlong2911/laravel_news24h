@@ -224,7 +224,7 @@ final class Video3DShotService
             throw new RuntimeException('Mô hình Moto 3D đang dùng không còn dữ liệu dựng — chưa lập được kế hoạch 3D của '.$shotId.'.');
         }
 
-        $draft = Moto3DShotDraft::build($projectId, (array) $read['shot'], $read['location'], $model, (array) $read['sources'], Moto3DCharacterBody::castForShot($read, Video3DRenderService::ASSET_SET));
+        $draft = Moto3DShotDraft::build($projectId, (array) $read['shot'], $read['location'], $model, (array) $read['sources'], Moto3DCharacterBody::castForShot($read, Video3DRenderService::ASSET_SET), $read['layout'] ?? null);
         $executionDraft = Moto3DExecutionDraft::build((array) $read['shot'], $draft, $model, (array) $read['execution_inputs']);
         $planContext = ['fixed' => $draft['fixed'], 'context' => $draft['context'], 'model' => ['parts' => self::modelIndex((array) $model['manifest'])]];
         $budget = (array) config('video.moto3d.planner.budget', []);

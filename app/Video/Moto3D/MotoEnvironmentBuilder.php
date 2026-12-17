@@ -56,7 +56,7 @@ final class MotoEnvironmentBuilder
     /** @var list<string> what makes a camera the one it is; the rest of a camera row is read from these */
     private const CAMERA_KEYS = ['background_id', 'position', 'target', 'up', 'vfov_deg', 'frame', 'crop', 'action', 'horizon', 'landmarks', 'lighting_id'];
 
-    /** @var list<string> what a plan or a Studio revision keeps of the pin its environment was taken from (environment.pin of Moto3DShotPlan-1.2.0); the state of the background is in the block itself */
+    /** @var list<string> what a plan or a Studio revision keeps of the pin its environment was taken from (environment.pin of Moto3DShotPlan-1.7.0); the state of the background is in the block itself */
     private const PLAN_PIN = ['location', 'environment_id', 'revision', 'manifest_sha256', 'camera_sha256', 'group_sha256'];
 
     /** @var array{camera_m: float, turn_deg: float, vfov_deg: float} how little two cameras of one place may differ before their plates are the same picture */

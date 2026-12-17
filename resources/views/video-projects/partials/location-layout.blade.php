@@ -1,4 +1,5 @@
-{{-- Where the 3D floor plans of a Phase 5 set stand, with the two actions on them. Takes $id, $layout (LocationEnvironmentService::panel()) and $set (stage_id, revision,
+{{-- Where the 3D floor plans of a Phase 5 set stand, with the two actions on them: on the Locations screen and on the tab
+     "Môi trường" of "Tạo Tài Sản 3D". Takes $id, $layout (LocationEnvironmentService::panel()) and $set (stage_id, revision,
      content_hash, prompts_hash, version, in_use, usable). --}}
 @php
     $environmentOn = (bool) config('video.moto3d.enabled');
@@ -38,7 +39,11 @@
                         </td>
                         <td>
                             @foreach($place['backgrounds'] as $background)
-                                {{ $background['id'] }}
+                                @if($environmentOn)
+                                    <a href="{{ route('video-projects.3d-assets', ['id' => $id, 'tab' => 'environment', 'stage' => $set['stage_id'], 'bg' => $background['id']]) }}">{{ $background['id'] }}</a>
+                                @else
+                                    {{ $background['id'] }}
+                                @endif
                                 {{ $background['name'] }}@if(! $loop->last)<br>@endif
                             @endforeach
                         </td>

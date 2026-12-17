@@ -52,11 +52,13 @@ final class Moto3DFilmShotSource
      *
      * @param  array<string, mixed>  $shot  a shot of the handoff with a typed camera
      * @param  list<array<string, mixed>>  $assets  the real resources PHP resolved for the shot
+     * @param  list<array{code: string, ref: string, state: string, message: string}>  $requirements  the requirements of the shot: an object of the set whose geometry is ready stands in the floor plan the shot pinned
      * @return list<array{ref: string, kind: ?string, roles: list<string>, needs: list<string>, by: list<string>, source: string, node: ?string, state: string, sha256: ?string, message: string}>
      */
-    public static function cameraBindings(array $shot, array $assets): array
+    public static function cameraBindings(array $shot, array $assets, array $requirements = []): array
     {
         $bySemantic = [];
+        $built = array_column(array_filter($requirements, static fn (array $row): bool => $row['code'] === 'geometry_profile' && $row['state'] === 'ready'), 'message', 'ref');
 
         foreach ($assets as $asset) {
             $bySemantic[(string) $asset['kind']][(string) $asset['semantic_ref']] = $asset;
@@ -76,6 +78,7 @@ final class Moto3DFilmShotSource
                 $kind === 'part' => ['source' => 'model_part', 'node' => $node['node'] ?? null, 'state' => $node === null ? 'missing' : 'ready', 'sha256' => $node['sha256'] ?? null, 'message' => $node === null ? "Camera gắn vào {$ref} ({$needs}) nhưng part này không có node trong Mô hình Moto 3D đang dùng." : "{$ref} đọc từ node {$node['node']} của Mô hình Moto 3D."],
                 $kind === 'character' => ['source' => 'character_rig', 'node' => in_array('rig_transform', (array) $binding['needs'], true) ? 'head' : 'chest', 'state' => 'ready', 'sha256' => null, 'message' => in_array('rig_transform', (array) $binding['needs'], true) ? "{$ref}: điểm nhìn lấy từ khung đầu của người nộm, không lấy gốc dưới chân." : "{$ref} đọc từ người nộm của shot."],
                 $kind === 'location' => ['source' => 'environment', 'node' => substr($ref, 9), 'state' => is_array($place) ? 'ready' : 'missing', 'sha256' => is_array($place) ? CanonicalJson::hash($place) : null, 'message' => is_array($place) ? "{$ref} là hệ trục của bối cảnh dựng từ địa điểm của shot." : "Camera đo trong {$ref} nhưng shot không có dữ liệu địa điểm để dựng hệ trục."],
+                isset($built[$ref]) => ['source' => 'environment', 'node' => substr($ref, (int) strpos($ref, '/') + 1), 'state' => 'ready', 'sha256' => $shot['environment']['uses'][0]['environment']['manifest_sha256'] ?? null, 'message' => $built[$ref]],
                 in_array($kind, ['prop', 'object'], true) => ['source' => 'none', 'node' => null, 'state' => 'missing', 'sha256' => null, 'message' => "Camera gắn vào {$ref} ({$needs}) nhưng {$ref} chưa có profile hoặc converter hình học — không thay bằng part, tâm xe hay tâm địa điểm."],
                 default => ['source' => 'none', 'node' => null, 'state' => 'missing', 'sha256' => null, 'message' => "Camera gắn vào {$ref} ({$needs}) nhưng chưa có điểm, vùng hình học hoặc binding tọa độ — không thay bằng tâm xe hay tâm địa điểm."],
             };
@@ -142,7 +145,7 @@ final class Moto3DFilmShotSource
                 'actions' => array_values(array_map(static fn (array $action): array => array_intersect_key($action, array_flip(['action_id', 'operation', 'phase', 'execution', 'execution_gap'])), $shot['actions'])),
                 'operations' => array_values(array_filter((array) ($plan['execution_catalog']['operations'] ?? []), static fn (array $operation): bool => in_array($operation['id'] ?? null, $operations, true))),
             ],
-            ...($typed ? ['camera_bindings' => self::cameraBindings($shot, $assets)] : []),
+            ...($typed ? ['camera_bindings' => self::cameraBindings($shot, $assets, $requirements)] : []),
             'assets' => array_values($assets),
             'capabilities' => ['level' => self::level($requirements), 'requirements' => array_values($requirements)],
             'pins' => $fingerprints + ['sources' => $plan['sources'], 'versions' => $plan['versions'] ?? null, 'execution_gaps' =>array_values(array_filter((array) $plan['execution_gaps'], static fn (array $row): bool => in_array($row['source_action_id'], $ids, true)))]

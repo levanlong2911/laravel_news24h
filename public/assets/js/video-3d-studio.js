@@ -7,6 +7,7 @@
 import { interactionEditor, editInteraction, addInteractionItem } from './moto3d/studio-interaction-editor.js';
 import { motionForAspect } from './moto3d/camera-shots.js';
 import { studioEffects } from './moto3d/studio-effects-policy.js';
+import { kitOf, projectKit } from './moto3d/studio-scenes.js';
 const root = document.getElementById('m3d-studio');
 if (root) {
     const base = root.dataset.studioUrl;
@@ -114,6 +115,9 @@ if (root) {
 
     const cat = () => state.catalogs;
     const kits = () => cat().studio.kits;
+    const places = () => state.project_environments.items;
+    /** What a scene plays in; a choice that is no longer the approved one has no marks and no things to pick until it is chosen again. */
+    const setOf = (scene) => kitOf(scene, cat().studio, { environments: places() }) || { gone: true, label: '', marks: {}, components: [], place: { supports: [] } };
     const profile = () => cat().camera.subject_profiles.motorcycle;
     const presetOf = (id) => cat().camera.presets.find((p) => p.id === id);
 
@@ -186,7 +190,7 @@ if (root) {
             <select data-mat="${i}" data-key="material_id">${materials.map(([id, x]) => option(id, x.label, m.material_id)).join('')}</select>
             <label>Màu riêng<input type="color" data-mat="${i}" data-key="color" value="${esc(m.color || cat().studio.materials[m.material_id].color)}"></label>
             <button type="button" class="vp-btn sm" data-act="mat-remove" data-i="${i}">Xóa</button></div>`).join('');
-        return `<div class="st-sub"><b>Gán vật liệu</b> <span class="m3d-line dim">Part không được gán dùng bảng mặc định theo loại part (ghi là giả định khi lưu).</span>${rows}
+        return `<div class="st-sub"><b>Gán vật liệu</b> <span class="m3d-line dim">Part không được gán giữ vật liệu của mô hình lấy từ thiết kế; mô hình dựng theo mẫu cũ dùng bảng mặc định theo loại part (ghi là giả định khi lưu). Gán cho một part chỉ đổi vật liệu chính của nó, chi tiết nhỏ giữ nguyên.</span>${rows}
             <button type="button" class="vp-btn sm" data-act="mat-add">+ Gán vật liệu</button></div>`;
     }
 
@@ -200,10 +204,13 @@ if (root) {
     }
 
     function drawScene(scene, i, count) {
-        const kit = kits()[scene.kit] || {};
+        const kit = setOf(scene);
         const marks = Object.keys(kit.marks || {});
-        const kitOptions = Object.entries(kits()).map(([id, k]) => option(id, k.label, scene.kit)).join('');
-        const lights = Object.entries(cat().studio.light_sets).map(([id, l]) => option(id, l.label + (l.kits.includes(scene.kit) ? '' : ' (không hợp bối cảnh)'), scene.light_set || kit.default_lights, !l.kits.includes(scene.kit))).join('');
+        const source = scene.environment ? `place:${scene.environment.background}` : scene.kit;
+        const own = Object.entries(places()).map(([id, p]) => option(`place:${id}`, `${p.label} · bản dựng rev ${p.pin.revision}`, kit.gone ? '' : source)).join('');
+        const kitOptions = `${kit.gone ? option('', `${scene.environment.background} — bản đã chọn không còn dùng, chọn lại`, '', true) : ''}<optgroup label="Bối cảnh mẫu">${Object.entries(kits()).map(([id, k]) => option(id, k.label, source)).join('')}</optgroup>`
+            + `<optgroup label="Bối cảnh dự án">${own || option('', state.project_environments.problem || 'chưa có mặt bằng được duyệt', '-', true)}</optgroup>`;
+        const lights = scene.environment ? option('', 'Theo ảnh nền của dự án', '') : Object.entries(cat().studio.light_sets).map(([id, l]) => option(id, l.label + (l.kits.includes(scene.kit) ? '' : ' (không hợp bối cảnh)'), scene.light_set || kit.default_lights, !l.kits.includes(scene.kit))).join('');
         const v = scene.vehicle || { present: false };
         const motion = v.motion || null;
         let html = `<div class="st-card" id="st-scene-${i}"><h4><input type="text" data-scene="${i}" data-key="label" value="${esc(scene.label)}" size="28"> <span class="m3d-line dim">${esc(scene.id)}</span>
@@ -214,9 +221,9 @@ if (root) {
             <button type="button" class="vp-btn sm" data-act="del" data-i="${i}" ${count === 1 ? 'disabled' : ''}>Xóa</button></h4>
             <div class="st-row"><label>Thời lượng (giây)<input type="number" step="0.1" min="1" max="60" data-scene="${i}" data-key="duration_s" value="${seconds(scene.duration_ms)}"></label>
             <label>Bối cảnh<select data-scene="${i}" data-key="kit">${kitOptions}</select></label>
-            <label>Ánh sáng<select data-scene="${i}" data-key="light_set">${lights}</select></label>
+            <label>Ánh sáng<select data-scene="${i}" data-key="light_set"${scene.environment ? ' disabled' : ''}>${lights}</select></label>
             <span class="m3d-line dim">${esc(kit.level || '')}</span></div>`;
-        html += `<div class="st-row"><label>Tỉ lệ mặt bằng bối cảnh (0,8–2)<input type="number" step="0.1" min="0.8" max="2" data-scene="${i}" data-key="kit_scale" value="${scene.kit_scale || 1}"></label></div>`;
+        if (!scene.environment) html += `<div class="st-row"><label>Tỉ lệ mặt bằng bối cảnh (0,8–2)<input type="number" step="0.1" min="0.8" max="2" data-scene="${i}" data-key="kit_scale" value="${scene.kit_scale || 1}"></label></div>`;
         html += `<div class="st-sub"><b>Xe</b><div class="st-row">
             <label><span>Có xe</span><input type="checkbox" data-scene="${i}" data-key="vehicle.present" ${v.present ? 'checked' : ''}></label>
             <label>Chuyển động<select data-scene="${i}" data-key="vehicle.mode"${v.present ? '' : ' disabled'}>${option('rest', 'Đứng yên', motion ? 'route' : 'rest')}${option('route', 'Chạy theo đường', motion ? 'route' : 'rest')}</select></label>`;
@@ -243,10 +250,12 @@ if (root) {
         return `${select}<label>x (m)<input type="number" step="0.1" data-coord="${where}:${key}:0" value="${p[0]}"></label><label>z (m)<input type="number" step="0.1" data-coord="${where}:${key}:1" value="${p[1]}"></label>`;
     }
 
+    /** @return {string[]} the component types the template of a set can build */
+    const supportsOf = (kit) => (kit.place || (cat().environment.templates || []).find((t) => t.template_id === kit.template_id) || { supports: [] }).supports;
+
     /** Objects of the scene placed on the set: components of the environment catalogue the template of the kit supports. */
     function drawProps(scene, i, kit) {
-        const template = (cat().environment.templates || []).find((t) => t.template_id === kit.template_id) || { supports: [] };
-        const types = template.supports.filter((t) => !['floor', 'wall', 'door', 'window'].includes(t));
+        const types = supportsOf(kit).filter((t) => !['floor', 'wall', 'door', 'window'].includes(t));
         const rows = (scene.props || []).map((p, k) => `<div class="st-row">${esc(p.id)}
             <select data-prop="${i}:${k}" data-key="type">${types.map((t) => option(t, t, p.type)).join('')}</select>
             <label>x<input type="number" step="0.1" data-prop="${i}:${k}" data-key="x" value="${p.position[0]}"></label>
@@ -257,7 +266,7 @@ if (root) {
             <label>Cao<input type="number" step="0.05" data-prop="${i}:${k}" data-key="sy" value="${p.size[1]}"></label>
             <label>Rộng<input type="number" step="0.05" data-prop="${i}:${k}" data-key="sz" value="${p.size[2]}"></label>
             <button type="button" class="vp-btn sm" data-act="prop-del" data-i="${i}" data-k="${k}">Xóa</button></div>`).join('');
-        return `<div class="st-sub"><b>Đạo cụ của cảnh</b> <span class="m3d-line dim">vật của thư viện bối cảnh mà mẫu ${esc(kit.template_id)} cho phép; được kiểm tra va chạm và che khuất như vật của bối cảnh</span>${rows}
+        return `<div class="st-sub"><b>Đạo cụ của cảnh</b> <span class="m3d-line dim">vật của thư viện bối cảnh mà mẫu ${esc(kit.template_id || '')} cho phép; được kiểm tra va chạm và che khuất như vật của bối cảnh</span>${rows}
             <button type="button" class="vp-btn sm" data-act="prop-add" data-i="${i}" ${types.length ? '' : 'disabled'}>+ Đạo cụ</button></div>`;
     }
 
@@ -301,7 +310,7 @@ if (root) {
         const aspect = output.width / output.height;
         const effective = { ...p, motion: motionForAspect(p, aspect) };
         const aims = [['subject', 'Toàn chủ thể'], ['all', 'Xe và nhân vật'], ...profile().focus.map((f) => [f.id, `Điểm nhấn: ${f.label}`]), ...(scene.characters || []).map((x) => [`character:${x.id}`, `Nhân vật ${x.id}`]),
-            ...[...(kits()[scene.kit].components || []), ...(scene.props || [])].filter((x) => !['floor', 'wall'].includes(x.type)).map((x) => [`object:${x.id}`, `Vật thể ${x.id} · ${x.type}`])];
+            ...[...(setOf(scene).components || []), ...(scene.props || [])].filter((x) => !['floor', 'wall'].includes(x.type)).map((x) => [`object:${x.id}`, `Vật thể ${x.id} · ${x.type}`])];
         if (c.aim && !aims.some(([id]) => id === c.aim)) aims.push([c.aim, `Chủ thể không còn tồn tại: ${c.aim} — chọn lại`]);
         const sizes = p.sizes.map((s) => option(s, cat().camera.shot_sizes[s].label, c.size || p.default_size)).join('');
         const tempos = Object.entries(cat().camera.tempos).map(([id, t]) => option(id, t.label, c.tempo || 'standard')).join('');
@@ -416,9 +425,9 @@ if (root) {
             const scene = d.scenes[Number(el.dataset.scene)];
             const key = el.dataset.key;
             if (key === 'duration_s') scene.duration_ms = Math.round(Number(value) * 1000);
-            else if (key === 'kit') { scene.kit = value; scene.light_set = null; scene.vehicle = { present: (scene.vehicle || {}).present ?? true, mark: 'center' }; (scene.characters || []).forEach((p) => { p.mark = Object.keys(kits()[value].marks)[0]; }); }
+            else if (key === 'kit') chooseSet(scene, value);
             else if (key === 'light_set') scene.light_set = value;
-            else if (key === 'vehicle.mode') { const m = kits()[scene.kit].marks; const a = m.start || [0, 0, -8]; const b = m.stop || [0, 0, 8]; scene.vehicle = value === 'route' ? { present: true, motion: { path: [[a[0], a[2]], [b[0], b[2]]], speed_mps: 8 } } : { present: true, mark: 'center' }; }
+            else if (key === 'vehicle.mode') { const m = setOf(scene).marks; const a = m.start || [0, 0, -8]; const b = m.stop || [0, 0, 8]; scene.vehicle = value === 'route' ? { present: true, motion: { path: [[a[0], a[2]], [b[0], b[2]]], speed_mps: 8 } } : { present: true, mark: 'center' }; }
             else if (key === 'camera.preset') {
                 if (value.startsWith('custom:')) { const saved = state.presets.find((p) => `custom:${p.id}` === value); scene.camera = { aim: (scene.camera || {}).aim, custom: saved ? saved.settings : null }; }
                 else scene.camera = { preset: value, aim: (scene.camera || {}).aim };
@@ -442,10 +451,28 @@ if (root) {
         draw();
     }
 
+    /**
+     * The scene plays in another set: a kit of the studio, or a background of the project by the build approved now. What was
+     * placed by the metres of the set before is put back on a mark of the new one.
+     */
+    function chooseSet(scene, value) {
+        const place = value.startsWith('place:') ? places()[value.slice(6)] : null;
+        const metres = Boolean(place || scene.environment);
+        delete scene.environment;
+        if (place) {
+            scene.environment = { background: value.slice(6), environment_id: place.pin.environment_id, manifest_sha256: place.pin.manifest_sha256 };
+            delete scene.kit_scale;
+        } else scene.kit = value;
+        const kit = place ? projectKit(place) : kits()[value];
+        scene.light_set = null;
+        scene.vehicle = { present: (scene.vehicle || {}).present ?? true, mark: 'center', ...(kit.heading_deg ? { heading_deg: kit.heading_deg } : {}) };
+        (scene.characters || []).forEach((p) => { p.mark = Object.keys(kit.marks)[0]; if (metres) delete p.position; });
+    }
+
 /** The fields of places, coordinates, route points, props and camera parameters; true when the change was one of them. */
     function handlePlace(el, d, value) {
         const num = (v) => (v === "" ? undefined : Number(v));
-        const markAt = (scene, mark) => { const p = kits()[scene.kit].marks[mark] || [0, 0, 0]; const s = scene.kit_scale || 1; return [p[0] * s, p[2] * s]; };
+        const markAt = (scene, mark) => { const p = setOf(scene).marks[mark] || [0, 0, 0]; const s = scene.kit_scale || 1; return [p[0] * s, p[2] * s]; };
         const holder = (where, key) => {
             const [i, k] = where.split(":").map(Number);
             const scene = d.scenes[i];
@@ -502,7 +529,7 @@ if (root) {
 
     function defaultTarget(kind, scene) {
         const def = cat().studio.actions[kind] || {};
-        if (def.target === 'mark') return Object.keys(kits()[scene.kit].marks)[0];
+        if (def.target === 'mark') return Object.keys(setOf(scene).marks)[0];
         if (def.target === 'subject') return 'vehicle';
         return undefined;
     }
@@ -538,11 +565,11 @@ if (root) {
             else if (act === 'del') d.scenes.splice(i, 1);
             else if (act === 'up') [d.scenes[i - 1], d.scenes[i]] = [d.scenes[i], d.scenes[i - 1]];
             else if (act === 'down') [d.scenes[i + 1], d.scenes[i]] = [d.scenes[i], d.scenes[i + 1]];
-            else if (act === 'person-add') { const scene = d.scenes[i]; scene.characters = scene.characters || []; scene.characters.push({ id: nextId(scene.characters, 'CH'), mark: Object.keys(kits()[scene.kit].marks).pop(), heading_deg: 0 }); }
+            else if (act === 'person-add') { const scene = d.scenes[i]; scene.characters = scene.characters || []; scene.characters.push({ id: nextId(scene.characters, 'CH'), mark: Object.keys(setOf(scene).marks).pop(), heading_deg: 0 }); }
             else if (act === 'person-del') { const scene = d.scenes[i]; const gone = scene.characters.splice(Number(el.dataset.k), 1)[0]; scene.actions = (scene.actions || []).filter((a) => a.actor !== gone.id); scene.interactions = (scene.interactions || []).filter((a) => a.actor !== gone.id); }
             else if (act === 'action-add') { const scene = d.scenes[i]; scene.actions = scene.actions || []; const end = Math.max(0, ...[...scene.actions, ...(scene.interactions || [])].map((a) => a.end_ms)); scene.actions.push({ actor: scene.characters[0].id, kind: 'observe', target: 'vehicle', start_ms: Math.min(end, scene.duration_ms - 1000), end_ms: Math.min(end + 2000, scene.duration_ms) }); }
             else if (act === 'action-del') d.scenes[i].actions.splice(Number(el.dataset.k), 1);
-else if (act === "prop-add") { const scene = d.scenes[i]; scene.props = scene.props || []; const template = (cat().environment.templates || []).find((t) => t.template_id === kits()[scene.kit].template_id); const type = template.supports.find((x) => ["table", "tool", "shelf", "obstacle", "machine", "lamp"].includes(x)); scene.props.push({ id: nextId(scene.props, "OP"), type, position: [1.5, 0, -1.5], size: [0.8, 0.8, 0.6], heading_deg: 0, params: {} }); }
+else if (act === "prop-add") { const scene = d.scenes[i]; scene.props = scene.props || []; const kit = setOf(scene); const type = supportsOf(kit).find((x) => ["table", "tool", "shelf", "obstacle", "machine", "lamp"].includes(x)); const [x, , z] = scene.environment && kit.marks.center ? kit.marks.center : [0, 0, 0]; scene.props.push({ id: nextId(scene.props, "OP"), type, position: [x + 1.5, 0, z - 1.5], size: [0.8, 0.8, 0.6], heading_deg: 0, params: {} }); }
             else if (act === "prop-del") d.scenes[i].props.splice(Number(el.dataset.k), 1);
             else if (act === "path-add") { const path = d.scenes[i].vehicle.motion.path; const a = path[path.length - 2]; const b = path[path.length - 1]; path.push([b[0] + (b[0] - a[0]), b[1] + (b[1] - a[1])]); }
             else if (act === "path-del") d.scenes[i].vehicle.motion.path.splice(Number(el.dataset.k), 1);

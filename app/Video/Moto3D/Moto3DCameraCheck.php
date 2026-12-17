@@ -194,11 +194,18 @@ final class Moto3DCameraCheck
 
     /**
      * @param  array<string, mixed>  $plan
-     * @return list<array<string, mixed>> camera.plan_missing when the plan is of Moto3DShotPlan@1.1.0 and carries no compiled camera: such a plan is a draft, never one to store, approve, preview or export
+     * @return list<array<string, mixed>> camera.plan_missing when the plan has a typed camera (Moto3DShotPlan@1.1.0, or @1.7.0 with camera.plan) and carries no compiled one: such a plan is a draft, never one to store, approve, preview or export
      */
     public static function cameraPlanMissing(array $plan): array
     {
-        if (($plan['schema_version'] ?? null) !== Moto3DShotDraft::SCHEMA_VERSION_CAMERA || self::cameraPlan($plan) !== null) {
+        $typed = match ($plan['schema_version'] ?? null) {
+            Moto3DShotDraft::SCHEMA_VERSION_CAMERA => true,
+            // The plan of a floor plan carries camera.plan only for a typed camera, so the key itself says which camera it has.
+            Moto3DShotDraft::SCHEMA_VERSION_LAYOUT => array_key_exists('plan', (array) ($plan['camera'] ?? [])),
+            default => false,
+        };
+
+        if (! $typed || self::cameraPlan($plan) !== null) {
             return [];
         }
 

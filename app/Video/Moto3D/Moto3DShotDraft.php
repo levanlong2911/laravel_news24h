@@ -44,6 +44,11 @@ final class Moto3DShotDraft
 
     public const SCHEMA_FILE_CAMERA = 'resources/ai/moto/3d/Moto3DShotPlan-1.1.0.schema.json';
 
+    /** @var string the schema version of the plan of a shot played in a floor plan of moto-locations-v7: the plan of 1.1.0 whose environment is the view of the environment the shot plan pinned (MotoEnvironmentBuilder::view()), named by environment.pin */
+    public const SCHEMA_VERSION_LAYOUT = '1.7.0';
+
+    public const SCHEMA_FILE_LAYOUT = 'resources/ai/moto/3d/Moto3DShotPlan-1.7.0.schema.json';
+
     public const DRAFT_VERSION = 'moto-3d-shot-draft-v1';
 
     public const FPS = 24;
@@ -85,9 +90,10 @@ final class Moto3DShotDraft
      * @param  array{id: string, sha256: string, manifest: array<string, mixed>}  $model  the 3D model in use
      * @param  array<string, mixed>  $sources  the sources block of the plan
      * @param  list<array<string, mixed>>  $cast  Moto3DCharacterBody::cast() of the persons of the shot: each person's body and height read from the approved script; a body or a height the description does not state is an assumption of the plan, and context.bodies gives all of them. Empty: nothing is read and the plan assumes nothing of the persons (the draft of before)
+     * @param  ?array{pin: array<string, mixed>, background: ?string, manifest: array<string, mixed>, assumptions: list<string>}  $layout  the floor plan the shot pinned (MotoLocationLayout::ofShot()); null builds the set from the place, as a shot planned before the floor plans does
      * @return array{document: array<string, mixed>, fixed: array{values: array<string, mixed>, items: list<array{list: string, key: string, value: array<string, mixed>, fields: ?list<string>}>}, fill: list<string>, gaps: list<string>, context: array<string, mixed>}
      */
-    public static function build(string $projectId, array $shot, ?array $location, array $model, array $sources, array $cast = []): array
+    public static function build(string $projectId, array $shot, ?array $location, array $model, array $sources, array $cast = [], ?array $layout = null): array
     {
         $shot = Moto3DFilmShotAdapter::shot($shot, $model);
 
@@ -110,7 +116,7 @@ final class Moto3DShotDraft
             $duration = 1;
         }
 
-        $set = Moto3DEnvironmentCatalog::instance($location, is_string($shot['environment']['background'] ?? null) && preg_match('/^BG[0-9]{2,3}$/', $shot['environment']['background']) === 1 ? $shot['environment']['background'] : null);
+        $set = $layout !== null ? Moto3DEnvironmentCatalog::layoutInstance($layout) : Moto3DEnvironmentCatalog::instance($location, is_string($shot['environment']['background'] ?? null) && preg_match('/^BG[0-9]{2,3}$/', $shot['environment']['background']) === 1 ? $shot['environment']['background'] : null);
         $environment = $set['environment'];
         $envFixed = $set['fixed'];
         $gaps = [...$gaps, ...$set['gaps']];
@@ -150,7 +156,11 @@ final class Moto3DShotDraft
 
         $document = [
             'format' => self::FORMAT,
-            'schema_version' => $typedCamera ? self::SCHEMA_VERSION_CAMERA : self::SCHEMA_VERSION,
+            'schema_version' => match (true) {
+                $layout !== null => self::SCHEMA_VERSION_LAYOUT,
+                $typedCamera => self::SCHEMA_VERSION_CAMERA,
+                default => self::SCHEMA_VERSION,
+            },
             'project_id' => $projectId,
             'shot_id' => $shotId,
             'revision' => 1,
@@ -186,7 +196,7 @@ final class Moto3DShotDraft
             }
 
             if ($opens['engine'] === null) {
-                $document['assumptions'][] = ['path' => 'initial_state.operating.engine', 'basis' => 'Renderer default off for an undeclared engine state. The source state remains unknown; this value is not evidence that the engine is off.'];
+                $document['assumptions'][] = ['path' => 'initial_state.operating.engine', 'value' => 'off', 'basis' => 'Renderer default off for an undeclared engine state. The source state remains unknown; this value is not evidence that the engine is off.'];
             }
         }
 
@@ -295,7 +305,11 @@ final class Moto3DShotDraft
     {
         $version = is_object($document) ? ($document->schema_version ?? null) : (is_array($document) ? ($document['schema_version'] ?? null) : null);
 
-        return $version === self::SCHEMA_VERSION_CAMERA ? self::SCHEMA_FILE_CAMERA : self::SCHEMA_FILE;
+        return match ($version) {
+            self::SCHEMA_VERSION_LAYOUT => self::SCHEMA_FILE_LAYOUT,
+            self::SCHEMA_VERSION_CAMERA => self::SCHEMA_FILE_CAMERA,
+            default => self::SCHEMA_FILE,
+        };
     }
 
     /** @return string the hash of a plan, without what the server writes into it */

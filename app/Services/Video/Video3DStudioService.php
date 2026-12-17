@@ -9,6 +9,7 @@ use App\Models\Video3DStudioPreset;
 use App\Models\Video3DStudioRender;
 use App\Models\Video3DStudioRevision;
 use App\Repositories\Eloquent\Video3DModelRepository;
+use App\Services\Video\Location\LocationEnvironmentService;
 use App\Video\Moto3D\Moto3DAssetCatalog;
 use App\Video\Moto3D\Moto3DBehaviorCatalog;
 use App\Video\Moto3D\Moto3DEnvironmentCatalog;
@@ -17,6 +18,8 @@ use App\Video\Moto3D\Moto3DModelDraft;
 use App\Video\Moto3D\Moto3DProceduralModelBuilder;
 use App\Video\Moto3D\Moto3DProcessLauncher;
 use App\Video\Moto3D\Moto3DPropCatalog;
+use App\Video\Moto3D\Moto3DShotDraft;
+use App\Video\Moto3D\Moto3DStructure;
 use App\Video\Moto3D\Moto3DStudioInteractions;
 use App\Video\Moto3D\Moto3DTolerances;
 use Illuminate\Support\Facades\DB;
@@ -39,6 +42,11 @@ use Throwable;
  * same revision, output and scope returns the render that is queued, running or done instead of starting a second; a
  * failed or cancelled one may be tried again as the next attempt. PHP checks ids, formats and the contract of the
  * catalogs; what a scene means is checked by the compiler and the engine.
+ *
+ * A scene plays in a kit of the studio catalog, or in an approved environment of the project (scene.environment: the
+ * background with the id and hash of the build it was chosen from). A choice that is no longer the approved one is refused
+ * with the scene named, never replaced by a kit; a revision freezes the environments it was compiled with, and every
+ * output of it is made from those.
  */
 final class Video3DStudioService
 {
@@ -66,6 +74,7 @@ final class Video3DStudioService
         private readonly Video3DSourceService $sources,
         private readonly Moto3DExportRunner $runner,
         private readonly Moto3DProcessLauncher $launcher,
+        private readonly LocationEnvironmentService $environments,
     ) {}
 
     /**
@@ -88,6 +97,16 @@ final class Video3DStudioService
                 'environment_catalog' => self::environmentHash(),
             ],
         ];
+    }
+
+    /** @return array{items: array<string, array<string, mixed>>, problem: ?string} the approved environments of the project a scene may play in, by background (LocationEnvironmentService::inUse()), or why there are none */
+    public function projectEnvironments(string $projectId): array
+    {
+        try {
+            return ['items' => $this->environments->inUse($projectId), 'problem' => null];
+        } catch (RuntimeException $e) {
+            return ['items' => [], 'problem' => $e->getMessage()];
+        }
     }
 
     /** @return list<Video3DStudio> the builds of a project, the last edited first */
@@ -159,25 +178,30 @@ final class Video3DStudioService
             throw new RuntimeException('Bản dựng đã được sửa ở nơi khác sau khi trang này mở — tải lại trước khi lưu phiên bản.', self::CONFLICT);
         }
         $model = $this->model($projectId);
-        $snapshot = self::snapshot(json_decode((string) $studio->draft_json, true)) + ['design_parts' => $this->designParts($projectId)];
+        $draft = json_decode((string) $studio->draft_json, true);
+        $environments = $this->sceneEnvironments($projectId, $draft);
+        $snapshot = self::snapshot($draft) + ['design_parts' => $this->designParts($projectId), 'project_environments' => $environments];
         $result = $this->runCompiler($projectId, (string) $studio->draft_json, $model, $snapshot);
         if (! ($result['ok'] ?? false)) {
             $messages = array_map(static fn (array $p): string => (string) $p['message'], $result['problems'] ?? []);
             throw new RuntimeException("Chưa lưu được phiên bản:\n- ".implode("\n- ", $messages ?: ['bộ biên dịch không trả kết quả']));
         }
 
-        $revision = DB::transaction(function () use ($studio, $result, $model, $actorId, $snapshot): Video3DStudioRevision {
+        $revision = DB::transaction(function () use ($projectId, $studio, $draft, $environments, $result, $model, $actorId, $snapshot): Video3DStudioRevision {
             $locked = Video3DStudio::query()->whereKey($studio->id)->lockForUpdate()->first();
             if ($locked === null || $locked->draft_version !== $studio->draft_version) {
                 throw new RuntimeException('Bản dựng đã được sửa trong lúc biên dịch — lưu lại phiên bản từ bản mới.', self::CONFLICT);
             }
+            // Refused here too when another floor plan was approved while the scenes were compiled.
+            $this->sceneEnvironments($projectId, $draft);
             $next = (int) Video3DStudioRevision::query()->where('studio_id', $studio->id)->max('revision') + 1;
 
             return Video3DStudioRevision::query()->create([
                 'studio_id' => $studio->id, 'revision' => $next, 'draft_version' => $studio->draft_version, 'draft_json' => (string) $studio->draft_json,
                 'compiled_json' => json_encode($result, JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION),
                 'model_json' => $model['json'], 'model_sha256' => $model['sha256'],
-                'pins_json' => $this->catalogs()['pins'] + ['model' => $model['pin'] + ['id' => $model['id']], 'compiler' => $result['compiler'] ?? null, 'output' => $result['output'] ?? null],
+                'pins_json' => $this->catalogs()['pins'] + ['model' => $model['pin'] + ['id' => $model['id']], 'compiler' => $result['compiler'] ?? null, 'output' => $result['output'] ?? null]
+                    + ($environments === [] ? [] : ['project_environments' => array_map(static fn (array $row): array => $row['pin'], $environments)]),
                 'catalogs_json' => json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION),
                 'created_by' => $actorId,
             ]);
@@ -368,11 +392,15 @@ final class Video3DStudioService
                 continue;
             }
             $plan = $shot['plan'];
+            $library = (string) $plan['environment']['catalog_sha256'];
+            if (! Moto3DEnvironmentCatalog::knows($library)) {
+                throw new RuntimeException('Thư viện bối cảnh 3D mà cảnh '.$shot['scene_id'].' đã ghim không còn được hỗ trợ.');
+            }
             if ($plan['output']['width'] !== $output['width'] || $plan['output']['height'] !== $output['height'] || $plan['output']['fps'] !== $output['fps']) {
                 throw new RuntimeException('Kế hoạch của cảnh '.$shot['scene_id'].' không được biên dịch cho đầu ra '.$render->output_id.'.');
             }
             $shots[] = [
-                'shot_id' => $shot['scene_id'], 'model' => $model, 'plan' => $plan, 'execution' => $shot['execution'] ?? null, 'catalog' => true, 'catalog_sha256' => $hash,
+                'shot_id' => $shot['scene_id'], 'model' => $model, 'plan' => $plan, 'execution' => $shot['execution'] ?? null, 'catalog' => true, 'catalog_sha256' => $library,
                 'assets' => $shot['assets'] ?? null,
                 'studio' => $shot['studio'], 'used_start_ms' => 0, 'used_duration_ms' => (int) $plan['output']['duration_ms'],
                 'transition_in' => $shots === [] ? null : ['kind' => 'cut', 'effect' => 'straight', 'each_side_ms' => 0, 'colour' => null],
@@ -594,6 +622,7 @@ final class Video3DStudioService
     private function runCompiler(string $projectId, string $draftJson, array $model, ?array $snapshot = null, ?string $outputId = null): array
     {
         $snapshot ??= self::snapshot(json_decode($draftJson, true));
+        $environments = $snapshot['project_environments'] ?? $this->sceneEnvironments($projectId, json_decode($draftJson, true));
         if ($outputId !== null) {
             $draft = json_decode($draftJson, false);
             $draft->output = (object) ['preset' => $outputId];
@@ -606,7 +635,8 @@ final class Video3DStudioService
             $job = '{"draft":'.$draftJson.',"model":'.$model['json'].',"design_parts":'.json_encode($designParts, JSON_UNESCAPED_UNICODE).',"model_id":'.json_encode($model['id']).',"model_sha256":'.json_encode('sha256:'.$model['sha256'])
                 .',"project_id":'.json_encode($projectId).',"catalogs":{"environment":'.Moto3DEnvironmentCatalog::released($snapshot['environment_sha256'])['json']
                 .',"environment_sha256":'.json_encode($snapshot['environment_sha256']).',"camera":'.$snapshot['camera']
-                .',"studio":'.$snapshot['studio'].',"studio_sha256":'.json_encode('sha256:'.hash('sha256', $snapshot['studio'])).',"tolerances":'.$snapshot['tolerances'].'}}';
+                .',"studio":'.$snapshot['studio'].',"studio_sha256":'.json_encode('sha256:'.hash('sha256', $snapshot['studio'])).',"tolerances":'.$snapshot['tolerances']
+                .',"project":'.self::projectCatalog($environments).'}}';
             file_put_contents($dir.DIRECTORY_SEPARATOR.'job.json', $job);
             $process = new Process([(string) config('video.moto3d.node_bin', 'node'), base_path(self::COMPILER), $dir.DIRECTORY_SEPARATOR.'job.json', $dir.DIRECTORY_SEPARATOR.'result.json'], base_path());
             $process->setTimeout(180);
@@ -689,6 +719,49 @@ final class Video3DStudioService
         }
 
         return $draft;
+    }
+
+    /**
+     * @param  array<string, mixed>  $draft
+     * @return array<string, array<string, mixed>> what each background a scene of the draft plays in is built from, by background (LocationEnvironmentService::inUse()); nothing is read for a draft that only uses kits
+     *
+     * @throws RuntimeException naming the scene whose environment is no longer the approved one
+     */
+    private function sceneEnvironments(string $projectId, array $draft): array
+    {
+        $chosen = array_filter(array_column((array) ($draft['scenes'] ?? []), 'environment', 'id'));
+        if ($chosen === []) {
+            return [];
+        }
+        $inUse = $this->environments->inUse($projectId);
+        $used = [];
+        foreach ($chosen as $scene => $choice) {
+            $background = is_array($choice) && is_string($choice['background'] ?? null) ? $choice['background'] : '';
+            $pin = $inUse[$background]['pin'] ?? null;
+            if ($pin === null || array_intersect_key($pin, ['environment_id' => true, 'manifest_sha256' => true]) != array_diff_key($choice, ['background' => true])) {
+                throw new RuntimeException("Cảnh {$scene}: mặt bằng {$background} đã chọn không còn là bản đang dùng của dự án — chọn lại bối cảnh cho cảnh này.");
+            }
+            $used[$background] = $inUse[$background];
+        }
+
+        return $used;
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $environments  sceneEnvironments()
+     * @return string the JSON the compiler reads them from: the environments by background, typed as a plan holds them, and every library they pin by its hash
+     */
+    private static function projectCatalog(array $environments): string
+    {
+        $libraries = [];
+        foreach ($environments as &$environment) {
+            $hash = $environment['view']['catalog_sha256'];
+            $libraries[$hash] ??= json_encode($hash).':'.Moto3DEnvironmentCatalog::released($hash)['json'];
+            $environment['view'] = Moto3DStructure::plan(['schema_version' => Moto3DShotDraft::SCHEMA_VERSION_LAYOUT, 'environment' => $environment['view']])->environment;
+        }
+        unset($environment);
+
+        return '{"environments":'.Moto3DStructure::encode((object) $environments).',"catalogs":{'.implode(',', $libraries).'}}';
     }
 
     /** @return array<string, mixed> the draft of a new build: the motorcycle showcase of the camera catalog in the studio kit */

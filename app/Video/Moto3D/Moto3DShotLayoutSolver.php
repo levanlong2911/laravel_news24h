@@ -804,6 +804,7 @@ final class Moto3DShotLayoutSolver
             'shot' => is_array($context['shot'] ?? null) ? $context['shot'] : (is_array($context['source']['shot'] ?? null) ? $context['source']['shot'] : null),
             'location' => $location,
             'axes' => $axes,
+            'stands' => array_values((array) ($context['source']['layout']['stands'] ?? [])),
             'zone' => Moto3DCameraCheck::zone($plan),
             'instance_zones' => (array) ($plan['environment']['instance']['zones'] ?? []),
             'continuity' => is_array($context['continuity_in'] ?? null) ? $context['continuity_in'] : null,
@@ -824,7 +825,8 @@ final class Moto3DShotLayoutSolver
 
     /**
      * The vehicle placements the sources allow, best first: the position the draft fixes (a support) or continuity_in
-     * gives, else the centre of each subject zone of the set; the heading continuity_in gives, else the two directions
+     * gives, else where the floor plan the shot pinned has the motorcycle stand for each use of the shot
+     * (MotoEnvironmentBuilder::stand()), else the centre of each subject zone of the set; the heading continuity_in gives, else the two directions
      * along the subject axis of the zone the vehicle stands in, else FREE_HEADINGS. A placement whose footprint leaves
      * the floor or enters a set object other than its support is dropped. Score: how far the footprint stays inside its
      * subject zone (negative outside).
@@ -852,6 +854,10 @@ final class Moto3DShotLayoutSolver
             $positions[] = [self::vec($fixed), true];
         } elseif ($lifted !== null) {
             $positions[] = [$lifted, true];
+        } elseif ($s['stands'] !== []) {
+            foreach ($s['stands'] as $stand) {
+                $positions[] = [self::vec($stand['position']), false, $stand];
+            }
         } else {
             foreach ($subjects as $zone) {
                 $positions[] = [[(float) $zone['center'][0], (float) ($s['plan']['vehicle']['position'][1] ?? 0), (float) $zone['center'][1]], false];
@@ -874,15 +880,27 @@ final class Moto3DShotLayoutSolver
 
         $out = [];
 
-        foreach ($positions as [$position, $positionFixed]) {
+        foreach ($positions as $placed) {
+            [$position, $positionFixed] = $placed;
             $zone = self::zoneAt($subjects, $position);
-            $axis = $zone === null ? null : ($s['axes'][$zone['id']] ?? null);
+            $stand = $placed[2] ?? null;
+            $axis = $stand['axis'] ?? ($zone === null ? null : ($s['axes'][$zone['id']] ?? null));
             [$headings, $basis] = match (true) {
                 Moto3DCoordinates::finite($continuity['heading_deg'] ?? null) => [[(float) $continuity['heading_deg']], 'continuity'],
                 $axis === 'x' => [[90.0, 270.0], 'subject_axis'],
                 $axis === 'y' => [[0.0, 180.0], 'subject_axis'],
                 default => [array_map('floatval', self::FREE_HEADINGS), 'free'],
             };
+            $azimuth = self::cameraSource($s)['azimuth_deg'];
+
+            // The camera of the shot is told from the motorcycle, its plate from the place: of the ways the motorcycle may
+            // point, only the one that has the shot look where its plate looks shows the same side of the set behind it.
+            if (count($headings) > 1 && $azimuth !== null && isset($stand['bearing_deg'])) {
+                // How far apart the two look: the camera stands at heading + azimuth and looks back from there.
+                $apart = static fn (float $heading): float => abs(Moto3DCoordinates::normalizeDeg($heading + $azimuth - $stand['bearing_deg']) - 180.0);
+                $least = min(array_map($apart, $headings));
+                $headings = array_values(array_filter($headings, static fn (float $heading): bool => $apart($heading) <= $least + 1e-6));
+            }
 
             foreach ($headings as $heading) {
                 $s['tried']++;

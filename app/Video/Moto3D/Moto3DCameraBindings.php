@@ -77,8 +77,14 @@ final class Moto3DCameraBindings
      */
     public function read(array $shot, array $plan, ?array $execution, array $manifest, array $context = []): array
     {
+        $names = [];
+
+        foreach ((array) ($shot['camera']['bindings'] ?? []) as $binding) {
+            $names[(string) $binding['ref']] = Moto3DEnvironmentCatalog::builtObject((string) $binding['ref'], (array) $plan['environment']) ?? (string) $binding['ref'];
+        }
+
         $refs = array_values(array_map(static fn (array $binding): array => [
-            'ref' => (string) $binding['ref'],
+            'ref' => $names[(string) $binding['ref']],
             'node' => ($binding['kind'] ?? null) === 'character' && in_array('rig_transform', (array) $binding['needs'], true) ? 'head' : null,
         ], (array) ($shot['camera']['bindings'] ?? [])));
         $file = tempnam(sys_get_temp_dir(), 'm3dcb');
@@ -110,7 +116,8 @@ final class Moto3DCameraBindings
             @unlink($file);
         }
 
-        return ['bindings' => array_filter($answer['bindings'], 'is_array'), 'error' => null];
+        // The compiler and the plan keep the name the shot gave: only the runtime knows an object of the set by its own id.
+        return ['bindings' => array_filter(array_map(static fn (string $name): mixed => $answer['bindings'][$name] ?? null, $names), 'is_array'), 'error' => null];
     }
 
     /**

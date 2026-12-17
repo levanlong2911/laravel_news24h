@@ -1,6 +1,6 @@
 import { compileShot, subjectFromModel, subjectFromBox } from './camera-shots.js';
 import { stateAt, planErrors } from './timeline-evaluator.js';
-import { inputProblems } from './model-builder.js';
+import { hasPieceMaterials, inputProblems } from './model-builder.js';
 import { cameraProblems } from './camera-check.js';
 import { terrainProblems } from './studio-terrain-check.js';
 import { cityLayout } from './studio-city.js';
@@ -18,6 +18,10 @@ import { studioEffects } from './studio-effects-policy.js';
  * then holds the plan to the same checks the capture page runs (inputProblems, planErrors); a scene that fails gives
  * its problems in Vietnamese and no plan. The look (reference, design materials, toon), the backdrop and the material
  * of every part travel beside the plan in `studio` (studio-look.js draws them); they never change what the plan does.
+ *
+ * A scene may play in an approved environment of the project instead of a kit (scene.environment: {background,
+ * environment_id, manifest_sha256}): its set, light and sky are those of that background as PHP gives them
+ * (LocationEnvironmentService::inUse()), and projectKit() reads the marks and the camera space of a kit off them.
  */
 
 /** @var {string} */
@@ -37,15 +41,60 @@ const r3 = (a) => a.map(r6);
 const headingOf = (from, to) => r6(((Math.atan2(to[0] - from[0], to[2] - from[2]) * 180) / Math.PI + 360) % 360);
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
+/** @var {number} metres a run starts and ends from the edge of the set */
+const RUN_EDGE_M = 2;
+
+/** @var {number} metres a run goes to each side of where the motorcycle stands */
+const RUN_REACH_M = 20;
+
+/**
+ * An approved environment of the project as a scene reads a kit. Everything comes from the numbers of the floor plan: where
+ * the motorcycle stands (`center`), the two ends of a run along what carries it, the middle of every zone, and the walls.
+ * @param {{pin:object, label:string, view:object, stand:object|null, supports:string[]}} place LocationEnvironmentService::inUse()
+ * @return {object} a kit of the studio catalog with `place` beside it: no light set and no backdrop of its own
+ */
+export function projectKit(place) {
+    const { instance } = place.view;
+    const { length_m: length, width_m: width, height_m: height, wall_thickness_m: wall } = instance.parameters;
+    const alongX = place.stand !== null && place.stand.axis === 'x';
+    const marks = { center: place.stand ? [...place.stand.position] : [length / 2, 0, -width / 2] };
+    const [x, , z] = marks.center;
+    const ends = [Math.max(RUN_EDGE_M, (alongX ? x : -z) - RUN_REACH_M), Math.min((alongX ? length : width) - RUN_EDGE_M, (alongX ? x : -z) + RUN_REACH_M)];
+    [marks.start, marks.stop] = ends.map((end) => (alongX ? [end, 0, z] : [x, 0, -end]));
+    for (const zone of Object.values(instance.zones).flat()) marks[zone.id] = [zone.center[0], 0, zone.center[1]];
+    const room = height > 0 && instance.components.some((c) => c.type === 'wall');
+    return {
+        label: place.label, place, template_id: place.view.template_id, size: [length, height || 0, width], level: '',
+        components: instance.components, zones: instance.zones, marks, heading_deg: alongX ? 90 : 0,
+        ...(room ? { camera_space: { basis: 'walls of the floor plan', min: [wall, 0, wall - width], max: [length - wall, height - wall, -wall] } } : {}),
+        // The set draws its own ground, sky and sun (outdoor.js); the look adds nothing to them.
+        backdrop: { type: 'none', sky: 'set' },
+    };
+}
+
+/**
+ * @param {object} scene
+ * @param {object} studio the studio catalog
+ * @param {{environments:Object<string, object>}|null} project the approved environments of the project, by background
+ * @return {object|null} what the scene plays in: the environment it names, else its kit; null when there is none by that name, never another set in its place
+ */
+export function kitOf(scene, studio, project = null) {
+    if (!scene.environment) return studio.kits[scene.kit] || null;
+    const place = ((project && project.environments) || {})[scene.environment.background];
+    const same = place && place.pin.environment_id === scene.environment.environment_id && place.pin.manifest_sha256 === scene.environment.manifest_sha256;
+    return same ? projectKit(place) : null;
+}
+
 /**
  * Structural problems of a draft against the catalogs, before anything is compiled: ids, kits, light sets, actions,
  * timing, two actions of one person at once. Empty when it may be compiled.
  * @param {object} draft
  * @param {object} studio the studio catalog
  * @param {object} cameraCatalog
+ * @param {{environments:Object<string, object>}|null} project the approved environments of the project
  * @return {Array<{scene:string|null, code:string, message:string}>}
  */
-export function draftProblems(draft, studio, cameraCatalog) {
+export function draftProblems(draft, studio, cameraCatalog, project = null) {
     const out = [];
     const say = (scene, code, message) => out.push({ scene, code, message });
     if (!draft || draft.format !== STUDIO_DRAFT_FORMAT) return [{ scene: null, code: 'draft.format', message: 'Bản dựng không đúng định dạng.' }];
@@ -61,11 +110,13 @@ export function draftProblems(draft, studio, cameraCatalog) {
         if (!/^S[0-9]{2,3}$/.test(id) || sceneIds.has(id)) say(id, 'scene.id', `${label}: mã cảnh phải dạng S01 và không trùng.`);
         sceneIds.add(id);
         if (!(scene.duration_ms >= 1000 && scene.duration_ms <= 60000)) say(id, 'scene.duration', `${label}: thời lượng phải từ 1 đến 60 giây.`);
-        const kit = studio.kits[scene.kit];
+        const kit = kitOf(scene, studio, project);
+        if (!kit && scene.environment) { say(id, 'scene.environment', `${label}: mặt bằng ${scene.environment.background || ''} đã chọn không còn là bản đang dùng của dự án — chọn lại bối cảnh.`); continue; }
         if (!kit) { say(id, 'scene.kit', `${label}: không có bối cảnh "${scene.kit}".`); continue; }
         const lightSet = studio.light_sets[scene.light_set || kit.default_lights];
-        if (!lightSet) say(id, 'scene.lights', `${label}: không có bộ ánh sáng "${scene.light_set}".`);
-        else if (!lightSet.kits.includes(scene.kit)) say(id, 'scene.lights', `${label}: bộ ánh sáng "${lightSet.label}" không dùng cho bối cảnh "${kit.label}".`);
+        // In an environment of the project the light is the one of its background.
+        if (!kit.place && !lightSet) say(id, 'scene.lights', `${label}: không có bộ ánh sáng "${scene.light_set}".`);
+        else if (!kit.place && !lightSet.kits.includes(scene.kit)) say(id, 'scene.lights', `${label}: bộ ánh sáng "${lightSet.label}" không dùng cho bối cảnh "${kit.label}".`);
         const vehicle = scene.vehicle || { present: false };
         if (vehicle.present && !vehicle.position && vehicle.mark && !kit.marks[vehicle.mark]) say(id, 'scene.mark', `${label}: bối cảnh không có vị trí "${vehicle.mark}".`);
         if (vehicle.present && vehicle.motion) {
@@ -107,6 +158,7 @@ export function draftProblems(draft, studio, cameraCatalog) {
  * Resolved material of every part for the look "design_materials": an assignment of the draft (part:, kind: or focus:)
  * first, else the default of the catalog for the kind of the part (an assumption the result names), else the material
  * of the model as it is (listed as missing). A part whose model material came from a palette colour keeps that colour.
+ * A 1.1.0 model carries the materials of the approved design itself: only an assignment of the draft changes a part of it.
  * @param {object} model
  * @param {object} draft
  * @param {object} studio
@@ -121,9 +173,11 @@ export function resolveMaterials(model, draft, studio, subject, profileId = "mot
     const parts = {};
     const defaulted = [];
     const missing = [];
+    const own = hasPieceMaterials(model);
     const entry = (part, id, color, basis) => {
         const finish = studio.materials[id];
-        const palette = part.material && typeof part.material.label === "string" && part.material.label.startsWith("reference preset /") ? part.material.color : null;
+        const painted = own ? Boolean(part.material && part.material.color_id) : Boolean(part.material && typeof part.material.label === "string" && part.material.label.startsWith("reference preset /"));
+        const palette = painted ? part.material.color : null;
         const out = { material_id: id, ...finish, color: color || palette || finish.color, basis };
         delete out.label;
         return out;
@@ -134,11 +188,12 @@ export function resolveMaterials(model, draft, studio, subject, profileId = "mot
             || (a.target.startsWith("focus:") && ((subject.focus[a.target.slice(6)] || {}).part_ids || []).includes(part.part_id)));
         // Structured material of the design (surfaces[].material_id, an id of this catalog): the first surface for the part,
         // each further surface for the region of the same index when the part has regions; prose is never read.
-        const surfaces = ((design.get(part.part_id) || {}).surfaces || []);
+        const surfaces = own ? [] : ((design.get(part.part_id) || {}).surfaces || []);
         const baseSurface = surfaces[0] && studio.materials[surfaces[0].material_id] ? surfaces[0] : null;
         const surfaceColor = (s) => /^#[0-9a-f]{6}$/i.test(s.resolved_color || s.color_hex || '') ? (s.resolved_color || s.color_hex) : null;
         if (match && studio.materials[match.material_id]) parts[part.part_id] = entry(part, match.material_id, match.color, "assigned");
         else if (baseSurface) parts[part.part_id] = entry(part, baseSurface.material_id, surfaceColor(baseSurface), "design");
+        else if (own) continue;
         else if (defaults[part.kind] && studio.materials[defaults[part.kind]]) { parts[part.part_id] = entry(part, defaults[part.kind], null, "default_by_kind"); defaulted.push(part.part_id); }
         else { missing.push(part.part_id); continue; }
         surfaces.slice(1).forEach((s, i) => {
@@ -157,11 +212,11 @@ export function resolveMaterials(model, draft, studio, subject, profileId = "mot
  * Compiles every scene of a draft.
  * @param {object} draft
  * @param {{model:object, modelId:string, modelSha256:string, projectId:string, envCatalog:object, envCatalogSha256:string,
- *   cameraCatalog:object, studio:object, studioSha256:string, profileId?:string}} ctx
+ *   cameraCatalog:object, studio:object, studioSha256:string, profileId?:string, project?:{environments:Object<string, object>, catalogs:Object<string, object>}|null}} ctx
  * @return {{ok:boolean, output:object|null, shots:Array<{scene_id:string, label:string, plan:object, studio:object, camera:object}>, problems:object[], notes:object[]}}
  */
 export function compileStudio(draft, ctx) {
-    const problems = draftProblems(draft, ctx.studio, ctx.cameraCatalog);
+    const problems = draftProblems(draft, ctx.studio, ctx.cameraCatalog, ctx.project);
     if (problems.length) return { ok: false, output: null, shots: [], problems, notes: [] };
     const output = { id: draft.output.preset, ...ctx.studio.outputs[draft.output.preset] };
     const profile = ctx.cameraCatalog.subject_profiles[ctx.profileId || 'motorcycle'];
@@ -204,8 +259,11 @@ export function scaledKit(kit, scale = 1) {
 
 function compileScene(draft, scene, index, output, profile, ctx) {
     const { studio, model } = ctx;
-    const kit = scaledKit(studio.kits[scene.kit], scene.kit_scale || 1);
-    const template = (ctx.envCatalog.templates || []).find((t) => t.template_id === kit.template_id);
+    const chosen = kitOf(scene, studio, ctx.project);
+    const { place = null } = chosen;
+    const kit = place ? chosen : scaledKit(chosen, scene.kit_scale || 1);
+    const envCatalog = place ? ctx.project.catalogs[place.view.catalog_sha256] : ctx.envCatalog;
+    const template = (envCatalog.templates || []).find((t) => t.template_id === kit.template_id);
     const problems = [];
     const notes = [];
     if (!template) return { plan: null, studio: null, camera: null, problems: [{ code: 'scene.template', message: `thư viện bối cảnh không có mẫu ${kit.template_id}.` }], notes };
@@ -370,18 +428,19 @@ function compileScene(draft, scene, index, output, profile, ctx) {
     if (!shot.camera) return { plan: null, studio: null, camera: shot.meta, problems, notes };
 
     const parts = (model.parts || []).filter((p) => p.present !== false).map((p) => ({ part_id: p.part_id, parent: 'vehicle', variant: null, visible: true }));
-    const lightSet = studio.light_sets[scene.light_set || kit.default_lights];
+    const props = propsOf(scene);
     const plan = {
         format: 'moto-3d-shot-plan-v1',
-        schema_version: '1.0.0',
+        schema_version: place ? '1.7.0' : '1.0.0',
         project_id: ctx.projectId,
         shot_id: scene.id,
         revision: 1,
         model_id: ctx.modelId,
         model_sha256: ctx.modelSha256,
-        sources: { shot_token: { version: 1 }, scene_token: { version: 1 }, environment_fingerprint: ctx.studioSha256, location_id: 'LOC01' },
+        sources: { shot_token: { version: 1 }, scene_token: { version: 1 }, environment_fingerprint: place ? place.pin.manifest_sha256 : ctx.studioSha256, location_id: place ? place.pin.location : 'LOC01' },
         output: { duration_ms: duration, fps: output.fps, width: output.width, height: output.height, seed: index + 1 },
-        environment: { template_id: template.template_id, template_version: template.version, catalog_sha256: ctx.envCatalogSha256, instance: instanceOf(kit, scene, lightSet) },
+        environment: place ? { ...place.view, instance: { ...place.view.instance, components: [...place.view.instance.components, ...props] } }
+            : { template_id: template.template_id, template_version: template.version, catalog_sha256: ctx.envCatalogSha256, instance: instanceOf(kit, props, studio.light_sets[scene.light_set || kit.default_lights]) },
         vehicle,
         initial_state: {
             parts,
@@ -414,7 +473,7 @@ function compileScene(draft, scene, index, output, profile, ctx) {
     problems.push(...backdropInTheWay(model, plan, checkedBox, backdropSolids(kit, scene)));
     const backdrop = { ...kit.backdrop, ...(kit.backdrop.road_width_m ? { road_path: motion.path || (kit.routes ? kit.routes.main : null) } : {}) };
     problems.push(...terrainProblems(model, plan, backdrop));
-    const checks = [...inputProblems(model, plan, { catalog: ctx.envCatalog }), ...planErrors(model, plan)];
+    const checks = [...inputProblems(model, plan, { catalog: envCatalog }), ...planErrors(model, plan, { catalog: envCatalog })];
     // The camera check of the engine on every exported frame, moving shots included: the set, the vehicle parts, the
     // people, occlusion, readable subjects, speed and jerk (camera-check.js, Moto3DTolerances).
     if (!checks.length) {
@@ -424,7 +483,7 @@ function compileScene(draft, scene, index, output, profile, ctx) {
     notes.push(...shot.adjustments.map((a) => ({ code: `camera.${a.code}`, message: a.message })));
     return {
         plan: checks.length ? null : plan,
-        studio: { look: draft.look, kit: scene.kit, ...(studio.hand_convention ? { hands: studio.hand_convention } : {}), backdrop, light_set: scene.light_set || kit.default_lights, toon: draft.look === 'toon' ? studio.looks.toon : null,
+        studio: { look: draft.look, kit: place ? null : scene.kit, ...(studio.hand_convention ? { hands: studio.hand_convention } : {}), backdrop, light_set: place ? null : scene.light_set || kit.default_lights, toon: draft.look === 'toon' ? studio.looks.toon : null,
             ...(studio.looks[draft.look].postprocess ? { postprocess: studioEffects(studio.looks[draft.look].postprocess, draft.postprocess) } : {}) },
         camera: shot.meta,
         problems,
@@ -432,16 +491,22 @@ function compileScene(draft, scene, index, output, profile, ctx) {
     };
 }
 
+/** @return {object} where a thing put into the set comes from */
+const setObject = (id) => ({ kind: 'object', path: `locations/LOC01/set_design/objects/${id}` });
+
+/** @return {Array<object>} the props of the scene as components of its environment */
+function propsOf(scene) {
+    return (scene.props || []).map((p) => ({ id: p.id, type: p.type, position: p.position, size: p.size, heading_deg: p.heading_deg || 0, params: p.params || {}, source: setObject(p.id) }));
+}
+
 /**
  * @return {object} the environment instance of a kit with the props of the scene
  */
-function instanceOf(kit, scene, lightSet) {
+function instanceOf(kit, props, lightSet) {
     const room = { kind: 'dimensions', path: 'locations/LOC01/dimensions' };
-    const object = (id) => ({ kind: 'object', path: `locations/LOC01/set_design/objects/${id}` });
     const floorSize = kit.floor_size || [kit.size[0], kit.size[2]];
     const floor = { id: 'FLOOR', type: 'floor', position: [0, 0, 0], size: [floorSize[0], 0, floorSize[1]], heading_deg: 0, params: {}, source: room };
-    const fixed = (kit.components || []).map((c) => ({ id: c.id, type: c.type, position: c.position, size: c.size, heading_deg: c.heading_deg, params: c.params || {}, source: c.type === 'wall' ? room : object(c.id) }));
-    const props = (scene.props || []).map((p) => ({ id: p.id, type: p.type, position: p.position, size: p.size, heading_deg: p.heading_deg || 0, params: p.params || {}, source: object(p.id) }));
+    const fixed = (kit.components || []).map((c) => ({ id: c.id, type: c.type, position: c.position, size: c.size, heading_deg: c.heading_deg, params: c.params || {}, source: c.type === 'wall' ? room : setObject(c.id) }));
     return {
         location_id: 'LOC01',
         background_id: null,

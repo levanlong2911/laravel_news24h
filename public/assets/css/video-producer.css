@@ -3569,7 +3569,1093 @@ span.m3d-line {
     }
 }
 
-/* Floor plan areas of Locations */
+/* Screen "Tạo Tài Sản 3D" (route video-projects.3d-assets) */
+.content-header:has(+ .m3da-page) {
+    display: none;
+}
+
+body:has(.m3da-page),
+body:has(.m3da-page) .wrapper {
+    background: #f7f9fd;
+}
+
+.m3da-page {
+    --vp-blue: #0a5cff;
+    --vp-blue-bg: #eaf2ff;
+    --vp-blue-line: #b9d3ff;
+    --m3da-room: #4a4d51;
+    padding: 8px 12px 20px;
+}
+
+.m3da-page [hidden] {
+    display: none !important;
+}
+
+.m3da-crumb a {
+    flex: none;
+}
+
+.m3da-crumb {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    font-size: .84rem;
+}
+
+.m3da-title {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin: 4px 0 10px;
+}
+
+.m3da-title > i {
+    font-size: 2rem;
+    color: #25344d;
+}
+
+.m3da-title h1 {
+    margin: 0;
+    font-size: 1.4rem;
+    font-weight: 700;
+    line-height: 1.25;
+}
+
+.m3da-title p {
+    margin: 0;
+    color: #334155;
+    font-size: .84rem;
+}
+
+.m3da {
+    display: grid;
+    grid-template-columns: 215px minmax(330px, 400px) minmax(0, 1fr) minmax(280px, 325px);
+    column-gap: 10px;
+}
+
+.m3da-state {
+    display: contents;
+}
+
+.m3da-state > .m3d-line {
+    grid-column: 1 / -1;
+    margin-bottom: 10px;
+}
+
+.m3da-card {
+    min-width: 0;
+    background: #fff;
+    border: 1px solid #e9eef6;
+    border-radius: 10px;
+    box-shadow: 0 1px 6px rgba(30, 64, 120, .08);
+}
+
+.m3da h2 {
+    margin: 0 0 10px;
+    font-size: .95rem;
+    font-weight: 700;
+}
+
+.m3da h3 {
+    margin: 12px 0 6px;
+    font-size: .82rem;
+    font-weight: 700;
+}
+
+.m3da-note {
+    margin: 0 0 8px;
+    color: var(--vp-dim);
+    font-size: .78rem;
+}
+
+.vp .m3da-btn {
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    min-height: 34px;
+    padding: 6px 16px;
+    color: var(--vp-blue);
+    font-size: .82rem;
+    font-weight: 600;
+    line-height: 1.2;
+    text-decoration: none;
+    background: #fff;
+    border: 1px solid var(--vp-blue-line);
+    border-radius: 6px;
+}
+
+.vp .m3da-btn:hover:not(:disabled) {
+    background: var(--vp-blue-bg);
+}
+
+.vp .m3da-btn.pri {
+    color: #fff;
+    background: var(--vp-blue);
+    border-color: var(--vp-blue);
+}
+
+.vp .m3da-btn.pri:hover:not(:disabled) {
+    background: #004ee0;
+}
+
+.vp .m3da-btn.soft {
+    background: var(--vp-blue-bg);
+}
+
+.vp .m3da-btn.gray {
+    color: #334155;
+    background: #eef2f7;
+    border-color: #dde4ee;
+}
+
+.m3da-page button:disabled,
+.m3da-page select:disabled {
+    cursor: not-allowed;
+}
+
+.vp .m3da-btn:disabled {
+    opacity: .6;
+}
+
+/* Project bar */
+.m3da-bar {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1 / -1;
+    grid-row: 1;
+    gap: 8px 0;
+    align-items: center;
+    margin-bottom: 10px;
+    padding: 7px 16px;
+}
+
+.m3da-bar > .m3da-btn {
+    margin-left: auto;
+}
+
+.m3da-thumb {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 88px;
+    height: 54px;
+    margin-right: 16px;
+    overflow: hidden;
+    color: var(--vp-faint);
+    font-size: 1.5rem;
+    background: #eef2f7;
+    border-radius: 6px;
+}
+
+.m3da-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.m3da-fact {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 2px 20px;
+    border-left: 1px solid var(--vp-line);
+}
+
+.m3da-fact.project {
+    flex: 2 1 200px;
+    padding-left: 0;
+    border-left: 0;
+}
+
+.m3da-fact span {
+    display: block;
+    margin-bottom: 3px;
+    color: #334155;
+    font-size: .78rem;
+}
+
+.m3da-fact b {
+    display: block;
+    overflow: hidden;
+    font-size: .88rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.m3da-fact b.soon {
+    color: var(--vp-faint);
+    font-weight: 600;
+}
+
+.m3da-badge {
+    flex: none;
+    margin-right: 24px;
+    padding: 4px 10px;
+    color: var(--vp-green-fg);
+    font-size: .8rem;
+    font-weight: 600;
+    background: var(--vp-green-bg);
+    border-radius: 5px;
+}
+
+.m3da-badge.warn {
+    color: var(--vp-amber-fg);
+    background: var(--vp-amber-bg);
+}
+
+/* Kinds of asset and the tools of the right */
+.m3da-kinds {
+    display: flex;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.m3da-kinds > .m3da-card {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    padding: 8px;
+}
+
+.m3da-kinds > .right {
+    gap: 12px;
+    justify-content: flex-end;
+    padding-right: 14px;
+}
+
+.vp .m3da-kind {
+    display: inline-flex;
+    flex: 1 1 auto;
+    gap: 10px;
+    align-items: center;
+    justify-content: center;
+    min-height: 38px;
+    padding: 6px 16px;
+    color: #1e293b;
+    font-size: .86rem;
+    font-weight: 600;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+}
+
+.vp .m3da-kind.on {
+    color: #fff;
+    background: var(--vp-blue);
+}
+
+.vp .m3da-kind:disabled {
+    color: #64748b;
+}
+
+/* Steps */
+.m3da-steps {
+    grid-column: 1;
+    grid-row: 3;
+    padding: 8px;
+}
+
+.vp .m3da-step {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    width: 100%;
+    min-height: 48px;
+    padding: 7px 8px;
+    color: #334155;
+    font-size: .8rem;
+    font-weight: 500;
+    line-height: 1.3;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-right: 2px solid transparent;
+    border-bottom: 1px solid #eef2f7;
+    border-radius: 6px;
+}
+
+.m3da-step span {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    color: #1e293b;
+    font-weight: 600;
+    border: 1px solid var(--vp-line-2);
+    border-radius: 50%;
+}
+
+.m3da[data-tab="info"] [data-m3d-tab-go="info"],
+.m3da[data-tab="blockout"] [data-m3d-tab-go="blockout"],
+.m3da[data-tab="material"] [data-m3d-tab-go="material"],
+.m3da[data-tab="review"] [data-m3d-tab-go="review"],
+.m3da[data-tab="export"] [data-m3d-tab-go="export"] {
+    color: var(--vp-blue);
+    font-weight: 600;
+    background: linear-gradient(90deg, #f4f8ff, #dfeaff);
+    border-right-color: var(--vp-blue);
+}
+
+.m3da[data-tab="info"] [data-m3d-tab-go="info"] span,
+.m3da[data-tab="blockout"] [data-m3d-tab-go="blockout"] span,
+.m3da[data-tab="material"] [data-m3d-tab-go="material"] span,
+.m3da[data-tab="review"] [data-m3d-tab-go="review"] span,
+.m3da[data-tab="export"] [data-m3d-tab-go="export"] span {
+    color: #fff;
+    background: var(--vp-blue);
+    border-color: var(--vp-blue);
+}
+
+/* The step shown. Only the form sets the height of the row; a longer step scrolls inside it. */
+.m3da-pane {
+    display: none;
+    grid-column: 2;
+    grid-row: 3;
+    padding: 12px 14px;
+}
+
+.m3da-pane:not([data-m3d-tab="info"]) {
+    height: 0;
+    min-height: 100%;
+    overflow: auto;
+}
+
+.m3da[data-tab="info"] .m3da-pane[data-m3d-tab="info"],
+.m3da[data-tab="blockout"] .m3da-pane[data-m3d-tab="blockout"],
+.m3da[data-tab="material"] .m3da-pane[data-m3d-tab="material"],
+.m3da[data-tab="review"] .m3da-pane[data-m3d-tab="review"],
+.m3da[data-tab="export"] .m3da-pane[data-m3d-tab="export"] {
+    display: block;
+}
+
+.m3da-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+}
+
+.m3da-form .wide {
+    grid-column: 1 / -1;
+}
+
+.m3da-form h3 {
+    margin: 2px 0 -4px;
+}
+
+.m3da-form label {
+    margin: 0;
+    font-weight: 400;
+}
+
+.m3da-form span {
+    display: block;
+    margin-bottom: 3px;
+    font-size: .78rem;
+    font-weight: 500;
+}
+
+.m3da-form span i {
+    color: var(--vp-red);
+    font-style: normal;
+}
+
+.m3da-form input,
+.m3da-form select,
+.m3da-form textarea {
+    display: block;
+    width: 100%;
+    height: 30px;
+    padding: 4px 9px;
+    color: var(--vp-ink);
+    font-size: .82rem;
+    background-color: #fff;
+    border: 1px solid #d5deea;
+    border-radius: 5px;
+}
+
+.m3da-form textarea {
+    height: 62px;
+    line-height: 1.4;
+    resize: vertical;
+}
+
+.m3da-form select:disabled {
+    color: #64748b;
+    background-color: #f8fafc;
+    opacity: 1;
+}
+
+.m3da-form small {
+    display: block;
+    color: var(--vp-dim);
+    text-align: right;
+}
+
+.m3da-refs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 5px;
+}
+
+.m3da-refs a,
+.m3da-refs button {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 1;
+    padding: 0;
+    overflow: hidden;
+    color: var(--vp-blue);
+    font-size: .72rem;
+    font-weight: 600;
+    background: #eef2f7;
+    border: 0;
+    border-radius: 5px;
+}
+
+.m3da-refs button {
+    background: #f6faff;
+    border: 1px dashed #8db8ff;
+}
+
+.m3da-refs button:disabled {
+    opacity: .6;
+}
+
+.m3da-refs img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.m3da-submit {
+    display: grid;
+    grid-template-columns: 2fr 3fr;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.m3da-submit .m3da-btn {
+    width: 100%;
+    padding: 6px 8px;
+}
+
+.m3da-parts {
+    margin-bottom: 8px;
+}
+
+.m3da-part {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 4px 6px;
+    font-size: .78rem;
+    border-bottom: 1px solid #eef2f7;
+    border-radius: 4px;
+}
+
+.m3da-part.on {
+    background: var(--vp-blue-bg);
+}
+
+.m3da-part button {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    overflow: hidden;
+    color: var(--vp-ink);
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: none;
+    border: 0;
+}
+
+.m3da-part.on button {
+    color: var(--vp-blue);
+    font-weight: 600;
+}
+
+.m3da-part span {
+    flex: none;
+    color: var(--vp-dim);
+    font-size: .7rem;
+}
+
+.m3da-more summary {
+    margin-bottom: 6px;
+    color: var(--vp-blue);
+    font-size: .78rem;
+    cursor: pointer;
+}
+
+.m3da-material {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 8px 0;
+    border-bottom: 1px solid #eef2f7;
+}
+
+.m3da-material i,
+.m3da-swatches i {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--vp-line-2);
+    border-radius: 6px;
+}
+
+.m3da-material b,
+.m3da-material span {
+    display: block;
+    font-size: .8rem;
+}
+
+.m3da-material span {
+    color: var(--vp-dim);
+    font-size: .72rem;
+}
+
+.m3da-row {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    padding: 5px 4px;
+    font-size: .78rem;
+    border-bottom: 1px solid #eef2f7;
+}
+
+.m3da-row span {
+    flex: 0 0 44%;
+    color: #334155;
+}
+
+.m3da-row b {
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.m3da-views {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin: 10px 0;
+}
+
+.m3da-views img {
+    width: 100%;
+    border-radius: 4px;
+}
+
+.m3da-views span {
+    display: block;
+    color: var(--vp-dim);
+    font-size: .7rem;
+    text-align: center;
+}
+
+/* Viewer */
+.m3da-viewer {
+    display: flex;
+    flex-direction: column;
+    grid-column: 3;
+    grid-row: 3;
+    gap: 8px;
+    min-height: 600px;
+    padding: 8px;
+}
+
+.m3da-vtabs {
+    display: flex;
+    flex: none;
+    gap: 4px;
+    height: 44px;
+    padding: 3px;
+    border: 1px solid #e3eaf4;
+    border-radius: 8px;
+}
+
+.vp .m3da-vtab {
+    display: inline-flex;
+    flex: 1 1 auto;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    padding: 0 8px;
+    overflow: hidden;
+    color: #334155;
+    font-size: .8rem;
+    font-weight: 600;
+    white-space: nowrap;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+}
+
+.vp .m3da-vtab:disabled {
+    color: var(--vp-faint);
+}
+
+.vp .m3da[data-vtab="preview"] .m3da-vtab[data-m3d-tab-go="preview"],
+.vp .m3da[data-vtab="wireframe"] .m3da-vtab[data-m3d-tab-go="wireframe"],
+.vp .m3da[data-vtab="materials"] .m3da-vtab[data-m3d-tab-go="materials"],
+.vp .m3da[data-vtab="specs"] .m3da-vtab[data-m3d-tab-go="specs"] {
+    color: #fff;
+    background: var(--vp-blue);
+}
+
+.m3da-vport {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 420px;
+    overflow: hidden;
+    color: #fff;
+    background: var(--m3da-room);
+    border-radius: 8px;
+}
+
+.m3da-vempty {
+    position: absolute;
+    inset: 0 0 46px;
+    display: grid;
+    place-items: center;
+    color: #d5d9de;
+    font-size: .84rem;
+}
+
+.m3da .m3d-stage {
+    position: absolute;
+    inset: 0 0 46px;
+    margin: 0;
+    padding: 0;
+    background: var(--m3da-room);
+    border: 0;
+    border-radius: 0;
+}
+
+.m3da-vport .m3d-stage:not([hidden]) + .m3da-vempty {
+    display: none;
+}
+
+.m3da .m3d-stage > .m3d-line {
+    position: absolute;
+    top: 50%;
+    right: 60px;
+    left: 60px;
+    z-index: 2;
+    margin: 0;
+    color: #e6e9ed;
+    text-align: center;
+    pointer-events: none;
+}
+
+.m3da .m3d-stage > .m3d-line:empty {
+    display: none;
+}
+
+.m3da .m3d-stage > .m3d-line.bad {
+    color: #ffb4ab;
+}
+
+.m3da .m3d-stage-main {
+    display: block;
+    height: 100%;
+    margin: 0;
+}
+
+.m3da .m3d-canvases,
+.m3da .m3d-view {
+    height: 100%;
+}
+
+.m3da .m3d-canvases {
+    gap: 2px;
+}
+
+.m3da .m3d-view {
+    background: var(--m3da-room);
+    border-radius: 0;
+}
+
+.m3da .m3d-canvas {
+    position: relative;
+}
+
+.m3da .m3d-canvas figcaption {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    z-index: 1;
+    margin: 0;
+    padding: 2px 10px;
+    color: #fff;
+    background: rgba(24, 26, 29, .7);
+    border-radius: 10px;
+    transform: translateX(-50%);
+}
+
+.m3da-tools,
+.vp .m3da-full {
+    position: absolute;
+    top: 12px;
+    background: rgba(36, 38, 42, .82);
+    border-radius: 6px;
+}
+
+.m3da-tools {
+    left: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px;
+}
+
+.m3da-tools button,
+.vp .m3da-full {
+    width: 34px;
+    height: 34px;
+    color: #fff;
+    font-size: .95rem;
+    border: 0;
+    border-radius: 5px;
+}
+
+.m3da-tools button {
+    background: none;
+}
+
+.vp .m3da-full {
+    right: 12px;
+}
+
+.m3da-tools button:hover,
+.m3da-tools button.on {
+    background: rgba(255, 255, 255, .18);
+}
+
+.m3da-play {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    height: 46px;
+    padding: 0 18px;
+    font-size: .82rem;
+    background: #2b2d31;
+}
+
+.m3da-play > * {
+    opacity: .55;
+}
+
+.m3da-play button {
+    padding: 4px;
+    color: #fff;
+    background: none;
+    border: 0;
+}
+
+.m3da-play input {
+    flex: 1;
+    min-width: 0;
+    height: 4px;
+}
+
+/* Laid over the viewport: the same cell of the grid as the viewer, below its tabs */
+.m3da-over {
+    position: relative;
+    z-index: 3;
+    grid-column: 3;
+    grid-row: 3;
+    pointer-events: none;
+}
+
+.m3da-vpane {
+    position: absolute;
+    inset: 61px 9px 9px;
+    display: none;
+    padding: 14px;
+    overflow: auto;
+    pointer-events: auto;
+    background: #fff;
+    border: 1px solid #e3eaf4;
+    border-radius: 8px;
+}
+
+.m3da[data-vtab="materials"] [data-m3da-vtab="materials"],
+.m3da[data-vtab="specs"] [data-m3da-vtab="specs"] {
+    display: block;
+}
+
+.m3da-swatches {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 12px;
+}
+
+.m3da-swatches > div {
+    padding: 10px;
+    border: 1px solid #e3eaf4;
+    border-radius: 8px;
+}
+
+.m3da-swatches i {
+    display: block;
+    width: 100%;
+    height: 74px;
+    margin-bottom: 8px;
+}
+
+.m3da-swatches b,
+.m3da-swatches span {
+    display: block;
+    font-size: .8rem;
+}
+
+.m3da-swatches span {
+    color: var(--vp-dim);
+}
+
+/* Right column */
+.m3da-side {
+    display: flex;
+    flex-direction: column;
+    grid-column: 4;
+    grid-row: 3;
+    gap: 10px;
+    min-width: 0;
+}
+
+.m3da-side > .m3da-card {
+    padding: 12px;
+}
+
+.m3da-side > .m3da-card:last-child {
+    flex: 1;
+}
+
+.m3da-side .m3da-row span {
+    flex-basis: 50%;
+    white-space: nowrap;
+}
+
+.m3da-side .m3da-btn {
+    width: 100%;
+    margin-bottom: 8px;
+}
+
+.m3da-side .vk-actions {
+    margin: 0;
+}
+
+.m3da-side .m3d-line {
+    margin-bottom: 8px;
+}
+
+.m3da-ver {
+    display: flex;
+    align-items: center;
+    margin-bottom: 4px;
+    border-radius: 6px;
+}
+
+.m3da-ver.on {
+    background: #eef3fa;
+}
+
+.vp .m3da-ver-main {
+    display: flex;
+    flex: 1;
+    gap: 9px;
+    align-items: center;
+    min-width: 0;
+    padding: 7px 4px 7px 8px;
+    color: var(--vp-ink);
+    font-size: .78rem;
+    text-align: left;
+    background: none;
+    border: 0;
+}
+
+.m3da-ver-main i {
+    color: #64748b;
+    font-size: 1rem;
+}
+
+.m3da-ver-main i.fa-check-circle {
+    color: var(--vp-green);
+}
+
+.m3da-ver-main b {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+}
+
+.m3da-ver-main span {
+    color: #475569;
+}
+
+.vp .m3da-dots {
+    padding: 6px 9px;
+    color: #334155;
+    background: none;
+    border: 0;
+}
+
+.m3da-ver .dropdown-item {
+    font-size: .8rem;
+}
+
+@media (max-width: 1700px) {
+    .m3da {
+        grid-template-columns: minmax(310px, 350px) minmax(0, 1fr) minmax(265px, 290px);
+    }
+
+    .m3da-steps {
+        display: flex;
+        grid-column: 1 / -1;
+        gap: 6px;
+        margin-bottom: 10px;
+        padding: 5px;
+    }
+
+    .vp .m3da-step {
+        border-bottom: 0;
+    }
+
+    .m3da-pane,
+    .m3da-viewer,
+    .m3da-over,
+    .m3da-side {
+        grid-row: 4;
+    }
+
+    .m3da-pane {
+        grid-column: 1;
+    }
+
+    .m3da-viewer,
+    .m3da-over {
+        grid-column: 2;
+    }
+
+    .m3da-side {
+        grid-column: 3;
+    }
+
+    .m3da-kinds {
+        flex-wrap: wrap;
+    }
+
+    .vp .m3da-kind {
+        gap: 8px;
+        padding: 6px 10px;
+    }
+
+    .m3da-fact {
+        padding: 2px 12px;
+    }
+
+    .m3da-badge {
+        margin-right: 12px;
+    }
+
+    .vp .m3da-vtab {
+        gap: 6px;
+        padding: 0 5px;
+        font-size: .76rem;
+    }
+}
+
+@media (max-width: 1450px) {
+    .m3da-vtab i {
+        display: none;
+    }
+
+    .vp .m3da-vtab {
+        padding: 0 3px;
+        font-size: .72rem;
+    }
+}
+
+@media (max-width: 1100px) {
+    .m3da {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .m3da-steps {
+        flex-wrap: wrap;
+    }
+
+    .vp .m3da-step {
+        flex: 1 1 180px;
+        width: auto;
+    }
+
+    .m3da-pane,
+    .m3da-viewer,
+    .m3da-over,
+    .m3da-side {
+        grid-column: 1;
+        margin-bottom: 10px;
+    }
+
+    .m3da-pane:not([data-m3d-tab="info"]) {
+        height: auto;
+        min-height: 0;
+        max-height: 520px;
+    }
+
+    .m3da-viewer,
+    .m3da-over {
+        grid-row: 5;
+    }
+
+    .m3da-side {
+        grid-row: 6;
+    }
+
+    .m3da-vtabs {
+        overflow-x: auto;
+    }
+}
+
+/* Tab Environment of the screen "Tạo Tài Sản 3D" and the floor plan areas of Locations */
+.vp .m3da-kind[href] {
+    text-decoration: none;
+}
+
+.vl-more {
+    margin-top: 6px;
+    border: 1px solid var(--vp-line);
+    border-radius: 6px;
+}
+
+.vl-more > summary {
+    padding: 6px 9px;
+    color: var(--vp-ink);
+    font-size: .78rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.vl-more > :not(summary) {
+    margin: 0 9px 8px;
+}
+
 .vl-acts {
     flex-wrap: wrap;
     gap: 8px;
@@ -3579,4 +4665,156 @@ span.m3d-line {
 .vl-pair img {
     width: 100%;
     height: auto;
+}
+
+.m3de-head {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    padding: 10px 14px;
+}
+
+.m3de-note,
+.m3de-plan {
+    margin-bottom: 10px;
+    padding: 12px 14px;
+}
+
+.m3de-note.bad {
+    color: var(--vp-red);
+}
+
+.m3de {
+    display: grid;
+    grid-template-columns: 250px minmax(0, 1fr) 340px;
+    gap: 10px;
+    align-items: start;
+}
+
+.m3de-list,
+.m3de-info {
+    max-height: 760px;
+    padding: 10px;
+    overflow: auto;
+}
+
+.m3de-place + .m3de-place {
+    margin-top: 12px;
+}
+
+.m3de-place > b {
+    display: block;
+    font-size: .82rem;
+}
+
+.m3de-place > em {
+    display: block;
+    margin: 2px 0 4px;
+    color: var(--vp-dim);
+    font-size: .74rem;
+}
+
+.vp .m3de-bg {
+    display: block;
+    width: 100%;
+    margin-bottom: 3px;
+    padding: 6px 8px;
+    color: var(--vp-ink);
+    font-size: .78rem;
+    text-align: left;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
+}
+
+.vp .m3de-bg:hover {
+    border-color: var(--vp-line-2);
+}
+
+.vp .m3de-bg.on {
+    background: var(--vp-blue-bg);
+    border-color: var(--vp-blue-line);
+}
+
+.m3de-view {
+    padding: 8px;
+}
+
+.m3de-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.m3de-bar label {
+    margin: 0 10px 0 0;
+    font-size: .76rem;
+    font-weight: 400;
+}
+
+.vp .m3de-go {
+    padding: 5px 10px;
+    color: #334155;
+    font-size: .78rem;
+    background: none;
+    border: 1px solid var(--vp-line-2);
+    border-radius: 6px;
+}
+
+.vp .m3de-go.on {
+    color: #fff;
+    background: var(--vp-blue);
+    border-color: var(--vp-blue);
+}
+
+.m3de-stage {
+    display: grid;
+    place-items: center;
+    height: 620px;
+    overflow: hidden;
+    background: var(--m3da-room);
+    border-radius: 8px;
+}
+
+.m3de-stage canvas {
+    display: block;
+}
+
+.m3de-line,
+.m3de-hint {
+    margin: 8px 4px 2px;
+    color: var(--vp-dim);
+    font-size: .78rem;
+}
+
+.m3de-info h3 {
+    margin: 0 0 6px;
+    font-size: .9rem;
+    font-weight: 700;
+}
+
+@media (max-width: 1280px) {
+    .m3de {
+        grid-template-columns: 220px minmax(0, 1fr);
+    }
+
+    .m3de-info {
+        grid-column: 1 / -1;
+        max-height: none;
+    }
+}
+
+@media (max-width: 800px) {
+    .m3de {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .m3de-stage {
+        height: 320px;
+    }
 }
