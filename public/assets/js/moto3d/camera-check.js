@@ -24,14 +24,17 @@ import { holdProfile } from './grip-fit.js';
  *   every boundary of the set: the floor, the inner face of each wall, the ceiling of a room (parameters.height_m when the
  *   set has walls) and the floor level, the camera zones of the location when it has some (the best of them), every
  *   obstacle zone, and every solid of the frame (a component of the set, a part of the vehicle, a prop, a person).
- * - `camera.obstructed` (occluded_frac): the share of the sample points of a required subject or detail in frame that a
- *   ray from the camera meets a solid before reaching (the set components and walls on the boxes of the meshes the
+ * - `camera.obstructed` (occluded_frac): for a required subject, and a result read on a whole subject (the vehicle, a
+ *   part, a person, a set object, a prop), the share of its pixels another solid covers, as the ID pass counts it: rays
+ *   on a grid over its screen box, each meeting the subject hidden when it meets another solid first on the same ray
+ *   (screenOcclusion()); for anything else (a mark, a point, a lit lens, a requirement of the source) the share of the
+ *   sample points in frame that a ray from the camera meets a solid before reaching. Either way the solids are (the set components and walls on the boxes of the meshes the
  *   stage builds for them, the props on the boxes of their parts — the bounds of those boxes a first filter only —, the
  *   vehicle parts on the triangles of their meshes (partMeshes() of model-builder.js; their bounds and the boxes of the
- *   meshes a first filter only), capsules along the limbs and torso of each person; a point inside an occluder is not judged against
- *   it: overlapping boxes are left to the ID pass of render-passes.js, which measures real occlusion on rendered frames,
- *   see maskProblems()). An object of the set (geometryPoints()) or a prop (faceSamples()) is sampled on that geometry,
- *   never on the air of its bounds; a set object a detail requirement reads while actions of the shot work with it (region active)
+ *   meshes a first filter only), capsules along the limbs and torso of each person; on sample points, a point inside an
+ *   occluder is not judged against it: overlapping boxes are left to the ID pass of render-passes.js, which measures real
+ *   occlusion on rendered frames, see maskProblems()). An object of the set (geometryPoints()) or a prop (faceSamples())
+ *   is sampled on that geometry, never on the air of its bounds; a set object a detail requirement reads while actions of the shot work with it (region active)
  *   on the props mounted on it that those actions use (activeRefs()). While a prop of a binding touches a subject of
  *   a requirement of the source with its contact area (contactCovers(): a cloth on the face it wipes), the points of
  *   the subject under that area are neither seen nor hidden; the rest of the prop, the hand and the person are measured
@@ -69,8 +72,8 @@ import { holdProfile } from './grip-fit.js';
  * of CONTRACT §6 apply. Pure: the same input gives the same problems.
  */
 
-/** @var {string} v2: occluders and subjects on the geometry of components and props (not their bounds), the active region of a set object, the contact patch of a cloth on the face it wipes, a touch sampled on the open side of the face it touches, a part of the vehicle hiding on the triangles of its meshes and sampled on its surface (its far side neither seen nor hidden), a hidden point going to the solid its sight line meets first, a part requirement measured on the region of the part regions contract (span, lens, exposed), a plan of COUNTED_VERSIONS counted on the frames really measured and the view of the vehicle a composition names held on every frame from its front and its direction of travel; v3: every tally of the render layer kept on distinct frames (a frame measured twice counts once, a pass and a failure of one frame keep the failure), a plan of COUNTED_VERSIONS never lowering min_frames of a result, of a simultaneous result or of a face to the frames measured, every result a requirement of the source reads measured on each frame of its window and a requirement measured on too few frames with none failing reported as missing evidence (camera.evidence_missing), and the far side of a subject judged on its own meshes to SELF_SURFACE_TOLERANCE_M (a grazing sight line past its own housing no longer reaches the back of a lens); v4: the samples of a part spread inside the triangles of its meshes and counted for what they take of the picture, one inside the hand that grips it hidden by that hand, as the ID pass counts pixels */
-export const CAMERA_CHECK_VERSION = 'moto-3d-camera-check-v4';
+/** @var {string} v2: occluders and subjects on the geometry of components and props (not their bounds), the active region of a set object, the contact patch of a cloth on the face it wipes, a touch sampled on the open side of the face it touches, a part of the vehicle hiding on the triangles of its meshes and sampled on its surface (its far side neither seen nor hidden), a hidden point going to the solid its sight line meets first, a part requirement measured on the region of the part regions contract (span, lens, exposed), a plan of COUNTED_VERSIONS counted on the frames really measured and the view of the vehicle a composition names held on every frame from its front and its direction of travel; v3: every tally of the render layer kept on distinct frames (a frame measured twice counts once, a pass and a failure of one frame keep the failure), a plan of COUNTED_VERSIONS never lowering min_frames of a result, of a simultaneous result or of a face to the frames measured, every result a requirement of the source reads measured on each frame of its window and a requirement measured on too few frames with none failing reported as missing evidence (camera.evidence_missing), and the far side of a subject judged on its own meshes to SELF_SURFACE_TOLERANCE_M (a grazing sight line past its own housing no longer reaches the back of a lens); v4: the samples of a part spread inside the triangles of its meshes and counted for what they take of the picture, one inside the hand that grips it hidden by that hand, as the ID pass counts pixels; v5: the hidden share of a required subject of composition.required without checks, and of a result read on a whole subject (not on a surface, a lit lens or a region of a part), measured on a grid of rays over its screen box (screenOcclusion(): the share of its pixels, as the ID pass counts it), no longer on its sample points, and never with an occluder that overlaps it left out whole; a requirement of the source, a mark, a point and a region keep the samples of v4 */
+export const CAMERA_CHECK_VERSION = 'moto-3d-camera-check-v5';
 
 /** @var {string} a requirement of the source the layer measured on fewer frames than it needs, none of them failing: the evidence is missing, never a pass */
 export const EVIDENCE_MISSING = 'camera.evidence_missing';
@@ -1202,36 +1205,36 @@ function triangleTree(geometry) {
 }
 
 /**
- * Whether the ray origin + t * direction meets a box for some t in [near, far] (slab test).
+ * Where the ray origin + t * direction enters a box for some t in [near, far] (slab test).
  * @param {number[]} origin
  * @param {number[]} direction
  * @param {{min:number[], max:number[]}} b
  * @param {number} near
  * @param {number} far
- * @return {boolean}
+ * @return {number} the t it enters at (near when it starts inside), Infinity when it misses
  */
-function rayBox(origin, direction, b, near, far) {
+function rayBoxEntry(origin, direction, b, near, far) {
     let t0 = near;
     let t1 = far;
     const { min, max } = b;
     for (let k = 0; k < 3; k++) {
         const along = direction[k], start = origin[k];
         if (Math.abs(along) < EPS) {
-            if (start < min[k] || start > max[k]) return false;
+            if (start < min[k] || start > max[k]) return Infinity;
             continue;
         }
         const a = (min[k] - start) / along, c = (max[k] - start) / along;
         const enter = a > c ? c : a, leave = a > c ? a : c;
         if (enter > t0) t0 = enter;
         if (leave < t1) t1 = leave;
-        if (t0 > t1) return false;
+        if (t0 > t1) return Infinity;
     }
-    return true;
+    return t0;
 }
 
 /**
  * Where the ray origin + t * direction meets a triangle of a tree (either side) for some t in (near, far)
- * (Möller–Trumbore).
+ * (Möller–Trumbore), on numbers alone: it runs once per triangle of every leaf a ray reaches.
  * @param {Float64Array} c the corners of the triangles
  * @param {number} at the offset of the triangle in c
  * @param {number[]} origin
@@ -1279,12 +1282,23 @@ function meshEntry(from, dir, mesh, tolerance = SURFACE_TOLERANCE_M, any = false
     const direction = [end[0] - origin[0], end[1] - origin[1], end[2] - origin[2]];
     let far = 1 - Math.max(1e-6, tolerance / length);
     let nearest = null;
-    const stack = [tree.root];
-    while (stack.length > 0) {
-        const node = stack.pop();
-        if (!rayBox(origin, direction, node, 0, far)) continue;
+    if (rayBoxEntry(origin, direction, tree.root, 0, far) === Infinity) return null;
+    // Nearer child first, a node entered beyond the nearest triangle met so far skipped: the nearest crossing either way.
+    const nodes = [tree.root];
+    const entries = [0];
+    while (nodes.length > 0) {
+        const node = nodes.pop();
+        if (entries.pop() > far) continue;
         if (node.left) {
-            stack.push(node.left, node.right);
+            const left = rayBoxEntry(origin, direction, node.left, 0, far);
+            const right = rayBoxEntry(origin, direction, node.right, 0, far);
+            if (left <= right) {
+                if (right !== Infinity) { nodes.push(node.right); entries.push(right); }
+                if (left !== Infinity) { nodes.push(node.left); entries.push(left); }
+            } else {
+                if (left !== Infinity) { nodes.push(node.left); entries.push(left); }
+                nodes.push(node.right); entries.push(right);
+            }
             continue;
         }
         for (let n = node.start; n < node.end; n++) {
@@ -1297,16 +1311,6 @@ function meshEntry(from, dir, mesh, tolerance = SURFACE_TOLERANCE_M, any = false
         }
     }
     return nearest;
-}
-
-/**
- * The least of some fractions of a segment, null when there is none.
- * @param {Array<number|null>} entries
- * @return {number|null}
- */
-function firstEntry(entries) {
-    const met = entries.filter((entry) => entry !== null);
-    return met.length > 0 ? Math.min(...met) : null;
 }
 
 /**
@@ -1326,10 +1330,22 @@ function boxEntry(a, b, solid, tolerance = SURFACE_TOLERANCE_M, any = false) {
     const dir = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
     if (!Array.isArray(solid.parts)) return slabEntry(from, dir, solid);
     if (slabEntry(from, dir, solid.bounds) === null) return null;
-    const crossed = (mesh) => (slabEntry(from, dir, mesh) === null ? null : meshEntry(from, dir, mesh, tolerance, any));
-    if (Array.isArray(solid.meshes) && any) return solid.meshes.some((mesh) => crossed(mesh) !== null) ? 0 : null;
-    if (Array.isArray(solid.meshes)) return firstEntry(solid.meshes.map(crossed));
-    return firstEntry(solid.parts.map((part) => slabEntry(from, dir, part)));
+    // The least fraction over the meshes or the parts (any: 0 at the first crossing of a mesh), no array per sight line.
+    let first = null;
+    if (Array.isArray(solid.meshes)) {
+        for (const mesh of solid.meshes) {
+            const at = slabEntry(from, dir, mesh) === null ? null : meshEntry(from, dir, mesh, tolerance, any);
+            if (at === null) continue;
+            if (any) return 0;
+            if (first === null || at < first) first = at;
+        }
+        return first;
+    }
+    for (const part of solid.parts) {
+        const at = slabEntry(from, dir, part);
+        if (at !== null && (first === null || at < first)) first = at;
+    }
+    return first;
 }
 
 /**
@@ -1953,6 +1969,244 @@ export function occlusion(camera, inFrame, solids, own, covers = [], facing = fa
 
 /** @var {Object<string, number>} the index of an axis name of a catalogue area */
 const AXIS_INDEX = Object.freeze({ x: 0, y: 1, z: 2 });
+
+/** @var {number} rays along each side of the grid over the screen box of a subject its hidden share is measured on (screenOcclusion()) */
+export const OCCLUSION_GRID = 48;
+
+/** @var {number} rays along each side of the first, coarse grid of screenOcclusion() when the limit is known */
+export const OCCLUSION_COARSE_GRID = 16;
+
+/** @var {number} the fewest rays meeting the subject on the coarse grid for its share to decide on its own */
+const OCCLUSION_COARSE_MIN = 40;
+
+/** @var {number} metres the rays of screenOcclusion() run from the camera */
+const OCCLUSION_RAY_M = 1000;
+
+/** @var {RegExp} the subjects screenOcclusion() measures: those the solids of a frame carry under their own ref (the vehicle under its owner) */
+const SCREEN_SUBJECT = /^(?:vehicle|part:P\d+|character:CH\d+|object:.+|tool:.+)$/;
+
+/**
+ * Where a ray first meets the surface of a capsule, sampled along its axis at half its radius (the sight line at a
+ * sphere of the capsule's radius around each sample).
+ * @param {number[]} from
+ * @param {number[]} to
+ * @param {{a:number[], b:number[], r:number}} solid
+ * @return {number|null} the fraction of the segment from, to; null when it misses
+ */
+function capsuleEntry(from, to, solid) {
+    const r2 = solid.r * solid.r;
+    // A ray farther than the radius from the whole axis meets none of its spheres (most rays, most capsules).
+    if (segmentDistanceSq(from, to, solid.a, solid.b) > r2 * (1 + 1e-9) + 1e-12) return null;
+    const dx = to[0] - from[0];
+    const dy = to[1] - from[1];
+    const dz = to[2] - from[2];
+    const length = Math.hypot(dx, dy, dz);
+    if (length < EPS) return null;
+    const ux = dx / length;
+    const uy = dy / length;
+    const uz = dz / length;
+    const ax = solid.b[0] - solid.a[0];
+    const ay = solid.b[1] - solid.a[1];
+    const az = solid.b[2] - solid.a[2];
+    const steps = Math.max(1, Math.ceil(Math.hypot(ax, ay, az) / (solid.r * 0.5)));
+    let nearest = null;
+    for (let s = 0; s <= steps; s++) {
+        const cx = solid.a[0] + (ax * s) / steps - from[0];
+        const cy = solid.a[1] + (ay * s) / steps - from[1];
+        const cz = solid.a[2] + (az * s) / steps - from[2];
+        const along = cx * ux + cy * uy + cz * uz;
+        const off = cx * cx + cy * cy + cz * cz - along * along;
+        if (along <= 0 || off >= r2) continue;
+        const at = (along - Math.sqrt(r2 - off)) / length;
+        if (nearest === null || at < nearest) nearest = at;
+    }
+    return nearest === null ? null : Math.max(0, nearest);
+}
+
+/**
+ * @param {number[]} from
+ * @param {number[]} to
+ * @param {object} solid
+ * @return {number|null} where the ray from, to first meets the solid (its parts, the triangles of its meshes, the surface of a capsule)
+ */
+function rayEntry(from, to, solid) {
+    return solid.kind === 'capsule' ? capsuleEntry(from, to, solid) : boxEntry(from, to, solid);
+}
+
+/**
+ * The box of some solids on the frame of a camera, clamped to the frame (y from the top): the corners of each box (its
+ * bounds when it has parts) and of the spheres at the ends of each capsule.
+ * @param {Array<object>} solids
+ * @param {function(number[]): {front:boolean, x:number, y:number}} project
+ * @return {{x0:number, y0:number, x1:number, y1:number}|null} null when nothing of them stands in front of the camera inside the frame
+ */
+function screenBox(solids, project) {
+    let rect = null;
+    for (const solid of solids) {
+        for (const point of solidCorners(solid)) {
+            const at = project(point);
+            if (!at.front) continue;
+            rect = rect ? { x0: Math.min(rect.x0, at.x), y0: Math.min(rect.y0, at.y), x1: Math.max(rect.x1, at.x), y1: Math.max(rect.y1, at.y) } : { x0: at.x, y0: at.y, x1: at.x, y1: at.y };
+        }
+    }
+    if (!rect) return null;
+    const clamped = { x0: Math.max(0, rect.x0), y0: Math.max(0, rect.y0), x1: Math.min(1, rect.x1), y1: Math.min(1, rect.y1) };
+    return clamped.x1 > clamped.x0 && clamped.y1 > clamped.y0 ? clamped : null;
+}
+
+/**
+ * @param {object} solid
+ * @return {Array<number[]>} the world corners of its box (its bounds when it has parts), or of the spheres at the ends of a capsule
+ */
+function solidCorners(solid) {
+    const corners = [];
+    if (solid.kind === 'capsule') {
+        for (const end of [solid.a, solid.b]) for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) corners.push([end[0] + x * solid.r, end[1] + y * solid.r, end[2] + z * solid.r]);
+        return corners;
+    }
+    const b = solid.bounds || solid;
+    const corner = new THREE.Vector3();
+    for (const x of [b.min[0], b.max[0]]) for (const y of [b.min[1], b.max[1]]) for (const z of [b.min[2], b.max[2]]) corners.push(corner.set(x, y, z).applyMatrix4(solid.matrix).toArray());
+    return corners;
+}
+
+/**
+ * @param {object} solid
+ * @return {number[]} the world centre of its box (its bounds when it has parts), or the middle of the axis of a capsule
+ */
+function solidCentre(solid) {
+    if (solid.kind === 'capsule') return [(solid.a[0] + solid.b[0]) / 2, (solid.a[1] + solid.b[1]) / 2, (solid.a[2] + solid.b[2]) / 2];
+    const b = solid.bounds || solid;
+    return placed(solid.matrix, [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2]);
+}
+
+/**
+ * Whether a solid can stand on a ray through a screen box: its corners on the frame overlap the box, or one of them lies
+ * behind the camera (its screen box then cannot be told, so it is kept).
+ * @param {object} solid
+ * @param {{x0:number, y0:number, x1:number, y1:number}} rect
+ * @param {function(number[]): {front:boolean, x:number, y:number}} project
+ * @return {boolean}
+ */
+function mayCover(solid, rect, project) {
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const point of solidCorners(solid)) {
+        const at = project(point);
+        if (!at.front) return true;
+        x0 = Math.min(x0, at.x);
+        y0 = Math.min(y0, at.y);
+        x1 = Math.max(x1, at.x);
+        y1 = Math.max(y1, at.y);
+    }
+    return x1 >= rect.x0 && x0 <= rect.x1 && y1 >= rect.y0 && y0 <= rect.y1;
+}
+
+/**
+ * How much of a subject the frame hides, measured as the ID pass of render-passes.js measures it: the share of the
+ * pixels of the subject drawn alone that another solid covers. A ray goes through each cell of an OCCLUSION_GRID ×
+ * OCCLUSION_GRID grid over the screen box of the solids of the subject (screenBox()); a ray that meets the subject is a
+ * pixel of it, hidden when it meets another solid first on the same ray (rayEntry(): the parts of a box, the triangles of
+ * the meshes of a part of the vehicle, the surface of a capsule). Each ray stands for the same share of the frame, so the
+ * share is that of the picture, never of the sample points of the subject (a coarse count of a few joints or of points
+ * spread over a surface in depth); and as both meetings lie on one ray, an occluder that overlaps the subject (a hand on
+ * a table top, a seat in the box of its tail) is judged where it stands, never left out whole.
+ * With `limit` (the occluded_frac the subject is held to) the grid is first OCCLUSION_COARSE_GRID a side, and the
+ * OCCLUSION_GRID grid is cast only when that share lies within three standard errors of the limit (or met the subject on
+ * fewer than OCCLUSION_COARSE_MIN rays): far from the limit the coarse share already decides, near it the fine one does.
+ * @param {object} cameraState state.camera
+ * @param {number} aspect width / height of the frame
+ * @param {Array<object>} solids the solids of the frame (frameSolids())
+ * @param {function(object): boolean} own whether a solid is the subject
+ * @param {number|null} limit the most of the subject that may be hidden; null casts the OCCLUSION_GRID grid alone
+ * @return {{fraction:number|null, blocked:number, total:number, by:string|null}|null} null when the frame has no solid of the subject; fraction null when no ray meets it inside the frame
+ */
+export function screenOcclusion(cameraState, aspect, solids, own, limit = null) {
+    let mine = solids.filter(own);
+    if (mine.length === 0) return null;
+    const camera = cameraFromState(cameraState, aspect);
+    camera.updateMatrixWorld(true);
+    const project = projector(cameraState, aspect);
+    const rect = screenBox(mine, project);
+    if (!rect) return { fraction: null, blocked: 0, total: 0, by: null };
+    // Only what can stand on a ray through the box of the subject is met on its rays; nearest first, so a ray is cut short
+    // early (castGrid()) and what lies farther is left at its bounds.
+    const nearFirst = (list) => {
+        const eye = camera.position.toArray();
+        const far = new Map(list.map((solid) => {
+            const centre = solidCentre(solid);
+            return [solid, (centre[0] - eye[0]) ** 2 + (centre[1] - eye[1]) ** 2 + (centre[2] - eye[2]) ** 2];
+        }));
+        return [...list].sort((a, b) => far.get(a) - far.get(b));
+    };
+    mine = nearFirst(mine);
+    const others = nearFirst(solids.filter((solid) => !own(solid) && mayCover(solid, rect, project)));
+    if (!finite(limit)) return castGrid(camera, rect, mine, others, OCCLUSION_GRID);
+    const coarse = castGrid(camera, rect, mine, others, OCCLUSION_COARSE_GRID);
+    if (coarse.fraction === null) return castGrid(camera, rect, mine, others, OCCLUSION_GRID);
+    const spread = 3 * Math.sqrt(Math.max(coarse.fraction * (1 - coarse.fraction), 0.01) / coarse.total);
+    return coarse.total >= OCCLUSION_COARSE_MIN && Math.abs(coarse.fraction - limit) > spread ? coarse : castGrid(camera, rect, mine, others, OCCLUSION_GRID);
+}
+
+/**
+ * The rays of screenOcclusion() on a grid of one size.
+ * @param {THREE.PerspectiveCamera} camera
+ * @param {{x0:number, y0:number, x1:number, y1:number}} rect the screen box of the subject
+ * @param {Array<object>} mine the solids of the subject
+ * @param {Array<object>} others the solids that may stand before it
+ * @param {number} grid rays along each side
+ * @return {{fraction:number|null, blocked:number, total:number, by:string|null}}
+ */
+function castGrid(camera, rect, mine, others, grid) {
+    const eye = camera.position.toArray();
+    const ray = new THREE.Vector3();
+    const counts = new Map();
+    let total = 0;
+    let blocked = 0;
+    for (let i = 0; i < grid; i++) {
+        for (let j = 0; j < grid; j++) {
+            const x = rect.x0 + ((i + 0.5) / grid) * (rect.x1 - rect.x0);
+            const y = rect.y0 + ((j + 0.5) / grid) * (rect.y1 - rect.y0);
+            ray.set(x * 2 - 1, 1 - y * 2, 0.5).unproject(camera).sub(camera.position).normalize();
+            // The ray is cut at the nearest surface met so far (`reach`, a share of OCCLUSION_RAY_M): what lies beyond it
+            // can be neither the front of the subject nor stand before it, and a shorter ray leaves its boxes sooner.
+            const to = (share) => [eye[0] + ray.x * OCCLUSION_RAY_M * share, eye[1] + ray.y * OCCLUSION_RAY_M * share, eye[2] + ray.z * OCCLUSION_RAY_M * share];
+            let reach = 1;
+            let met = false;
+            for (const solid of mine) {
+                const at = rayEntry(eye, to(reach), solid);
+                if (at !== null && at < 1) {
+                    reach *= at;
+                    met = true;
+                }
+            }
+            if (!met) continue;
+            total += 1;
+            // The camera inside the subject: nothing stands before it.
+            if (reach * OCCLUSION_RAY_M < EPS) continue;
+            let hit = null;
+            for (const solid of others) {
+                const at = rayEntry(eye, to(reach), solid);
+                if (at !== null && at < 1) {
+                    hit = solid;
+                    reach *= at;
+                }
+            }
+            if (hit) {
+                blocked += 1;
+                counts.set(hit.ref, (counts.get(hit.ref) || 0) + 1);
+            }
+        }
+    }
+    let by = null;
+    let most = 0;
+    for (const [ref, count] of [...counts.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+        if (count > most) { by = ref; most = count; }
+    }
+    return { fraction: total ? blocked / total : null, blocked, total, by };
+}
 
 /**
  * The contact patches that lie on a subject at a state. For every contact of the execution active then
@@ -3111,7 +3365,10 @@ export function cameraProblems(model, plan, execution = null, options = {}) {
             if (cameraFails(entry, 'subject_height_frac', tall)) {
                 subjectRuns.add(`size|${subject.index}`, index, n, -tall, { subject, reason: 'size', value: tall, t_ms: t });
             }
-            const hidden = occlusion(camera, seen.inFrame, solids, (solid) => ownSolid(subject.ref, solid, execution), [], /^part:/.test(subject.ref), null, cameraLimit(entry, 'occluded_frac').bound);
+            const mine = (solid) => ownSolid(subject.ref, solid, execution);
+            const limit = cameraLimit(entry, 'occluded_frac').bound;
+            const hidden = (SCREEN_SUBJECT.test(subject.ref) ? screenOcclusion(current.camera, aspect, solids, mine, limit) : null)
+                ?? occlusion(camera, seen.inFrame, solids, mine, [], /^part:/.test(subject.ref), null, limit);
             if (hidden.fraction !== null && cameraFails(entry, 'occluded_frac', hidden.fraction)) {
                 subjectRuns.add(`occluded|${subject.index}`, index, n, hidden.fraction, { subject, reason: 'occluded', value: hidden.fraction, by: hidden.by, t_ms: t });
             }
@@ -3162,8 +3419,13 @@ export function cameraProblems(model, plan, execution = null, options = {}) {
             const target = detail.surface ? detail.surface.target : detail.ref;
             const assembly = region && region.kind === 'exposed' ? (solid) => /^part:/.test(solid.ref) : null;
             const limit = cameraLimit(entry, 'occluded_frac').bound;
-            const read = () => occlusion(camera, seen.inFrame, solids, (solid) => ownSolid(target, solid, execution) || ownSolid(detail.ref, solid, execution), [], !detail.surface && /^part:/.test(detail.ref), assembly, limit);
-            const hidden = detail.surface || seen.inFrame.length === 0 ? read() : readingOf([detail.ref], region, limit, [], read);
+            const mine = (solid) => ownSolid(target, solid, execution) || ownSolid(detail.ref, solid, execution);
+            const read = () => occlusion(camera, seen.inFrame, solids, mine, [], !detail.surface && /^part:/.test(detail.ref), assembly, limit);
+            // A result read on a whole subject is measured on its pixels (its own reading of the frame, apart from the samples
+            // a requirement of the source reads the same subject on); a mark, a point, a lit lens or a region on its samples.
+            const whole = !detail.surface && !detail.lit_point && !region && SCREEN_SUBJECT.test(detail.ref);
+            const hidden = whole ? readingOf([`screen:${detail.ref}`], null, limit, [], () => screenOcclusion(current.camera, aspect, solids, mine, limit) ?? read())
+                : (detail.surface || seen.inFrame.length === 0 ? read() : readingOf([detail.ref], region, limit, [], read));
             const shown = assembly ? (Array.isArray(hidden.seen) ? framed(hidden.seen, project).rect : null) : seen.rect;
             const px = shown ? Math.max((shown.x1 - shown.x0) * width, (shown.y1 - shown.y0) * height) : 0;
             record.smallest_px = Math.min(record.smallest_px, px);
