@@ -307,9 +307,9 @@ final class LocationWriterService implements QueuedStageService
     }
 
     /**
-     * @param  ?string  $plate  the aspect ratio the set on screen pins for its images, null for a set that pins none: every size is offered then
+     * @param  ?string  $plate  the aspect ratio the set on screen pins for its images, null for a set that pins none
      * @param  bool  $cameras  whether the backgrounds of the set on screen may have a measured camera; without one no still of it can be sent beside the standard image
-     * @return array{models: list<array<string, mixed>>, default: ?array<string, mixed>, error: ?string, costs: array<string, float>, rendered: list<string>, guide_problem: ?string, roles: array<string, list<string>>, plate: ?string, unframed: list<string>} the models of the Phase 5 render task, each with only the sizes of the ratio $plate and unframed the names of those that have none; guide_problem tells why no render may send the still of its camera with it (MotoLocationGuide), null while one may; roles lists, for a set rendered under the shared reference, the ids of the models the registry declares for a standard plate (generate) and for a variant (edit_sources with room for its source)
+     * @return array{models: list<array<string, mixed>>, default: ?array<string, mixed>, error: ?string, costs: array<string, float>, rendered: list<string>, guide_problem: ?string, roles: array<string, list<string>>, plate: ?string} the models of the Phase 5 render task, each with every size it offers; for a set that pins $plate a size of that ratio is the one chosen first (MediaModelRegistry::framed()), any other may be chosen; guide_problem tells why no render may send the still of its camera with it (MotoLocationGuide), null while one may; roles lists, for a set rendered under the shared reference, the ids of the models the registry declares for a standard plate (generate) and for a variant (edit_sources with room for its source)
      */
     private function media(?string $plate, bool $cameras): array
     {
@@ -322,13 +322,17 @@ final class LocationWriterService implements QueuedStageService
         try {
             $registry = app(MediaModelRegistry::class);
             $offered = $registry->forTask(LocationReferencePrompt::TASK);
-            $models = $plate === null ? $offered : array_values(array_filter(array_map(static fn (array $entry): ?array => MediaModelRegistry::framed($entry, $plate), $offered)));
+            $models = $plate === null ? $offered : array_map(static function (array $entry) use ($plate): array {
+                $framed = MediaModelRegistry::framed($entry, $plate);
+                $default = $entry['provider'] === 'openai' ? 'default_size' : 'default_aspect_ratio';
+
+                return $framed === null ? $entry : ['controls' => [$default => $framed['controls'][$default]] + $entry['controls']] + $entry;
+            }, $offered);
 
             return [
                 'models' => $models,
                 'default' => $registry->defaultFor(LocationReferencePrompt::TASK),
                 'plate' => $plate,
-                'unframed' => array_values(array_diff(array_column($offered, 'label'), array_column($models, 'label'))),
                 'error' => null,
                 'costs' => collect(ImageQuality::cases())->mapWithKeys(static fn (ImageQuality $quality): array => [$quality->value => $quality->estimatedCostUsd()])->all(),
                 'rendered' => $rendered,
@@ -336,7 +340,7 @@ final class LocationWriterService implements QueuedStageService
                 'roles' => array_map(static fn (string $role): array => array_values(array_column(array_filter($models, static fn (array $entry): bool => MotoLocationImagePlan::modelProblem($entry, $role) === null), 'id')), array_combine(array_keys(MotoLocationImagePlan::CAPABILITY), array_keys(MotoLocationImagePlan::CAPABILITY))),
             ];
         } catch (\InvalidArgumentException $e) {
-            return ['models' => [], 'default' => null, 'error' => 'Danh sách model ảnh Phase 5 lỗi cấu hình: '.$e->getMessage(), 'plate' => $plate, 'unframed' => [], 'costs' => [], 'rendered' => $rendered, 'guide_problem' => null, 'roles' => []];
+            return ['models' => [], 'default' => null, 'error' => 'Danh sách model ảnh Phase 5 lỗi cấu hình: '.$e->getMessage(), 'plate' => $plate, 'costs' => [], 'rendered' => $rendered, 'guide_problem' => null, 'roles' => []];
         }
     }
 

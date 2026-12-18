@@ -492,7 +492,7 @@
                                     @elseif($planRow !== null && $planRow['plan_problem'] !== null)
                                         <div class="ve-locked" id="locHold_{{ $key }}" data-ajax-part>{{ $planRow['plan_problem'] }}</div>
                                     @elseif($rowDefault === null)
-                                        <div class="ve-locked" style="color:var(--vp-red)">Không có model nào trong danh sách của Phase 5 khai năng lực {{ $planRow['capability'] ?? '' }} cho {{ ($planRow['role'] ?? null) === $planStandard ? 'ảnh chuẩn' : 'biến thể' }}{{ $media['unframed'] === [] ? '' : ' và có khổ '.$media['plate'].' của khung nền (không có khổ này: '.implode(', ', $media['unframed']).')' }} — không render được; hệ thống không tự đổi model.</div>
+                                        <div class="ve-locked" style="color:var(--vp-red)">Không có model nào trong danh sách của Phase 5 khai năng lực {{ $planRow['capability'] ?? '' }} cho {{ ($planRow['role'] ?? null) === $planStandard ? 'ảnh chuẩn' : 'biến thể' }} — không render được; hệ thống không tự đổi model.</div>
                                     @else
                                         <form method="POST" action="{{ route('video-projects.locations-render', $id) }}" id="{{ $form }}" data-modal="{{ $modal }}" data-ajax-part onsubmit="return vpLockForm(this)" hidden>
                                             @csrf
@@ -518,7 +518,6 @@
                                                                 @selected($entry['id'] === $rowDefault['id'])>{{ $entry['label'] }}{{ $entry['pricing'] === 'unpriced' ? ' · chưa định giá' : '' }}</option>
                                                     @endforeach
                                                 </select>
-                                                @if($media['unframed'] !== [])<div class="ve-locked">Không chọn được vì không có khổ {{ $media['plate'] }} của khung nền: {{ implode(', ', $media['unframed']) }}.</div>@endif
                                             </div>
                                             @foreach($rowModels as $entry)
                                                 @php

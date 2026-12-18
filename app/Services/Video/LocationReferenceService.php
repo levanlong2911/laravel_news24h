@@ -409,7 +409,7 @@ final class LocationReferenceService implements QueuedImageService
                 ? $this->modelProblem($spec, MotoLocationImagePlan::STANDARD, $requestId)
                 : $this->requestProblem($spec, (string) $reference['role'], $requestId, $reference['role'] === MotoLocationImagePlan::VARIANT ? $this->instruction($text, $reference, $requestId, MotoLocationGuide::used($spec)) : null);
 
-            return $problem ?? $this->settingsProblem($spec, $requestId) ?? self::shapeProblem($text, (array) $this->modelOf($spec), $spec, $requestId);
+            return $problem ?? $this->settingsProblem($spec, $requestId);
         } catch (RuntimeException|InvalidArgumentException $e) {
             return $e->getMessage();
         }
@@ -464,29 +464,6 @@ final class LocationReferenceService implements QueuedImageService
         return $render === null || $render['size'] !== ($spec['size'] ?? null)
             ? "Thiết lập render của ô này không còn hợp lệ với model của nó — không gửi lại ô cũ. Bấm Render Plate ở {$requestId} để chọn thiết lập; ô cũ vẫn được giữ."
             : null;
-    }
-
-    /**
-     * @param  array<string, mixed>  $text  approvedText() of the set in use
-     * @param  array<string, mixed>  $entry  the model, as the registry declares it
-     * @param  array<string, mixed>  $render  renderSettings() of it, or the spec of a stored cell
-     * @return ?string why the picture would not have the shape of the frame the set pins and a person approved in 3D; null for a set that pins none. Another size is never put in its place here
-     */
-    private static function shapeProblem(array $text, array $entry, array $render, string $requestId): ?string
-    {
-        $plate = $text['evaluation']['derived']['frame']['plate'] ?? null;
-
-        if ($plate === null) {
-            return null;
-        }
-
-        $framed = MediaModelRegistry::framed($entry, $plate);
-
-        return match (true) {
-            $framed === null => "{$entry['label']} không có khổ {$plate} của khung nền {$requestId} — chọn model khác.",
-            self::renderSettings($framed, $render) === null => "{$requestId} cần ảnh khổ {$plate} đúng khung đã duyệt, khổ {$render['size']} không khớp — tải lại trang rồi bấm Render Plate ở {$requestId}.",
-            default => null,
-        };
     }
 
     /**
@@ -573,7 +550,7 @@ final class LocationReferenceService implements QueuedImageService
      * @param  array<string, mixed>  $settings
      * @return array<string, mixed> the snapshot a render is stored and sent with. A set rendered plate by plate gets the spec it always got. A set rendered under the shared reference (moto-locations-v4) is held plate by plate by its image plan: the role of the plate is read from the plan, never from the request; a standard is generated from its own approved prompt with no source; a variant carries, as its one source, the image in use for the standard plate of its place, and needs a model the registry declares for edit_sources; asked for in the two image trial it carries the still of its camera after it (guide()). The spec then keeps the trace of the request under reference, beside the stage, content hash, approved prompt hash, model, settings and operation id it already keeps. The decision that put the set in use is added where the cell is made, under the project lock
      *
-     * @throws RuntimeException when the plate may not be rendered now: every plate of its place is held, its standard has no chosen image or that image cannot be used, the model does not serve the role, or the size is not of the shape the set pins — no other model, provider or way of rendering is taken instead
+     * @throws RuntimeException when the plate may not be rendered now: every plate of its place is held, its standard has no chosen image or that image cannot be used, or the model does not serve the role — no other model, provider or way of rendering is taken instead
      */
     private function spec(array $text, string $requestId, array $settings, string $operationId): array
     {
@@ -599,10 +576,6 @@ final class LocationReferenceService implements QueuedImageService
 
         $guide = filter_var($settings['guide'] ?? false, FILTER_VALIDATE_BOOL) ? $this->guide($text, $requestId, $role, $entry) : null;
         $render = self::renderSettings($entry, $settings) ?? throw new RuntimeException('Thiết lập render không hợp lệ cho model này.');
-
-        if (($problem = self::shapeProblem($text, $entry, $render, $requestId)) !== null) {
-            throw new RuntimeException($problem);
-        }
 
         $pin = MotoLocationLayout::pinOf($text['selection']['text'][MotoLocationLayout::KEY] ?? null, $requestId);
 
